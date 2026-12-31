@@ -1,0 +1,119 @@
+module
+
+public import Cli.Near
+meta import Cli.Near
+
+public section
+
+/-!
+# What `--help` says, and what a slip of the pen gets
+
+This is the one place where the commands and their options are written. An option that no text here names is unknown to the program.
+-/
+
+namespace Cli.Commands
+
+structure Command where
+  name : String
+  /-- What to type, and what it does. -/
+  rows : List (String × String)
+
+def commands : List Command := [
+  { name := "checks", rows := [("mitos checks [<file>...] [--base <branch>] [--json] [--all]",
+"      The checks that the given files can affect. Without files: all that changed since the main branch.")] },
+  { name := "run", rows := [("mitos run ['<command>'...] [--base <branch>] [--wait <minutes>]",
+"      Run all that `mitos checks` lists, or these commands, one at a time from the root of the repository. It shows one
+      line for a pass, and for a failure the first errors and where the whole log is. What passed on these exact files
+      is not run again. The run goes on without this command: after 9 minutes it stops waiting, and the same command
+      again waits for the rest."),
+    ("mitos run --stop",
+"      End the run."),
+    ("mitos run --before '<command>' [--base <branch>] [--wait <minutes>]",
+"      Whether a check also fails without the change. It runs in a copy of the files from where the change began.")] },
+  { name := "setup", rows := [("mitos setup [--use go|typescript|javascript|lean] [--force]",
+"      Draft mitos.toml for the languages that are here, so --use is seldom needed. For Lean also with the checks of CI, and install the skills for
+      agents. It never replaces a mitos.toml.")] },
+  { name := "doctor", rows := [("mitos doctor",
+"      What the tool cannot read here, which programs it misses, and which Lean files no check builds.")] },
+  { name := "uses", rows := [("mitos uses <name>... [--signature] [--in <folder>] [--use grpc] [--json] [--all]",
+"      All that use it directly, in the project or in one folder or file. Ask this before you change it. A function of Go that uses
+      it twice has one line, the first. With --signature: all that has to change with its signature, so also who uses the other
+      functions and methods that need the same one.
+      It is short for `mitos ask <name> --back --direct`. `missing: none` is then said of these uses and of this folder.")] },
+  { name := "ask", rows := [("mitos ask <name>... [--back] [--direct] [--in <folder>] [--use grpc] [--json] [--all]",
+"      What a function, an operation or another named thing reaches. With --back: what reaches it.
+      --direct stops after one step. --in shows only what is in a folder.
+      The end of a name is enough, such as Server.Get, and several names are answered one after the other. The wiring is in mitos.toml, or --use names one:
+      `grpc`, `go`, `typescript` and `javascript` are the same one, with or without gRPC. `lean` is for Lean."),
+    ("mitos ask <name>... --to <name> [--use grpc] [--json]",
+"      Whether the first leads to the second, with each step of the surest way. It says `no` only if no link can be missing, and what
+      that rests on, such as `no, unless …`. Else it says `not known`.
+      A name with a * stands for all that it fits, also in a file that cannot be read.")] },
+  { name := "rules", rows := [("mitos rules [--use grpc] [--all]",
+"      Whether the [[rule]] rows of mitos.toml hold.")] },
+  { name := "trial", rows := [("mitos trial [check <folder or file> [--run]]",
+"      How to report a wrong answer with a small made-up project, and not with your code. `check` refuses each word that is not
+      public and shows the commands. With --run it runs them, and prints the text to share. It sends nothing.
+      `mitos trial` alone says how to make one.")] }]
+
+/-- What the exit codes of these commands say. -/
+def exits : List (List String × String) := [
+  (["run"],
+"`run` exits 0 when all passed, 1 when one failed, and 3 when that is not known yet, when more checks can be needed, or when no
+check builds or reads what changed."),
+  (["uses", "ask"],
+"`uses` and `ask` exit 0 for each answer and 1 on an error. The line `missing` says if a name can be missing, `wrong` how many of the names only fit."),
+  (["checks"],
+"`checks` exits 0 when the answer is complete, 3 when it is open, and 1 on an error."),
+  (["rules"],
+"`rules` exits 0 when all hold, 3 when one is not known, and 1 when one is broken or on an error.")]
+
+private def text (cs : List Command) : String :=
+  let rows := cs.map fun c => "\n".intercalate (c.rows.map fun (type, does) => s!"  {type}\n{does}")
+  let ends := (exits.filter fun e => cs.any fun c => e.1.contains c.name).map (·.2)
+  "\n\n".intercalate (rows ++ if ends.isEmpty then [] else ["\n".intercalate ends])
+
+/-- All commands. -/
+def usage : String := "mitos: follow the links of a project, and say when some may be missing\n\n" ++ text commands
+
+def Command.help (c : Command) : String := text [c]
+
+/-- The options that its text names. -/
+def Command.options (c : Command) : List String :=
+  (c.rows.flatMap fun (type, _) => (type.map fun ch => if "[]|".contains ch then ' ' else ch).splitOn " ").filter (·.startsWith "--") |>.eraseDups
+
+def isHelp (word : String) : Bool := ["--help", "-h"].contains word
+
+/-- The nearest of these words: one that starts so, or that is a letter or two away. One that is only
+two away has to start with the same letter. Dashes and what follows a `=` do not count. -/
+def nearest (asked : String) (there : List String) : Option String :=
+  let bare (s : String) := ((s.dropWhile '-').copy.splitOn "=").headD "" |>.toLower
+  let far (s : String) := edits (bare asked).toList (bare s).toList
+  let first (s : String) := (bare s).toList.head?
+  let near := there.filter fun s => (bare s).startsWith (bare asked) || far s ≤ 1 || far s == 2 && first s == first asked
+  (near.mergeSort fun a b => far a ≤ far b).head?
+
+/-- It never sends anybody to a word that the program does not have. -/
+theorem nearest_mem {asked : String} {there : List String} {s : String} (h : nearest asked there = some s) : s ∈ there :=
+  (List.mem_filter.1 (List.mem_mergeSort.1 (List.mem_of_head? h))).1
+
+/-- One line: the nearest word, or all of them if none is near. -/
+def unknown (what asked has : String) (there : List String) : String :=
+  s!"unknown {what} {asked}. " ++ match nearest asked there with
+    | some s => s!"Did you mean {s}?"
+    | none => if there.isEmpty then s!"{has} none" else s!"{has} {", ".intercalate there}"
+
+def unknownCommand (asked : String) : String := unknown "command" asked "There are" (commands.map (·.name))
+
+def unknownOption (command asked : String) : String :=
+  unknown "option" asked s!"`mitos {command}` has" (((commands.find? (·.name == command)).map (·.options)).getD [])
+
+private def optionsOf (name : String) := ((commands.find? (·.name == name)).map (·.options)).getD []
+#guard commands.all fun c => c.rows.all (·.1.startsWith s!"mitos {c.name}") && exits.all (·.1.all (commands.map (·.name)).contains)
+#guard optionsOf "uses" == ["--signature", "--in", "--use", "--json", "--all"] && optionsOf "run" == ["--base", "--wait", "--stop", "--before"] && optionsOf "doctor" == []
+#guard nearest "user" (commands.map (·.name)) == some "uses" && nearest "check" (commands.map (·.name)) == some "checks" && nearest "callers" (commands.map (·.name)) == none
+#guard nearest "--sig" (optionsOf "uses") == some "--signature" && nearest "-in" (optionsOf "uses") == some "--in" && nearest "--in=a" (optionsOf "uses") == some "--in"
+#guard nearest "--bakc" (optionsOf "ask") == some "--back" && nearest "--base" (optionsOf "uses") == none
+#guard unknownOption "uses" "--folder" == "unknown option --folder. `mitos uses` has --signature, --in, --use, --json, --all"
+
+end Cli.Commands

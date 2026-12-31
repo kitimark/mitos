@@ -1,6 +1,7 @@
 module
 
 public import Cli.Case.Run
+public import Cli.Commands.Help
 
 public section
 
@@ -84,6 +85,8 @@ def trial : List String → IO UInt32
   | [] => do IO.println trialHelp; return 0
   | ["check", path] => checkCase path false
   | ["check", path, "--run"] => checkCase path true
-  | _ => throw (.userError "`mitos trial check` takes one folder or file, and --run. `mitos trial` says how to make a case")
+  | as => throw <| .userError <| match as.find? fun a => a.startsWith "-" && a != "--run" with
+    | some a => unknownOption "trial" a
+    | none => "`mitos trial check` takes one folder or file, and --run. `mitos trial` says how to make a case"
 
 end Cli.Commands

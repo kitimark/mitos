@@ -91,11 +91,32 @@ private def setup (c : Context) (p : Project) : CheckM Unit := do
     expectEq "neither" (← using_ [("a.txt", "")]) "none"
     expect "and says so" (has (← p.read "mitos.toml") "Mitos reads Go, Lean, TypeScript and JavaScript, and none of them is here")
 
+/-- What a person or an agent types first. It needs no project. -/
+private def help (c : Context) : CheckM Unit := do
+  let run (args : List String) := do
+    let r ← exec c.tmp (c.cli / ".lake/build/bin/mitos").toString args.toArray
+    return { r with command := s!"mitos {" ".intercalate args}" }
+  let names := ["checks", "run", "setup", "doctor", "uses", "ask", "rules", "trial"]
+  let all ← run ["--help"]; all.code? 0
+  for n in names do group s!"{n} --help" do
+    let r ← run [n, "--help"]; r.code? 0
+    r.says [s!"  mitos {n}"]
+    expect "it is a part of the whole help" ((r.out.trimAscii.copy.splitOn "\n\n").all (has all.out ·)) r.show
+    for m in names do if m != n then r.silent s!"  mitos {m}"
+    expectEq "-h, also after other words" ((← run [n, "x", "-h"]).out) r.out
+  group "one line for a slip of the pen" do
+    for (args, want) in [(["user", "x"], "unknown command user. Did you mean uses?"), (["callers", "x"], "There are checks, run,"), (["uses", "x", "--dierct"], "unknown option --dierct. `mitos uses` has --signature"),
+        (["ask", "x", "--bakc"], "Did you mean --back?"), (["checks", "--jsn"], "Did you mean --json?"), (["checks", "--base"], "--base needs a value"), (["doctor", "--all"], "`mitos doctor` has none"),
+        (["trial", "check", "x", "--rnu"], "Did you mean --run?")] do
+      let r ← run args; r.code? 1 s!"{args}"; r.says [want]
+      expect s!"{args} gets one line" (r.out == "" && (r.err.splitOn "\n").length == 2) r.show
+
 def first : Suite where
   name := "First"
   run c := do
     let p ← c.shop
     doctor c p
     setup c p
+    help c
 
 end CliTest.Suite
