@@ -52,11 +52,14 @@ theorem splitHttp_fst {fs : List Found} {ps : List Part} : (ps.map (splitHttp fs
 
 /-! ### Requests that no reader names -/
 
+def unnamedText (l : Link) : String :=
+  s!"{l.at_} {if Book.redirects.contains l.dst then "leads a browser on with" else "sends an HTTP request with"} {l.dst}, and which operation that is, is not known"
+
 /-- Each request in the code of which no `sends` says what it is. It can be each operation of HTTP, so who asks for a route or goes on to one gets the place. An answer without HTTP does not. -/
 def unnamed (ls : List Link) : List Hole :=
   let named := Std.HashSet.ofList ((ls.filter (·.rel == "sends")).map fun l => (l.src, l.at_))
   unique ((ls.filter fun l => Book.asksHttp l.dst && l.rel != "sends" && !named.contains (l.src, l.at_)).map fun l =>
-    { rel := "sends", src := .name l.src, dst := .group httpOperations.1, why := s!"{l.at_} sends an HTTP request with {l.dst}, and which operation that is, is not known" })
+    { rel := "sends", src := .name l.src, dst := .group httpOperations.1, why := unnamedText l })
 
 /-! ### Who meets whom -/
 

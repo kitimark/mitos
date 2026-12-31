@@ -80,7 +80,7 @@ ledger has a hole from that function to the operations of HTTP. It is one of tho
 theorem unnamed_open {l : Link} (hh : G.config.http = true) (hl : l ∈ G.told.flatMap (·.links)) (ha : Book.asksHttp l.dst = true) (hr : l.rel ≠ "sends")
     (hn : ∀ s ∈ G.told.flatMap (·.links), s.rel = "sends" → (s.src, s.at_) ≠ (l.src, l.at_)) :
     ∃ p ∈ G.ledger.parts, ∃ h ∈ p.holes, h.rel = "sends" ∧ h.src = .name l.src ∧ h.dst = .group httpOperations.1 ∧ httpHole G.founds h = true := by
-  let h : Hole := { rel := "sends", src := .name l.src, dst := .group httpOperations.1, why := s!"{l.at_} sends an HTTP request with {l.dst}, and which operation that is, is not known" }
+  let h : Hole := { rel := "sends", src := .name l.src, dst := .group httpOperations.1, why := unnamedText l }
   have hm : h ∈ unnamed (G.told.flatMap (·.links)) := by
     simp only [unnamed, mem_unique, List.mem_map, List.mem_filter]
     refine ⟨l, ⟨hl, ?_⟩, rfl⟩

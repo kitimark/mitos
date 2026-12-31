@@ -117,8 +117,11 @@ And if a file that somebody generates is not there and nothing asks for a name o
 `mitos ask` leaves out the places that are for direct uses alone, or nearly each walk would be open. So it can say `no` past these: `o[k as keyof T]()` with a cast of the key, a member of a value that has more than its type says,
 such as `(x as unknown as Record<string, F>).run`, a getter where the type has a plain value, `Reflect.get`, `Object.getOwnPropertyDescriptors`, and `Object.values(x as any)`.
 
-No reader says which operation a request in Go is, such as `http.Get(url)` or the `httptest.NewRequest` of a test. Each one is a doubt in the part `over HTTP`, and who asks for an operation gets it under `missing`
-(`unnamed_open`). The clients are a [written list](Cli/RuleBook.lean), so one that is not on it is not seen.
+No reader says which operation a request in Go is, such as `http.Get(url)`, `http.Redirect` or the `httptest.NewRequest` of a test. Each one is a doubt in the part `over HTTP`, and who asks for an operation gets it under `missing`
+(`unnamed_open`). A file that no reader reads, such as a script or a page in HTML, can send a request too. If it writes the last part of the path, after a `/` or in quotes, it is named in the same way
+(`strays_all`). The clients are a [written list](Cli/RuleBook.lean), so a library that is not on it is not seen. Not seen either is a request in YAML, JSON or Markdown, such as a `curl` in the settings of CI or a
+probe in a manifest, and one in test data. With `--back` from code the text only counts what can be missing over HTTP, and `--all` and `--json` name the places.
+`ends at HTTP, which is not followed` is the second line if the question is what an operation of HTTP reaches, and its handler sends a request of its own. It names the first place.
 In TypeScript a request is followed to its operation, such as `GET /api/users/{}`. If that is not known, the request is a doubt in the part `over HTTP`.
 
 Two sentences belong to no place: "the code hands it on as data" and "Lean takes it by itself". No reader looks for such links, so nothing is proved about them, and

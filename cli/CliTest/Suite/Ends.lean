@@ -27,6 +27,11 @@ def ends : Suite where
     p.case "Go" do
       let r ← p.run ["ask", "srv.Load"]; r.says ["missing: none", "over HTTP: nothing more. Links can be missing there, for 1 reason", open_ "srv/a.go:7" "net/http.Client.Get"]; r.silent first
       (← p.run ["ask", "srv.Only"]).says [open_ "srv/a.go:9" "net/http.NewRequest"]
+    p.case "a handler that sends a request, and a redirect" do
+      p.append "srv/b.go" "\nfunc Serve(w http.ResponseWriter, r *http.Request) { rules(); http.Redirect(w, r, \"/x\", 302) }\nfunc Main() { http.HandleFunc(\"GET /page\", Serve); http.ListenAndServe(\":1\", nil) }\n"
+      let r ← p.run ["ask", "GET /page"]; r.says [s!"{first}One name sends a request: srv.rules  srv/b.go:6", open_ "srv/b.go:6" "net/http.Get", "srv/b.go:9 leads a browser on with net/http.Redirect"]
+      let j ← p.answer 3 ["ask", "GET /page"]
+      expectEq "each place" (← (← items j "ends_at_http").mapM (text · "at")) ["srv/b.go:6"]
     p.case "two of them" do
       let r ← p.run ["ask", "srv.Page"]; r.says ["missing: none", "for 2 reasons", open_ "srv/b.go:6" "net/http.Get", open_ "srv/b.go:7" "net/http.Get"]
       (← p.run ["ask", "srv.rules", "--back"]).silent "over HTTP"

@@ -150,6 +150,13 @@ def meets_ : Suite where
       let r ← p.run ["ask", "* /a"]; r.code? 0 "a star for each method"; r.says ["srv.each"]; r.silent "srv.get"
       let r ← p.run ["ask", "* /a", "--back"]; r.code? 0; r.says ["operation * /a, what reaches it: nothing"]; r.silent "DEAD END"
       let r ← p.run ["ask", "PUT /rules/5"]; r.code? 1; r.says ["nothing is named PUT /rules/5"]
+      -- A script can send what it writes. An answer about the calls does not depend on it.
+      p.write "tool/ping.sh" "curl localhost:1/rules/5\n"; p.write "tool/about.html" "<a href=\"/else\">all the rules</a>\n"
+      discard <| p.git #["add", "tool"]
+      for q in ["ask", "uses"] do
+        let r ← p.run ([q, "GET /rules/{}"] ++ if q == "ask" then ["--back"] else []); r.code? 0; r.says ["missing: can be", "tool/ping.sh has the word rules, and no reader says anything of it: shell"]; r.silent "about.html"
+      let r ← p.run ["ask", "srv.rule", "--back"]; r.code? 0; r.says ["missing: none", "Links can be missing there"]
+      let r ← p.run ["ask", "page.one", "--back"]; r.code? 0; r.says ["missing: none"]; r.silent "over HTTP"
       -- A file that nobody read is a doubt of the first part, whatever goes over HTTP.
       p.write "tool/run.py" "rule()\n"
       discard <| p.git #["add", "tool"]
