@@ -15,7 +15,7 @@ the name as it is typed, so they never change what a name means that already mea
 -/
 
 namespace Cli
-open Mitos
+open Mitos Route
 
 /-- An operation as code writes a method: `shop.Orders.Get` for `shop.Orders/Get`. No other name changes. -/
 def dotted (n : Name) : Name := match n.splitOn "/" with
@@ -90,13 +90,44 @@ def fromImport (mods : List (String × String)) (a : String) : Option String :=
   fromImport mods "x.dev/shop/app.Server.Get" == some "app.Server.Get" && fromImport mods "x.dev/shop.Run" == some "shop.Run" &&
     fromImport mods "x.dev/shop/api/v1.Get" == some "api/go/v1.Get" && fromImport mods "x.dev/shopping.Get" == none
 
+/-- An operation of HTTP as people write it: `/rules/:id`, `get /rules/{id}/` and `GET /files/{path...}`. Without a method it is one for each. -/
+def requestOf (asked : String) : Option (Option String × String) :=
+  let read (m : Option String) (path : String) := if !path.startsWith "/" then none else
+    let path := (((path.splitOn "?").headD "").splitOn "#").headD ""
+    let parts := ((path.splitOn "/").drop 1).map fun p => if p == "{prefix}" then p else if p.startsWith "{" && (p.endsWith "...}" || p == "{**}") then "{**}"
+      else if p.startsWith ":" && p != ":" || p.startsWith "{" && p.endsWith "}" then "{}" else p
+    some (m, "/" ++ "/".intercalate parts)
+  match asked.splitOn " " with
+  | [path] => read none path
+  | [m, path] => read (some m.toUpper) path
+  | _ => none
+
+#guard ["/rules/:id", "/rules/{id}", "/rules/{}", "/rules/:id?a=1"].all (requestOf · == some (none, "/rules/{}")) && requestOf "get /f/{path...}" == some (some "GET", "/f/{**}")
+#guard requestOf "/a/" == some (none, "/a/") && requestOf "/" == some (none, "/") && requestOf "a/b" == none && requestOf "Server Get" == none
+
+/-- The operations of HTTP that a text can mean: the same path, or else each route that takes a request with this one. -/
+def Wired.requests (w : Wired) (asked : String) : List State :=
+  match requestOf asked with
+  | none => []
+  | some (m, path) =>
+    let all := (w.spots.filter fun (p, n) => w.config.shows p && isHttp n).map fun (p, n) => (⟨p, n⟩ : State)
+    let own (s : State) := m.getD ((s.name.splitOn " ").headD "")
+    let same := all.filter fun s => s.name == s!"{own s} {path}"
+    -- A `/` at the end is easily typed or left out.
+    let bare (n : String) := if n.endsWith "/" && !n.endsWith " /" then (n.dropEnd 1).copy else n
+    let near := all.filter fun s => bare s.name == bare s!"{own s} {path}"
+    if !same.isEmpty then same else if !near.isEmpty then near else all.filter fun s => match Route.Op.of? s!"{own s} {path}", Route.Op.of? s.name with
+      | some a, some b => a.meets b == .surely
+      | _, _ => false
+
 /-- The first list with something in it. -/
 def firstOf {α : Type} (ls : List (List α)) : List α := (ls.find? (!·.isEmpty)).getD []
 
 /-- What a name means that nothing has as it is typed: the first of these readings that fits something. -/
 def Wired.others (w : Wired) (homes : Homes) (mods : List (String × String)) (asked : String) : List State :=
   let a := tidy asked
-  if a.contains '*' then [] else
+  let sent := w.requests asked
+  if !sent.isEmpty then sent else if a.contains '*' then [] else
     let look (n : Option String) : List State := (n.map w.look).getD []
     let inFile := unique <| (cuts a).flatMap fun (path, name) => (filesNamed w.files path).flatMap fun f =>
       (w.look name).filter fun s => !homes.unknown s.name && homes.inArea { at_ := f, isFile := true } s.name

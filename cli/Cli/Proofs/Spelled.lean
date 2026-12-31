@@ -73,10 +73,25 @@ theorem mem_firstOf {α : Type} {ls : List (List α)} {x : α} (h : x ∈ firstO
   | none => rw [hf] at h; cases h
   | some l => exact ⟨l, List.mem_of_find?_eq_some hf, by simpa [hf] using h⟩
 
+theorem Wired.requests_listed {w : Wired} {asked : String} {s : State} (h : s ∈ w.requests asked) : (s.point, s.name) ∈ w.spots := by
+  have all {f : String × String → Bool} {p : State → Bool} (h : s ∈ ((w.spots.filter f).map fun x => (⟨x.1, x.2⟩ : State)).filter p) : (s.point, s.name) ∈ w.spots := by
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 (List.mem_filter.1 h).1; exact (List.mem_filter.1 hx).1
+  unfold requests at h
+  split at h
+  · cases h
+  · dsimp only at h
+    split at h
+    · exact all h
+    split at h
+    · exact all h
+    · exact all h
+
 /-- **Another form of a name leads only to what is listed.** `mitos` asks for one only if `look` finds nothing. -/
 theorem Wired.others_listed {w : Wired} {homes : Homes} {mods : List (String × String)} {asked : String} {s : State} (h : s ∈ w.others homes mods asked) :
     (s.point, s.name) ∈ w.spots := by
   simp only [others] at h
+  split at h
+  · exact w.requests_listed h
   split at h
   · cases h
   · obtain ⟨l, hl, hs⟩ := mem_firstOf h
