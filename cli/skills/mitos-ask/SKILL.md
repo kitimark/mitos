@@ -6,7 +6,7 @@ description: "Lists every place that uses a Lean declaration, a function of Go o
 # Who uses this, and what does it reach?
 
 ```bash
-mitos uses Name --in some/folder   # all that use it directly there, with a line. Without --in: everywhere
+mitos uses Name --in some/folder   # all that use it directly there, with a line. Without --in: everywhere. Several: any
 mitos uses Name --signature        # also what needs the same signature
 mitos ask Name --back      # all that rests on it, through others too
 mitos ask Server.Get       # what a function reaches, through each service
@@ -27,4 +27,4 @@ More:
 - For "does A reach B", ask with `--to`, and read no wide answer.
 - `=>` is what comes after an operation. `DEAD END` is an operation that nothing serves here.
 - For what `Further away` or `more` counts, ask about that step, or add `--all`.
-- `mitos rules` says whether the project's own rules hold. Without a `use` line in `mitos.toml`, add `--use go`, `typescript` or `lean`.
+- `mitos rules` says whether the project's own rules hold. No `use` in `mitos.toml`: `--use go`, `typescript` or `lean`.

@@ -144,17 +144,17 @@ unit `u`, `real` who is really in each group, and `file n` the file that `n` is 
 theorem Wired.direct_or {w : Wired} {homes : Homes} {texts : List (String × Option String)} {start : State} {back signature : Bool} {scope : Scope} {d : Direct}
     (h : w.directOf homes texts start back signature scope = some d)
     {W : String → World} {real : Groups} {file : Name → Path}
-    (hg : ∀ g n, real g n = true → w.graph.ledger.inGroup g n = true) (hp : homes.True file real) (hf : ∀ n, scope.isFile = false → scope.path ≠ file n)
+    (hg : ∀ g n, real g n = true → w.graph.ledger.inGroup g n = true) (hp : homes.True file real) (hf : ∀ c ∈ scope.folders, c.isFile = false → ∀ n, c.path ≠ file n)
     (ht : ∀ p ∈ w.graph.ledger.parts, p.True real (W p.unit))
     {s t : State} {l : Link} (hr : w.Counts homes start back signature (fun l => ∃ u ∈ w.graph.ledger.units, W u l) s)
-    (hl : ∃ u ∈ w.graph.ledger.units, W u l) (hT : Takes (w.step homes start back) s t l) (hn : scope.path <+: file t.name) :
+    (hl : ∃ u ∈ w.graph.ledger.units, W u l) (hT : Takes (w.step homes start back) s t l) (hn : scope.Has (file t.name)) :
     Shown w homes start back scope d s t l ∨
       ∃ o ∈ d.holes, ∃ x, (∃ u ∈ w.graph.ledger.units, W u x) ∧ x ∉ w.graph.ledger.links ∧ o.covers w.graph.ledger.inGroup x = true := by
   simp only [Wired.directOf, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
   obtain ⟨_, -, _, -, a₀, -, a, -, _, -, _, -, _, -, h⟩ := h
   subst h
   obtain ⟨m, hm, hr⟩ := hr
-  have hs := Answer.steps_after_or (w.step homes start back) (homes.region scope) a₀ a (W := W) (real := real) (In := fun n => scope.path <+: file n)
+  have hs := Answer.steps_after_or (w.step homes start back) (homes.region scope) a₀ a (W := W) (real := real) (In := fun n => scope.Has (file n))
     hg (Homes.region_wide hp hf) (fun p hp => by
     rcases List.mem_cons.1 (List.mem_filter.1 hp).1 with he | h
     · have := (List.mem_filter.1 hp).2
@@ -173,10 +173,10 @@ theorem Wired.direct_or {w : Wired} {homes : Homes} {texts : List (String × Opt
 theorem Wired.direct_all {w : Wired} {homes : Homes} {texts : List (String × Option String)} {start : State} {back signature : Bool} {scope : Scope} {d : Direct}
     (h : w.directOf homes texts start back signature scope = some d) (hc : d.complete = true)
     {W : String → World} {real : Groups} {file : Name → Path}
-    (hg : ∀ g n, real g n = true → w.graph.ledger.inGroup g n = true) (hp : homes.True file real) (hf : ∀ n, scope.isFile = false → scope.path ≠ file n)
+    (hg : ∀ g n, real g n = true → w.graph.ledger.inGroup g n = true) (hp : homes.True file real) (hf : ∀ c ∈ scope.folders, c.isFile = false → ∀ n, c.path ≠ file n)
     (ht : ∀ p ∈ w.graph.ledger.parts, p.True real (W p.unit))
     {s t : State} {l : Link} (hr : w.Counts homes start back signature (fun l => ∃ u ∈ w.graph.ledger.units, W u l) s)
-    (hl : ∃ u ∈ w.graph.ledger.units, W u l) (hT : Takes (w.step homes start back) s t l) (hn : scope.path <+: file t.name) :
+    (hl : ∃ u ∈ w.graph.ledger.units, W u l) (hT : Takes (w.step homes start back) s t l) (hn : scope.Has (file t.name)) :
     Shown w homes start back scope d s t l :=
   (w.direct_or h hg hp hf ht hr hl hT hn).resolve_right (by simp [List.isEmpty_iff.1 hc])
 

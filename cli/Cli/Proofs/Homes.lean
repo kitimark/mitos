@@ -37,8 +37,8 @@ theorem dropLast_prefix_stem (f : Path) : f.dropLast <+: f.stem := by
   · next h => simp_all
   · exact List.prefix_append ..
 
-/-- A file of the scope is in a folder of the scope, so a name that only has a folder is not lost. -/
-theorem Scope.hasFolder_of_file {c : Scope} {f : Path} {d : String} (h : c.path <+: f) (hf : c.isFile = false → c.path ≠ f)
+/-- A file of a folder is in it or below it, so a name that only has a folder is not lost. -/
+theorem Area.hasFolder_of_file {c : Area} {f : Path} {d : String} (h : c.path <+: f) (hf : c.isFile = false → c.path ≠ f)
     (hd : pathOf d = f.dropLast ∨ pathOf d = f.stem) : c.hasFolder d = true := by
   simp only [hasFolder, Bool.or_eq_true, List.isPrefixOf_iff_prefix, Bool.and_eq_true, beq_iff_eq]
   by_cases he : c.path = f
@@ -50,10 +50,10 @@ theorem Scope.hasFolder_of_file {c : Scope} {f : Path} {d : String} (h : c.path 
     · exact .inl this
     · exact .inl (this.trans (dropLast_prefix_stem f))
 
-/-- **No region of the scope is left out.** This is what `steps_of_given` asks for, for the names whose file is in the scope. -/
-theorem Homes.region_wide {h : Homes} {c : Scope} {file : Name → Path} {real : Groups} (ht : h.True file real)
+/-- No region of a folder is left out. -/
+theorem Homes.regionOf_wide {h : Homes} {c : Area} {file : Name → Path} {real : Groups} (ht : h.True file real)
     (hf : ∀ n, c.isFile = false → c.path ≠ file n) :
-    ∀ (r : Region) n, c.path <+: file n → r.has real n = true → h.region c r = true := by
+    ∀ (r : Region) n, c.path <+: file n → r.has real n = true → h.regionOf c r = true := by
   intro r n hn hr
   have folder {d} := c.hasFolder_of_file (d := d) hn (hf n)
   cases r with
@@ -61,7 +61,7 @@ theorem Homes.region_wide {h : Homes} {c : Scope} {file : Name → Path} {real :
   | name m =>
     simp only [Region.has, beq_iff_eq] at hr
     subst hr
-    simp only [region, inScope, Bool.or_eq_true]
+    simp only [regionOf, inArea, Bool.or_eq_true]
     refine .inr ?_
     split
     · rfl
@@ -70,11 +70,11 @@ theorem Homes.region_wide {h : Homes} {c : Scope} {file : Name → Path} {real :
       · exact absurd h0 hne
       · refine List.any_eq_true.2 ⟨x, hx, ?_⟩
         cases x with
-        | file f => simpa [Scope.hasFile, hp] using hn
+        | file f => simpa [Area.hasFile, hp] using hn
         | folder d => exact folder hp
   | group g =>
     simp only [Region.has] at hr
-    simp only [region, Bool.or_eq_true]
+    simp only [regionOf, Bool.or_eq_true]
     refine .inr ?_
     split
     · rfl
@@ -85,7 +85,7 @@ theorem Homes.region_wide {h : Homes} {c : Scope} {file : Name → Path} {real :
         | none => rfl
         | some fs =>
           obtain ⟨f, hm, hp⟩ := ht.files g n G fs hg hr hfs
-          exact List.any_eq_true.2 ⟨f, HashSet.mem_toList.2 hm, by simpa [Scope.hasFile, hp] using hn⟩
+          exact List.any_eq_true.2 ⟨f, HashSet.mem_toList.2 hm, by simpa [Area.hasFile, hp] using hn⟩
       · refine List.all_eq_true.2 fun ds hds => ?_
         obtain ⟨d, hd, hp⟩ := ht.under g n G hg hr ds hds
         refine List.any_eq_true.2 ⟨d, hd, ?_⟩
@@ -95,12 +95,30 @@ theorem Homes.region_wide {h : Homes} {c : Scope} {file : Name → Path} {real :
         rcases hp with hp | hp
         · exact .inl (.inl (by simpa using hp))
         · refine .inr ?_
-          simp only [Scope.meets, Bool.or_eq_true, List.isPrefixOf_iff_prefix]
+          simp only [Area.meets, Bool.or_eq_true, List.isPrefixOf_iff_prefix]
           by_cases he : c.path = file n
           · exact .inr (he ▸ hp.trans (List.dropLast_prefix _))
           · rcases List.prefix_or_prefix_of_prefix hp (prefix_dropLast hn he) with h | h
             · exact .inr h
-            · exact .inl (by simp [Scope.hasFolder, h])
+            · exact .inl (by simp [Area.hasFolder, h])
+
+/-- **No region of the scope is left out.** This is what `steps_of_given` asks for, for the names whose file is in one of the folders. -/
+theorem Homes.region_wide {h : Homes} {c : Scope} {file : Name → Path} {real : Groups} (ht : h.True file real)
+    (hf : ∀ d ∈ c.folders, d.isFile = false → ∀ n, d.path ≠ file n) (r : Region) (n : Name) (hn : c.Has (file n)) (hr : r.has real n = true) :
+    h.region c r = true :=
+  let ⟨d, hd, hp⟩ := hn
+  List.any_eq_true.2 ⟨d, hd, regionOf_wide ht (fun n hi => hf d hd hi n) r n hp hr⟩
+
+/-! **Several folders have exactly what one of them has**: each file, each name and each region. So `--in a --in b` lacks nothing of `a` or `b`, and has no more. -/
+
+theorem Scope.hasFile_iff {c : Scope} {f : String} : c.hasFile f = true ↔ ∃ d ∈ c.folders, d.hasFile f = true := List.any_eq_true
+theorem Homes.inScope_iff {h : Homes} {c : Scope} {n : String} : h.inScope c n = true ↔ ∃ d ∈ c.folders, h.inArea d n = true := List.any_eq_true
+theorem Homes.region_iff {h : Homes} {c : Scope} {r : Region} : h.region c r = true ↔ ∃ d ∈ c.folders, h.regionOf d r = true := List.any_eq_true
+
+/-- **One folder gives what it gave alone.** What a question knows of its scope is in these three. -/
+theorem Scope.one {h : Homes} {d : Area} :
+    (Scope.of [d]).hasFile = d.hasFile ∧ h.inScope (.of [d]) = h.inArea d ∧ h.region (.of [d]) = h.regionOf d := by
+  refine ⟨funext fun _ => ?_, funext fun _ => ?_, funext fun _ => ?_⟩ <;> simp [Scope.of, Scope.hasFile, Homes.inScope, Homes.region]
 
 /-- info: 'Cli.Homes.region_wide' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Homes.region_wide

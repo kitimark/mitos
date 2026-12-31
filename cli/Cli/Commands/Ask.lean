@@ -111,7 +111,7 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
     let r := d.report w.config code o.all
     return (r, d.json code r)
   let walked ← w.walk s o.back
-  let walked := { walked with within := fun n => a.scope.at_ == "" || a.homes.inScope a.scope n, folder := a.scope.at_ }
+  let walked := { walked with within := fun n => a.homes.inScope a.scope n, folder := a.scope.text }
   let code ← w.code root walked
   let walked := walked.judged w code.writes
   let r := walked.report w.config code o.all
@@ -123,14 +123,15 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   let o ← options command args { back := uses, direct := uses } (also := if uses then ["--back", "--direct", "--to"] else ["--signature"])
   if o.names.isEmpty then throw (.userError s!"{command} takes a name")
   let root ← root
-  if o.to.isSome && (o.direct || o.within.isSome) then throw (.userError "--to asks about each way, so --direct and --in do not go with it")
+  if o.to.isSome && (o.direct || !o.within.isEmpty) then throw (.userError "--to asks about each way, so --direct and --in do not go with it")
   if o.signature && !(o.back && o.direct) then throw (.userError "--signature belongs to `mitos uses`")
-  let folder ← o.within.mapM (fromRoot root)
+  let folders := (← o.within.mapM (fromRoot root)).eraseDups
   let w ← wired root o.use (direct := o.direct && o.back)
   -- What a test uses is a fair question too, and only then its facts are needed.
   let w ← if o.direct && !o.back && o.names.any (w.look · |>.isEmpty) then wired root o.use (direct := true) else pure w
-  let scope : Scope := { at_ := folder.getD "", isFile := folder.any w.files.contains }
-  unless w.files.any scope.hasFile do throw (.userError s!"no file of this repository is in {folder.getD ""}")
+  let folders := folders.map fun f => { at_ := f, isFile := w.files.contains f : Area }
+  for f in folders do unless w.files.any f.hasFile do throw (.userError s!"no file of this repository is in {f.at_}")
+  let scope := Scope.of folders
   let asking : Asking := { o, w, root, scope, homes := ← w.homes root }
   if let [name] := o.names then
     let (r, j) ← asking.answer name

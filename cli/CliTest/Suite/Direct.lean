@@ -42,6 +42,25 @@ private def leanCases (c : Context) : CheckM Unit := do
     r.code? 0; r.says ["who uses it in Toy/In: "]
     (← p.run ["uses", "two"]).says ["who uses it: 7 users\nmissing: none\n"]
     let r ← p.run ["uses", "other", "--in", "Toy/In"]; r.code? 0; r.says ["other (Toy/Inner/Other.lean:3), who uses it in Toy/In: nobody\nmissing: none\n"]; r.silent "wrong:"
+  p.case "several folders and files" do
+    -- Each pair has what one of them has, and no more.
+    let parts := ["Toy/In", "Toy/Inner", "Toy/Base.lean", "Toy/In/Deep"]
+    let one ← parts.mapM fun f => return (f, ← users (← p.answer 0 ["uses", "two", "--in", f]))
+    for (f, us) in one do for (g, vs) in one do
+      expectEq s!"{f} and {g}" (← users (← p.answer 0 ["uses", "two", "--in", f, "--in", g])) (us ++ vs).eraseDups.mergeSort
+    let args := ["uses", "two", "--in", "Toy/In", "--in", "Toy/Base.lean"]
+    (← p.run args).says ["who uses it in Toy/In and Toy/Base.lean: 6 users", "missing: none"]
+    expectEq "the folders" (← texts (← p.answer 0 args) "in") ["Toy/In", "Toy/Base.lean"]
+    expectEq "one of them twice is one" (← p.run ["uses", "two", "--in", "Toy/In", "--in", "Toy/In/"]).out (← p.run ["uses", "two", "--in", "Toy/In"]).out
+    expectEq "with the root it is everything" (← users (← p.answer 0 ["uses", "two", "--in", "Toy/In", "--in", "."])) (inside ++ ["other", "two_pos"]).mergeSort
+    let j ← p.answer 0 ["ask", "two", "--back", "--in", "Toy/Inner", "--in", "Toy/Base.lean"]
+    expectEq "ask" (← reached j).mergeSort ["declaration:indirect", "declaration:other", "declaration:two_pos"]
+    for args in [["--in", "Toy/In", "--in", "Toy/Gone"], ["--in", "Toy/Gone", "--in", "Toy/In"]] do
+      let r ← p.run (["uses", "two"] ++ args); r.code? 1; r.says ["no file of this repository is in Toy/Gone"]
+    -- A place where one can be missing counts if it is in any of them.
+    p.write "cases/Late.lean" "import Toy.Base\nexample : two = 2 := rfl\n"
+    openFor (← p.answer 3 ["uses", "two", "--in", "Toy/In", "--in", "cases"]) "cases/Late.lean is not built"
+    openFor (← p.answer 3 ["uses", "two", "--in", "cases", "--in", "Toy/In"]) "cases/Late.lean is not built"
   p.case "a helper that Lean makes counts as what it is made for, and a field as its structure" do
     let r ← p.run ["uses", "part"]; r.says ["  unfolds  Toy/In/Near.lean:13"]; r.silent "eq_"; r.silent "match_"
     expectEq "a field" (← users (← p.answer 0 ["uses", "Box"])) ["sized"]

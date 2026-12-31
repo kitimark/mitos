@@ -123,6 +123,7 @@ A name that is not there takes no answer away from the others. Then the call end
 
 ```bash
 mitos uses Step.joins --in core/Mitos/Core   # each direct use in one folder, or in one file
+mitos uses Step.joins --in core --in cli/Main.lean   # in any of these folders and files
 mitos uses EtcdServer.Range                  # in all of the project
 mitos uses EtcdServer.Range --signature      # all that you have to edit with a new signature
 ```
