@@ -37,7 +37,7 @@ structure Options where
   force : Bool := false
   before : Option String := none
   direct : Bool := false
-  within : Option String := none
+  within : List String := []
   signature : Bool := false
   names : List String := []
   deriving Inhabited
@@ -53,7 +53,7 @@ where
     match a, as with
     | "--use", u :: as => go known as { o with use := o.use ++ [u] }
     | "--use", [] => throw (.userError "--use needs a name")
-    | "--in", f :: as => go known as { o with within := some f }
+    | "--in", f :: as => go known as { o with within := o.within ++ [f] }
     | "--signature", _ => go known as { o with signature := true }
     | "--direct", _ => go known as { o with direct := true }
     | "--to", t :: as => go known as { o with to := some t }

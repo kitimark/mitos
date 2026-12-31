@@ -206,7 +206,7 @@ def Wired.directOf (w : Wired) (homes : Homes) (texts : List (String × Option S
   let close ← ask (first.strong likely) below starts
   let close ← ask (a.strong likely) above close.states
   let (own, fits) := (Std.HashSet.ofList (starts.map shownState), Std.HashSet.ofList (close.states.map shownState))
-  let (anywhere, hops) := all.partition fun h => scope.at_ != "" && homes.unknown h.after.name
+  let (anywhere, hops) := all.partition fun h => !scope.all && homes.unknown h.after.name
   let itself := (a.steps q region).filter fun (s, _, t) => shownState s == start && shownState t == start
   return { start, back, signature, scope, hops, anywhere, itself := unique (itself.flatMap fun (_, l, _) => Place.all l.at_), inTest := fun s => w.inTest s.name
            same := ((group.states.filter fun s => !starts.contains s).map fun s => (s, places.getD s.name ⟨"", 0⟩)).mergeSort fun a b => a.1.name ≤ b.1.name

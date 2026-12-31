@@ -6,7 +6,7 @@ description: "Lists every place that uses a Lean declaration, a function of Go o
 # Who uses this, and what does it reach?
 
 ```bash
-mitos uses Name --in some/folder   # all that use it directly there, with a line. Without --in: everywhere
+mitos uses Name --in some/folder   # all that use it directly there, with a line. Without --in: everywhere. Several: any
 mitos uses Name --signature        # also what needs the same signature
 mitos ask Name --back      # all that rests on it, through others too
 mitos ask Server.Get       # what a function reaches, through each service

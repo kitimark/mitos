@@ -35,14 +35,14 @@ def commands : List Command := [
       agents. It never replaces a mitos.toml.")] },
   { name := "doctor", rows := [("mitos doctor",
 "      What the tool cannot read here, which programs it misses, and which Lean files no check builds.")] },
-  { name := "uses", rows := [("mitos uses <name>... [--signature] [--in <folder>] [--use grpc] [--json] [--all]",
-"      All that use it directly, in the project or in one folder or file. Ask this before you change it. A function of Go that uses
+  { name := "uses", rows := [("mitos uses <name>... [--signature] [--in <folder>]... [--use grpc] [--json] [--all]",
+"      All that use it directly, in the project or in the folders and files after each --in. Ask this before you change it. A function of Go that uses
       it twice has one line, the first. With --signature: all that has to change with its signature, so also who uses the other
       functions and methods that need the same one.
-      It is short for `mitos ask <name> --back --direct`. `missing: none` is then said of these uses and of this folder.")] },
-  { name := "ask", rows := [("mitos ask <name>... [--back] [--direct] [--in <folder>] [--use grpc] [--json] [--all]",
+      It is short for `mitos ask <name> --back --direct`. `missing: none` is then said of these uses and of these folders.")] },
+  { name := "ask", rows := [("mitos ask <name>... [--back] [--direct] [--in <folder>]... [--use grpc] [--json] [--all]",
 "      What a function, an operation or another named thing reaches. With --back: what reaches it.
-      --direct stops after one step. --in shows only what is in a folder.
+      --direct stops after one step. --in shows only what is in a folder or file, and several show what is in any of them.
       The end of a name is enough, such as Server.Get, and several names are answered one after the other. If neither mitos.toml nor
       --use says what to read, it takes the languages that are here and says which. For --use, `grpc`, `go`, `typescript` and `javascript` are the same one, with or without gRPC. `lean` is for Lean."),
     ("mitos ask <name>... --to <name> [--use grpc] [--json]",

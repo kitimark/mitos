@@ -93,7 +93,7 @@ def Wired.others (w : Wired) (homes : Homes) (mods : List (String × String)) (a
   if a.contains '*' then [] else
     let look (n : Option String) : List State := (n.map w.look).getD []
     let inFile := unique <| (cuts a).flatMap fun (path, name) => (filesNamed w.files path).flatMap fun f =>
-      (w.look name).filter fun s => !homes.unknown s.name && homes.inScope { at_ := f, isFile := true } s.name
+      (w.look name).filter fun s => !homes.unknown s.name && homes.inArea { at_ := f, isFile := true } s.name
     let slash := let ps := (withDots a).splitOn "/"; "/".intercalate (ps.dropLast.dropLast ++ [".".intercalate (ps.drop (ps.length - 2))])
     firstOf [inFile, look (some a), look (fromImport mods a), look (some (withDots a)), look (some ((withDots a).replace ":" ".")), look (some slash)]
 
