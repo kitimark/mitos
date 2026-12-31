@@ -134,6 +134,52 @@ true: yes
 - `go.mod`, `lakefile.toml`, `tsconfig.json`, `package.json` and `mitos.toml` are added if the case has none.
 - A row that is misspelled or there twice, and a file outside of the folder, are refused.
 
+## The calls that a compiler wrote down
+
+```bash
+lake --dir cli exe mitos-coverage compiled go ~/etcd      # builds the checkout, and changes no file that Git tracks
+lake --dir cli exe mitos-coverage compiled lean ~/cslib   # the project has to be built, and is not changed
+```
+
+It compares the links of the reader with each direct call in the object files of Go, and ends with 1 if the reader has no way for one and no hole either. Each line can go to
+`mitos ask`. It finds only what the reader lacks. It says nothing of names that are too many, since a branch that a constant closes is in no object file. A call through a
+value, a library and a module that does not build are not in it, and the last one is named. [`Compiled.lean`](../../cli/Coverage/Compiled.lean) proves what is listed.
+
+The compiler of Lean keeps each call too. It copies small functions into others, so there a call counts as found if a way of any length leads to it. An `extern` and the `export`
+with its C name are one call. Code that Lean makes, such as `f.match_1`, which others can share, is followed to what is in it. A name that two declarations have is left out, and what an
+`initialize` or a reference runs is not in it. [`CompiledLean.lean`](../../cli/Coverage/CompiledLean.lean) shares no code with the reader.
+
+| Checkout, 30 December 2026, one run each | Direct calls | Lacking |
+|---|---|---|
+| raft, without `fuzzy` and `raft-compat` | 528 | 0 |
+| etcd | 6,816 | 0 |
+| Prometheus | 9,563 | 0 |
+| Argo CD | 15,581 | 0 |
+| Mitos, `cli/` (Lean) | 2,895 | 0 |
+| Batteries (Lean) | 364 | 0 |
+| CSLib (Lean) | 319 | 0 |
+
+## The calls that really ran, in TypeScript
+
+```bash
+lake --dir cli exe mitos-coverage ran ~/yaml src --tests 'npx vitest run'   # runs the tests of the project in a copy, so read them first
+```
+
+No compiler of TypeScript writes down who calls whom. So each function in these folders gets a line that writes it down, in a copy of the checkout, and the tests of the project
+run there. The command ends with 1 if an answer that says it is complete lacks a call that ran. Install the packages of the project before. This sees calls through a
+value, an interface or a getter too, and only those that a test runs. An answer that names nearly everything lacks nothing, so the second line of the output matters as
+much: how many calls are only found by a long way, where the caller neither uses the function nor something that can be it in three steps. The calls of the tests themselves
+are left out. A caller is not known behind `yield*`, a generator with `await` and in the loop of `for await`, and then nothing is written. Some tests can fail in the copy, such as one
+that measures time. [`Ran.lean`](../../cli/Coverage/Ran.lean) proves what is listed, and [`ran.mjs`](../../cli/Coverage/ran.mjs) changes the files. It takes the names from the reader.
+
+| Checkout, 30 December 2026, one run each | Calls compared | Lacking, answer complete | Lacking, answer open | Only by a long way |
+|---|---|---|---|---|
+| graphql-js | 3,423 | 0 | 3 | 180 |
+| yaml, without the tests that need a submodule | 795 | 0 | 0 | 19 |
+| zod, only `packages/zod` | 4,404 | 36 | 13 | 840 |
+
+Nearly all of the 36 are a getter that `defineLazy` of zod makes (`ts/define-getter-key`).
+
 ## Projects of somebody else
 
 The cases are small. [`projects/`](projects) has questions that a person asks about real code: one file for each project with its address, a commit and the
