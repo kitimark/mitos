@@ -112,11 +112,12 @@ hold a function, and a function without a name. The one for TypeScript gives non
 - A `/` that the client writes at the end stays, as in `GET /api/users/`, since many servers tell the two apart.
 - Each part is as a server reads it, so decoded: `a:b`, also if the code has `a%3Ab`. If a part has a `/`, a space or a sign such as `{`, `*` or `?` after that, it is `{}`.
 - **`{}`** is one part of the path whose text is not known. A client that writes `/users/${id}` has it there, also if the value is not encoded.
-  **That such a value has no `/` in it and is not empty is assumed**, and nothing checks it.
+  **That such a value has no `/` in it and is not empty is assumed**, and nothing checks it. A path that is only `/{}` is a hole, since such a value is most often a whole path.
   If a text stands next to the value, as in `/v${n}`, that has to be sure, by its type or by `encodeURIComponent`. In any other case the call is a hole.
 - **`{prefix}`** as the first part, `GET /{prefix}/api/users`, is zero or more parts that only a run knows, for a client: a path prefix, a base address or the folder of a relative address.
   An address with a written host, such as `https://api.github.com/user`, has it too, since that server may not be ours. Only `location.host` and the like are. It is also
-  right where nothing comes first. Such a prefix does not end with `/`.
+  right where nothing comes first. **Such a prefix is assumed to end where a part ends**: `base + "/users"` is `/{prefix}/users`. For `base + "users"` that counts only if the code itself says that a base ends with `/`, as
+  in `base || "/"`.
 - **`{**}`** at the end is one or more parts.
 - Each side prints what its own code writes. No reader says that two operations meet: [`Cli/Route.lean`](../Cli/Route.lean) decides it. A name of this form that it cannot read is a hole.
 
@@ -128,7 +129,7 @@ hold a function, and a function without a name. The one for TypeScript gives non
 - A member of an object that is written there. **Each other name of the object, or of a part of it, counts like its own**: `const p = o`, `const { at } = o`, `{ ...o }`, `for (const x of list)`, the `x` of
   `list.forEach((x) => …)`, what `list.find(…)` gives, and the parameter of a function that gets it. If one of them is written, or goes to somebody who is not followed, the member is not known from there on.
 - A field of a class that has one write, at its start or in the constructor, if no code writes to an object of this type without the name of the member, as `Object.assign(api, x)` and `api[key] = x` do.
-- A condition can turn out both ways. If the value asks twice for something that can change in between, such as `this.first`, it is not known.
+- A condition can turn out both ways, unless what the call gives decides it. A type that allows no `undefined` is believed, and `x.length > 0` holds for such a text. If the value asks twice for something that can change in between, such as `this.first`, it is not known.
 - A function of the repository that surely is the one that runs, and that has only `if` and `return` around its results. A type is never a value: with `m: "get" | "post"` the method is not known.
 - A client that no code of the repository changes. After `window.fetch = f`, or an interceptor that gives another address, its calls are holes. An interceptor that only replaces a word in the address makes
   holes of the addresses with this word. A change of the defaults, as in `client.defaults = x`, makes the base address unknown, so `{prefix}` is there. A change counts for the client that it is made to, and for each one
@@ -140,12 +141,14 @@ For that each mention of `get` is looked at, not only the calls. One that takes 
 An object of a client counts in each file that gets it. If it goes to a place whose type says something else, as in `run(axios)` with `run = (c: any) => …`, that is a hole.
 A hole goes to a group of HTTP operations, those with its method if that is known, so it opens nothing about gRPC.
 
-`useSWR("/users", get)` counts as the call `get("/users")`. Without a function it calls one that `SWRConfig` has, so it is a hole. A client that is known and not read, such as `got` or a `WebSocket`, is a hole at each call.
+`useSWR("/users", get)` counts as the call `get("/users")`, also with a function that gives the key, and `useSWRInfinite`. Without a function it calls the one that `SWRConfig` has. If the code has several there, it is a hole.
+**A function of a library that takes what `fetch` takes** (`RequestInit` or `Parameters<typeof fetch>`) is one more `fetch`, if its JavaScript beside the types hands all of it on unchanged. If it does something else with
+it, each call is a hole. If this reader does not run at all, nobody knows of such a function. In the same way `window.fetch = (...args) => real(...args)` changes nothing. A client that is known and not read, such as `got` or a `WebSocket`, is a hole at each call.
 So is a file that is only read as text or does not compile, if it has a word of a client or the name of a function that sends for its callers.
 **A server in TypeScript is not read yet.** Each file that imports one, such as `express`, `fastify` or `@nestjs/core`, or calls `createServer` of `node:http`, and each route of Next.js, is a hole in `serves` to the HTTP operations.
 
 The reason of a hole has what is known: `no part of its path is known: …user` is a base address with `user` behind it. The base can end in the middle of a part, so this is no `/{prefix}/user`. The most common holes in real
-code are this one, `/api/files${path}` where `path` can have a `/`, and an address that a loop puts together.
+code are this one, a page in a `.vue` file, `/api/files${path}` where `path` can have a `/`, and an address that a loop puts together.
 
 `CliTest/testdata/pages` makes small pages with such forms, runs them in Node, and compares the output with what a server saw (suite `Pages`).
 

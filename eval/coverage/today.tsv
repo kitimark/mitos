@@ -684,6 +684,9 @@ ts/given-union	reached	reached
 ts/given-weak-object	reached	reached
 ts/global-of-module	reached	reached
 ts/helper-apart	apart	apart
+ts/http-library	reached	reached
+ts/http-library-other	open	open
+ts/http-own-client	reached	reached
 ts/import-described	reached	reached
 ts/import-equals	reached	reached
 ts/import-namespace	reached	reached

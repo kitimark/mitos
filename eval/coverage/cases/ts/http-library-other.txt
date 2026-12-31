@@ -1,0 +1,29 @@
+== a.ts
+// @ts-expect-error: it has no types
+import { hit } from "net-of-case"
+import { load } from "sends"
+hit("GET /v1/users")
+function start() { return load("/users") }
+export function other() { return fetch("/v1/users") }
+start()
+== node_modules/sends/package.json
+{"name": "sends", "version": "1.0.0", "type": "module", "main": "index.js", "types": "index.d.ts"}
+== node_modules/sends/index.js
+export async function load(url, o) { const back = await fetch("/v1" + url, o); if (!back) throw new Error(); return back }
+== node_modules/sends/index.d.ts
+export declare function load(url: string, o?: RequestInit): Promise<Response>
+== node_modules/net-of-case/package.json
+{"name": "net-of-case", "version": "1.0.0", "type": "module", "main": "index.js"}
+== node_modules/net-of-case/index.js
+export function hit(op) {
+  globalThis.fetch = async (u, o) => {
+    const m = u.method ?? o?.method ?? "GET"
+    if (m.toUpperCase() + " " + new URL(u.url ?? String(u), "http://h.x").pathname === op) console.log("HIT")
+    return new Response()
+  }
+}
+== case
+form: a function of a library that changes the address
+true: yes
+target: GET /v1/users
+cause: http-client
