@@ -1,0 +1,8 @@
+Part "first": the first use of mitos does not fail. Branch claude/epic-planck-qrgt2n-cmd-first. Read BUILD.md first.
+
+Three commits, in this order:
+1. `--help` and `-h` work after each command (`mitos uses --help`) and print only what is about that command, exit 0. An unknown command or option names the nearest right one in one line, not the whole help. Keep one source for the text of `mitos --help` and of each command.
+2. No need for `--use`, and none for a mitos.toml: if neither says how the project is wired, `mitos` takes the languages that are there (the code of `mitos setup` finds them already, reuse it) and says in one line which. If mitos.toml names some and another language is there, keep what it does today (it says so). An explicit `--use` still wins. Watch for: a project whose language tool is missing, a repository with a few helper files in a second language (do not make every answer open or slow because of them, and say what you chose), and `mitos checks` and `run`, which must not change what they decide.
+3. Each `--in` counts. Today only the last one is used and nobody is told. `--in a --in b` is the union, for `uses` and `ask`, also with files. A folder that does not exist is an error that names it. The sentence "missing: none" then speaks of all these folders. The scope is a pure value; prove that the union holds exactly what some folder holds, and that one folder gives what it gave before.
+
+Also change `cli/skills/`, `cli/README.md` and the help where they tell people to pass `--use`.

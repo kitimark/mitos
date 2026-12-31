@@ -1,0 +1,16 @@
+Part "show": `mitos show <what>...` prints code by name. Branch claude/epic-planck-qrgt2n-cmd-show. Read BUILD.md first.
+
+Why. Reading functions is the largest cost of agents (30% of what comes back). They search for a line, guess a range, and in 118 of 135 cases that were looked at the range cut a function. In a replay of saved runs, whole functions by name cost 26% less.
+
+What.
+- `mitos show Server.Get` (the same endings of names that `uses` takes), `mitos show path/file.go:120` (the declaration around that line), and several at once in one call. The whole declaration with its doc comment and attributes, with line numbers, and a first line with its place. Two with the same name: list them, as `uses` does. Show each only once if several arguments land in one.
+- Go, TypeScript, JavaScript, TSX and Lean. Methods, types, constants, variables, fields of a constant object. For a type of Go only its own declaration.
+- **No facts are needed**, so it answers in well under a second on a large project (measure Prometheus, Renovate, batteries, and the first call apart). It parses text and does no type check. A file that is being edited and does not compile has to work: that is where agents need it most. Read what is on the disk now, never a kept answer about older text.
+- A very long declaration is shown whole up to a limit (choose it from the lengths in real projects, and say it), then says what is left and how to get it.
+- A name in a file that cannot be parsed: say that, with the file, and never show a wrong range in silence.
+- Add no outline of a folder, no text search and no callers. Those were judged and left out.
+
+How. Decide the shape first and write it in the commit: who finds the range. For Go and TypeScript the readers have a parser already (go/parser, the TypeScript package); a small mode of the reader or a sibling program that prints `name file first last` is one way. For Lean, the text can be ahead of the build. Use Lean's own parser if it is fast enough, else a scan that you check against Lean's ranges. Split into 2 or 3 commits (command with Go, TypeScript, Lean) if that is easier to review.
+Decisions in Lean (which declaration has a line, which names fit, the cut) are pure with theorems: the declaration shown has the line asked for and is the innermost such one; the text shown is exactly those lines of the file.
+Truth: ranges from go/ast, the TypeScript compiler, and Lean's declaration ranges, for every function of two projects of each language. A prototype had 99.9%, 98.8% and 98.6%. Report yours and look at each miss.
+Also: put `show` in the skill `mitos-ask` (short: which command answers which need) and in the README, and end `uses` text where it helps with nothing more. Do not add a `next:` line.
