@@ -94,10 +94,9 @@ private def GroupLine.ofJson (whole : String → String) (g : String) (j : Lean.
     | .ok v => return some (← Lean.fromJson? (α := Array String) v).toList
     | .error _ => return none
   let under ← list "under"
-  -- No name starts with one of these and then `.` or `/`, so the hole would open nothing.
+  -- No name starts with one of these and then `.` or `/`, so the hole would open nothing. `* /a` is an operation of HTTP for each method.
   for f in under.getD [] do
-    -- `* ` is an HTTP operation of a server that takes each method, as in `* /users`.
-    if f == "" || f == "." || f.startsWith "/" || f.startsWith "./" || f.endsWith "/" || (f.contains '*' && f != "* ") then
+    if f == "" || f == "." || f.startsWith "/" || f.startsWith "./" || f.endsWith "/" || f.contains '*' && f != "* " then
       throw s!"the group {g} is under {repr f}, and a folder is written as in `api/client`. Leave `under` out for every name"
   let loosely ← Line.yes j "loosely"
   return { name := whole g, of := (Line.get j "of").map whole, under, files := ← list "in", registered := ← Line.yes j "registered", loosely

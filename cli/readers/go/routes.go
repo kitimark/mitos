@@ -1,0 +1,624 @@
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"go/version"
+	"maps"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"golang.org/x/tools/go/packages"
+)
+
+// Which HTTP operation a handler serves: `serves` leads from the function to `GET /api/v1/rules`.
+//
+// A router is found by its type, so a `Get` of a cache is none. `routers` has what each kind of router offers. Two rules hold for all of it:
+//
+//   - A route prints a path with a handler only if both come from one run of the code (see `whence.go`).
+//   - A route that was read is never left out. If its path, its handler or the place of its router is not known, it is a hole of `serves` with its place, for the operations with
+//     the methods and the end that are known.
+//
+// A router has a place if a server gets it. A server without a router gives its handler each path. A route that puts another router below it is a hole, and so is one whose
+// handler comes from a call. What stands behind a handler is in `behind.go`.
+//
+// Left out, and nothing says so in the output:
+//
+//   - A variable that the linker sets, with `-ldflags -X`.
+//   - A call that gives a path together with its handler, as the code of Connect does. What a function gives is not followed yet.
+//   - A route that a library registers when it is imported. Only `net/http/pprof` and `expvar` are known.
+//   - A handler for what no route has, if a field or a function of the router sets it: `NotFoundHandler` of gorilla, `HTTPErrorHandler` of echo.
+
+// server is a function that serves, or that stands around one that does.
+type server struct {
+	name string
+	of   any          // a *types.Func, or its text
+	lit  *ast.FuncLit // if it has no name in the code
+}
+
+// placed is a router.
+type placed struct {
+	id     ident
+	router *router
+	strip  string // what is taken away from the path before it gets a request
+	// These are of a part of it: what its paths start with, and the only methods.
+	prefix   string
+	methods  []string
+	below    bool
+	nothing  bool // it is nil
+	uncalled bool // nobody calls the function that gets it
+}
+
+// ident tells routers apart: by the expression or the variable that made one.
+type ident struct {
+	node any // nil if nobody knows which one it is
+}
+
+// is says that both can be one router.
+func (a ident) is(b ident) bool { return a.node != nil && a.node == b.node }
+
+func (a ident) String() string {
+	at := func(x any) string {
+		if x, ok := x.(interface{ Pos() token.Pos }); ok {
+			return fmt.Sprint(x.Pos())
+		}
+		return fmt.Sprint(x)
+	}
+	return at(a.node)
+}
+
+// ident is for a router that was made at this place.
+func (g *routing) ident(o origin, node any, at token.Pos) ident {
+	return ident{node: node}
+}
+
+// route is a handler with its path in one router.
+type route struct {
+	router       *router
+	in           ident
+	method, path string
+	below        bool
+	to           answers
+	at           token.Pos
+	ways         map[string]bool // the conditions that it needs
+	quiet        bool            // it says nothing if the place of its router is not known
+}
+
+// location is a place of a router: what stands before its paths.
+type location struct {
+	prefix, method string
+	ways           map[string]bool
+	why            string // if it is not known
+}
+
+// top is a router that gets each request.
+type top struct {
+	id  ident
+	loc location
+}
+
+type routing struct {
+	*values
+	w      *whence
+	routes []route
+	tops   []top // the routers that a server has
+	asked  []top // those that get a request which the program made itself. This counts only for a router that is nowhere else
+	places map[string][]location
+	old    bool // before Go 1.22 a pattern had no method and no parameter. What it is there is not known.
+	itself bool // the program asks a handler itself
+	nobody bool // a server has no handler, so it takes the default router
+}
+
+// found is a call of a method of a router.
+type found struct {
+	info   *types.Info
+	call   *ast.CallExpr
+	router *router
+	row    row
+	kept   bool // the method is a value
+}
+
+// serveRoutes finds each route, and prints what serves it.
+func (v *values) serveRoutes() {
+	g := &routing{values: v, places: map[string][]location{}}
+	all, tops := g.scan()
+	if len(tops) == 0 && !g.itself && !slices.ContainsFunc(all, func(f found) bool { return f.row.kind == aRoute || f.row.kind == aMount }) {
+		return
+	}
+	v.r.routes = true
+	for _, p := range v.r.pkgs {
+		if m := p.Module; m != nil && m.Main && m.GoVersion != "" && version.Compare("go"+m.GoVersion, "go1.22") < 0 {
+			g.old = true
+		}
+	}
+	g.w = newWhence(v)
+	for _, f := range all {
+		g.register(f)
+	}
+	for _, t := range tops {
+		g.serveAll(t, true)
+	}
+	served := len(g.tops)
+	for _, t := range g.w.drives {
+		g.serveAll(t, false)
+	}
+	g.tops, g.asked = g.tops[:served:served], g.tops[served:]
+	if g.nobody { // `http.Server` without a handler, and `http.ListenAndServe(":80", nil)`
+		g.tops = append(g.tops, top{ident{node: "net/http"}, location{method: "*"}})
+	}
+	g.byImport()
+	for _, r := range g.routes {
+		g.print(r)
+	}
+}
+
+// imports gives the place where a package imports another one.
+func imports(p *packages.Package, path string) token.Pos {
+	for _, f := range p.Syntax {
+		for _, s := range f.Imports {
+			if s.Path.Value == strconv.Quote(path) {
+				return s.Pos()
+			}
+		}
+	}
+	return token.NoPos
+}
+
+// register reads one call of a method of a router, for each way in which it can run.
+func (g *routing) register(f found) {
+	args := f.call.Args
+	if g.isExpression(f.info, f.call.Fun) && len(args) > 0 {
+		args = args[1:]
+	}
+	isRoute := f.row.kind == aRoute || f.row.kind == aMount
+	if fn := function(f.info, f.call.Fun); fn != nil && fn.Signature().Variadic() && isRoute && len(args) == f.row.handler-1 {
+		f.row.handler = 0 // gin takes a route without a handler
+	}
+	if n := len(args); n < f.row.handler && !isRoute {
+		return // `Group("/v1")`, with nothing to run around it
+	} else if !f.kept && !pair(f) && n < max(f.row.path, f.row.handler) || f.call.Ellipsis.IsValid() && f.row.handler < n {
+		g.loseAll(f, "registers a route with arguments that are not read")
+		return
+	}
+	if pair(f) {
+		return
+	}
+	once, some := set{}, false
+	whole := g.w.each(func() {
+		n := len(g.routes)
+		done := g.found(f, once)
+		if g.w.question != nil { // it is read again with an answer
+			return
+		}
+		some = some || done || n != len(g.routes)
+	})
+	switch {
+	case !whole:
+		g.loseAll(f, "registers a route in too many ways to follow")
+	case !some:
+		g.loseAll(f, "registers a route in a way that is not followed")
+	}
+}
+
+// serveAll is for the handler of a server, or of a request that the program makes itself.
+func (g *routing) serveAll(t origin, real bool) {
+	some := false
+	whole := g.w.each(func() {
+		if o := g.w.follow(t, always); g.w.question == nil && o.uncalled { // `func Serve(h http.Handler)` that nothing here calls: no handler of this repository gets there
+			some = true
+			return
+		}
+		g.w.question = nil
+		to := answers{}
+		g.find(t, "", &to, 0)
+		if g.w.question != nil {
+			return
+		}
+		if some = true; to.nothing && len(to.by)+len(to.routers) == 0 {
+			g.nobody = true
+			return
+		}
+		if len(to.routers) == 0 && real { // it answers each request by itself
+			g.routes = append(g.routes, route{router: routers[0], method: "*", path: "/", in: ident{node: "a server"}, to: to, at: t.expr.Pos()})
+		}
+		for _, r := range to.routers {
+			if r.id.node != nil {
+				g.tops = append(g.tops, top{r.id, location{prefix: r.strip, method: "*", ways: maps.Clone(g.w.chosen)}})
+			}
+		}
+	})
+	if real && (!whole || !some) {
+		g.lose(t.expr.Pos(), "gives a server its handler in a way that is not followed", taken{method: "*", path: unknown}, server{})
+	}
+}
+
+// byImport adds what two packages of Go's library register when they are imported.
+func (g *routing) byImport() {
+	verb := "GET"
+	if g.old {
+		verb = "*"
+	}
+	for _, p := range g.r.pkgs {
+		for pkg, paths := range map[string]map[string]string{
+			"net/http/pprof": {"/debug/pprof/": "Index", "/debug/pprof/cmdline": "Cmdline", "/debug/pprof/profile": "Profile", "/debug/pprof/symbol": "Symbol", "/debug/pprof/trace": "Trace"},
+			"expvar":         {"/debug/vars": "Handler"},
+		} {
+			if p.Imports[pkg] == nil || g.r.inTests[p.TypesInfo] {
+				continue
+			}
+			for _, path := range slices.Sorted(maps.Keys(paths)) {
+				if f, ok := p.Imports[pkg].Types.Scope().Lookup(paths[path]).(*types.Func); ok {
+					g.routes = append(g.routes, route{router: routers[0], in: ident{node: "net/http"}, method: verb, path: path, to: answers{by: []server{{name: g.r.name(f), of: f}}}, quiet: true, at: imports(p, pkg)})
+				}
+			}
+		}
+	}
+}
+
+// scan looks for calls of the methods of routers, and for the handlers that a server gets.
+func (g *routing) scan() (all []found, tops []origin) {
+	bare, set := false, false // a server without a handler, and one that gets it from a statement
+	sinks := regexp.MustCompile(`^(ListenAndServe|Serve|Listen|Run|Start)`)
+	g.r.each(func(p *packages.Package, node ast.Node, _ types.Object) {
+		info := p.TypesInfo
+		if g.r.inTests[info] {
+			return
+		}
+		ast.Inspect(node, func(x ast.Node) bool {
+			switch x := x.(type) {
+			case *ast.CallExpr:
+				f := function(info, x.Fun)
+				if f == nil {
+					return true
+				}
+				g.itself = g.itself || f.Name() == "ServeHTTP"
+				if r, row, ok := registers(f); ok {
+					all = append(all, found{info, x, r, row, false})
+				} else if g.outer(f) && sinks.MatchString(f.Name()) && f.Name() != "ServeHTTP" { // `http.ListenAndServe(":80", h)`, `engine.Run()`
+					if s, ok := ast.Unparen(x.Fun).(*ast.SelectorExpr); ok && f.Signature().Recv() != nil && routerOf(receiverType(f)) != nil {
+						tops = append(tops, origin{info: info, expr: s.X})
+					}
+					ps := f.Signature().Params()
+					for i, a := range x.Args {
+						if ps.Len() > 0 && isType(ps.At(min(i, ps.Len()-1)).Type(), "net/http", "Handler") && serves(typeIn(info, a)) {
+							tops = append(tops, origin{info: info, expr: a})
+						} else if info.Types[a].IsNil() && f.Pkg().Path() == "net/http" {
+							g.nobody = true
+						}
+					}
+				} else if f.Pkg() != nil && f.Pkg().Path() == "net/http/httptest" && strings.HasSuffix(f.Name(), "Server") { // `httptest.NewServer(h)`
+					for _, a := range x.Args {
+						if serves(typeIn(info, a)) {
+							tops = append(tops, origin{info: info, expr: a})
+						}
+					}
+				}
+			case *ast.CompositeLit:
+				if isType(typeIn(info, x), "net/http", "Server") {
+					if h := fieldIn(info, x, "Handler"); h != nil {
+						tops = append(tops, origin{info: info, expr: h})
+					} else {
+						bare = true
+					}
+				}
+			case *ast.AssignStmt:
+				for i, e := range x.Lhs {
+					if s, ok := ast.Unparen(e).(*ast.SelectorExpr); ok && s.Sel.Name == "Handler" && isType(typeIn(info, s.X), "net/http", "Server") && len(x.Lhs) == len(x.Rhs) {
+						set = true
+						tops = append(tops, origin{info: info, expr: x.Rhs[i]})
+					}
+				}
+			}
+			return true
+		})
+	})
+	once := map[*ast.CallExpr]bool{}
+	for _, s := range g.sites {
+		if s.call != nil && !g.r.inTests[s.info] && function(s.info, s.call.Fun) == nil {
+			for _, f := range s.fun {
+				for h := range f.has {
+					if r, row, ok := registers(h.fn); ok && !once[s.call] {
+						once[s.call] = true
+						all = append(all, found{s.info, s.call, r, row, true})
+					}
+				}
+			}
+		}
+	}
+	g.nobody = g.nobody || bare && !set
+	return all, tops
+}
+
+// pair says that one call gives both the path and the handler, as in `mux.Handle(shopconnect.NewOrdersHandler(orders))`.
+func pair(f found) bool {
+	if len(f.call.Args) != 1 || f.row.path != 1 || f.row.handler != 2 {
+		return false
+	}
+	_, ok := typeIn(f.info, f.call.Args[0]).(*types.Tuple)
+	return ok
+}
+
+// isExpression says that a function is a method with its value as the first argument, `(*http.ServeMux).Handle`.
+func (g *routing) isExpression(info *types.Info, f ast.Expr) bool {
+	s, ok := ast.Unparen(f).(*ast.SelectorExpr)
+	return ok && info.Selections[s] != nil && info.Selections[s].Kind() == types.MethodExpr
+}
+
+// found adds the route of one call, with the answers that hold now. It is true if nothing is to add.
+func (g *routing) found(f found, once set) bool {
+	w := g.w
+	args, in := f.call.Args, placed{id: ident{node: "net/http"}, router: f.router, methods: []string{"*"}}
+	method := origin{info: f.info, expr: f.call.Fun}
+	if f.kept {
+		method = w.follow(method, never)
+		if method.expr == nil {
+			method.info = nil
+		} else if _, x, ok := registers(function(method.info, method.expr)); ok {
+			f.row = x
+		} else {
+			return !method.unknown // it is another function now
+		}
+	}
+	switch s, ok := (ast.Expr)(nil), false; {
+	case method.info == nil:
+		in.id = ident{}
+	case g.isExpression(method.info, method.expr) && len(args) > 0:
+		in, args = g.which(origin{info: f.info, expr: args[0]}), args[1:]
+	default:
+		if s, ok = ast.Unparen(method.expr).(*ast.SelectorExpr); ok && method.info.Selections[s.(*ast.SelectorExpr)] != nil {
+			in = g.receiver(method.info, s.(*ast.SelectorExpr), method.frame)
+		}
+	}
+	if w.question != nil {
+		return false
+	}
+	if !w.happens(f.call) || in.nothing {
+		return true
+	}
+	if len(args) < max(f.row.handler, f.row.path) && !pair(f) {
+		return false
+	}
+	arg := func(n int) origin { return origin{info: f.info, expr: args[n-1]} }
+	to := answers{}
+	if pair(f) {
+		g.find(origin{info: f.info, expr: args[0], part: 2}, "", &to, 0)
+	} else if f.row.handler > 0 {
+		g.handed(origin{info: f.info}, args[f.row.handler-1:], "", &to, 0)
+		to.unknown = to.unknown || len(to.by)+len(to.routers) == 0 && !to.nothing
+	} else if fn := function(f.info, f.call.Fun); fn != nil {
+		to.by = []server{{name: g.r.name(fn)}} // the router serves files by itself
+	}
+	if w.question != nil {
+		return false
+	}
+	path, verbs := "", []string{f.row.verb}
+	if pair(f) {
+		path = w.text(origin{info: f.info, expr: args[0], part: 1})
+	} else if f.row.path > 0 && !isText(typeIn(f.info, args[f.row.path-1])) {
+		path = unknown
+	} else if f.row.path > 0 {
+		path = w.text(arg(f.row.path))
+	}
+	below := f.row.below || in.below && f.row.path == 0
+	if w.question != nil {
+		return false
+	}
+	if to.nothing && len(to.by)+len(to.routers) == 0 {
+		return true // a router does not take nil
+	}
+	if in.id.node == nil && in.uncalled && g.lib.messages[g.r.fset.PositionFor(f.call.Pos(), false).Filename] {
+		return true
+	}
+	for _, verb := range verbs {
+		path := path
+		if f.row.verb == "" && f.row.method == 0 {
+			if g.old && strings.ContainsAny(path, " \t{") {
+				path = unknown
+			}
+			verb, path = muxPattern(path)
+		} else if verb == "*" && f.router.split && strings.ContainsAny(path, " \t") {
+			verb, path = muxPattern(path)
+			verb = strings.ToUpper(verb)
+		}
+		for _, m := range in.methods {
+			verb := both(m, verb)
+			if verb == "" {
+				continue
+			}
+			new := route{f.router, in.id, verb, f.router.joined(in.prefix, path), below, to, f.call.Lparen, maps.Clone(w.chosen), false}
+			if k := g.key(new); !once[k] {
+				once[k] = true
+				g.routes = append(g.routes, new)
+			}
+		}
+	}
+	return true
+}
+
+// key tells two ways to one registration apart, if they differ in anything that is printed.
+func (g *routing) key(r route) string {
+	var b strings.Builder
+	b.WriteString(r.in.String() + " " + r.method + " " + r.path)
+	for _, s := range r.to.by {
+		b.WriteString(" " + s.name)
+	}
+	for _, s := range r.to.around {
+		b.WriteString(" around " + s.name)
+	}
+	for _, p := range r.to.routers {
+		b.WriteString(" to " + p.id.String() + p.strip)
+	}
+	b.WriteString(fmt.Sprint(r.ways))
+	return b.String()
+}
+
+// receiver gives the router before the dot of a method. One that is embedded in a struct of the project has no name there.
+func (g *routing) receiver(info *types.Info, s *ast.SelectorExpr, f *frame) placed {
+	o := origin{info: info, expr: s.X, frame: f}
+	if sel := info.Selections[s]; len(sel.Index()) > 1 && routerOf(sel.Recv()) == nil {
+		return placed{router: routerOf(receiverType(sel.Obj().(*types.Func))), methods: []string{"*"}}
+	}
+	return g.which(o)
+}
+
+// which gives the router that an expression is.
+func (g *routing) which(o origin) placed {
+	one := g.router(g.w.follow(o, never), routerOf(typeIn(o.info, o.expr)))
+	return one
+}
+
+func (g *routing) router(o origin, r *router) placed {
+	one := placed{router: cmp.Or(r, routerOf(o.typeOf())), methods: []string{"*"}, uncalled: o.uncalled}
+	pointer := func(t types.Type) bool {
+		switch t := types.Unalias(t).(type) {
+		case *types.Pointer:
+			return true
+		case *types.Basic:
+			return t.Kind() == types.UntypedNil
+		}
+		return types.IsInterface(t)
+	}
+	switch {
+	case o.unknown:
+		if o.at != nil && o.at.Pkg() != nil && o.at.Pkg().Path() == "net/http" && o.at.Name() == "DefaultServeMux" {
+			one.id = ident{node: "net/http"}
+		}
+	case o.zero != nil:
+		if one.nothing = pointer(o.zero); !one.nothing && o.at != nil {
+			one.id = g.ident(o, o.at, o.at.Pos())
+		}
+	case o.expr != nil && routerOf(typeIn(o.info, o.expr)) != nil:
+		one.id = g.ident(o, o.expr, o.expr.Pos())
+	}
+	return one
+}
+
+// locations gives each place of a router.
+func (g *routing) locations(id ident) []location {
+	k := id.String()
+	if id.node == nil {
+		return []location{{prefix: unknown, method: "*", why: "serves a path in a router that is not known"}}
+	}
+	if all, ok := g.places[k]; ok {
+		return all
+	}
+	if id.node == "a server" {
+		return []location{{method: "*"}}
+	}
+	all := []location(nil)
+	for _, t := range g.tops {
+		if t.id.is(id) {
+			all = append(all, t.loc)
+		}
+	}
+	for _, t := range g.asked {
+		if len(all) == 0 && t.id.is(id) {
+			all = append(all, t.loc)
+		}
+	}
+	if len(all) == 0 { // nothing here puts it anywhere, or only into itself
+		all = []location{{prefix: unknown, method: "*", why: "serves a path in a router whose place is not seen"}}
+	}
+	g.places[k] = all
+	return all
+}
+
+// agree says that no condition has to be both true and false. The same function can run twice, so this is only for one that runs once.
+func agree(a, b map[string]bool) bool {
+	for k, is := range a {
+		if other, ok := b[k]; ok && is != other {
+			return false
+		}
+	}
+	return true
+}
+
+// taken reads the path of a route at a place of its router.
+func (g *routing) taken(r route, l location) taken {
+	s := r.router.path(r.path)
+	s.below = s.below || r.below
+	s.method = both(l.method, r.method)
+	return s.under(l.prefix)
+}
+
+// print says what serves one route, at each place of its router.
+func (g *routing) print(r route) {
+	for _, l := range g.locations(r.in) {
+		s := g.taken(r, l)
+		if s.method == "" || !agree(l.ways, r.ways) {
+			continue
+		}
+		computed := strings.Contains(s.path+s.method, unknown)
+		by := r.to.by
+		if r.to.unknown {
+			by = append(slices.Clone(by), server{})
+		}
+		for _, f := range by {
+			g.keep(f)
+			switch {
+			case computed:
+				if !r.quiet {
+					g.lose(r.at, cmp.Or(l.why, "serves a path that is computed"), s, f)
+				}
+			case f.name == "":
+				for _, op := range s.names() {
+					g.r.hole("serves", "", op, g.r.at(r.at)+" does not show which function serves "+op)
+				}
+			default:
+				for _, op := range s.names() {
+					g.r.emit(line{Rel: "serves", From: f.name, To: op, At: g.r.at(r.at)})
+				}
+			}
+		}
+	}
+}
+
+// keep makes a function without a name one that has links of its own.
+func (g *routing) keep(f server) {
+	if f.lit != nil {
+		g.routed = append(g.routed, f.lit)
+	}
+}
+
+// httpOperations is the group of all operations of HTTP.
+func (r *reader) httpOperations() string { return r.httpGroup("*", "") }
+
+// httpGroup is the group of those with this method, and with this end if there is one.
+func (r *reader) httpGroup(method, end string) string {
+	name, under, words := "HTTP operations", methods, set(nil)
+	if method != "*" && !strings.Contains(method, unknown) {
+		name, under = name+" with "+method, []string{method}
+	}
+	folders := make([]string, len(under))
+	for i, m := range under {
+		folders[i] = m + " " // a name is in this folder if a `/` comes next
+	}
+	if end != "" {
+		name, words = name+" that end with "+end, set{end: true, "": true, anyPart: true, anyParts: true}
+	}
+	return r.group(name+" in "+r.unit, folders, words)
+}
+
+// lose is a hole for a path that is not known, or only in parts.
+func (g *routing) lose(at token.Pos, why string, s taken, f server) {
+	if at.IsValid() {
+		why = g.r.at(at) + " " + why
+	}
+	g.r.emit(line{Rel: "serves", From: f.name, Among: g.r.httpGroup(s.method, tail(s)), Hole: why})
+}
+
+// loseAll is a hole for a call that is not followed. If the function stands in the call, only that one can serve.
+func (g *routing) loseAll(f found, why string) {
+	by := server{}
+	if n := f.row.handler; n > 0 && n == len(f.call.Args) {
+		if h := function(f.info, f.call.Args[n-1]); h != nil && !types.IsInterface(receiverType(h)) {
+			by.name = g.r.name(h)
+		}
+	}
+	g.lose(f.call.Lparen, why, taken{method: "*", path: unknown}, by)
+}

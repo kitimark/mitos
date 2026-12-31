@@ -72,6 +72,7 @@ type values struct {
 	pkg        *packages.Package     // the one that is read now
 	rest       map[*spot]string      // a parameter with the rest of a call, and its function
 	within     map[*types.Var]string // see together
+	routed     []*ast.FuncLit        // what serves a route and has no name
 }
 
 // typeOf gives the type of an expression, or the type that says that it is not known.
@@ -183,6 +184,7 @@ func (r *reader) functions() {
 		v.loseAll()
 	}
 	v.solve()
+	v.serveRoutes()
 	v.links()
 	v.together()
 	v.typeUses()
