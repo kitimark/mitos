@@ -95,6 +95,7 @@ def Wired.why (w : Wired) (s : State) : Option String := w.read.findSome? (·.ap
 def Wired.walk (w : Wired) (start : State) (back : Bool) : IO Walked := do
   let asked := w.asks (w.from_ back [start]) [] back
   let some a := ask w.graph asked.query asked.starts | throw (.userError "the search did not pass its check")
+  -- Most servers of HTTP have clients elsewhere, so a route that nobody here calls is no finding.
   let must := (w.config.points.filter (·.mustLead)).map (·.name)
   -- A project can have half a million holes, so they are looked through once.
   let holes := a.holes
@@ -105,15 +106,19 @@ def Wired.walk (w : Wired) (start : State) (back : Bool) : IO Walked := do
   let hops := (if asked.query.wires.length == w.config.wires.length then hops else unique hops).map fun (s, l, t) => ⟨s, l, t⟩
   let plain (s : State) := { s with point := cutOff own s.point }
   return { start, back, answer := a.seen holes, hops, doubts := unique (holes.map (·.why)), given := givenOf a
-           stuck := unique ((a.stuck fun s => must.contains (plain s).point && !leads.contains (shownState s)).map plain), note := w.note start back holes.isEmpty
+           stuck := unique ((a.stuck fun s => must.contains (plain s).point && !leads.contains (shownState s) && !(back && overHttp s.name)).map plain), note := w.note start back holes.isEmpty
            only := fun ok => (ask (a.strong ok) asked.query asked.starts).map (·.seen [])
            ruleOf := w.ruleOf, why := w.why, main := (w.config.points.filter (·.main)).map (·.name) }
 
+/-- The answer with how sure each link is, and not each name. -/
+def Walked.withGrades (a : Walked) (w : Wired) (writes : Link → Bool) : Walked :=
+  let grades := w.grades a.start (a.hops.map (·.link)) writes
+  { a with grade := (grades.getD · .wide) }
+
 /-- The answer with how sure each name is. -/
 def Walked.judged (a : Walked) (w : Wired) (writes : Link → Bool) : Walked :=
-  let grades := w.grades a.start (a.hops.map (·.link)) writes
-  let grade (l : Link) := grades.getD l .wide
-  { a with grade, written := a.only (grade · == .written), fits := a.only (grade · != .wide) }
+  let a := a.withGrades w writes
+  { a with written := a.only (a.grade · == .written), fits := a.only (a.grade · != .wide) }
 
 /-- The surest walk that has this, and how sure it is. -/
 def Walked.best (w : Walked) (s : State) : Book.Grade × Seen :=
