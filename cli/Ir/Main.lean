@@ -126,9 +126,88 @@ def end' {R} (B : Tables R) (S : Sol) (cs : List (Ir.Unit × Call)) : Nat → Li
                        else end' B S cs n (targets B S c)
       | none => [f]).eraseDups
 
+/-- All places that can be reached from what is in `x`, through lists. -/
+def deep (S : Sol) (x : Name) : List Name :=
+  let rec go : Nat → List Name → List Name → List Name
+    | 0, _, out => out
+    | k + 1, new, out =>
+      let ps := (new.flatMap fun p => (S.vals p).flatMap fun | .obj o n => (parts "[*]" n).map (o.sub ·) | _ => []).eraseDups.filter (!out.contains ·)
+      if ps.isEmpty then out else go k ps (ps ++ out)
+  go 6 [x] [x]
+
+/-- Does `a` lead to `b`? Only for the trial: reads the whole project. A call whose function is not known, and what a library gets, are marked. -/
+def reach (prog root a b : String) : IO UInt32 := do
+  let T : Protocol := { name := "", packages := [] }
+  let (pipe, stop) ← start prog root
+  let .units names ← pipe.send (.index []) | throw (.userError "no index")
+  let E : Ends := { limit := 100000
+                    having := fun ws => do match ← pipe.send (.having ws) with | .having r => return r | _ => throw (.userError "no words")
+                    read := fun us => do match ← pipe.send (.read us) with | .read r => return r | _ => throw (.userError "no units") }
+  let fnsOf (s : State) := HashSet.ofList (s.units.toList.flatMap fun u => u.fns.map (·.name))
+  let more : M _root_.Unit := do
+    let s ← get
+    let own := fnsOf s
+    for (_, c) in calls s do
+      match c.callee with
+      | .value p | .method p _ => want p
+      | _ => pure ()
+      let out := match c.callee with | .known f => !own.contains f | _ => true
+      if out then for x in c.args do if x.text != "" then
+        want x
+        for p in deep s.sol x do want p
+  let run : M _root_.Unit := do
+    modify fun s => { s with names := names, project := HashSet.ofList names }
+    discard <| readUnits E names
+    solve T E more
+  let (_, s) ← run.run {}
+  stop
+  let B := s.read.tables
+  let S := s.sol
+  let ok := check T B S s.need.toList
+  let own := fnsOf s
+  let impls := s.units.toList.flatMap (·.impls)
+  let mut next : HashMap String (List (String × String)) := ∅      -- from, to, why
+  let mut holes : HashMap String (List String) := ∅
+  for (_, c) in calls s do
+    let w := c.site.word
+    let ts := targets B S c
+    for t in ts do next := next.insert w ((t.text, "") :: next.getD w [])
+    for t in ts do if !own.contains t && names.contains t.unit then holes := holes.insert w (s!"{c.site.text} calls {t.text}, which has no code" :: holes.getD w [])
+    unless decide (Clear B S c) do holes := holes.insert w (s!"{c.site.text} calls something that is not known" :: holes.getD w [])
+    if ts.any (!own.contains ·) || !decide (Clear B S c) then
+      for x in c.args do if x.text != "" then
+        for p in deep S x do for v in S.vals p do match v with
+          | .func f => next := next.insert w ((f.text, "a library gets it") :: next.getD w [])
+          | .inst t => for i in impls do if i.type == t then next := next.insert w ((i.fn.text, "a library gets it") :: next.getD w [])
+          | .any => holes := holes.insert w (s!"{c.site.text} gives a library something that is not known" :: holes.getD w [])
+          | _ => pure ()
+  let all := s.units.toList.flatMap fun u => u.fns.map (·.name.text)
+  let named (n : String) := all.filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}" || (t.replace "(*" "" |>.replace "(" "" |>.replace ")" "").endsWith s!".{n}"
+  let as := named a
+  let bs := named b
+  if as.isEmpty || bs.isEmpty then IO.println s!"NAME {a} {as.length} {b} {bs.length}"; return 2
+  let mut seen : HashSet String := HashSet.ofList as
+  -- The language calls each init before main.
+  let inits := if a == "main" then all.filter fun t => (t.splitOn ".init").length > 1 else []
+  seen := seen.insertMany inits
+  let mut todo := as ++ inits
+  let mut hs : List String := []
+  for _ in [0:100000] do
+    match todo with
+    | [] => break
+    | x :: r =>
+      todo := r
+      hs := holes.getD x [] ++ hs
+      for (y, _) in next.getD x [] do unless seen.contains y do
+        seen := seen.insert y; todo := y :: todo
+  let yes := bs.any seen.contains
+  IO.println s!"{if yes then "YES" else if hs.isEmpty then "NO" else "OPEN"} check {ok} {if yes then "" else (hs.eraseDups.take 2).toString}"
+  return 0
+
 public def main (args : List String) : IO UInt32 := do
   match args with
   | ["schema"] => IO.print Sch.goFile; return 0
+  | ["reach", prog, root, a, b] => reach prog root a b
   | "who" :: prog :: root :: word :: flags =>
     let t0 ← IO.monoMsNow
     let T := if flags.contains "--http" then http else grpc

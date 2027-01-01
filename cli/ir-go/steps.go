@@ -411,6 +411,14 @@ func (w *writer) store(addr, v ssa.Value) {
 	if !matters(v.Type()) {
 		return
 	}
+	if a, ok := v.Type().Underlying().(*types.Array); ok && c.known {
+		for i := range min(a.Len(), 1000) {
+			d := c.at
+			d.Text += fmt.Sprintf("[%d]", i)
+			w.is(d, anyVal)
+		}
+		return
+	}
 	switch {
 	case c.known:
 		w.put(c.at, v)
@@ -509,6 +517,10 @@ func (w *writer) instr(i ssa.Instruction, d Fn) {
 			if matters(i.X.Type()) {
 				w.copy(to, w.val(i.X))
 			}
+			if _, ok := types.Unalias(i.X.Type()).(*types.TypeParam); ok {
+				w.is(to, anyVal) // the caller says which type
+				return
+			}
 			w.inst(to, i.X.Type())
 		case *ssa.TypeAssert:
 			if i.CommaOk {
@@ -532,6 +544,10 @@ func (w *writer) instr(i ssa.Instruction, d Fn) {
 			if i.Op == token.MUL {
 				if _, ok := i.Type().Underlying().(*types.Struct); ok {
 					return // read by its fields
+				}
+				if _, ok := i.Type().Underlying().(*types.Array); ok {
+					w.is(to, anyVal) // no rule for a list as a whole
+					return
 				}
 				w.load(to, i.X)
 			} else {
@@ -599,6 +615,10 @@ func (w *writer) call(i ssa.CallInstruction) {
 	switch {
 	case c.IsInvoke():
 		on := w.val(c.Value)
+		if _, ok := types.Unalias(c.Value.Type()).(*types.TypeParam); ok {
+			on = w.fresh()
+			w.is(on, anyVal)
+		}
 		s.Callee = Callee{IsCallee: CalleeMethod, Method: Method{on, funcName(c.Method)}}
 		s.Args = append(s.Args, on)
 	case c.StaticCallee() != nil:
