@@ -161,10 +161,13 @@ def missing (P : Project) : IO _root_.Unit := do
       todo := more
       for j in back.getD i [] do if !seen.contains j then seen := seen.insert j; todo := j :: todo
     return seen.toList
+  let mut sites : HashSet String := ∅      -- a row can make more than one call at a place of the source
   for c in P.calls do
     let p := match c.callee with | .value p | .method p _ => p | .known _ => default
     let vs := if p.text == "" then [] else P.words.others p
-    unless strange vs do continue
+    let site := s!"{c.site.unit} {c.site.word} {c.site.text}"
+    unless strange vs && !sites.contains site do continue
+    sites := sites.insert site
     opens := opens + 1
     let mut why : List String := []
     for v in vs do if let .obj o _ := v then if let some f := boxes[o.text]? then why := rowName f :: why
@@ -172,7 +175,7 @@ def missing (P : Project) : IO _root_.Unit := do
       why := (gives.getD i []).map rowName ++ why
       if let some w := dark[i]? then why := s!"({w})" :: why
     for w in (if why.isEmpty then ["(no function: a value of a library gets there)"] else why).eraseDups do count := count.insert w (count.getD w 0 + 1)
-  IO.println s!"{opens} calls are open. What they come from, with the number of calls:"
+  IO.println s!"{opens} places with a call are open. What they come from, with the number of calls:"
   for (w, n) in (count.toArray.qsort fun x y => x.2 > y.2 || x.2 == y.2 && x.1 < y.1).toList.take 40 do IO.println s!"{n}\t{w}"
 
 /-- The rows that no call of this project has. For the small programs, that is the list of rows that nothing shows. -/
