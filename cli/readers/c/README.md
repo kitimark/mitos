@@ -9,6 +9,7 @@ macros, overloads, templates, conversions and layouts. Mitos builds the reader w
 | `llvm.go`, `debug.go` | The text of LLVM, and what the debug information says of types, names and lines |
 | `steps.go` | The steps of a function |
 | `views.go` | Which struct can be read as which other one |
+| `track.go` | To which objects a pointer leads, where that can be followed |
 | `cxx.go` | Virtual calls, exceptions and casts of C++ |
 | `names.go`, `words.go` | Declarations and who names them. What leaves no code, such as a macro, a constant, `sizeof` or a template that nobody uses, is found in the text, by `text.go`, which `mitos show` has too |
 | `asked.go` | What an answer rests on |
@@ -16,6 +17,8 @@ macros, overloads, templates, conversions and layouts. Mitos builds the reader w
 ## The rules
 
 - **Memory goes by the type.** What is in field 8 of one `struct ops` is in field 8 of each. A variable whose name is in the code has its own places. So no pointer has to be followed.
+- **A pointer that can be followed back** to each place where it is made, through variables, plain calls and what functions give back, leads to these objects and not to all of its
+  type. All other pointers go by the type. The places of an object are joined with those of its type, so the two ways see each other's writes.
 - **A cast joins two types** at the same places. `void *` says no type, and most code behind one takes the right type. So two structs are joined there only if one is
   the start of the other, if both start in the same way with a function in it, or if the program makes no object of the type that is read.
 - **A virtual call** asks the class that Clang names at the call (`llvm.type.test`), and goes to the tables that Clang says fit this class (`!type`), if something builds an object with that table.
@@ -64,16 +67,38 @@ counted, and for LLVM neither are 385 whose function had no name.
 
 `eval/ir/c/links/run.sh` has programs of two languages: Go and C, and Lean and C, in both directions.
 
-## If memory went by object
+## Memory by object: the trial
 
-Four cases in `c` and four in `cpp` have a name too many. What each of them needs:
+Two things were tried, and both are in. Neither needs the core: a pointer that the reader follows back to its objects (`track.go`), and for C the rule that each caller has its own way to
+what it hands over, which Go and TypeScript had before (`Ir/Handed.lean`).
+
+| Measured with | Before | After |
+|---|---|---|
+| Programs by chance in C that do not get there: a plain no | 7.8% of 993 | 28.0% of 1,291 |
+| The same: a way too many | 83.5% | 57.3% |
+| Programs by chance in C that get there: missed | 0 of 2,007 | 0 of 2,709 |
+| sqlite3: links between functions | 19,872 | 19,872 |
+| Lean's kernel and runtime: the same | 29,552 | 29,596 |
+| libuv with its tests: the same | 37,418 | 36,788 |
+| Programs by chance in C++ that do not get there: a plain no | 0 of 479 | 0 of 321 |
+| Calls that really ran, in sqlite3, Lean, libuv and LLVM | 37,187 right | 37,187 right |
+| sqlite3: time | 10 s | 9 s |
+
+The programs are of other seeds before and after. On the same 400 the plain no went from 9% to 32%.
+
+- **On real code it changes little.** libuv has 1.7% fewer links. In sqlite3 a pointer can be followed at 947 of 17,198 places, and no link goes. Of 12 questions about functions of
+  sqlite3, each had the same number of names before and after.
+- **The 44 links more in Lean** all lead to `segv_handler`. They are too many, and why they come is not known.
+- **In C++ the programs by chance gain nothing**, and two cases of 123 do. Each `std::function` goes through one function of the library, and that gets all of them. Only who knows which object called it could tell them apart.
+- **What is left in C**: functions that a library calls back, arguments without a name (`...`), and pointers in fields and lists.
+
+What each of the cases with a name too many would need:
 
 | Case | What tells them apart |
 |---|---|
-| `c/swap-tables`, `c/two-shared`, `cpp/virtual-two-callers` | The object, and also who called: one function gets both objects, so the object alone changes nothing |
-| `cpp/function-type-other`, `cpp/function-never` | The object, or the types of `std::function`. Its parts go through one `void *` |
+| `c/swap-tables`, `c/two-shared`, `cpp/virtual-two-callers` | Who called: one function gets both objects |
+| `cpp/function-type-other` | The object, or the types of `std::function`. Its parts go through one `void *` |
 | `cpp/template-other` | A name for each instance of a template. Memory has nothing to do with it |
-| `c/compared`, `c/unset-hook` | The order of what runs, and what an `if` says. No object helps |
+| `c/compared`, `c/unset-hook` | The order of what runs, and what an `if` says |
 
-So objects alone would mend two of the eight, and with the caller five. A first version of the reader followed objects through `void *`: sqlite3 had 126 million facts, and now it has 0.3
-million. That was before the solver of today, so it is an upper bound and no measurement of a good design.
+An early version of the reader followed all objects through `void *`, in the core. Then sqlite3 had 126 million facts, and now it has 0.3 million.

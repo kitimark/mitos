@@ -44,7 +44,7 @@ structure Ways where
 
 /-- `shop.row` and `.p` of `any shop.row.p`, a field of each struct of this type. -/
 def fieldOf (p : Name) : Option (String × String) :=
-  if p.text.startsWith "any " || p.text.startsWith "far " then
+  if (p.text.startsWith "any " || p.text.startsWith "far ") && !p.text.contains '=' then
     match (((p.text.drop 4).copy.splitOn ".").reverse) with
     | f :: t => some (".".intercalate t.reverse, "." ++ f)
     | [] => none
@@ -80,8 +80,10 @@ def Ways.of (units : List Unit) (W : Words) : Ways := Id.run do
           | .value p => (W.others p).filterMap fun (v : Val) => match v with | .func f => some f.text | _ => none
           | .method p m => (W.others p).flatMap fun (v : Val) => match v with | .inst t => ((impls.getD t []).filter fun (i : Impl) => i.word == m.word).map fun (i : Impl) => i.fn.text | _ => []
         for f in fs.eraseDups do callers := callers.insert f (c :: callers.getD f [])
+  -- A place where nothing is brings nothing to where it leads.
+  let empty (i : Nat) : Bool := (Only.at' X.vals i).list.isEmpty && (W.table[Spot.nr i]?).any (·.isEmpty)
   let mut back := Array.replicate X.vals.size []
-  for i in [0:X.to.size] do for j in X.to[i]!.list do back := back.modify j (i :: ·)
+  for i in [0:X.to.size] do if !empty i then for j in X.to[i]!.list do back := back.modify j (i :: ·)
   let mut pieces := Array.replicate X.vals.size []
   for (d, ds) in defs.toList do if let some i := X.place[d]? then
     for x in ds do if let .join a b := x then pieces := pieces.modify i (([a, b].filterMap (X.place[·]?)) ++ ·)
@@ -115,7 +117,9 @@ def Way.fn (w : Way) (site : String) (level : Nat) : String := if level == 0 the
 
 /-- Where a call is. A method that is a value, `reg := m.HandleFunc`, has no line, and the calls of it have one. -/
 def Ways.line (D : Ways) (c : Call) (w : Way) : String :=
-  ((c :: w.frames ++ D.callers.getD c.site.word []).find? (·.site.text != "")).elim "" (·.site.text)
+  let texts := ((c :: w.frames ++ D.callers.getD c.site.word []).map (·.site.text)).filter (· != "")
+  -- A function that somebody made of a method has words for a line.
+  ((texts.find? fun t => !t.contains ' ') <|> texts.head?).getD ""
 
 /-- Does all that comes to this place come through these? The answer has short ways too, so what leads here has to be one of them or lead to one of them. -/
 def Ways.whole (D : Ways) (p : Name) (sources : List Name) : Bool := match D.words.ans.place[p]? with
@@ -143,6 +147,16 @@ def Ways.all (D : Ways) (p : Name) : StateM Trail (List Val) := do
   modify fun t => { t with all := p :: t.all }
   return D.words.vals p
 
+/-- What leads to this field of each struct and brings nothing of its own: a place where nothing is, as what code outside puts into a struct that it never gets, and
+`any a.row.h =func()`, the same field for who knows only its type. -/
+def Ways.idle (D : Ways) (p : Name) : List Name :=
+  let nothing (a : Name) : Bool := (D.words.ans.place[a]?).isNone || (D.words.others a).isEmpty && (D.words.table[spot D.words.ans a]?).all (·.isEmpty)
+  (D.defs.getD p []).flatMap fun
+    | .copy a => if nothing a then [a] else
+      if a.text.startsWith (p.text ++ " =") && (D.defs.getD a []).all fun | .copy b => b == p || nothing b | _ => false then
+        a :: (D.defs.getD a []).filterMap fun | .copy b => if b == p then none else some b | _ => none else []
+    | _ => []
+
 /-- What a place has on this way. `level`: in which of the calls it is. -/
 def Ways.eval (D : Ways) (w : Way) (site : String) : Nat → List Name → Nat → Name → StateM Trail (List Val)
   | 0, _, _, p => D.all p
@@ -161,7 +175,7 @@ def Ways.eval (D : Ways) (w : Way) (site : String) : Nat → List Name → Nat �
         -- All of them can have what somebody puts there by the address of one. Each struct has its own way, so that one says it, if this place has nothing of its own.
         let shared := (D.defs.getD name []).filterMap fun | .copy a => if (fieldOf a).isSome then some a else none | _ => none
         if shared.any fun a => (D.defs.getD a []).any fun | .copy _ => false | _ => true then D.all name else
-        modify fun t => { t with at' := name :: shared ++ t.at' }
+        modify fun t => { t with at' := name :: shared ++ D.idle p ++ t.at' }
         let own := (D.defs.getD name []).filter fun | .copy a => (fieldOf a).isNone | _ => true
         -- This struct got another field here, and this one from wherever the whole came from.
         if own.isEmpty then D.all name else return (← own.mapM fun
@@ -184,7 +198,9 @@ def Ways.eval (D : Ways) (w : Way) (site : String) : Nat → List Name → Nat �
           | .load b f => do
             let objects ← match w.objects.lookup b with | some v => pure [v] | none => D.eval w site n (p :: on) level b
             return (← objects.mapM fun
-              | .obj o k => if o == Only.outside || Only.Name.isBox o then return [.obj o k] else return (← (parts f k).mapM fun x => if eachCall o then D.eval w site n (p :: on) level (o.sub x) else D.all (o.sub x)).flatten
+              | .obj o k => if o == Only.outside || Only.Name.isBox o then return [.obj o k] else
+                -- A part that nobody writes is no place, and nothing is there.
+                return (← ((parts f k).filter fun x => D.words.ans.place.contains (o.sub x)).mapM fun x => if eachCall o then D.eval w site n (p :: on) level (o.sub x) else D.all (o.sub x)).flatten
               | .any => return [.any]
               | _ => return []).flatten
           | .join a b => do
@@ -250,7 +266,8 @@ def Ways.to (D : Ways) (c : Call) (ps : List Name) : List Way := Id.run do
       let xs := D.rows.getD t []
       -- Each way into such a field comes from a field of a struct of this type.
       let sure := (D.fields.getD t []).all fun d =>
-        let from' := (D.defs.getD d []).map fun (x : Def) => match x with | .copy a => if (fieldOf a).isSome || (a.text.splitOn ("." ++ t ++ ".")).length > 1 then some a else none | _ => none
+        let idle := D.idle d
+        let from' := (D.defs.getD d []).map fun (x : Def) => match x with | .copy a => if idle.contains a || (fieldOf a).isSome || (a.text.splitOn ("." ++ t ++ ".")).length > 1 then some a else none | _ => none
         from'.all (·.isSome) && D.whole d (from'.filterMap id)
       if sure && !xs.isEmpty then
         todo := xs.map (fun x => { w with rows := (t, x) :: w.rows }) ++ todo

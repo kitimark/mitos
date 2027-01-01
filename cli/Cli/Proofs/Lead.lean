@@ -203,7 +203,8 @@ theorem settle_plain {r : String → Book.Rule} {aside : String → Bool} {near 
   dsimp only at h ⊢
   split at h
   · next l hl =>
-    obtain ⟨s, hs, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hl)
+    have hl := (Option.or_eq_some_iff.1 hl).elim List.mem_of_find?_eq_some fun h => List.mem_of_mem_head? h.2
+    obtain ⟨s, hs, rfl⟩ := List.mem_map.1 (List.mem_filter.1 hl).1
     have hs : s = near ∨ s = far := by split at hs <;> (try split at hs) <;> simp at hs <;> first | exact hs | exact hs.symm
     obtain ⟨h1, h2⟩ := plain_of (r := r) (aside := aside) (also := also) h
     exact ⟨s, hs, h1, h2, rfl⟩

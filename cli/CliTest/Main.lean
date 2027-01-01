@@ -26,6 +26,7 @@ import CliTest.Suite.GoBroken
 import CliTest.Suite.Grpc
 import CliTest.Suite.Hidden
 import CliTest.Suite.Holes
+import CliTest.Suite.Impact
 import CliTest.Suite.Imports
 import CliTest.Suite.Kit
 import CliTest.Suite.Lean
@@ -81,7 +82,7 @@ namespace CliTest
 -- The longest comes first, so that it does not run alone at the end.
 def suites : List Suite := [
   Suite.coverage, Suite.acme, Suite.agents, Suite.before, Suite.callers, Suite.madeUpCase, Suite.cheats, Suite.checks, Suite.config, Suite.connect, Suite.contract, Suite.direct, Suite.ends, Suite.first, Suite.forms, Suite.get,
-  Suite.goBroken, Suite.grpc, Suite.hidden, Suite.holes, Suite.imports, Suite.kit, Suite.lean, Suite.leanActs, Suite.leanRan, Suite.leanUnfolds, Suite.library,
+  Suite.goBroken, Suite.grpc, Suite.hidden, Suite.holes, Suite.impact_, Suite.imports, Suite.kit, Suite.lean, Suite.leanActs, Suite.leanRan, Suite.leanUnfolds, Suite.library,
   Suite.lines, Suite.names, Suite.outline_, Suite.pages, Suite.programs, Suite.testsAlone, Suite.projects, Suite.reader, Suite.reads_, Suite.routes, Suite.runs, Suite.scripts, Suite.sends, Suite.show_, Suite.skills, Suite.standsIn, Suite.swaps, Suite.targets, Suite.still, Suite.redChecks, Suite.leanRuns, Suite.random, Suite.spelled, Suite.ran, Suite.requests_, Suite.meets_,
   Suite.typescript, Suite.keptUnits, Suite.uses, Suite.values, Suite.written, Suite.yaml_]
 
@@ -105,7 +106,10 @@ structure Done where
 
 def one (cli : System.FilePath) (s : Suite) : IO Done := do
   let t ← IO.monoMsNow
-  let (_, checks) ← (IO.FS.withTempDir fun tmp => group s.name (s.run ⟨cli, tmp⟩) : CheckM Unit).run #[]
+  let tmp ← IO.FS.createTempDir
+  let (_, checks) ← try (group s.name (s.run ⟨cli, tmp⟩) : CheckM Unit).run #[] finally
+    -- A program that the last question started can still write there. What stays is no fault of the suite.
+    try IO.FS.removeDirAll tmp catch _ => IO.sleep 2000; try IO.FS.removeDirAll tmp catch e => IO.eprintln s!"{tmp} stays: {e}"
   return ⟨s.name, checks, (← IO.monoMsNow) - t⟩
 
 /-- How long a suite can take, in minutes. The one that asks each case of `eval/coverage` takes longer than all others. -/
@@ -116,7 +120,10 @@ def within (cli : System.FilePath) (s : Suite) : IO Done := do
   let t ← IO.monoMsNow
   let run ← IO.asTask (one cli s) .dedicated
   repeat
-    if ← IO.hasFinished run then return ← IO.ofExcept run.get
+    -- One that throws is a check that fails. If it ended the program, the other suites would wait for ever for a thread that runs their tasks.
+    if ← IO.hasFinished run then match run.get with
+      | .ok d => return d
+      | .error e => return ⟨s.name, #[{ name := s!"{s.name}: runs to its end", ok := false, detail := toString e }], (← IO.monoMsNow) - t⟩
     if (← IO.monoMsNow) - t > limit s * 60000 then
       return ⟨s.name, #[{ name := s!"{s.name}: ends within {limit s} minutes", ok := false, detail := "it still runs" }], (← IO.monoMsNow) - t⟩
     IO.sleep 50

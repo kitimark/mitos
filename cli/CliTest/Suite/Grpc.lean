@@ -73,7 +73,7 @@ def grpc : Suite where
       "func New(c grpc.ClientConnInterface) V { return V{c.NewStream} }\nfunc (v V) Run() { v.f(nil, nil, \"/mitos.status.v1.Status/Check\") }\n") sends
     kept "a kept Invoke for a computed operation" (invoke ++ "func (v V) Run(to string) { v.f(nil, to, nil, nil) }\n") do
       let j ← p.answer 3 ["ask", "checkout.V.Run", "--use", "grpc"]
-      expect "it says why" ((← texts j "open_because").any (has · "sends an operation whose name is computed"))
+      expect "it says why" ((← texts j "open_because").any (has · "sends, and it is not known for which operation"))
     -- A client gives `NewStream` the description of its service, which has the handlers of the server too.
     let feed (name : String) (open_ : String) (more : String := "") (act : CheckM Unit) : CheckM Unit := p.case name do
       p.write "checkout/cmd/checkout/feed.go" ("package main\nimport (\n\t\"context\"\n\t\"google.golang.org/grpc\"\n)\n" ++
@@ -111,7 +111,7 @@ def grpc : Suite where
         "var lateMethods = []grpc.MethodDesc{{MethodName: \"Get\", Handler: feedGet}}\n" ++
         "var lateDesc = grpc.ServiceDesc{ServiceName: \"l.Late\", HandlerType: (*FeedServer)(nil), Methods: lateMethods}\n" ++
         "func serveLate(s grpc.ServiceRegistrar) { s.RegisterService(&lateDesc, feed{}) }\n") do
-      openFor (← p.answer 3 ["ask", "l.Late/Get", "--use", "grpc"]) "describes operations in a way that is not read"
+      reaches (← p.answer 0 ["ask", "l.Late/Get", "--use", "grpc"]) "code:checkout/cmd/checkout.got"
     let wrap (sig body : String) := s!"type Conn struct \{ cc *grpc.ClientConn }\nfunc (c Conn) Invoke(ctx context.Context, method string, a, r any{sig}) error \{ return c.cc.Invoke(ctx, {body}) }\n"
     let options := ", o ...grpc.CallOption"
     let asks (type_ : String) := s!"func asks(ctx context.Context, c {type_}) \{ c.Invoke(ctx, \"/f.Feed/Get\", nil, nil) }\n"
@@ -122,9 +122,10 @@ def grpc : Suite where
       feed name "" code do
         reaches (← p.answer 0 ["ask", "checkout.asks", "--use", "grpc"]) "operation:f.Feed/Get"
         reaches (← p.answer 0 ["ask", "f.Feed/Get", "--back", "--use", "grpc"]) "code:checkout/cmd/checkout.asks"
-    for (name, code) in [("such a type that changes the name", wrap options "\"/f.\"+method, a, r, o..."), ("such a type with another shape", wrap "" "method, a, r")] do
-      feed name "" (code ++ asks "Conn") do
-        openFor (← p.answer 3 ["ask", "checkout.asks", "--use", "grpc"]) "sends an operation whose name is computed"
+    feed "such a type that changes the name" "" (wrap options "\"/f.\"+method, a, r, o..." ++ asks "Conn") do
+      openFor (← p.answer 3 ["ask", "checkout.asks", "--use", "grpc"]) "sends, and it is not known for which operation"
+    feed "such a type with another shape" "" (wrap "" "method, a, r" ++ asks "Conn") do
+      reaches (← p.answer 0 ["ask", "checkout.asks", "--use", "grpc"]) "operation:f.Feed/Get"
     -- `proxy.Open` starts a server of its own. gRPC gives its interceptor the handler of the operation that is called. If the interceptor keeps it,
     -- nobody knows any more of which one it is, so it can be each.
     let proxy (option code : String) := "package main\nimport (\n\t\"context\"\n\t\"google.golang.org/grpc\"\n)\n" ++ "
@@ -182,21 +183,23 @@ func serveWatch(s *grpc.Server) { s.RegisterService(&watchDesc, watch{}) }\n")
       let j ← p.answer 0 args; reaches j "operation:p.Proxy/Open"
       expectEq "nothing is apart" (← key j "apart").compress "null"
       (← p.run args).silent "operation of these only"
-    -- A mock in a package that only tests import. It gets a function out of an `any`, and so it leads to `write`.
+    -- A mock in a package that only tests import. It gets a function out of an `any`, which only code outside can put there, and so it can lead to `write`.
     let mock (name : String) (is : Bool) (more : List (String × String)) : CheckM Unit := p.case name do
       p.write "checkout/mocked/mocked.go" ("package mocked\ntype Client interface{ Close() error; On(func() error) }\nfunc List(c Client) { _ = c.Close() }\n" ++
         "func Update() any { return func() error { write(); return nil } }\nfunc write() {}\n" ++
-        "func Watch(c Client) { c.On(func() error { watched(); return nil }) }\nfunc watched() {}\nfunc Runs(x any) { x.(func() error)() }\n")
-      p.write "checkout/mocks/mocks.go" "package mocks\ntype Mock struct{ Ret any }\nfunc (m Mock) Close() error { return m.Ret.(func() error)() }\nfunc (Mock) On(f func() error) { keep(f) }\nfunc keep(any) {}\n"
+        "func Watch(c Client) { c.On(func() error { watched(); return nil }) }\nfunc watched() {}\nfunc Runs(x any) { x.(func() error)() }\nfunc Lists(c Client) { _ = c.Close() }\n")
+      p.write "checkout/mocks/mocks.go" "package mocks\ntype Mock struct{ Ret any }\nfunc (m Mock) Close() error { closed(); return m.Ret.(func() error)() }\nfunc closed() {}\nfunc (Mock) On(f func() error) { keep(f) }\nfunc keep(any) {}\n"
       p.write "checkout/mocked/mocked_test.go" "package mocked_test\nimport \"example.test/checkout/mocks\"\nvar _ = mocks.Mock{}\n"
       p.write "checkout/cmd/checkout/lists.go" "package main\nimport \"example.test/checkout/mocked\"\nfunc lists() { mocked.List(nil) }\n"
       for (f, t) in more do p.write f t
       -- It is never left out, since nobody knows who else imports the package.
-      reaches (← p.answer 0 ["ask", "mocked.List", "--use", "grpc"]) "code:checkout/mocked.write"
-      let words := "This way goes through code that nothing but a test of this repository imports"
+      let given := "unless code outside of the project gives a function something else than what is given here"
+      (← p.run ["ask", "mocked.List", "--use", "grpc"]).says [given]
       for (a, b) in [("mocked.List", "mocked.write"), ("mocked.Runs", "mocked.watched")] do
-        let r ← p.run ["ask", a, "--to", b, "--use", "grpc"]; r.code? 0
-        if is then r.says ["? yes", words] else r.says ["? yes"]; r.silent words
+        let r ← p.run ["ask", a, "--to", b, "--use", "grpc"]; r.says [given]; r.silent "? no,"
+      let words := "This way goes through code that nothing but a test of this repository imports"
+      let r ← p.run ["ask", "mocked.Lists", "--to", "mocks.closed", "--use", "grpc"]; r.code? 0
+      if is then r.says ["? yes", words] else r.says ["? yes"]; r.silent words
     let uses (package : String) := s!"package {package}\nimport _ \"example.test/checkout/mocks\"\n"
     mock "a mock that only a test imports" true []
     mock "one that a helper of tests imports" true [("checkout/help/help.go", uses "help"), ("checkout/mocked/more_test.go", "package mocked_test\nimport _ \"example.test/checkout/help\"\n")]

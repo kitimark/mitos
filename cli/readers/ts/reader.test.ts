@@ -254,6 +254,11 @@ test("a file of tests that runs alone", () => {
   assert.deepEqual(alone({ "package.json": vitest, "p.test.ts": "import { load } from './load'\nload('./q' + '.test')", "load.ts": "export const load = (name: string) => import(name)" }), ["q.test.ts"])
 })
 
+test("a package that is not there is asked for in each folder above", () => {
+  const a = read({ ...settings, "web/src/a.ts": "import { f } from '@x/gone/sub'\nf()" }).get("web/src/a.ts")!
+  for (const path of ["web/src/node_modules/@x/gone", "web/node_modules/@x/gone", "web/node_modules", "node_modules/@x/gone"]) assert(a.asked.some(q => q.is === "there" && q.path === path), path)
+})
+
 test("a library has one name in each project", () => {
   const u = read({ "package.json": "{}", "node_modules/kit/package.json": `{ "name": "kit", "version": "1.0.0", "types": "index.d.ts" }`, "node_modules/kit/index.d.ts": "export declare function run(f: () => void): void\nexport declare class K { go(): void }",
     "node_modules/bare/package.json": `{ "name": "bare", "version": "1.0.0" }`, "node_modules/bare/index.js": "exports.go = () => {}", "a.js": "import { run, K } from 'kit'\nimport bare from 'bare'\nexport function f() { run(() => {}); new K().go(); bare.go(); [1].map(String); fetch('/') }" })

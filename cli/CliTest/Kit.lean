@@ -197,7 +197,7 @@ def Project.runWith (p : Project) (env : Array (String × Option String)) (args 
 /-- Run with `--json`, and give the answer. `code` is 0 if nothing can be missing, and 3 if something can be. `mitos checks` ends with it. `ask` and `uses` end with 0
 for each answer, and say it in the answer. -/
 def Project.answer (p : Project) (code : UInt32) (args : List String) : CheckM Json := do
-  let r ← p.run (args ++ ["--json"])
+  let r ← p.run (args ++ if ["ask", "uses"].contains (args.headD "") then ["--json", "--all"] else ["--json"])
   let asks := ["ask", "uses"].contains (args.headD "")
   r.code? (if asks then 0 else code)
   match Json.parse r.out with

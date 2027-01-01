@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT") }
+const dec = (_t: any, _k: string, _d: any): any => ({ value: target })
+class C { @dec m() {} }
+export function start() { new C().m() }
+start()
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true, "experimentalDecorators": true}}
+== case
+form: an old decorator gives another description
+true: yes
+compile: yes

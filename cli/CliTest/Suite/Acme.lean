@@ -39,7 +39,7 @@ def acme : Suite where
       discard <| p.answer 0 ["ask", "topic:order.created"]
       -- Go reports nothing in `billing`, and the call is gone.
       p.edit "names/names.go" ") *bus.Client {" ") *bus.Gone {"
-      openFor (← p.answer 3 ["ask", "topic:order.created"]) "acme.example/shop/billing uses code that does not compile"
+      openFor (← p.answer 3 ["ask", "topic:order.created"]) "acme.example/shop/names does not compile"
     p.case "a broken package that has nothing to do with the bus" do
       p.write "well/well.go" "package well\nfunc Well() { gone() }\n"
       let j ← p.answer 0 ["ask", "topic:order.created"]; reaches j "code:billing.Service.Charge"
@@ -53,8 +53,8 @@ def acme : Suite where
     let field := "type V struct { pub func(t, b string) }\nfunc New(b *bus.Client) V { return V{b.Publish} }\n"
     kept "a function of the bus that is kept in a field" (field ++ "func (v V) Send() { v.pub(\"order.created\", \"1\") }\n") do
       let j ← p.answer 0 ["ask", "kept.V.Send"]; reaches j "topic:order.created"; reaches j "code:billing.Service.Charge"
-      -- `New` names it and does not call it, and nobody knows with what it is called.
-      openFor (← p.answer 3 ["ask", "kept.New"]) "publishes to a topic that is computed"
+      -- `New` names it and does not call it.
+      noReach (← p.answer 0 ["ask", "kept.New"]) "topic:order.created"
       reaches (← p.answer 3 ["ask", "topic:order.created", "--back"]) "code:kept.V.Send"
     kept "a kept function of the bus, with a computed topic" (field ++ "func (v V) Send(to string) { v.pub(to, \"1\") }\n") do
       openFor (← p.answer 3 ["ask", "kept.V.Send"]) "kept/kept.go:5 publishes to a topic that is computed"
@@ -70,11 +70,11 @@ def acme : Suite where
       reaches (← p.answer 3 ["ask", "topic:order.created", "--back"]) "code:kept.Send"
     kept "a handler that is subscribed through a field" ("type V struct { on func(string, bus.Handler) }\nfunc New(b *bus.Client) V { return V{b.Subscribe} }\n" ++
         "func (v V) Start() { v.on(\"order.created\", handle) }\nfunc handle(string) {}\n") do
-      reaches (← p.answer 3 ["ask", "topic:order.created"]) "code:kept.handle"
+      reaches (← p.answer 0 ["ask", "topic:order.created"]) "code:kept.handle"
       reaches (← p.answer 3 ["ask", "kept.handle", "--back"]) "topic:order.created"
     kept "a kept function that a library calls" ("type V struct { pub func(t, b string) }\nfunc New(b *bus.Client) V { return V{b.Publish} }\n" ++
-        "func (v V) Send() { fmt.Println(v.pub) }\n") do
-      p.edit "kept/kept.go" "import \"acme.example/shop/bus\"" "import (\n\t\"acme.example/shop/bus\"\n\t\"fmt\"\n)"
+        "func (v V) Send(r *http.Request) {\n\tt := &httptrace.ClientTrace{ConnectStart: v.pub}\n\thttp.DefaultClient.Do(r.WithContext(httptrace.WithClientTrace(r.Context(), t)))\n}\n") do
+      p.edit "kept/kept.go" "import \"acme.example/shop/bus\"" "import (\n\t\"acme.example/shop/bus\"\n\t\"net/http\"\n\t\"net/http/httptrace\"\n)"
       openFor (← p.answer 3 ["ask", "kept.V.Send"]) "publishes to a topic that is computed"
     -- The extension says that the topic leads to `On`, and nobody who hands something to `On` is on that way.
     kept "a handler that calls what its function was given" ("func On(b *bus.Client, f func()) { b.Subscribe(\"order.created\", func(string) { f() }) }\n" ++

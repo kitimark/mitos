@@ -1,0 +1,9 @@
+== a.cpp
+#include "head.h"
+#include <list>
+#include <memory>
+struct S { virtual void f() = 0; virtual ~S() {} }; struct A : S { void f() override { target(); } };
+void start() { std::list<std::unique_ptr<S>> l, m; m.push_back(std::make_unique<A>()); l.splice(l.begin(), m); for (auto &p : l) p->f(); }
+== case
+form: a list of objects behind pointers, and a virtual call
+true: yes

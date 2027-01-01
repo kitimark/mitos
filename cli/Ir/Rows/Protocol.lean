@@ -48,7 +48,7 @@ def grpcName (s : String) : Option String :=
     | some r => match (r.copy.splitOn ".").reverse with | m :: rest => ".".intercalate rest.reverse ++ "/" ++ m | [] => ""
     | none => s
   match (s.splitOn "/").reverse with
-  | m :: svc :: _ => if m != "" && svc != "" then some s!"{svc}/{m}" else none
+  | m :: svc :: rest => if s.startsWith "/" && rest.length > 1 then none else if m != "" && svc != "" then some s!"{svc}/{m}" else none
   | _ => none
 
 namespace Web
@@ -156,7 +156,8 @@ def places (V : Vals) : Nat → List Name → Bool → Name → List (Bool × Op
     let from' (us : List Name) := few ((us.filter (!on.contains ·)).flatMap (places V n (r :: on) (short && r.text.endsWith " request")))
     let behind (ps : List (Bool × Option String)) (qs : List (Option String)) : List (Bool × Option String) := ps.flatMap fun (open', p) =>
       (if qs.isEmpty then [some ""] else qs).map fun q => (open', do if (← q) == "" then return (← p) else return (← p) ++ "\u0004" ++ (← q))
-    let all := few (behind (roots.map (·, some "")) at' ++ behind (from' (ups " up")) at' ++ from' (ups " via"))
+    -- What it was put into says its place, also if requests come by too many other ways.
+    let all := (few (behind (roots.map (·, some "")) at' ++ behind (from' (ups " up")) at') ++ from' (ups " via")).eraseDups
     if all.isEmpty && (ups " up" ++ ups " via").isEmpty then behind [((V (r.sub " alone")).isEmpty, some "")] at' else all
 
 def prefixed (o : Op) (front : Bool) : Option Op := if front && o.path.texts.isEmpty then none else some { o with prefixed := front }
@@ -223,7 +224,7 @@ private def asks (m u b o : List Val) (more : List (String × List Val) := []) :
 #guard asks [.text "PUT"] [.text "/a"] [] [.obj (n "o") 0] == ["GET /a", "PUT /a"] && asks [.text "PUT"] [.text "/a"] [] [.obj (n "o") 0] [("o has", [.text "method"])] == ["PUT /a"]
 #guard asks [] [.text "http://h.x/a/\u0005b"] [] [] == ["GET /{prefix}/a/b"] && asks [] [.text "http://h.x/a/\u0005/b"] [] [] == ["GET /{prefix}/b"]
 #guard asks [] [.text "http://h.x/a/b?c\u0005?d"] [] [] == ["GET /{prefix}/a/b"]
-#guard grpcName "https://h/shop.Orders/Get" == some "shop.Orders/Get" && grpcName "rpc shop.v1.Orders.Get" == some "shop.v1.Orders/Get" && grpcName "shop.v1.Orders.Get" == none
+#guard grpcName "https://h/shop.Orders/Get" == some "shop.Orders/Get" && grpcName "rpc shop.v1.Orders.Get" == some "shop.v1.Orders/Get" && grpcName "shop.v1.Orders.Get" == none && grpcName "/f./shop.Orders/Get" == none
 
 end Web
 end Ir.Rows

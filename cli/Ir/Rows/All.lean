@@ -27,14 +27,14 @@ def scripts (change : Row → Row := id) : Once Name (Option Row) :=
   let rs := (Script.all ++ Script.net).map change
   let exact := table rs (fun n => Script.canon n.text) fun _ => false
   let wide := table rs (fun n => anyType (Script.canon n.text)) fun _ => false
-  ⟨fun n => exact.ask n <|> wide.ask n⟩
+  ⟨fun n => exact.ask n <|> wide.ask n, 0⟩
 
-/-- `own`: a unit of the project. `beside`: somebody keeps a description, a prototype or a proxy beside an object. `hooked`: somebody has an accessor for this read or write. -/
-def find (own : String → Bool) (beside : Bool) (hooked : String → Bool := fun _ => true) : Once Name (Option Row) :=
-  let script := scripts (if beside then Script.deep else Script.shallow hooked)
+/-- `own`: a unit of the project. -/
+def find (own : String → Bool) (kept : Script.Kept := {}) : Once Name (Option Row) :=
+  let script := scripts (Script.fitted kept)
   let go := table (Go.all ++ Go.net) (fun n => Go.canon n.text) own
   let c := table C.all (·.text) own
-  Once.mk fun n =>
+  let ask (n : Name) : Option Row :=
     if own n.unit then none
     else if n.unit == "library" then match script.ask n with
       | some r => some r
@@ -42,12 +42,64 @@ def find (own : String → Bool) (beside : Bool) (hooked : String → Bool := fu
         | m :: _ :: _ => if n.text.startsWith "get " || n.text.startsWith "set " then none else some (ofObject m)
         | _ => none
     else if n.unit == "" && isPart n.text then
-      if let some r := script.ask n then some r else if beside then match n.text.splitOn " " with | how :: rest => some (Script.part how (" ".intercalate rest)) | [] => none else none
+      if let some r := script.ask n then some r else match n.text.splitOn " " with | how :: rest => Script.part kept how (" ".intercalate rest) | [] => none
     else if n.unit == "" then c.ask { n with text := C.canon n.text }
     else go.ask n
+  ⟨ask, 0⟩
 
-/-- These words keep something beside an object. -/
-def besideWords : List String := ["defineProperty", "defineProperties", "assign", "create", "setPrototypeOf", "getPrototypeOf", "__defineGetter__", "__defineSetter__", "Proxy", "getOwnPropertyDescriptors"]
+/-- These words keep another object beside one, and these a description. -/
+def partWords : List String := ["assign", "setPrototypeOf", "Proxy"]
+/-- Here nobody sees which keys a description has. -/
+def descriptionWords : List String := ["defineProperties", "__defineGetter__", "__defineSetter__"]
+
+/-- Is what this place has only looked at in its unit? `Object.getPrototypeOf(x) === Object.prototype` puts nothing into the prototype, and most code that asks for one does this. -/
+def onlySeen (u : Unit) (p : Name) : Bool := Id.run do
+  let mut all : Std.HashSet String := .ofList [p.text]
+  for _ in [0:8] do
+    let n := all.size
+    for s in u.steps do if let .copy d s := s then if all.contains s.text then all := all.insert d.text
+    if all.size == n then break
+  return all.toList.all (fun t => (t.splitOn u.name).head! == "") && !u.steps.any fun
+    | .store p _ s => all.contains p.text || all.contains s.text
+    | .call c => c.args.any fun a => all.contains a.text && !(match c.callee with | .method _ m => m.unit == "" && m.text.startsWith "get " | _ => false)
+    | .copy d s => all.contains s.text && (d.text.contains '{' || d.text.contains '[' || d.text.endsWith " result" || d.text.endsWith " exports")
+    | _ => false
+
+/-- What the code of these units keeps beside an object, and the names that it makes. -/
+def keptIn (us : List Unit) : Script.Kept :=
+  let last (t : String) (by_ : String) : String := (t.splitOn by_).getLast!
+  let names (s : Step) : List Name := match s with | .call c => (Callee.name c.callee).toList | .is _ (.func f) => [f] | _ => []
+  let words : Std.HashSet String := us.foldl (fun m u => u.steps.foldl (fun m s => (names s).foldl (fun m n => if n.unit == "library" then m.insert (last (last n.text ".") " ") else if n.unit == "" then m.insert (last n.text " ") else m) m) m) ∅
+  let hooks : Std.HashSet String := us.foldl (fun h u => u.impls.foldl (fun h i => h.insert i.word) h) ∅
+  -- A part is a place whose name ends with it. A row writes some too.
+  let ofRows := (Script.all ++ Script.net).flatMap fun r => r.dos.filterMap fun | .store _ (.fix p) _ => if p.startsWith "." then some (p.drop 1).copy else none | _ => none
+  -- `Symbol.iterator` as a value is a key.
+  let symbol (m : Std.HashSet String) (o : Name) : Std.HashSet String := match o.text.splitOn "js.SymbolConstructor." with | [_, s] => m.insert ("@@" ++ s) | _ => m
+  let made : Std.HashSet String := us.foldl (init := .ofList ofRows) fun m u => u.impls.foldl (init := u.steps.foldl (init := m) fun m s => match s with
+    | .is d v => let m := m.insert (last d.text "."); (match v with | .text t => m.insert t | .obj o _ => symbol m o | _ => m)
+    | .copy d _ => m.insert (last d.text ".")
+    | .call c => c.outs.foldl (fun m o => m.insert (last o.text ".")) ((Callee.name c.callee).elim m (symbol m))
+    | .store _ p _ => if p.startsWith "." then m.insert (p.drop 1).copy else m
+    | _ => m) fun m i => m.insert (last i.word " ")
+  -- `Object.create(null)` keeps nothing, and with a second argument it is a description.
+  let calls (w : String) (is : Unit → Call → Bool) : Bool := words.contains w && us.any fun u => u.steps.any fun
+    | .call c => (match c.callee with | .known f => f.unit == "library" && f.text.endsWith ("." ++ w) && is u c | _ => false)
+    | .is _ (.func f) => f.unit == "library" && f.text.endsWith ("." ++ w)
+    | _ => false
+  let given (c : Call) (i : Nat) : Bool := (c.args[i]?).any (·.text != "")
+  let all := descriptionWords.any words.contains || calls "create" fun _ c => given c 2
+  -- The key of `defineProperty` is most often a text that stands there. If one is not, it can be each name.
+  let keys : List (Option String) := if !words.contains "defineProperty" then [] else us.flatMap fun u =>
+    let text := textOf u
+    u.steps.filterMap fun
+      | .call c => (match c.callee with | .known f => if f.unit == "library" && f.text.endsWith ".defineProperty" then some ((c.args[2]?).bind text.ask) else none | _ => none)
+      | .is _ (.func f) => if f.unit == "library" && f.text.endsWith ".defineProperty" then some none else none
+      | _ => none
+  let known : Std.HashSet String := .ofList (keys.filterMap id)
+  let described : String → Bool := if all || keys.contains none then fun _ => true else if keys.isEmpty then fun _ => false else fun n => n == "*" || known.contains n
+  { parts := partWords.any words.contains || calls "create" (fun _ c => given c 1) || calls "getPrototypeOf" fun u c => c.outs.any fun o => o.text != "" && !onlySeen u o
+    descriptions := described
+    proxies := words.contains "Proxy", makes := made.contains, hooked := hooks.contains }
 
 /-! ### Methods of a library that a value of an interface has
 
@@ -109,16 +161,19 @@ def withMembers (us : List Unit) : List Unit := Id.run do
     out := (if more.isEmpty then u else { u with steps := u.steps ++ more }) :: out
   return out.reverse
 
+/-- Variables of a library that hold an object of the rows. `http.Handle` writes into this one, and `http.DefaultServeMux.ServeHTTP` reads it. -/
+def holds (s : Step) : Step := match s with
+  | .is d (.obj o n) => if o.text == "outside" && d.text == "net/http.DefaultServeMux" then .is d (.obj ⟨"", "", "‹shared› " ++ d.text⟩ n) else s
+  | _ => s
+
 def grown (us : List Unit) (own : String → Bool) : List Unit :=
-  let plain := scripts
-  let names (s : Step) : List Name := match s with | .call c => (Callee.name c.callee).toList | .is _ (.func f) => [f] | _ => []
-  let beside := us.any fun u => u.steps.any fun s => (names s).any fun n => n.unit == "library" && besideWords.contains (n.text.splitOn "." |>.getLast!) || n.unit == "" && (plain.ask n).isSome
-  -- A read of a part runs nothing if no unit has a getter of this name and nobody keeps something beside an object. Most calls of a program in JavaScript are such ones.
-  let hooks : Std.HashSet String := us.foldl (fun h u => u.impls.foldl (fun h i => h.insert i.word) h) ∅
-  let idle (s : Step) : Bool := match s with | .call c => (match c.callee with | .method _ m => m.unit == "" && isPart m.text && !hooks.contains m.word | _ => false) | _ => false
-  let us := if beside then us else us.map fun u => { u with steps := u.steps.filter (!idle ·) }
-  let rows := find own beside hooks.contains
-  let us := withMembers (Format.withFills Go.canon (Format.withUrls (us.map (Format.withTags <| Format.withFormats Go.canon ·))))
+  let kept := keptIn us
+  let rows := find own kept
+  -- A read of a part runs nothing if no unit has a getter of this name and nothing is kept beside an object. Most calls of a program in JavaScript are such ones.
+  let idle (s : Step) : Bool := match s with | .call c => (match c.callee with | .method _ m => m.unit == "" && isPart m.text && !kept.hooked m.word && (rows.ask m).isNone | _ => false) | _ => false
+  let us := us.map fun u => { u with steps := u.steps.filter (!idle ·) }
+  let us := us.map fun u => { u with steps := u.steps.map holds }
+  let us := withMembers (Format.withFills Go.canon (Format.withUnset <| Format.withUrls (us.map (Format.withTags <| Format.withFormats Go.canon ·))))
   let f := rows.ask
   methods f (us.map (·.withRows f))
 

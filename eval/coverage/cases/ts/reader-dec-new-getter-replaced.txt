@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+const dec = (_f: any, _c: any) => () => { target(); return 1 }
+class C { @dec get v() { return 1 } }
+export function start() { return new C().v }
+start()
+== case
+form: a decorator gives another getter
+true: yes
+compile: yes

@@ -37,18 +37,18 @@ def holes : Suite where
       reaches (← p.answer 0 server) "code:status/internal/handler.Status.Check"
     p.case "a stored function" do
       wrapped p "f := start; f(server, &handler.Status{})"
-      openFor (← p.answer 3 server) "passes start on"
+      reaches (← p.answer 0 server) "code:status/internal/handler.Status.Check"
     p.case "a computed name" do
       p.edit "contracts/gen/statusv1/status_grpc.pb.go" "Status_Check_FullMethodName, in" "Status_Check_FullMethodName+in.String(), in"
-      openFor (← p.answer 3 client) "sends an operation whose name is computed"
+      openFor (← p.answer 3 client) "sends, and it is not known for which operation"
     p.case "code that does not compile" do
       p.append "status/internal/handler/status.go" "func\n"
       openFor (← p.answer 3 client) "does not compile"
     -- The reader leaves out the bodies of functions in dependencies, and that must not look like a fault in them.
     p.case "a dependency with gRPC code of its own" do
-      p.append "status/cmd/north/main.go" "\nvar _ = healthpb.NewHealthClient\n"
-      p.edit "status/cmd/north/main.go" "import (" "import (\n\thealthpb \"google.golang.org/grpc/health/grpc_health_v1\""
+      p.append "status/cmd/north/main.go" "\nfunc healthy(c grpc.ClientConnInterface) { healthpb.NewHealthClient(c).Check(context.Background(), nil) }\n"
+      p.edit "status/cmd/north/main.go" "import (" "import (\n\t\"context\"\n\thealthpb \"google.golang.org/grpc/health/grpc_health_v1\""
       let j ← p.answer 0 ["ask", "Health/Check", "--back", "--use", "grpc"]
-      reaches j "code:google.golang.org/grpc/health/grpc_health_v1.healthClient.Check"
+      reaches j "code:status/cmd/north.healthy"
 
 end CliTest.Suite

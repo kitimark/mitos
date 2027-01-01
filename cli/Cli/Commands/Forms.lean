@@ -3,6 +3,7 @@ module
 public import Cli.Commands.Options
 public import Cli.DeclaredIn
 public import Cli.Head
+public import Cli.Near
 public import Cli.Report
 public import Cli.Languages
 
@@ -110,5 +111,16 @@ def inFolders (folders : List String) (file : String) : Bool := folders.isEmpty 
 /-- A test has names of its own, and few questions are about them. -/
 def inTest (file : String) : Bool :=
   file.endsWith "_test.go" || ([".test.", ".spec."].any fun e => (((file.splitOn "/").getLastD "").splitOn e).length > 1) || (file.splitOn "/").contains "__tests__"
+
+/-- The declarations of these files whose names are nearest to one that is not there. Those of tests come only if nothing else is near. -/
+def nearDecls (root asked : String) (files : List String) : IO (List Decl) := do
+  let bare := withDots (tidy asked)
+  let every := (← declsOf root (files.filter fun f => !aside f && showers.any (·.reads f))).decls.filter fun d => d.kind == .named || d.kind == .part && bare.contains '.'
+  let ds := match every.filter (!inTest ·.file) with | [] => every | own => own
+  return (nearestNames 5 bare (ds.map fun d => ("", plain d.name))).filterMap fun (_, n) => ds.find? fun d => plain d.name == n
+
+/-- A script easily gives an empty name, and that means nothing. -/
+def noEmpty (command : String) (names : List String) : IO Unit :=
+  if names.any (·.trimAscii.isEmpty) then throw (.userError s!"{command} got an empty name. Give one, as in `mitos {command} Server.Get`") else pure ()
 
 end Cli.Commands

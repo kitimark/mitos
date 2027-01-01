@@ -66,10 +66,15 @@ def Config.append (a b : Config) : Config :=
 /-- What code outside of the project got. It is a kind of thing for a walk, and no question is about one. -/
 def library := "library"
 
+/-- From an operation to a function that runs before its handler. -/
+def middleware := "runs first"
+
 /-- The wires that lead through a library, for each kind of code. No person has to write them. -/
 def Config.withLibrary (c : Config) : Config :=
   let kinds := ((c.wires.filter fun w => w.rel == "uses" || w.rel == "runs").map (·.target)).eraseDups
-  { c with wires := (c.wires ++ kinds.flatMap fun k => ([⟨k ++ " at the start", "takes", false, library⟩, ⟨k, "gives", false, library⟩, ⟨library, "keeps", false, library⟩, ⟨library, "runs it", false, k⟩] : List Wire)).eraseDups }
+  { c with wires := (c.wires ++ kinds.flatMap fun k => ([⟨k ++ " at the start", "takes", false, library⟩, ⟨k, "gives", false, library⟩, ⟨library, "keeps", false, library⟩, ⟨library, "runs it", false, k⟩] ++
+      -- Middleware is a step on the way from an operation to its handler, and serves nothing.
+      (if c.wires.any (·.target == "operation") then [⟨"operation", middleware, false, k⟩] else []) : List Wire)).eraseDups }
 
 /-- Whether what a client sends over HTTP is followed to the routes that can take it. -/
 def Config.http (c : Config) : Bool := c.wires.contains ⟨"operation at the start", meets, false, "operation"⟩
@@ -192,10 +197,13 @@ def Config.load (file text : String) (extra : List String := []) (only : List St
   for u in used.eraseDups do
     let some (_, text) := builtIn.find? (·.1 == u) | throw (.userError s!"{file}: no wiring is named {u}")
     c := (← parseConfig u text [`readers]).append c
-  unless only.isEmpty do c := { c with readers := c.readers.filter only.contains }
+  unless only.isEmpty do
+    -- A link of a wiring that was left out on purpose is no slip of the pen.
+    let all ← builtIn.flatMapM fun (u, text) => return (← parseConfig u text [`readers]).wires.map (·.rel)
+    c := { c with readers := c.readers.filter only.contains, links := c.links.filter fun l => c.wires.any (·.rel == l.rel) || !all.contains l.rel }
   -- A row that no reader and no person can fill is a slip of the pen.
   for w in c.links do
-    unless c.wires.any (·.rel == w.rel) do throw (.userError s!"{file}: a link says `{w.rel}`, which no wire follows")
+    unless c.wires.any (·.rel == w.rel) do throw (.userError s!"{file}: a link says `{w.rel}`, which no wire follows. Here it can be {", ".intercalate (unique (c.wires.map (·.rel)))}")
   for r in c.complete do
     unless c.wires.any (·.rel == r) do throw (.userError s!"{file}: `complete` names `{r}`, which no wire follows")
   for p in c.points do

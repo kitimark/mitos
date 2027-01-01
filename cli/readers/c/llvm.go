@@ -62,6 +62,7 @@ type fun struct {
 	attrs  string
 	dbg    string
 	slots  map[string]string // the note of each local variable
+	alone  map[string]bool   // local variables whose address nobody takes
 	code   []instr
 	slot   map[string]virtual // functions that are read out of a table of virtual functions
 	stores map[string][]value

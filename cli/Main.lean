@@ -6,6 +6,8 @@ public import Cli.Commands.Rules
 public import Cli.Commands.Run
 public import Cli.Commands.Show
 public import Cli.Commands.Trial
+public import Cli.Commands.Impact
+public import Cli.Commands.Unused
 public import Cli.Setup
 
 public section
@@ -27,6 +29,8 @@ def main (args : List String) : IO UInt32 := do
       | "outline" => outline as
       | "at" => atLines as
       | "rules" => rules as
+      | "impact" => impact as
+      | "unused" => unused as
       | "run" => run as
       | "trial" => trial as
       | "setup" =>

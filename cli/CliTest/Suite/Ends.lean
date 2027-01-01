@@ -1,6 +1,6 @@
 module
 
-public import CliTest.Kit
+public import CliTest.Suite.Grpc
 public import Cli.Report
 
 public section
@@ -8,7 +8,7 @@ public section
 /-!
 # Where an answer ends
 
-No reader says which operation a request in Go is, so an answer that comes to one names the place in its part `over HTTP`. And a long answer says what it leaves out.
+An answer names each request in its part `over HTTP`, and whether somebody serves it. And a long answer says what it leaves out.
 -/
 
 namespace CliTest.Suite
@@ -22,41 +22,40 @@ def ends : Suite where
       ("srv/b.go", "package srv\n\nimport \"net/http\"\n\nfunc Page() { rules(); other() }\nfunc rules() { http.Get(\"http://x/rules\") }\nfunc other() { http.Get(\"http://x/other\") }\n"),
       ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"types\": [], \"lib\": [\"es2022\", \"dom\"] } }\n"),
       ("web/a.ts", "function get(url: string) { return fetch(\"/api\" + url); }\nexport const page = () => get(\"/rules\");\nexport const other = () => fetch(String(Date.now()));\n")]
-    let first := "ends at HTTP, which is not followed. "
-    let open_ (at_ with_ : String) := s!"  ? {at_} sends an HTTP request with {with_}, and which operation that is, is not known"
     p.case "Go" do
-      let r ← p.run ["ask", "srv.Load"]; r.says ["missing: none", "over HTTP: nothing more. Links can be missing there, for 1 reason", open_ "srv/a.go:7" "net/http.Client.Get"]; r.silent first
-      (← p.run ["ask", "srv.Only"]).says [open_ "srv/a.go:9" "net/http.NewRequest"]
+      (← p.run ["ask", "srv.Load"]).says ["missing: none", "over HTTP: 1 operation more", "operation GET /{prefix}/api/v1/rules  srv/a.go:5", "DEAD END, no code that was read serves it:"]
+      (← p.run ["ask", "srv.Only"]).says ["operation GET /{prefix}/x  srv/a.go:9"]
     p.case "a handler that sends a request, and a redirect" do
       p.append "srv/b.go" "\nfunc Serve(w http.ResponseWriter, r *http.Request) { rules(); http.Redirect(w, r, \"/x\", 302) }\nfunc Main() { http.HandleFunc(\"GET /page\", Serve); http.ListenAndServe(\":1\", nil) }\n"
-      let r ← p.run ["ask", "GET /page"]; r.says [s!"{first}One name sends a request: srv.rules  srv/b.go:6", open_ "srv/b.go:6" "net/http.Get", "srv/b.go:9 leads a browser on with net/http.Redirect"]
-      let j ← p.answer 3 ["ask", "GET /page"]
-      expectEq "each place" (← (← items j "ends_at_http").mapM (text · "at")) ["srv/b.go:6"]
+      let r ← p.run ["ask", "GET /page"]; r.says ["operation GET /{prefix}/rules  srv/b.go:6", "DEAD END, no code that was read serves it:"]
+      reaches (← p.answer 0 ["ask", "GET /page"]) "operation:GET /{prefix}/rules"
     p.case "two of them" do
-      let r ← p.run ["ask", "srv.Page"]; r.says ["missing: none", "for 2 reasons", "  ? 2 like \"sends an HTTP request with net/http.Get, and which operation that is, is not known\": srv/b.go:7, srv/b.go:6"]
+      (← p.run ["ask", "srv.Page"]).says ["missing: none", "over HTTP: 2 operations more", "operation GET /{prefix}/other  srv/b.go:7", "operation GET /{prefix}/rules  srv/b.go:6"]
       (← p.run ["ask", "srv.rules", "--back"]).silent "over HTTP"
     -- The reader for TypeScript knows the operation, also behind a function that sends for its callers, or says that it does not.
     p.case "TypeScript" do
       let r ← p.run ["ask", "web/a.page"]
-      r.says ["operation GET /api/rules", "missing: none"]; r.silent first
+      r.says ["operation GET /api/rules", "missing: none"]
       let r ← p.run ["ask", "web/a.other"]
-      r.says ["web/a.ts:3 sends an HTTP request whose operation is not known"]; r.silent first
+      r.says ["web/a.ts:3 sends an HTTP request whose operation is not known"]
     p.case "Node with its types" do
       p.write "node_modules/@types/node/index.d.ts" "declare module \"node:http\" { export function get(url: string): void; }\ndeclare module \"node:https\" { export function request(url: string): void; }\n"
       p.write "tsconfig.json" "{ \"compilerOptions\": { \"strict\": true, \"types\": [\"node\"] } }\n"
       p.write "web/n.ts" "import http from \"node:http\";\nimport { request } from \"node:https\";\nexport function one() { http.get(\"x\"); }\nexport function two() { request(\"x\"); }\n"
-      (← p.run ["ask", "web/n.two"]).says ["web/n.ts:4 sends an HTTP request with https.request, and this client is not read"]
+      (← p.run ["ask", "web/n.two"]).says ["operation GET /{prefix}/x  web/n.ts:4"]
       p.edit "web/n.ts" "import http from" "import * as http from"
-      (← p.run ["ask", "web/n.one"]).says ["web/n.ts:3 sends an HTTP request with http.get, and this client is not read"]
+      (← p.run ["ask", "web/n.one"]).says ["operation GET /{prefix}/x  web/n.ts:3"]
     p.case "a proxy in Go" do
       p.append "srv/a.go" "\nfunc Proxy(u *url.URL) http.Handler { return httputil.NewSingleHostReverseProxy(u) }\n"
       p.edit "srv/a.go" "import \"net/http\"" "import (\n\t\"net/http\"\n\t\"net/http/httputil\"\n\t\"net/url\"\n)"
-      (← p.run ["ask", "srv.Proxy"]).says [open_ "srv/a.go:15" "net/http/httputil.NewSingleHostReverseProxy"]
+      -- The proxy is code of Go itself, and it sends what comes to it.
+      p.append "srv/a.go" "\nfunc Front(u *url.URL) { http.ListenAndServe(\":2\", Proxy(u)) }\n"
+      reaches (← p.answer 0 ["ask", "srv.Front"]) "code:(*net/http/httputil.ReverseProxy).ServeHTTP"
     -- Whoever knows the operation of a request gives a link from the same place, and then the walk goes on there.
     p.case "a request that is followed" do
       p.write "mitos.toml" (config ++ "\n[[link]]\nrel = \"sends\"\nfrom = \"srv.other\"\nto = \"x.S/Other\"\nat = \"srv/b.go:7\"\n")
       let r ← p.run ["ask", "srv.Page"]
-      r.says [open_ "srv/b.go:6" "net/http.Get"]; r.silent "srv/b.go:7 sends"
+      r.says ["operation x.S/Other  srv/b.go:7", "operation GET /{prefix}/rules  srv/b.go:6"]
     group "a long answer" do
       let ls := (List.range 100).map fun i => s!"line {i}"
       expectEq "with room" (Cli.fit 10000 ls) ls

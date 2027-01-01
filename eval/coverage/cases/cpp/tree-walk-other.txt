@@ -1,0 +1,11 @@
+== a.cpp
+#include "head.h"
+#include <map>
+typedef void (*fn)(int);
+static void a(int) {}
+void start() { std::map<int, fn> m; m[1] = a; for (auto &p : m) p.second(1); }
+static void b() { target(); }
+void other() { b(); }
+== case
+form: a map of functions, and another map of the same type that is never walked
+true: no

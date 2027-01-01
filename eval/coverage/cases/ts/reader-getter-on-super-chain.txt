@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class A { get f() { return target } }
+class B extends A {}
+class C extends B { go() { super.f() } }
+export function start() { new C().go() }
+start()
+== case
+form: super.f() calls what a getter two classes above gives
+true: yes

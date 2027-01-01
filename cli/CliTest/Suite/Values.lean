@@ -309,7 +309,7 @@ def values : Suite where
         for f in k.called do reaches (← p.answer 0 (ask f true)) s!"code:v.{k.caller}"
     p.case "a rule" do
       p.write "mitos.toml" "use = [\"grpc\"]\n\n[[rule]]\nsays = \"it never runs that\"\nfrom = \"B.Run\"\nnever = [\"v.field\"]\n"
-      let r ← p.run ["rules"]; r.code? 1; r.says ["[BROKEN] it never runs that", "v.field"]
+      let r ← p.run ["rules"]; r.code? 1; r.says ["[BROKEN] it never runs that", "v.B.Run", "v.field"]
     -- Such a hole is about functions that are kept somewhere. `onlyCalled` is not, so nothing can lead to it unseen.
     p.case "what cannot be followed" do
       p.write "hole.go" (goFile ["reflect", "unsafe"] ["
@@ -328,6 +328,7 @@ func keepsItself(chan bool) { Reflected(keepsItself) }"])
       openFor (← p.answer 3 (ask "T.Value" true)) "calls (reflect.Value).Call"
       openFor (← p.answer 3 (ask "keepsItself" true)) "calls (reflect.Value).Call"
       reaches (← p.answer 0 (ask "onlyCalled" true)) "code:v.calls"
-      reaches (← p.answer 0 (ask "B.Run")) "code:v.field"
+      -- Reflection can change what each field has.
+      let j ← p.answer 3 (ask "B.Run"); reaches j "code:v.field"; openFor j "calls (reflect.Value).Call"
 
 end CliTest.Suite

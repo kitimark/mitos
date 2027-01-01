@@ -97,6 +97,8 @@ structure Registry where
   classOf : Std.HashMap Name Name := {}
   /-- The classes that an instance asks for and that its value does not have. Nothing is left of what was taken for them. -/
   spare : Std.HashMap Name (List Name) := {}
+  /-- See `Project.defaults`. -/
+  defaults : Thunk NameSet := .pure {}
   /-- Syntaxes of the project for which an elaborator can run, which can do anything, and those that can come to a tactic. A macro only writes other syntax. -/
   computing : Std.HashSet Name := {}
   proving : Std.HashSet Name := {}
@@ -255,6 +257,17 @@ def spareIn (type value : Expr) : List Name := Id.run do
     (t, v) := (t.bindingBody!, body)
   return out
 
+/-- Names that a syntax can add and nobody writes at that place: the default of a field or of an argument. -/
+def Project.defaults (p : Project) : NameSet := Id.run do
+  let mut out := {}
+  for m in p.mods do for c in m.data.constants do
+    if isDefault c.name || lastOf c.name == "_default" then for n in constantsOf c do out := out.insert n
+    let mut t := c.type
+    while t.isForall do
+      if t.bindingDomain!.isAppOf ``optParam || t.bindingDomain!.isAppOf ``autoParam then for n in t.bindingDomain!.getUsedConstants do out := out.insert n
+      t := t.bindingBody!
+  return out
+
 /-- What one file adds to the registry. -/
 structure Share where
   entries : Array Entry := #[]
@@ -388,4 +401,4 @@ def Project.registry (p : Project) (useWeak : Nat → Bool) : Registry := Id.run
   let acts : Acts := { needs := needs.map fun _ ns => if ns.contains [] then [[]] else ns.toList, has, runs := .ofList (shares.toList.flatMap (·.runs)), quotes := quotes.map fun _ (ns : List Name) => ns.filter p.own }
   let acts := acts.index
   let before : Thunk (Derive.State Fact) := .mk fun _ => acts.before (fun _ => true) fun _ => true
-  return { r with acts, before, always := .mk fun _ => actsIn before.get.known, searching := leading (·.searches), evaluating := leading (·.evaluates), computing, proving, auto := .ofList (shares.toList.flatMap (·.auto)), spare := .ofList (shares.toList.flatMap (·.spare)) }
+  return { r with acts, before, defaults := .mk fun _ => p.defaults, always := .mk fun _ => actsIn before.get.known, searching := leading (·.searches), evaluating := leading (·.evaluates), computing, proving, auto := .ofList (shares.toList.flatMap (·.auto)), spare := .ofList (shares.toList.flatMap (·.spare)) }
