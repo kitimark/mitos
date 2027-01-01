@@ -120,12 +120,18 @@ private def changedIn (root base : String) (spans : List Span) (names : List Str
   if hunks.isEmpty then return none
   let (now', before') := (now.splitOn "\n", before.splitOn "\n")
   -- The reader gives lines only for the text that was built. After an edit that is the one of `base`, as far as anybody knows.
+  -- The lines of a function after `where` are those of the declaration around it too, and a theorem can speak of it alone.
+  let within (spans : List Span) (changed : List String) : List String :=
+    let lined := Std.HashMap.ofList (spans.map fun s => (s.name, s))
+    changed ++ (names.filter fun n => changed.any fun c => n.startsWith (c ++ ".") && match lined[n]?, lined[c]? with
+      | some i, some o => o.first ≤ i.first && i.last ≤ o.last
+      | _, _ => true)
   return if !spans.isEmpty then
       -- A name that was removed is in no compiled file, so `touched` sees it on the other side.
       if (hunks.all fun h => ((before'.drop (h.old.1 - 1)).take h.old.2).all fun l => !margin l || (declares l).any fun n =>
         spans.any (·.called n))
-      then touched spans now' before' (hunks.map fun h => (h.new, h.old)) else none
-    else (spansIn names f before').bind fun spans => touched spans before' now' (hunks.map fun h => (h.old, h.new))
+      then (touched spans now' before' (hunks.map fun h => (h.new, h.old))).map (within spans) else none
+    else (spansIn names f before').bind fun spans => (touched spans before' now' (hunks.map fun h => (h.old, h.new))).map (within spans)
 
 /-- The users of these names, and one use in each file as name, user and place, the nearest first. Who only proves something with a name ends the
 way: what it says stays the same, so its own users see no difference. -/
@@ -182,7 +188,8 @@ def usesOf (root base : String) (changed : List String) : IO Uses := do
     let (spans, own) := (byFile.getD f [], has.getD f [])
     names := (← changedIn root base spans own f).getD own ++ names
   let (seen, found) := usersOf read.links (unique names)
-  let places := read.spans.foldl (init := (∅ : Std.HashMap String String)) fun m s => m.insert s.name s.file
+  -- A name that is a file stands for itself.
+  let places := Std.HashMap.ofList (read.homes.toList.filter fun (n, f) => n != f)
   let mut unsure := Std.HashSet.ofList (mayUse read.inside places seen read.holes)
   -- A changed file that is not built has names that nobody knows.
   let known := changed.all byFile.contains
