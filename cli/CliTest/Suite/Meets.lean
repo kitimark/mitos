@@ -87,6 +87,11 @@ def meets_ : Suite where
       r.silent "DEAD END"; r.silent "a database or HTTP"
       let r ← p.run ["ask", "page.gone"]; r.code? 0; r.says ["DEAD END, nothing here follows:\n  ! operation GET /gone"]
       let r ← p.run ["ask", "page.gone", "--to", "srv.rule"]; r.code? 0; r.says ["? no, unless the code hands it on as data, through a queue, a log, a database or an HTTP library that mitos does not know\n"]
+      -- As people type it: without the method, with the name of a parameter, and a path that no code writes.
+      for n in ["GET /rules/{id}", "get /rules/:id", "/rules/{}", "/rules/:id/", "GET /rules/77?x=1"] do
+        let r ← p.run ["ask", n, "--back"]; r.code? 0 n; r.says ["operation GET /rules/{}, what reaches it: "]
+      let r ← p.run ["ask", "/rules/5", "--back"]; r.code? 0; r.says ["operation GET /rules/5, what reaches it: "]
+      let r ← p.run ["ask", "PUT /rules/5"]; r.code? 1; r.says ["nothing is named PUT /rules/5"]
       let r ← p.run ["uses", "GET /rules/{}"]; r.code? 0; r.says ["GET /rules/{}, who uses it: 1 user", "GET /rules/5  web/page.txt:1   one"]
 
 end CliTest.Suite
