@@ -795,6 +795,7 @@ type Unit struct {
 	Asked   []Question
 	Symbols []Symbol
 	Needs   []string
+	Rests   []string
 }
 
 func (p *pen) Unit(x Unit) {
@@ -833,6 +834,10 @@ func (p *pen) Unit(x Unit) {
 	}
 	p.nat(len(x.Needs))
 	for _, y := range x.Needs {
+		p.text(y)
+	}
+	p.nat(len(x.Rests))
+	for _, y := range x.Rests {
 		p.text(y)
 	}
 }
@@ -883,6 +888,11 @@ func (r *eye) Unit() (x Unit) {
 		var y string
 		y = r.text()
 		x.Needs = append(x.Needs, y)
+	}
+	for n := r.nat(); n > 0 && r.err == nil; n-- {
+		var y string
+		y = r.text()
+		x.Rests = append(x.Rests, y)
 	}
 	return
 }

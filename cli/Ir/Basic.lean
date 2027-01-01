@@ -34,14 +34,14 @@ inductive Callee where
   | known (f : Name)
   | value (p : Name)
   | method (p m : Name)                  -- the method m of an interface, on what is in p
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Hashable, Repr, Inhabited
 
 structure Call where
   site : Name
   callee : Callee
   args : List Name
   outs : List Name
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Hashable, Repr, Inhabited
 
 inductive Step where
   | is (d : Name) (v : Val)
@@ -110,6 +110,8 @@ structure Unit where
   symbols : List (String × Name) := []
   /-- The symbols that this unit calls and that nobody may give. Then their code is not known. -/
   needs : List String := []
+  /-- Words of the whole project that this unit rests on. It is valid only while `having` says the same of each one. -/
+  rests : List String := []
   deriving Repr, Inhabited
 
 inductive Ask where
@@ -169,7 +171,7 @@ namespace Sch
 @[expose] def gap := named "Gap" (label "Src" name ** label "Why" text ** label "At" text)
 @[expose] def question := named "Question" (either (label "File" text) (either (label "There" text) (either (label "Folder" (named "Folder" (label "Path" text ** label "Ends" (list text)))) (either (label "Beside" text) (either (label "Real" text) (either (label "Variable" text) (label "Command" (named "Command" (label "Run" (list text) ** label "Dir" text)))))))))
 @[expose] def symbol := named "Symbol" (label "Is" text ** label "Fn" name)
-@[expose] def unit' := named "Unit" (label "Name" text ** label "Fns" (list fn) ** label "Impls" (list impl) ** label "Steps" (list step) ** label "Decls" (list decl) ** label "Refs" (list ref) ** label "Gaps" (list gap) ** label "Asked" (list question) ** label "Symbols" (list symbol) ** label "Needs" (list text))
+@[expose] def unit' := named "Unit" (label "Name" text ** label "Fns" (list fn) ** label "Impls" (list impl) ** label "Steps" (list step) ** label "Decls" (list decl) ** label "Refs" (list ref) ** label "Gaps" (list gap) ** label "Asked" (list question) ** label "Symbols" (list symbol) ** label "Needs" (list text) ** label "Rests" (list text))
 @[expose] def row := named "Row" (label "Unit" text ** label "Words" (list text))
 @[expose] def ask := named "Ask" (either (label "Index" (list text)) (either (label "Having" (list text)) (either (label "Read" (list text)) (label "Stop" unit))))
 @[expose] def say := named "Say" (either (label "Units" (list text)) (either (label "Having" (list row)) (either (label "Read" (list unit')) (label "Failed" text))))
@@ -200,8 +202,8 @@ end Sch
 @[expose] def question : Codec Question := (either text (either text (either (pair text (list text)) (either text (either text (either text (pair (list text) text))))))).of
   (fun | .file p => .inl (p) | .there p => .inr (.inl (p)) | .folder p e => .inr (.inr (.inl (p, e))) | .beside p => .inr (.inr (.inr (.inl (p)))) | .real p => .inr (.inr (.inr (.inr (.inl (p))))) | .variable p => .inr (.inr (.inr (.inr (.inr (.inl (p)))))) | .command r d => .inr (.inr (.inr (.inr (.inr (.inr ((r, d))))))))
   (fun | .inl (p) => .file p | .inr (.inl (p)) => .there p | .inr (.inr (.inl (p, e))) => .folder p e | .inr (.inr (.inr (.inl (p)))) => .beside p | .inr (.inr (.inr (.inr (.inl (p))))) => .real p | .inr (.inr (.inr (.inr (.inr (.inl (p)))))) => .variable p | .inr (.inr (.inr (.inr (.inr (.inr ((r, d))))))) => .command r d) (by intro v; cases v <;> rfl)
-@[expose] def unitc : Codec Unit := (pair text (pair (list fn) (pair (list impl) (pair (list step) (pair (list decl) (pair (list ref) (pair (list gap) (pair (list question) (pair (list (pair text name)) (list text)))))))))).of
-  (fun u => (u.name, u.fns, u.impls, u.steps, u.decls, u.refs, u.gaps, u.asked, u.symbols, u.needs)) (fun (n, f, i, s, d, r, g, a, y, e) => ⟨n, f, i, s, d, r, g, a, y, e⟩) fun _ => rfl
+@[expose] def unitc : Codec Unit := (pair text (pair (list fn) (pair (list impl) (pair (list step) (pair (list decl) (pair (list ref) (pair (list gap) (pair (list question) (pair (list (pair text name)) (pair (list text) (list text))))))))))).of
+  (fun u => (u.name, u.fns, u.impls, u.steps, u.decls, u.refs, u.gaps, u.asked, u.symbols, u.needs, u.rests)) (fun (n, f, i, s, d, r, g, a, y, e, w) => ⟨n, f, i, s, d, r, g, a, y, e, w⟩) fun _ => rfl
 @[expose] def ask : Codec Ask := (either (list text) (either (list text) (either (list text) unit))).of
   (fun | .index p => .inl p | .having w => .inr (.inl w) | .read u => .inr (.inr (.inl u)) | .stop => .inr (.inr (.inr ())))
   (fun | .inl p => .index p | .inr (.inl w) => .having w | .inr (.inr (.inl u)) => .read u | .inr (.inr (.inr _)) => .stop) (by intro v; cases v <;> rfl)
