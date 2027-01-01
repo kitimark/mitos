@@ -2,6 +2,7 @@ module
 
 public import Cli.Names
 public import Mitos.Programs
+public import Mitos.Answer
 meta import Cli.Found.Basic
 meta import Std.Data.HashSet
 
@@ -61,7 +62,10 @@ def Wired.scope (w : Wired) (n : Name) : Option Scope :=
   let out := strangers w.programs n
   if (out.isEmpty && (aloneIn w.read n).isNone) || w.staying.isEmpty || !w.config.unmarked then none else
     let out := Std.HashSet.ofList out
-    some { rels := w.staying, cut := fun m => (!out.isEmpty && (packagesOf m).any out.contains) || twoAlone w.read n m }
+    let cut := fun m => (!out.isEmpty && (packagesOf m).any out.contains) || twoAlone w.read n m
+    -- A walk asks for a name once for each link to it.
+    let table := Answer.memo cut (w.spots.map (·.2))
+    some { rels := w.staying, cut := Answer.fromTable cut table }
 
 def inOwn (p : String) : String := p ++ own
 

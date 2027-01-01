@@ -127,8 +127,14 @@ def told (us : List Unit) (S : Only.Ans) : (String → String → Option String)
   let (cause', place', first', boxes') := (cause, place, first, boxes)
   return (fun a w => cause'[(a, w)]?, fun a b => ((place'[(a, b)]?).or (boxes'[a]?)).getD (first'.getD a ""))
 
+structure Fewer where
+  rep : String → String
+  few : List (String × String)
+  via : HashMap (String × String) String
+  rank : String → Nat
+
 /-- Boxes that lead to each other get one name, and of the ways between the others those stay that no two others say. -/
-def fewer (S : Only.Ans) : (String → String) × List (String × String) := Id.run do
+def fewer (S : Only.Ans) : Fewer := Id.run do
   let mut ids : HashMap String Nat := ∅
   let mut names : Array String := #[]
   let mut next : Array (Array Nat) := #[]
@@ -150,7 +156,12 @@ def fewer (S : Only.Ans) : (String → String) × List (String × String) := Id.
         seen := seen.set! x true
         todo := next[x]!.foldl (fun t y => if seen[y]! then t else (y, false) :: t) ((x, true) :: todo)
   let mut ring : Array Nat := .replicate n n
+  let mut rank : Array Nat := .replicate n 0
+  let mut left := n
   for i in done.reverse do
+    -- A ring is found before all that it leads to.
+    left := left - 1
+    rank := rank.set! i left
     let mut todo := [i]
     repeat
       let x :: rest := todo | break
@@ -161,13 +172,16 @@ def fewer (S : Only.Ans) : (String → String) × List (String × String) := Id.
   let mut less : Array (HashSet Nat) := .replicate n ∅
   for i in [0:n] do for j in next[i]! do if ring[i]! != ring[j]! then less := less.modify ring[i]! (·.insert ring[j]!)
   let mut out := []
+  let mut via : HashMap (String × String) String := ∅
   for i in [0:n] do
     let mut covered : HashSet Nat := ∅
     for j in less[i]!.toList.mergeSort fun x y => less[x]!.size ≥ less[y]!.size do unless covered.contains j do
       out := (names[i]!, names[j]!) :: out
-      covered := less[j]!.fold (·.insert ·) covered
-  let (at', named, rings) := (ids, names, ring)
-  return (fun a => match at'[a]? with | some i => named[rings[i]!]! | none => a, out)
+      for k in less[j]! do if less[i]!.contains k && !covered.contains k then
+        covered := covered.insert k
+        via := via.insert (names[i]!, names[k]!) names[j]!
+  let (at', named, rings, ranks) := (ids, names, ring, rank)
+  return { rep := fun a => match at'[a]? with | some i => named[rings[i]!]! | none => a, few := out, via, rank := fun a => match at'[a]? with | some i => ranks[i]! | none => 0 }
 
 /-! ### Who sends and who serves -/
 
@@ -177,7 +191,7 @@ def httpGroup : String := "operations of HTTP"
 /-- The functions that a box leads to, or the other way round, through other boxes. -/
 partial def beyond (next : HashMap String (List (String × String × String))) (pick : String × String × String → String) (todo : List String) (seen : HashSet String) (out : List String) : List String :=
   match todo with
-  | [] => out.eraseDups
+  | [] => out
   | t :: todo => if seen.contains t then beyond next pick todo seen out else
     if Program.isBox t then beyond next pick ((next.getD t []).map pick ++ todo) (seen.insert t) out else beyond next pick todo (seen.insert t) (t :: out)
 
@@ -193,11 +207,15 @@ def operations (shown : String → String) (S : Only.Ans) (us : List Unit) : Lis
   let fact (rel verb : String) (who : List String) (t : Rows.Told) : List Cli.Fact := who.map fun a => match t.op with
     | some op => Told.link (home.getD a top) rel (shown a) op t.at'
     | none => Told.hole (home.getD a top) rel (.name (shown a)) (if t.http then .group httpGroup else .any) s!"{t.at'} {verb} an operation that is not known"
-  let who (t : Rows.Told) := beyond to (·.1) [t.who] ∅ []
-  let run (t : Rows.Told) := (beyond on (·.2.1) [t.who] ∅ []).filter (· != Program.dark)
+  let all (next : HashMap String (List (String × String × String))) (pick : String × String × String → String) (ts : List Rows.Told) :=
+    HashMap.ofList ((Told.once (ts.map (·.who))).map fun t => (t, (beyond next pick [t] ∅ []).filter (· != Program.dark)))
+  let (who, run) := (all to (·.1) sent, all on (·.2.1) served)
+  -- One operation can be said many times, such as once for each way to it.
+  let one (ts : List Rows.Told) : List Rows.Told := (ts.foldl (init := (([] : List Rows.Told), (∅ : HashSet (String × Option String × String × Bool)))) fun (out, seen) t =>
+    let k := (t.who, t.op, t.at', t.http); if seen.contains k then (out, seen) else (t :: out, seen.insert k)).1.reverse
   let group : Cli.Fact := .group { name := httpGroup, under := some ["GET ", "HEAD ", "POST ", "PUT ", "PATCH ", "DELETE ", "OPTIONS ", "CONNECT ", "TRACE ", "QUERY ", "* "] }
-  group :: (sent.flatMap (fun t => fact "sends" "sends" (who t) t) ++ served.flatMap fun t =>
-    if t.who == "" then [Told.hole top "serves" .any (if t.http then .group httpGroup else .any) s!"{t.at'} serves operations that are not known"] else fact "serves" "serves" (run t) t).eraseDups
+  group :: ((one sent).flatMap (fun t => fact "sends" "sends" (who.getD t.who []) t) ++ (one served).flatMap fun t =>
+    if t.who == "" then [Told.hole top "serves" .any (if t.http then .group httpGroup else .any) s!"{t.at'} serves operations that are not known"] else fact "serves" "serves" (run.getD t.who []) t)
 
 /-! ### The answer -/
 
@@ -310,8 +328,8 @@ def solved (shown : String → String) (rels : List String) (who : String) (refs
   let (S, _) ← timed "solve" (fun (S, n) => s!"{n} facts, {S.goes.size} ways") fun _ => Only.solved L K us 1000000000
   let ok ← timed "check" toString fun _ => Only.closed L K S us
   let (cause, place) ← timed "places" (fun _ => "") fun _ => told us S
-  let (rep, few) ← timed "boxes" (fun (_, few) => s!"{few.length} ways") fun _ => fewer S
-  let P : Program := { rules := L, units := us, ans := S, rep, few, shown, place, cause, wild := Rows.Rules.wild, rels, who, refs }
+  let less ← timed "boxes" (fun f => s!"{f.few.length} ways") fun _ => fewer S
+  let P : Program := { rules := L, units := us, ans := S, rep := less.rep, few := less.few, via := less.via, rank := less.rank, shown, place, cause, wild := Rows.Rules.wild, rels, who, refs }
   let facts ← timed "facts" (fun fs => s!"{fs.length}") fun _ => P.facts
   let ops ← timed "operations" (fun fs => s!"{fs.length}") fun _ => operations shown S grown
   let vals (p : Name) := ((S.place[p]?).map fun i => (Only.at' S.vals i).list.filterMap (S.val[·]?)).getD []

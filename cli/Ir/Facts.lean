@@ -36,6 +36,9 @@ structure Program where
   rep : String → String := id
   /-- Ways between boxes that stand for all of them. Nobody trusts them: `thin` looks. -/
   few : List (String × String) := []
+  /-- For a way that is not one of the few, the box that one of the few leads to on the way there, and an order in which each of the few leads down. -/
+  via : HashMap (String × String) String := ∅
+  rank : String → Nat := fun _ => 0
   /-- The relations that the readers of these units can report. -/
   rels : List String
   who : String
@@ -63,19 +66,16 @@ variable (P : Program)
 
 /-! A library keeps what it gets, and one box has the others in it, so nearly each box leads to each other one. A few ways say the same. -/
 
-/-- All that these lead to. -/
-@[expose] def reach (next : String → List String) : Nat → List String → HashSet String → HashSet String
-  | 0, _, seen | _, [], seen => seen
-  | n + 1, t :: todo, seen => if seen.contains t then reach next n todo seen else reach next n (next t ++ todo) (seen.insert t)
-
 /-- The ways between two boxes. -/
 @[expose] def boxed : List (String × String) := P.ans.goes.toList.filterMap fun x => if isBox x.1 && isBox x.2.1 then some (P.rep x.1, P.rep x.2.1) else none
 
-/-- Each way between two boxes is one of the few, or some of them one after the other. -/
+/-- Each way between two boxes is one of the few, or one of them and then a way from further down. -/
 @[expose] def thin : Bool :=
-  let m := group (·.1) P.few
-  let next := fun a => (m.getD a []).map (·.2)
-  (group (·.1) P.boxed).toList.all fun (a, xs) => let all := reach next (P.few.length * 2 + P.ans.goes.size + 2) [a] ∅; xs.all fun x => x.1 == a && all.contains x.2
+  let few := HashSet.ofList P.few
+  let all := HashSet.ofList P.boxed
+  P.boxed.all fun (a, c) => a == c || few.contains (a, c) || match P.via[(a, c)]? with
+    | some b => few.contains (a, b) && all.contains (b, c) && decide (P.rank b < P.rank a)
+    | none => false
 
 /-! ### Groups of names -/
 
