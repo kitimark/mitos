@@ -37,6 +37,8 @@ structure Project where
 def told (c : Call) (what : String) : Bool := c.callee == .known (fact what)
 /-- A route, or middleware with a path. That can answer by itself, and most only look at the request. -/
 def servesHttp (c : Call) : Bool := told c "serves HTTP" || told c "can serve HTTP"
+/-- A unit of a script is its file. -/
+def isScript (unit : String) : Bool := ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "vue", "svelte", "astro", "html", "mdx"].contains ((unit.splitOn ".").getLastD "")
 /-- Is this of a package of JavaScript, and not of the language or the browser? -/
 def foreign (f : Name) : Bool := f.unit == "library" && !f.text.startsWith "library js."
 
@@ -190,12 +192,6 @@ def Project.byShape (P : Project) (c : Call) : Option Name :=
     if vs.isEmpty || vs.any (fun v => v == .any || v == Only.lib) then (at'.bind (c.args[·]?)).filter fun a => (P.words.texts a).any fun | .text s => s.startsWith "/" && (grpcName s).isSome | _ => false else none
   | _ => none
 
-/-- A call of a client of Connect by an interface that the project wrote, with an object that nobody here makes. The client knows its operation, and the call does not say it. -/
-def Project.blind (P : Project) (c : Call) : Bool := match c.callee with
-  | .method v f => ["CallUnary", "CallServerStream", "CallClientStream", "CallBidiStream"].any (fun w => f.text.endsWith (")." ++ w)) &&
-    (let vs := P.words.others v; vs.isEmpty || vs.any fun v => v == .any || v == Only.lib)
-  | _ => false
-
 def Project.sentAll (P : Project) (D : Ways) : List Told :=
   let urls := addresses D
   -- The address in `app.get("/a", f)` is one that it serves.
@@ -209,12 +205,11 @@ def Project.sentAll (P : Project) (D : Ways) : List Told :=
       (if vs.isEmpty then [none] else vs.map fun | .text s => grpcName s | .mix ps => ps.getLast?.bind grpcName | _ => none).eraseDups
     sentBy D { c with args := if told c "sends gRPC" then c.args.drop 1 else [op] } ops false
   else
-    if P.blind c then [{ op := none, who := c.site.word, at' := D.line c {}, http := false }] else
     -- A package of somebody else that gets an address can ask for it, and so can what nobody knows.
     let other := match c.callee with
       | .known f => foreign f
       -- In JavaScript a value without a type can be a library that nobody read, `x.load(url)`. Go has a type there.
-      | .value p => (P.words.others p).any fun | .any => true | .func f => foreign f | .obj o _ => o == Only.outside && (c.site.text.splitOn ".go:").length == 1 && c.site.text != "" | _ => false
+      | .value p => (P.words.others p).any fun | .any => true | .func f => foreign f | .obj o _ => o == Only.outside && isScript c.site.unit | _ => false
       | _ => false
     let addressed := c.args.any fun a => urls.contains (spot P.words.ans a) || (P.words.vals a).any isAddress
     if other && addressed && !servers.contains (c.site.word, c.site.text) then [{ op := none, who := c.site.word, at' := c.site.text, http := true }] else []
