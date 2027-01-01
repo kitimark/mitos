@@ -3,6 +3,7 @@ module
 public import Cli.Code
 public import Cli.GoText
 public import Cli.Homes
+public import Cli.Languages
 public import Mitos.Direct
 meta import Cli.Found
 meta import Cli.Code
@@ -62,8 +63,7 @@ structure Direct where
 #guard readers.all fun r => endingsOf.any (·.1 == r.name)
 
 /-- Files that look like those that were read, and of which no reader says anything: tests, and code for another system. -/
-private def Wired.unread (w : Wired) (c : Scope) : List String :=
-  let ending (f : String) := (((f.splitOn "/").getLastD "").splitOn ".").getLastD ""
+def Wired.unread (w : Wired) (c : Scope) : List String :=
   let told := w.read.foldl (init := (∅ : Std.HashSet String)) fun s f =>
     let s := f.links.foldl (fun s l => s.insert l.place.path) s
     let s := f.holes.foldl (fun s h => h.src.name?.elim s s.insert) s
@@ -224,7 +224,8 @@ def Wired.direct (w : Wired) (root : String) (start : State) (back signature : B
     for f in w.unread scope do
       -- A folder can end like a file. What is in it has a line of its own.
       if ← System.FilePath.isDir s!"{root}/{f}" then continue
-      texts := texts.push (f, ← textOf s!"{root}/{f}")
+      let text ← textOf s!"{root}/{f}"
+      unless text.any (isXml f) do texts := texts.push (f, text)
   let some d := w.directOf (← w.homes root) texts.toList start back signature scope | throw (.userError "the search did not pass its check")
   return d
 
