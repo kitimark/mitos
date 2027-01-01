@@ -1,6 +1,7 @@
 module
 
 public import Cli.RuleBook
+public import Cli.Repo
 public import Ir.Fits
 public import Ir.Facts
 public import Ir.Handed
@@ -53,8 +54,12 @@ def start (prog : String) (args : List String) (root : String) : IO Pipe := do
   return {
     send := fun a => do
       good.set false
-      put a
-      let x ← recv (.ofHandle c.stdout)
+      let x ← try put a; recv (.ofHandle c.stdout) catch e => do
+        IO.sleep 50
+        -- If it ended by itself, its code can say why.
+        match ← c.tryWait with
+        | some code => throw (.userError ((Cli.endedBy code).map ("it " ++ ·) |>.getD (toString e)))
+        | none => throw e
       good.set true
       return x
     stop := do

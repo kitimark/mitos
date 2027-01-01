@@ -13,6 +13,10 @@ namespace Cli
 private def install (cmd : String) : String :=
   if ["lean", "lake"].contains cmd then ". Install Lean (https://lean-lang.org/install), or add ~/.elan/bin to PATH." else ""
 
+/-- Whether the system stopped a program that ended with this code. It had no time to say why. -/
+def endedBy (code : UInt32) : Option String :=
+  if code > 128 && code < 160 then some s!"was stopped by signal {code - 128}{if code == 137 then ". The system does that when memory runs out" else ""}" else none
+
 /-- Run a command and take its output. A failure is an error that shows what it printed: Lean prints
 its errors with its output. -/
 def sh (cmd : String) (args : Array String) (cwd : Option String := none)
@@ -21,9 +25,7 @@ def sh (cmd : String) (args : Array String) (cwd : Option String := none)
     | .noFileOrDirectory .. => throw (.userError s!"this needs `{cmd}`, and no program with that name was found{install cmd}")
     | e => throw e
   -- A program that was stopped had no time to say why, and what it printed until then is its normal output.
-  if out.exitCode > 128 && out.exitCode < 160 && out.stderr.trimAscii.isEmpty then
-    let why := if out.exitCode == 137 then ". The system does that when memory runs out" else ""
-    throw (.userError s!"{cmd} was stopped by signal {out.exitCode - 128}{why}")
+  if let some why := endedBy out.exitCode then if out.stderr.trimAscii.isEmpty then throw (.userError s!"{cmd} {why}")
   if out.exitCode != 0 then
     throw (.userError s!"{cmd} {" ".intercalate args.toList}: {(if out.stderr.trimAscii.isEmpty then out.stdout else out.stderr).trimAscii}")
   return out.stdout
