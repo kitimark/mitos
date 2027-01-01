@@ -171,6 +171,18 @@ def routes : Suite where
     let corners ← project "corners" (← IO.FS.readFile (c.cli / "CliTest/testdata/corners/main.go"))
     corners.case "a known value decides, and what is not followed is a hole" do
       let r ← exec corners.dir shapes (#["check", corners.dir.toString, reader] ++ ofCorners); r.code? 0; r.says ["25 right, "]
+    let around ← project "around" (← IO.FS.readFile (c.cli / "CliTest/testdata/around/main.go"))
+    around.case "one function that stands around the handlers of many routes" do
+      let paths := (List.range 13).map fun i => s!"/{i + 1}"
+      let said := (← must around.dir "go" (#["run", "."] ++ paths.toArray)).splitOn "\n"
+      for (path, i) in paths.zipIdx 1 do
+        let some ran := said.findSome? fun l => (l.dropPrefix? (path ++ " ")).map (·.copy.splitOn " ") | throw (.userError s!"nobody answered {path}: {said}")
+        let j ← around.answer 0 (ask (if i < 12 then s!"* {path}" else s!"GET {path}"))
+        -- All that really ran.
+        for f in ran do reaches j s!"code:shop.{f}"
+        -- No handler of another route, where each call on the way says which one it hands on to. `inner` does it in a closure, `mw` has it in a field, and `keep` in a variable of all.
+        unless [2, 3, 4, 5, 9, 10].contains i do for k in List.range' 1 13 do if k != i then noReach j s!"code:shop.h{if k < 10 then "0" else ""}{k}"
+      let r ← around.run (ask "shop.deny" ["--back", "--all"]); r.says ["operation * /1 ", "operation GET /12 "]; r.silent "operation * /7 "
     -- Longer runs are by hand, with other seeds (`testdata/shapes/shapes.go`).
     for seed in ["1", "2"] do
       let p ← project s!"shapes{seed}" (← must c.tmp shapes #["write", seed, "50"])
