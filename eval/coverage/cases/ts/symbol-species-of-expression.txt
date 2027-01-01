@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+class R extends RegExp { static get [Symbol.species]() { target(); return RegExp } }
+function start() { return "a".split(new R("a")) }
+start()
+== case
+form: split makes another one of the class of the regular expression
+true: yes

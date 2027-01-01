@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+const o: any = {}
+Object.defineProperty(o, Symbol.iterator, { value: () => { target(); return [][Symbol.iterator]() } })
+export function other() { for (const x of o) void x }
+function start() { const l: any = new Set([1]); for (const x of l) void x }
+start()
+== case
+form: the iterator of one object is described, and the loop walks through another one
+true: no

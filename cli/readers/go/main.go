@@ -18,6 +18,7 @@ type reader struct {
 	list      []Question                 // what the list of units rests on
 	folders   map[string]string          // of each package, from the root
 	words     map[string]map[string]bool // the words of each unit, if somebody asked
+	libraries map[string]*library        // each package of the build that is not of the project
 }
 
 func main() {

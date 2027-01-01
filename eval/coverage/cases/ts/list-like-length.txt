@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+const o: any = { get length() { target(); return 0 } }
+function start() { return Array.prototype.map.call(o, (x) => x) }
+start()
+== case
+form: a method of a list reads the length of what is only like a list
+true: yes

@@ -23,6 +23,7 @@ The bridge gives `Cli.Fact`, which is what `Cli/Found.lean` takes today. So the 
 - `fns`, `steps`, `impls`: what runs, and which value gets where.
 - `symbols`, `needs`: names for the linker, for links between languages.
 - `gaps`: what the reader could not say, with the reason and the place.
+- `sets`: names that many gaps have on one side. A side of a gap is then `Name.ofSet`: no unit, the word ` set`, and the name of the set as its text. A set belongs to its unit.
 - `asked`: what the reader asked the disk. The store rests on it.
 
 ## Rules for a reader
