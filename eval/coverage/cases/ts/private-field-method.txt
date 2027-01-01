@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+class C { #f = () => {}; set(f: () => void) { this.#f = f } run() { this.#f() } }
+export function start() { const c = new C(); c.set(target); c.run() }
+start()
+== case
+form: a function in a field `#f` is called by a method
+true: yes

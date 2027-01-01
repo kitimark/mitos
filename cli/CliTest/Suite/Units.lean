@@ -9,7 +9,7 @@ namespace CliTest.Suite
 open Cli
 
 /-- A unit for each `.x` file. It rests on its own text, and the one that says `all` on who has the word `zz`. -/
-private def reader (root : System.FilePath) (log : IO.Ref (List String)) : IO Ir.Pipe := do
+private def reader (root : System.FilePath) (log : IO.Ref (List String)) (edit : IO Unit := pure ()) : IO Ir.Pipe := do
   let say (s : String) : IO Unit := log.modify (· ++ [s])
   say "start"
   let files : IO (List String) := do return ((← root.readDir).toList.map (·.fileName)).filter (·.endsWith ".x") |>.mergeSort
@@ -22,9 +22,11 @@ private def reader (root : System.FilePath) (log : IO.Ref (List String)) : IO Ir
         return .having (← (← files).mapM fun (f : String) => do let t ← IO.FS.readFile (root / f); return (f, ws.filter fun w => (t.splitOn w).length > 1))
       | .read us => do
         say s!"read {us}"
-        return .read (← us.mapM fun (u : String) => do
+        let out ← us.mapM fun (u : String) => do
           let t ← IO.FS.readFile (root / u)
-          return { name := u, fns := [], impls := [], steps := [.dark ⟨u, "", u⟩ t], asked := [.file u], rests := if (t.splitOn "all").length > 1 then ["zz"] else [] })
+          return { name := u, fns := [], impls := [], steps := [.dark ⟨u, "", u⟩ t], asked := [.file u], rests := if (t.splitOn "all").length > 1 then ["zz"] else [] }
+        edit -- while it reads, and after it saw the text
+        return .read out
       | .stop => return .failed "" }
 
 public def keptUnits : Suite where
@@ -71,5 +73,28 @@ public def keptUnits : Suite where
     expectEq "all three" (texts us) ["three", "a zz", "all"]
     let (did, _) ← ask
     expectEq "and then it is kept" did []
+    -- Somebody edits while it reads.
+    let during (edit : IO Unit) : IO (KeptUnits × List String × List String) := do
+      log.set []
+      let k ← unitsOf p.dir.toString "fake-1" (reader p.dir log edit)
+      return (k, ← log.get, (← k.load).map fun u => match u.steps with | [.dark _ t] => t | _ => "")
+    let times ← IO.mkRef 0
+    p.write "a.x" "four"
+    let (k, did, us) ← during do
+      if (← times.modifyGet fun n => (n, n + 1)) == 0 then p.write "b.x" "five"
+    expectEq "a unit that was kept and changed meanwhile is read too" us ["four", "five", "all"]
+    expectEq "and then all is of one state" k.moved []
+    expect "only what changed is read again" (did.filter (·.startsWith "read [") == ["read [a.x]", "read [b.x, c.x]"]) (toString did)
+    times.set 0
+    let (k, did, _) ← during do
+      p.write "a.x" s!"{← times.modifyGet fun n => (n, n + 1)} times"
+    expectEq "no edit, so nothing is read" (k.moved, did) ([], [])
+    p.write "a.x" "six"
+    let (k, did, _) ← during do
+      p.write "a.x" s!"{← times.modifyGet fun n => (n, n + 1)} times"
+    expectEq "what changes each time is named" k.moved ["a.x"]
+    expectEq "after three times" (did.filter (·.startsWith "read [")).length 3
+    let (k, _, us) ← during (pure ())
+    expectEq "and the next question has the text of now" (k.moved, us) ([], ["2 times", "five", "all"])
 
 end CliTest.Suite
