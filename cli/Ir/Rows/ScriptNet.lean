@@ -109,14 +109,14 @@ def connectEs : List Row :=
   let op : List Do := [.text (l "mark") dotted, .join (l "op") (v "mark") (a 1)]
   let serve (h : At) : Made := { name := "serve", params := 0, outs := 0, body := [.foreign (l "w"), .call h [no, v "w", v "w"] []] }
   [row "doc @generated from rpc" (op ++ [.tell "sends gRPC" [a 0, v "op"]]),
-   row "doc given @generated from rpc" (op ++ [.give (l "serve") "serve", .tell "serves one gRPC" [v "op", v "serve"]]) [serve (a 2)]] ++
+   row "doc given @generated from rpc" (op ++ [.give (l "serve") "serve", .tell "serves one gRPC" [v "op", v "serve"], .call (v "serve") [] []]) [serve (a 2)]] ++
   ["createClient", "createPromiseClient", "createCallbackClient", "makeAnyClient"].map (fun n =>
     -- Each member of a client sends. A call of one without a comment, as through `any`, is an operation that nobody knows.
     row s!"@connectrpc/connect.{n}" [.make out "client", .give (l "member") "member", to out "{?}" (v "member")]
       [{ name := "member", params := 2, outs := 1, body := [.dark (l "op") "a member of a client without the comment of generated code", .tell "sends gRPC" [v "op", v "op", .own (.par "member" 1)], .foreign (.res "member" 0)] }]) ++
   -- An object that somebody else gives can serve each operation of the service.
   [{ row "@connectrpc/connect.ConnectRouter.service" [.tell "serves gRPC by" [a 2], .foreign (l "w"), ret (a 0)] with more := true },
-   { row "@connectrpc/connect.ConnectRouter.rpc" [.dark (l "op") "the description of a method", .give (l "serve") "serve", .tell "serves one gRPC" [v "op", v "serve"], ret (a 0)] [serve (a 2)] with more := true }]
+   { row "@connectrpc/connect.ConnectRouter.rpc" [.dark (l "op") "the description of a method", .give (l "serve") "serve", .tell "serves one gRPC" [v "op", v "serve"], .call (v "serve") [] [], ret (a 0)] [serve (a 2)] with more := true }]
 
 /-! ### Servers -/
 
@@ -124,7 +124,7 @@ def connectEs : List Row :=
 def router (d : Own) (root := false) : List Do := .make d "router" :: if root then [.text (l "root") "", to d " root" (v "root")] else []
 def below (c r : At) (path : At) : List Do := [to c " up" r, to c " at" path]
 def route (self method path : At) (runs : List Do) : List Do × List Made :=
-  ([.text (l "dialect") "colon", .give (l "route") "route", .tell "serves HTTP" [v "dialect", method, path, v "route", self]], [{ name := "route", params := 0, outs := 0, body := .foreign (l "w") :: runs }])
+  ([.text (l "dialect") "colon", .give (l "route") "route", .tell "serves HTTP" [v "dialect", method, path, v "route", self], .call (v "route") [] []], [{ name := "route", params := 0, outs := 0, body := .foreign (l "w") :: runs }])
 /-- Runs the handlers, and what this router and those above run around each one. -/
 def handlers (self : At) (hs : List At) (args : List At) : List Do :=
   [.put (l "line") self, at' (l "line") (v "line") " up", at' (l "h") (v "line") " around"] ++ hs.flatMap (fun h => [.put (l "h") h, at' (l "h") h "[*]"]) ++ [at' (l "h") (v "h") "[*]", .call (v "h") (no :: args) []]

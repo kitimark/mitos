@@ -146,7 +146,8 @@ def routes : Suite where
         for (h, out) in handlers do
           let linked := (out.splitOn "\n").any fun l => has (l ++ " ") s!"operation * /{path} "
           let wider := path.startsWith "old/" && has out "operation * /old/{**} "
-          -- Who answers is said, and nobody else is.
+          -- Who answers is said, and nobody else is. This asks for more than before, when most of these paths were only wanted to be not known: Go says who answers, an open
+          -- place is not enough, and each handler that does not answer fails the check.
           if h == who then expect s!"/{path}: Go says {h}" (linked || wider) out
           else expect s!"/{path} and {h}: Go says {who}" (!linked) out
       reaches (← odd.answer 3 (ask "* /self")) "code:odd.h2"

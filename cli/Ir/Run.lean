@@ -295,7 +295,11 @@ def operations (out : HashSet String) (shown : String → String) (S : Only.Ans)
     let k := (t.who, t.op, t.at', t.http, t.through ++ "" :: t.not ++ "" :: t.makers ++ "" :: t.methods ++ "" :: t.handlers); if seen.contains k then (out, seen) else (t :: out, seen.insert k)).1.reverse
   let group : Cli.Fact := .group { name := httpGroup, under := some ["GET ", "HEAD ", "POST ", "PUT ", "PATCH ", "DELETE ", "OPTIONS ", "CONNECT ", "TRACE ", "QUERY ", "* "] }
   (group :: methods.map (fun m => .group { name := ofMethod m, under := some [m ++ " ", "* "] }) ++ ((one sent).flatMap (fun t => fact "sends" (who.getD t.who []) t ++ between t) ++ (one served).flatMap fun t =>
-    if t.who == "" then [Told.hole top "serves" .any (if t.http then .group httpGroup else .any) s!"{t.at'} serves operations that are not known"] else
+    if t.who == "" then match t.op with
+      -- Somebody serves this one, and it is not known who.
+      | some op => [Told.hole top "serves" .any (.name op) t.why]
+      | none => [Told.hole top "serves" .any (if t.http then .group httpGroup else .any) s!"{t.at'} serves operations that are not known"]
+    else
       -- The code at the route calls `newHandler(s)`, and that is the name that people ask about.
       let who := run t
       -- The handler inside its middleware is not run by the route itself.
