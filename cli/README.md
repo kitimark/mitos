@@ -216,6 +216,12 @@ Lean and the 61 of 112 about etcd that had no hole. All that the open ones did n
 **Checked again on 30 Dec 2026, each line and with tests,** against `gopls references` for 160 functions of raft, etcd and Prometheus: of 1,253 lines, 605 of
 them in tests, all are there but for the calls through an interface of a library, such as `io.Closer`, which the answer names and does not list.
 
+## What a change touches
+
+`mitos impact` takes what is not committed, or a range such as `main...HEAD`, and says in one call which declarations changed and which theorems, tests, programs and checks come to them. It asks
+over what runs and over who names what. For TypeScript it follows only names, and with `--all` values too. A test that starts a program is followed only over a `[[link]]`, and else it
+stands under `NOT KNOWN`, as does all that no reader has. It never says that a test can be left out.
+
 ## What nobody uses
 
 `mitos unused <folder>` lists the names that nobody was found to come to, from each `main`, test, theorem and exported name of Go, or from the names after `--from`. It follows who names

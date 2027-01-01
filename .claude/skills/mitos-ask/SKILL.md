@@ -12,9 +12,10 @@ description: "Shows code by name, and lists every place that uses a Lean declara
 | lines of `rg` | `rg -n word \| mitos at` |
 | a name to change | `mitos uses Name`, with `--signature` if its type changes |
 | a start | `mitos ask Name`, `--back` for what rests on it, `--to B` for "does it reach B" |
+| a change you made | `mitos impact`: what has to run again |
 | a request | `mitos ask "GET /api/5" --back` |
 
-If you know the name, do not ask for the outline or a range of lines first. A word that is no name of code is for `rg`.
+If you know the name, skip the outline and the range of lines. Other words are for `rg`.
 The end of a name is enough. `a.go:120` is a name too. `--in folder` keeps to a folder.
 
 For `uses` and `ask` read the line `missing`:

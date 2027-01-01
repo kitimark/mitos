@@ -52,6 +52,9 @@ func (w *writer) function(f *ssa.Function) {
 	for _, b := range f.Blocks {
 		if live[b.Index] {
 			for _, i := range b.Instrs {
+				if b, ok := i.(*ssa.BinOp); ok {
+					w.compared(b)
+				}
 				w.instr(i, d, live)
 			}
 		}
@@ -581,6 +584,18 @@ func byInterface(f *ssa.Function) *types.Func {
 // bound: a method with its object, `x.M`, as a value.
 func bound(f *ssa.Function) bool {
 	return f.Synthetic != "" && f.Parent() == nil && len(f.FreeVars) == 1 && f.Object() != nil
+}
+
+// compared tells the path that the code compares something with: a handler can look at the path of a request by itself, and no router says which ones it takes.
+func (w *writer) compared(i *ssa.BinOp) {
+	if i.Op != token.EQL && i.Op != token.NEQ || !isString(i.X.Type()) {
+		return
+	}
+	for _, v := range []ssa.Value{i.X, i.Y} {
+		if c, ok := v.(*ssa.Const); ok && c.Value != nil && strings.HasPrefix(constant.StringVal(c.Value), "/") {
+			w.is(Name{w.unit.Name, "", w.name.Text + " compares"}, Val{IsVal: ValText, Text: constant.StringVal(c.Value)})
+		}
+	}
 }
 
 func (w *writer) closure(i *ssa.MakeClosure, to Name) {

@@ -1,0 +1,13 @@
+== a.c
+#include "head.h"
+struct job { int at; void (*run)(void); };
+static void other(void) {}
+static int by(const void *a, const void *b) { return ((const struct job *)a)->at - ((const struct job *)b)->at; }
+void start(void) {
+  struct job l[2] = { { 2, target }, { 1, other } };
+  qsort(l, 2, sizeof *l, by);
+  l[1].run();
+}
+== case
+form: a list of structs that qsort puts into another order
+true: yes

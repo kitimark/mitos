@@ -510,7 +510,7 @@ func check(dir, reader string, requests []string) bool {
 		seen, todo := set{f: true}, []string{f}
 		for len(todo) > 0 {
 			f, todo = todo[0], todo[1:]
-			if f[strings.Index(f, ".")+1:] == who {
+			if named(f[strings.Index(f, ".")+1:]) == who {
 				return true
 			}
 			for _, g := range runs[f] {
@@ -559,9 +559,7 @@ func check(dir, reader string, requests []string) bool {
 		if regexp.MustCompile(`^(outer|strip|Front|post)|^(for|kind|first|byMethod)\d+$|^[ab]\d+\.serve$|^[AB]\.Handler$`).MatchString(who) { // it runs in front of the one that answers, or for another method, or gives the one that answers
 			continue
 		}
-		if m := regexp.MustCompile(`^[mit](\d+_\d)(\.func1|\.serve)?$`).FindStringSubmatch(who); m != nil { // who answers has the name of the function that gives it
-			who = "m" + m[1]
-		}
+		who = named(who)
 		r := request(l[0])
 		if strings.Contains(l[0], "{prefix}") { // where the router stands is not known, so nobody can ask for it
 			continue
@@ -610,6 +608,16 @@ func check(dir, reader string, requests []string) bool {
 }
 
 type set map[string]bool
+
+var given = regexp.MustCompile(`^[mit](\d+_\d)(\.func1|\.serve)?$`)
+
+// named: who answers writes the name of the function that gives it, `m1_0` for `m1_0.func1`.
+func named(who string) string {
+	if m := given.FindStringSubmatch(who); m != nil {
+		return "m" + m[1]
+	}
+	return who
+}
 
 func main() {
 	switch os.Args[1] {
