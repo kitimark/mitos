@@ -52,7 +52,7 @@ const tag = /^[ \t/*]*(@\w+(?:[ \t]+\w+)*:?)[ \t]+([\w$]+(?:[./][\w$]+)+)[ \t]*(
 /** Does this bring the parts of another object? */
 export const inherits = (p: ts.Node) => ts.isSpreadAssignment(p) || ts.isPropertyAssignment(p) && !ts.isComputedPropertyName(p.name) && p.name.getText().includes("__proto__")
 /** What a file has of steps that others have to know. The first word is the one of `Ir/Mean.lean`, storeWord. */
-export const ways = { part: "a store", key: "a part by its key =", tag: "a tag with a name", accessor: "an accessor", loads: "loads what it does not say" }
+export const ways = { part: "a store", key: "a part by its key =", tag: "a tag with a name", accessor: "an accessor", loads: "loads what it does not say", merged: "a namespace that is a function too" }
 
 /** What the language asks an object for by itself. */
 const byLanguage = new Set(["then", "next", "return", "throw", "value", "done", "toString", "valueOf", "toJSON", "constructor", "exec", "flags", "length", "size", "has", "keys"])
@@ -188,7 +188,7 @@ export class Said {
   }
   private follow(u: string, e: Export, out: Set<string>, on: (t: string, name?: string) => void) {
     out.add(e.word)
-    if (e.from !== undefined) { const t = this.target(u, e.from); if (t) on(t, e.whole ? undefined : e.word) }
+    if (e.from !== undefined) { const t = this.target(u, e.from); if (t && e.whole) { out.add(`module ${t}`); const c = this.files.beside(t); if (c) out.add(`module ${c}`) } if (t) on(t, e.whole ? undefined : e.word) }
     else for (const i of this.of(u).imports) if (i.as === e.word) { const t = this.target(u, i.from); if (t) on(t, i.name) } // an import that is exported
   }
   private wholes = new Map<string, Set<string>>()
@@ -278,6 +278,7 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
     if (ts.isJsxAttribute(n)) name(`=${n.name.getText(f)}`)
     if (ts.isJsxElement(n) || ts.isJsxFragment(n)) name("=children")
     if (ts.isEnumMember(n)) name(key(n.name))
+    if (ts.isModuleDeclaration(n) && (n.parent as ts.SourceFile | ts.ModuleBlock).statements?.some(x => ts.isFunctionDeclaration(x) && x.name?.text === n.name.text)) out.ways.add(ways.merged)
     if (ts.isFunctionLike(n) && "asteriskToken" in n && n.asteriskToken) for (const m of ["next", "return", "throw", "@@iterator", "@@asyncIterator"]) name(`=${m}`)
     if (ts.isBinaryExpression(n) && isAssign(n.operatorToken.kind)) put(n.left)
     else if ((ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) && (n.operator === K.PlusPlusToken || n.operator === K.MinusMinusToken)) put(n.operand)
@@ -319,6 +320,10 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
   }
   go(f)
   for (const e of out.exports) name(`=${e.name}`)
+  // What a file in CommonJS gives can have the word of each thing in it.
+  const common = /\bexports\b/.test(c.text)
+  if (common) for (const s of out.specs) out.exports.push({ name: "export=", word: "export=", from: s, whole: true })
+  if (common) for (const k of [...says.names, ...says.makes, `=default ${u}` as const]) if (k?.[0] === "=") out.exports.push({ name: "export=", word: k.slice(1) })
   for (const [all, m = ""] of c.text.matchAll(/["'`]([^\s"'`]+\.(?:test|spec))(?:\.[cm]?[jt]sx?)?["'`]/g)) if (!m.includes("://") && (all[0] !== "`" || m.includes("/"))) out.tests.push(m) // no address, and no name in a comment
   if (c.text.includes("@") && tags(c.text).length) out.ways.add(ways.tag)
   for (const w of used) if (!declared.has(w)) says.free.add(`=${w}`)

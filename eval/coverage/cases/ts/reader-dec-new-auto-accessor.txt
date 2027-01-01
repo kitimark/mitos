@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+const dec = (t: any, _c: any) => ({ get() { target(); return t.get.call(this) } })
+class C { @dec accessor v = 1 }
+export function start() { return new C().v }
+start()
+== case
+form: a decorator of an accessor field gives another getter
+true: yes
+compile: yes

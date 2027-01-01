@@ -186,13 +186,13 @@ def serve : Made :=
   let G := ".google.golang.org/grpc."
   let D (i : Nat) (kind : String) (h : At → List Do) : List Do := [at' (l s!"{kind} {i}") (v kind) s!"[{i}]{G}{if kind == "Methods" then "MethodDesc" else "StreamDesc"}.Handler"] ++ h (v s!"{kind} {i}")
   { name := "serve", params := 0, outs := 0
-    body := [.foreign (l "lib"), .give (l "dec") "dec", at' (l "around") (a 0) " stream", at' (l "Methods") (a 1) s!"{G}ServiceDesc.Methods", at' (l "Streams") (a 1) s!"{G}ServiceDesc.Streams"] ++
-      (List.range methodsAtMost).flatMap fun i => D i "Methods" (fun h => [.give (l s!"intercept {i}") s!"intercept {i}", run h [a 2, v "lib", v "dec", v s!"intercept {i}"]]) ++ D i "Streams" fun h => [run h [a 2, v "lib"], run (v "around") [a 2, v "lib", v "lib", h]] }
+    body := [.foreign (l "lib"), .give (l "dec") "dec", at' (l "interceptor of streams") (a 0) " stream", at' (l "Methods") (a 1) s!"{G}ServiceDesc.Methods", at' (l "Streams") (a 1) s!"{G}ServiceDesc.Streams"] ++
+      (List.range methodsAtMost).flatMap fun i => D i "Methods" (fun h => [.give (l s!"intercept {i}") s!"intercept {i}", run h [a 2, v "lib", v "dec", v s!"intercept {i}"]]) ++ D i "Streams" fun h => [run h [a 2, v "lib"], run (v "interceptor of streams") [a 2, v "lib", v "lib", h]] }
 /-- The one that a generated handler gets: all of this server, one in the other. Each handler has its own, so what goes on from it is this operation. -/
 def intercept (i : Nat) : Made :=
   let n := s!"intercept {i}"
   { name := n, params := 4, outs := 2
-    body := [at' (l "f") (a 0) " unary", run (v "f") [p n 0, p n 1, p n 2, p n 3] [.res n 0, .res n 1], run (p n 3) [p n 0, p n 1] [.res n 0, .res n 1]] }
+    body := [at' (l "interceptor") (a 0) " unary", run (v "interceptor") [p n 0, p n 1, p n 2, p n 3] [.res n 0, .res n 1], run (p n 3) [p n 0, p n 1] [.res n 0, .res n 1]] }
 
 def grpc : List Row :=
   let G := "google.golang.org/grpc."
@@ -201,20 +201,25 @@ def grpc : List Row :=
   let option (n : String) (field : String) (many : Bool) : Row := row s!"{G}{n}" [.make out "option", if many then at' (l "f") (a 0) "[*]" else .put (l "f") (a 0), to out s!" {field}" (v "f")]
   let built (i : Nat) (fields : List String) : List Do := [.make out "peer", at' (l "option") (a i) "[*]", .put (l "option") (a i)] ++ fields.flatMap fun f => [at' (l f) (v "option") s!" {f}", to out s!" {f}" (v f)]
   -- An interceptor gets the function that goes on. Where it goes is the operation, and that is told.
-  let send (callee : String) (op : Nat) (field : String) (more : Bool) : Row :=
-    { row callee ([.tell "sends gRPC" [a 0, a op], at' (l "f") (a 0) s!" {field}", .give (l "go on") "go on", .foreign (l "lib")] ++
-        (if field == "client unary" then [run (v "f") [a 1, a op, a 3, a 4, v "lib", v "go on", no] []] else [run (v "f") [a 1, a 2, v "lib", a op, v "go on", no] []]) ++
-        [at' (l "s") (a 0) " client stats"] ++ ["TagRPC", "HandleRPC", "TagConn", "HandleConn"].map fun m => .method (v "s") m [v "s", v "lib", v "lib"] [])
+  -- `args` are the connection, the context, the operation, and for a call of one message what it sends and what it gets, or for a stream its description.
+  let sendBy (callee : String) (conn ctx op : At) (message : List At) (more : Bool) : Row :=
+    let field := if message.length == 1 then "client stream" else "client unary"
+    { row callee ([.tell "sends gRPC" [conn, op], at' (l "interceptor") conn s!" {field}", .give (l "go on") "go on", .foreign (l "lib"),
+          run (v "interceptor") ((if message.length == 1 then [ctx] ++ message ++ [v "lib", op] else [ctx, op] ++ message ++ [v "lib"]) ++ [v "go on", no]) [], at' (l "stats") conn " client stats", run (v "stats") [] []])
       [{ name := "go on", params := 7, outs := 2, body := [.foreign (.res "go on" 0)] }] with more, results := 2 }
+  let send (callee : String) (op : Nat) (field : String) (more : Bool) : Row := sendBy callee (a 0) (a 1) (a op) (if field == "client unary" then [a 3, a 4] else [a 2]) more
   [option "UnaryInterceptor" "unary" false, option "ChainUnaryInterceptor" "unary" true, option "StreamInterceptor" "stream" false, option "ChainStreamInterceptor" "stream" true, option "StatsHandler" "stats" false,
-   option "WithUnaryInterceptor" "client unary" false, option "WithChainUnaryInterceptor" "client unary" true, option "WithStreamInterceptor" "client stream" false, option "WithChainStreamInterceptor" "client stream" true, option "WithStatsHandler" "client stats" false,
+   option "WithUnaryInterceptor" "client unary" false, option "WithChainUnaryInterceptor" "client unary" true, option "WithStreamInterceptor" "client stream" false, option "WithChainStreamInterceptor" "client stream" true,
+   row s!"{G}WithStatsHandler" [.make out "option", .give (l "stats") "stats", to out " client stats" (v "stats")]
+     [{ name := "stats", params := 0, outs := 0, body := .foreign (l "lib") :: ["TagRPC", "HandleRPC", "TagConn", "HandleConn"].map fun m => .method (a 0) m [a 0, v "lib", v "lib"] [] }],
    row s!"{G}NewServer" (built 0 serv), { row s!"{G}NewClient" (built 1 conn) with results := 2 }, { row s!"{G}Dial" (built 1 conn) with results := 2 }, { row s!"{G}DialContext" (built 2 conn) with results := 2 }] ++
   ["WithTransportCredentials", "WithInsecure", "WithPerRPCCredentials", "WithDefaultCallOptions", "WithKeepaliveParams", "WithResolvers", "WithBlock", "WithUserAgent", "WithAuthority", "WithMaxMsgSize", "WithInitialWindowSize",
    "WithInitialConnWindowSize", "WithReturnConnectionError", "Creds", "MaxRecvMsgSize", "MaxSendMsgSize", "MaxConcurrentStreams", "KeepaliveParams", "KeepaliveEnforcementPolicy", "ConnectionTimeout", "NumStreamWorkers", "ReadBufferSize", "WriteBufferSize",
    "InitialWindowSize", "InitialConnWindowSize", "SharedWriteBuffer", "WaitForHandlers"].map (fun f => row (G ++ f) [.make out "option"]) ++
   -- It runs this function to get a connection.
   ["WithContextDialer", "WithDialer"].map (fun f => row (G ++ f) [.foreign (l "lib"), run (a 0) [v "lib", v "lib"], .make out "option"]) ++
-  [send s!"({G}ClientConnInterface).Invoke" 2 "client unary" true, send s!"(*{G}ClientConn).Invoke" 2 "client unary" false, send s!"({G}ClientConnInterface).NewStream" 3 "client stream" true, send s!"(*{G}ClientConn).NewStream" 3 "client stream" false] ++
+  [send s!"({G}ClientConnInterface).Invoke" 2 "client unary" true, send s!"(*{G}ClientConn).Invoke" 2 "client unary" false, send s!"({G}ClientConnInterface).NewStream" 3 "client stream" true, send s!"(*{G}ClientConn).NewStream" 3 "client stream" false,
+   sendBy s!"{G}NewClientStream" (a 2) (a 0) (a 3) [a 1] false, sendBy s!"{G}Invoke" (a 4) (a 0) (a 1) [a 2, a 3] false] ++
   -- What generated code writes into these is only read there, and the rows above say what the server does with it.
   ["ServiceDesc", "MethodDesc", "StreamDesc", "UnaryServerInfo", "StreamServerInfo"].map (fun t => { callee := s!"set {G}{t}", word := "", body := [] }) ++
   ["Serve", "Stop", "GracefulStop", "GetServiceInfo", "ServeHTTP"].map (fun m => row s!"(*{G}Server).{m}" []) ++ ["Close", "Connect", "GetState", "Target"].map (fun m => row s!"(*{G}ClientConn).{m}" []) ++

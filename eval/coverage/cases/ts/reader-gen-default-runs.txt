@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+const d = () => { target(); return 1 }
+function* g(x = d()) { yield x }
+export function start() { g() }
+start()
+== case
+form: a default of a parameter of a generator runs at the call
+true: yes

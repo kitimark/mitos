@@ -216,17 +216,32 @@ Lean and the 61 of 112 about etcd that had no hole. All that the open ones did n
 **Checked again on 30 Dec 2026, each line and with tests,** against `gopls references` for 160 functions of raft, etcd and Prometheus: of 1,253 lines, 605 of
 them in tests, all are there but for the calls through an interface of a library, such as `io.Closer`, which the answer names and does not list.
 
+## What a change touches
+
+`mitos impact` takes what is not committed, or a range such as `main...HEAD`, and says in one call which declarations changed and which theorems, tests, programs and checks come to them. It asks
+over what runs and over who names what. For TypeScript it follows only names, and with `--all` values too. A test that starts a program is followed only over a `[[link]]`, and else it
+stands under `NOT KNOWN`, as does all that no reader has. It never says that a test can be left out.
+
+## What nobody uses
+
+`mitos unused <folder>` lists the names that nobody was found to come to, from each `main`, test, theorem and exported name of Go, or from the names after `--from`. It follows who names
+what, so what only a signature or the statement of a theorem has is used. It is an experiment and no proof. It does not see a use by a name that only a run knows, by a library that asks
+for a method, or by code outside, such as what a `package.json` exports. So ask `mitos uses` before you delete one.
+
 ## Read a function by its name
 
 ```bash
 mitos show Server.Get                 # the whole function, with its comment, its attributes and line numbers
 mitos show app/server.go:120          # the declaration around this line
 mitos show Server.Get app.Config Run  # several in one call, each only once
+mitos show app/server.go:10-90        # all that has one of these lines
 ```
 
-The names are those of `mitos uses`, and the end of one is enough. If it fits more than one, all are listed with their lines, and the call ends with 1. It works for
+The names are those of `mitos uses`, and the end of one is enough. If it fits more than one, each is shown, or as many as
+fit in 120 lines, and the others are named. A name that is a letter or two away is shown too. It works for
 functions, methods, types, constants and variables, for the fields of a type, a class or a constant object, and by a line also for a test such as `it("works", …)`.
-A constructor or a `where` function of Lean has no place of its own, so you get what it is in.
+A constructor or a `where` function of Lean has no place of its own, so you get what it is in. Of a declaration with more than 400 lines (`--max`) you get the first ones, and the last line
+has the call for the rest.
 
 It needs no build, no `mitos.toml` and no `--use`. It reads the files as they are now, and keeps nothing. It has no type checker, so a name that only the compiler makes, such as
 one from `@[to_additive]`, is not found.
@@ -413,7 +428,7 @@ value or a reference, and for `main` what `initialize` runs first. The entries o
 | A file that changed since it was built, and each file built on it | Nobody knows what it uses now |
 | A file that can import the name and has an `example`, a `#guard` or another command, if the name can act there without its text, as below | Lean checks the command and forgets what it used |
 | A `simp` or `norm_cast` theorem that holds by `rfl`, one in a simp set of your own, or a `simproc`, together with a proof below it or in a file that took something from its file | `simp` leaves no trace of it. For `shake`, Lean writes down from which file `simp` took one. A Lean that does not write it down has each proof that imports it |
-| A coercion, or an instance that `deriving` or `inferInstanceAs` copies, together with a declaration that gets to what it needs | Lean unfolds it, and nothing in the declaration names it. For its command `shake`, Lean writes down from which module a file has unfolded something, so only those files count, and in them only a declaration that has what the coercion unfolds to, or a proof or a type in which that can get lost. Lean does not write this down for a `deriving` and a `unif_hint` |
+| A coercion, or an instance that `deriving` or `inferInstanceAs` copies, together with a declaration that gets to what it needs | Lean unfolds it, and nothing in the declaration names it. For its command `shake`, Lean writes down from which module a file has unfolded something, so only those files count, and in them only a declaration that has what the coercion unfolds to, or a proof or a type in which that can get lost. Lean does not write this down for a `deriving` and a `unif_hint`. In a plain declaration what the coercion leaves is counted: as often as the source writes it, and it was not used; more often than that, and it is a link |
 | An elaborator or a macro of the project that computes with a name, such as `elab "size" : term => return mkStrLit (toString n)`, together with a declaration that has the signs of its syntax | Lean keeps what it gave back, and not that it ran. A macro that only writes other code, such as a `notation`, is no reason: a declaration `names` the syntax that it is written with, and that leads to what the macro writes |
 | An `@[extern]` function that code in C of the project has, together with what is exported and has its C name in such code | C code can call it. Mitos does not read C, only its words |
 | An elaborator of the project that looks a declaration up by a name, together with a declaration that writes such a name, also in a text | Lean does not say what it looked up |

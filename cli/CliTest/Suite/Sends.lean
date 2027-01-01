@@ -111,5 +111,12 @@ def sends : Suite where
       p.remove "page.vue"
       p.write "bad.ts" "export function broken( { fetch('/api/users/1') }\n"
       openFor (← p.answer 3 users) "bad.ts:1 an error"
+    -- Nothing else here sends, so the whole project is one page and a library that gets the address.
+    let alone ← c.project "alone" [("package.json", "{\"type\": \"module\"}\n"), ("tsconfig.json", "{\"compilerOptions\": {\"strict\": true, \"target\": \"es2022\", \"module\": \"nodenext\", \"noEmit\": true}}\n"),
+      ("node_modules/sends/index.d.ts", "export declare function load(u: string): Promise<Response>;\n"), ("node_modules/sends/index.js", "export const load = u => fetch(u)\n"),
+      ("node_modules/sends/package.json", "{\"name\": \"sends\", \"type\": \"module\", \"types\": \"index.d.ts\", \"main\": \"index.js\"}\n"),
+      ("page.ts", "import { load } from \"sends\";\nconst o = { at: { u: \"/api/a\" } };\nexport function page() { const { at } = o; return load(`${at.u}`); }\n")]
+    alone.case "only a library gets the address" do
+      openFor (← alone.answer 3 ["ask", "page.page"]) "page.ts:3 sends an HTTP request whose operation is not known"
 
 end CliTest.Suite

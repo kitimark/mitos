@@ -205,9 +205,11 @@ def facts (rs : List Row) : Unit :=
 /-- Where the reader puts what the type of a result says. It counts only if no row says more. -/
 @[expose] def byType (o : Name) : Name := o.sub " by its type"
 
-/-- A table that is made once. A function that gives a function would make it again for each question. -/
+/-- A table that is made once. A function that gives a function would make it again for each question. So does a structure with one field that is a function, since the compiler
+takes the one for the other. The second field keeps them apart. -/
 structure Once (α β : Type) where
   ask : α → β
+  apart : Nat
 
 structure Env where
   find : Name → Option Row
@@ -265,11 +267,11 @@ def textOf (u : Unit) : Once Name (Option String) :=
       | [(_, .is _ (.text s))] => some s
       | [(_, .copy _ s)] => go n s
       | _ => none
-  ⟨go 8⟩
+  ⟨go 8, 0⟩
 
 def typedIn (u : Unit) : Once Name Bool :=
   let t := group Name.text ((u.steps.flatMap fun (s : Step) => match s with | .is d _ | .copy d _ => [d] | _ => []).filter (·.text.endsWith " by its type"))
-  ⟨fun o => real o && !(t.getD (byType o).text []).isEmpty⟩
+  ⟨fun o => real o && !(t.getD (byType o).text []).isEmpty, 0⟩
 
 @[expose] def grownWith (E : Env) (u : Unit) : Unit :=
   let xs := u.steps.zipIdx.map fun (s, i) => growOne E u.name s i
@@ -287,7 +289,7 @@ def ofProject (word : String) : String := word ++ " of the project"
 /-- The rows by their names, each name asked once. A function that the project itself has is never one of a library. -/
 def table (rs : List Row) (canon : Name → String) (own : String → Bool) : Once Name (Option Row) :=
   let t := group (·.callee) rs
-  ⟨fun n => if own n.unit then none else (t.getD (canon n) []).head?⟩
+  ⟨fun n => if own n.unit then none else (t.getD (canon n) []).head?, 0⟩
 
 theorem table_mem {rs canon own n r} (h : (table rs canon own).ask n = some r) : r ∈ rs := by
   simp only [table] at h; split at h

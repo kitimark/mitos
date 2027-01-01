@@ -221,7 +221,7 @@ def lean : Suite where
       expectEq "one that imports nothing of it does not matter" ((← texts j "open_because").filter (has · "Other")) []
       expectEq "one that does not write it does not matter" ((← texts j "open_because").filter (has · "Quiet")) []
       -- A name with a `*` also stands for those of a file that nobody read.
-      let r ← p.run ["ask", "Toy.big*", "--to", "Toy.alone"]; r.opens; r.says ["? not known", "cases/Late.lean is not built"]
+      let r ← p.run ["ask", "Toy.big*", "--to", "Toy.alone"]; r.opens; r.says ["? not known", "4 files of Lean are not built as the source is now: cases/Late.lean, cases/Later.lean"]
       let r ← p.run ["ask", "Toy.big*", "--to", "Toy.pick"]; r.whole; r.says ["? no\n", "basis: what Lean compiled"]; r.silent "This is about calls"
       discard <| p.answer 3 ["ask", "Toy.big*", "--to", "Toy.pick*"]
       discard <| p.answer 0 ["ask", "Toy.big", "--to", "Toy.pick*"]

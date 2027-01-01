@@ -224,7 +224,12 @@ def Wired.directOf (w : Wired) (homes : Homes) (texts : List (String × Option S
   let close ← ask (a.strong likely) above close.states
   let (own, fits) := (Std.HashSet.ofList (starts.map shownState), Std.HashSet.ofList (close.states.map shownState))
   let (anywhere, hops) := all.partition fun h => !scope.all && homes.unknown h.after.name
-  let itself := (a.steps q region).filter fun (s, _, t) => shownState s == start && shownState t == start
+  -- A part of it, such as a function after `where`, can use it too. But each field has its structure in its type, and nobody wrote that. Only a type states its parts.
+  let code := w.written
+  let steps := a.steps q region
+  let isPart (s : State) := shownState s != start && code.whole (shownState s).name == start.name
+  let isType := steps.any fun (s, l, t) => shownState t == start && l.rel == "states" && isPart s
+  let itself := steps.filter fun (s, _, t) => shownState s == start && (shownState t == start || !isType && isPart t)
   return { start, back, signature, scope, hops, anywhere, itself := unique (itself.flatMap fun (_, l, _) => Place.all l.at_), inTest := fun s => w.inTest s.name
            same := ((group.states.filter fun s => !starts.contains s).map fun s => (s, match places[s.name]?, lines[s.name]? with | some p, l => if p.path == "" then l.getD p else p | none, l => l.getD ⟨"", 0⟩)).mergeSort fun a b => a.1.name ≤ b.1.name
            through := (a.states.filter fun s => !starts.contains s).mergeSort fun a b => a.name ≤ b.name
