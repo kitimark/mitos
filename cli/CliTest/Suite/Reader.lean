@@ -198,6 +198,23 @@ private def askedByGo (c : Context) : CheckM Unit := do
       IO.FS.createDirAll (c.tmp / "asked-replace/lib")
       IO.FS.writeFile (c.tmp / "asked-replace/lib/go.mod") "module ex.test/lib\n\ngo 1.24\n"
       IO.FS.writeFile (c.tmp / "asked-replace/lib/l.go") "package lib\n\nfunc Go() {}\n")]
+  -- No file of a unit that stays changes here, but what it imports comes from somewhere else, or has another text.
+  let z (body : String) := "package z\n\nimport \"io\"\n\nvar W io.Writer\n\nfunc Run(x any) { " ++ body ++ " }\n"
+  let p ← c.project "asked-vendor" [("go.mod", "module x\n\ngo 1.24\n\nrequire example.com/z v1.0.0\n"), ("vendor/modules.txt", "# example.com/z v1.0.0\n## explicit; go 1.24\nexample.com/z\n"),
+    ("vendor/example.com/z/z.go", z ""), ("a.go", "package x\n\nimport \"example.com/z\"\n\ntype T struct{}\n\nfunc (T) Zip() { target() }\n\nfunc target() {}\n\nfunc a() { z.Run(T{}) }\n\nfunc init() { a() }\n")]
+  edits p "go" ["ask", "x.a", "--to", "x.target", "--use", "grpc"] [
+    ("an edit in `vendor`", true, p.write "vendor/example.com/z/z.go" (z "x.(interface{ Zip() }).Zip()"))]
+  let lib (body : String) := "package lib\n\nfunc Run(f func()) { " ++ body ++ " }\n"
+  let mod (to : String) := "module x\n\ngo 1.24\n\nrequire ex.test/lib v0.0.0\n\nreplace ex.test/lib => " ++ to ++ "\n"
+  let p ← c.project "asked-two" [("go.mod", mod "./one"), ("one/go.mod", "module ex.test/lib\n\ngo 1.24\n"), ("one/l.go", lib "f()"), ("two/go.mod", "module ex.test/lib\n\ngo 1.24\n"), ("two/l.go", lib ""),
+    ("a.go", "package x\n\nimport \"ex.test/lib\"\n\nfunc A() { lib.Run(F) }\n\nfunc F() {}\n")]
+  let r ← p.run ["ask", "x.A", "--use", "grpc"]; r.code? 0; r.says ["ex.test/lib is also in this folder, for another module, and only one was read"]
+  p.write "two/go.mod" "module two\n\ngo 1.24\n"
+  edits p "go" ["ask", "x.A", "--use", "grpc"] [
+    ("the two folders have their names the other way round", true, do
+      p.write "one/go.mod" "module two\n\ngo 1.24\n"
+      p.write "two/go.mod" "module ex.test/lib\n\ngo 1.24\n"
+      p.write "go.mod" (mod "./two"))]
 
 /-- The same for TypeScript, which asks Node for each file that it looks for. -/
 private def askedByTypeScript (c : Context) : CheckM Unit := do
@@ -263,7 +280,7 @@ private def noOtherWay (c : Context) : CheckM Unit := do
       a file that a tool wrote, and the folder of a `replace` (the cases in `askedByGo` are about the last two)"),
     ("leftout.go", 1, "a file that a build tag leaves out, which `asked` has"),
     ("speaks.go", 1, "the source of libraries that are not read, as in `libs.go`"),
-    ("libs.go", 2, "the source of libraries, for which the list of them stands (`libWord`), and `go list` once more"),
+    ("libs.go", 3, "the source of libraries, for which the list of them stands (`libWord`), also once more for one that somebody can edit, and `go list` once more"),
     ("linked.go", 1, "assembly of a package"),
     ("read.go", 3, "`go list` once more, and the size of a file that is read"),
     ("unread.go", 3, "the files of a module that Go does not load")]
