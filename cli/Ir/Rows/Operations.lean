@@ -288,7 +288,8 @@ def Project.servedWhole (P : Project) (D : Ways) (routes : List String) : List T
   let to' := steps P.ans.goes
   let own : HashSet String := .ofList (P.units.flatMap fun u => u.fns.map (·.name.text))
   let handlers := P.calls.flatMap fun c => if !told c "serves each HTTP" then [] else
-    let byHand := match c.args with | [_, q] => (P.words.others q).any (fun | .obj o _ => !(P.words.vals (o.sub " root")).isEmpty | _ => false) | _ => true
+    -- A server or a test made this request. The one that a route hands on says nothing of the root.
+    let byHand := match c.args with | [_, q] => (P.words.others q).any (fun | .obj o _ => (P.words.vals (o.sub " root")).any (fun | .text _ => true | _ => false) | _ => false) | _ => true
     if !byHand then [] else ((handlersOf P ((c.args[0]?.map P.words.vals).getD [])).eraseDups.filter fun f => own.contains f && !f.startsWith "‹").map (c, ·)
   let from' := if handlers.isEmpty then ∅ else turned to'
   let ends := from'.toList.filterMap fun (g, _) => if g.endsWith "› route" || g.endsWith ".ServeHTTP" then some g else none

@@ -109,11 +109,10 @@ def routes : Suite where
         let r ← k.run (ask name ["--back", "--json", "--all"])
         let .ok j := Json.parse r.out | throw (.userError r.show)
         reaches j "operation:GET /api/plan"; reaches j "operation:GET /api/wrapped"; reaches j "operation:GET /api/second"
-      -- `main` sends requests to its own server, and which ones is not known.
-      let j ← k.answer 3 (ask "shop.newPage" ["--back"])
-      openFor j "main.go:74 sends an HTTP request with net/http/httptest.NewRequest"
-      noReach j "operation:GET /api/plan"
-      let r ← k.run (ask "shop.check" ["--back"]); r.says ["over HTTP: nothing more. Links can be missing there, for 1 reason"]
+      -- `main` hands each request to its own router. That is followed as code, so it is a way and no open place.
+      let j ← k.answer 0 (ask "shop.newPage" ["--back"])
+      reaches j "code:shop.main"; reaches j "operation:GET /api/page"; noReach j "operation:GET /api/plan"
+      reaches (← k.answer 0 (ask "shop.check" ["--back"])) "code:shop.main"
     let p ← c.copy "shop" (c.cli / "CliTest/testdata/routes")
     p.case "the router of Go says the same" do compare p servers ask ofGo
     p.case "a route that the router around it never reaches" do
