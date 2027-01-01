@@ -511,7 +511,9 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   let lent := Told.once (has S (fun _ => false) Only.outside)
   let out ← timed "outer" (fun o => s!"{o.size}") fun _ => outer mine S (us.filter (own.contains ·.name))
   -- The first answer has no calls from outside yet, so what is outside there was given away by the project.
-  let gave := HashSet.ofList ((valsOf S Only.outside).filterMap fun | .func f => some f.text | _ => none)
+  -- And what stands somewhere as a value: a function that nobody calls yet can give it to who calls it from outside, as `With` gives an option.
+  let gave := HashSet.ofList (((valsOf S Only.outside).filterMap fun | .func f => some f.text | _ => none) ++
+    us.flatMap fun u => u.steps.filterMap fun | .is d (.func f) => if d == Only.outside then none else some f.text | _ => none)
   let L := { L with api := fun F => L.api F || out.contains F.name.text }
   -- Who calls it from outside can give it each of these functions, and an object of each type of the project. The reader for Go says itself which types it can make.
   let named : Name := ⟨"", "", "what code outside of the project names"⟩
