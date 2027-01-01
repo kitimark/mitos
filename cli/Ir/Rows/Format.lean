@@ -165,4 +165,17 @@ def withUrls (us : List Unit) : List Unit :=
         s :: part 0 a (.join d · b) ++ part 1 b (.join d a ·)
       | s => [s] }
 
+/-- `client.get(x)`, where a comment of generated code says which operation that is, has its answer. So that no code of the project makes such a part is no open place there.
+The names are the same but for their spelling: `GetUser` and `get_user` are `getUser`. -/
+def withTags (u : Unit) : Unit :=
+  let text := textOf u
+  let plain (s : String) := (s.toList.filter Char.isAlphanum).map Char.toLower
+  let said := u.steps.filterMap fun
+    | .call { callee := .known f, args := _ :: n :: _, site, .. } => if f.text == "library doc @generated from rpc" then (text.ask n).map fun t => (site.text, plain ((t.splitOn ".").getLastD "")) else none
+    | _ => none
+  if said.isEmpty then u else
+  { u with steps := u.steps.filter fun
+    | .dark _ why => !said.any fun (at_, m) => why.startsWith (at_ ++ " has .") && plain (((why.drop (at_.length + 6)).copy.splitOn ",").headD "") == m
+    | _ => true }
+
 end Ir.Rows.Format

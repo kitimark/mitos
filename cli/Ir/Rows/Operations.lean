@@ -136,7 +136,7 @@ def addresses (D : Ways) : HashSet Spot := Id.run do
       todo := joins.getD s [] ++ (match s with | .nr i => (Only.at' X.to i).list.map .nr | _ => []) ++ todo
   return seen
 
-def Project.sent (P : Project) (D : Ways) : List Told :=
+def Project.sentAll (P : Project) (D : Ways) : List Told :=
   let urls := addresses D
   -- The address in `app.get("/a", f)` is one that it serves.
   let servers : HashSet (String × String) := .ofList (P.calls.filterMap fun c => if c.callee.static.any fun f => (Script.unreadServer f).isSome then some (c.site.word, c.site.text) else none)
@@ -156,6 +156,14 @@ def Project.sent (P : Project) (D : Ways) : List Told :=
       | _ => false
     let addressed := c.args.any fun a => urls.contains (spot P.words.ans a) || (P.words.vals a).any isAddress
     if other && addressed && !servers.contains (c.site.word, c.site.text) then [{ op := none, who := c.site.word, at' := c.site.text, http := true }] else []
+
+def Project.sent (P : Project) (D : Ways) : List Told :=
+  let all := P.sentAll D
+  -- At a call that says its operation, the client itself knows no more.
+  -- A member that is taken off the client has a function of its own, so the calls of that one say it too.
+  let known : HashSet (String × String) := .ofList (all.flatMap fun t => if t.http || t.op.isNone then [] else
+    if (t.who.splitOn " told ").length > 1 then ("", t.at') :: (D.callers.getD t.who []).map fun k => ("", k.site.text) else [(t.who, t.at')])
+  all.filter fun t => t.http || t.op.isSome || !t.through.any (·.endsWith "› member") || !known.contains (t.who, t.at') && !known.contains ("", t.at')
 
 /-- The functions of Go that look at the path of a request by themselves. A place begins with the name of its function. -/
 def Project.looks (P : Project) : List String :=
@@ -220,6 +228,9 @@ where servedRoutes (P : Project) (D : Ways) : List Told :=
     -- A place in a list that nobody fills has neither. With one of them something is served.
     let ops : List (Option String) := if vs.isEmpty then if hs.isEmpty then [] else [none] else (vs.map fun | .text s => grpcName s | _ => none).eraseDups
     ops.flatMap fun o => if o.isNone then [{ op := none, who := "", at', http := false }] else fs.map fun f => { op := o, who := f, at', http := false }
+  else if told c "serves gRPC by" then
+    let given := (c.args[0]?.map P.words.others).getD []
+    if given.isEmpty || strange given then [{ op := none, who := "", at', http := false }] else []
   else if told c "serves gRPC" then
     -- What runs around each operation of this server runs for this one too.
     let ops := grpcFacts.serves.flatMap fun r => (rows S r c).map fun (o, h) => (r, o, h.text)
