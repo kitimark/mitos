@@ -203,7 +203,7 @@ def timed {α : Type} (what : String) (say : α → String) (act : _root_.Unit �
 def solved (L : Only.Rules) (wild : String → Bool) (shown : String → String) (rels : List String) (who : String) (refs : String → Option String) (us : List Unit) : IO Solved := do
   let own := HashSet.ofList (us.map (·.name))
   let sym := bySymbol us
-  let asked := us.flatMap (·.asked)
+  let asked := (us.flatMap (·.asked)).filter fun | .file _ => true | _ => false
   let grown ← timed "rows" (fun us => s!"{us.length} units, {us.foldl (fun n u => n + u.steps.length) 0} steps") fun _ =>
     let us := Rows.grown us own.contains
     -- What only the core made rests on all that was read.
