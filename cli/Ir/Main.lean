@@ -182,7 +182,7 @@ def reach (prog root a b : String) : IO UInt32 := do
   let mut whose : List (Pipe × List String) := []
   for (p, _) in pipes do
     let .units ns ← p.send (.index []) | throw (.userError "no index")
-    whose := (p, match only with | some w => ns.filter fun n => (w.splitOn ",").any (n.startsWith ·) | none => ns) :: whose
+    whose := (p, match only with | some w => ns.filter fun n => (w.splitOn ",").any (n.startsWith ·) | none => ns.filter (!·.endsWith " [test]")) :: whose
   let all := whose
   let names := whose.flatMap (·.2)
   let E : Ends := { limit := 100000
@@ -262,7 +262,13 @@ def reach (prog root a b : String) : IO UInt32 := do
   let all := s.units.toList.flatMap fun u => u.fns.map (·.name.text)
   let abs := ((calls s).filterMap fun (_, c) => match c.callee with | .method _ m => some m.text | _ => none).eraseDups
   let bare (s : String) := String.join ((s.splitOn "[").zipIdx.map fun (p, i) => if i == 0 then p else String.intercalate "]" ((p.splitOn "]").drop 1))
-  let named (n : String) := (all ++ abs).filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}" || ((bare t).replace "(*" "" |>.replace "(" "" |>.replace ")" "").endsWith s!".{n}"
+  let shown := s.units.toList.flatMap fun u => u.decls.map fun d => (d.shown, d.name.text)
+  let named (n : String) := Id.run do
+    let old := (all ++ abs).filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}" || ((bare t).replace "(*" "" |>.replace "(" "" |>.replace ")" "").endsWith s!".{n}"
+    unless old.isEmpty do return old
+    let (base, more) := match n.splitOn "(of " with | [b, m] => (b, "(of " ++ m) | _ => (n, "")
+    let ts := shown.filterMap fun (w, t) => if w == base || w.endsWith s!".{base}" || w.endsWith s!"/{base}" then some t else none
+    return (all ++ abs).filter fun t => ts.any fun x => if more == "" then t == x || t.startsWith (x ++ "(of ") else t == x ++ more
   if let some w := ← IO.getEnv "SHOW" then
     for u in s.units do for x in u.steps do if ((repr x).pretty 100000).contains w then IO.println ((repr x).pretty 100000)
     for i in [0:net.names.size] do if net.names[i]!.text.contains w then IO.println s!"{net.names[i]!.text} = {(net.has[i]!.toList.map fun v => (repr net.valOf[v]!).pretty 100000)}"

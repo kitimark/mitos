@@ -16,36 +16,133 @@ import (
 
 var fset *token.FileSet // of the packages that are read now
 
-// read gives the steps of these packages. What it imports comes from the compiled files, so nothing else is read from source.
+// read gives these units. What it imports comes from the compiled files, so nothing else is read from source.
 func (r *reader) read(units []string) ([]Unit, error) {
-	ps, err := packages.Load(&packages.Config{Dir: r.root, Mode: packages.LoadSyntax | packages.NeedModule}, units...)
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range ps {
-		if len(p.Errors) > 0 {
-			return nil, fmt.Errorf("%s: %v", p.PkgPath, p.Errors[0])
+	byDir := map[*module][]string{} // each module by itself
+	var mods []*module
+	for _, u := range units {
+		if r.units[u] == nil {
+			return nil, fmt.Errorf("there is no unit %s", u)
+		}
+		if m := r.units[u].mod; r.units[u].failed == "" {
+			if byDir[m] == nil {
+				mods = append(mods, m)
+			}
+			byDir[m] = append(byDir[m], u)
 		}
 	}
-	prog, sp := ssautil.Packages(ps, 0)
-	prog.Build()
-	fset = prog.Fset
-	var out []Unit
+	out := map[string]Unit{}
+	for _, m := range mods {
+		var code, tests []string
+		for _, u := range byDir[m] {
+			if p, ok := strings.CutSuffix(u, testUnit); ok {
+				tests = append(tests, p)
+			} else {
+				code = append(code, u)
+			}
+		}
+		if len(code) > 0 {
+			ps, err := packages.Load(m.config(packages.LoadSyntax), code...)
+			if err != nil {
+				return nil, err
+			}
+			r.steps(ps, out)
+		}
+		if len(tests) > 0 {
+			c := m.config(packages.LoadSyntax | packages.NeedForTest)
+			c.Tests = true
+			ps, err := packages.Load(c, tests...)
+			if err != nil {
+				return nil, err
+			}
+			r.tests(ps, out)
+		}
+		clear(mattersOf)
+		clear(carriesOf)
+	}
+	all := make([]Unit, 0, len(units))
+	for _, u := range units {
+		x := out[u]
+		x.Name = u
+		x.Asked = r.asked(u)
+		x.Imports = r.units[u].imports
+		if why := r.units[u].failed; why != "" {
+			x.Gaps = append(x.Gaps, Gap{Why: why, At: u + ":1"})
+		}
+		all = append(all, x)
+	}
+	return all, nil
+}
+
+// broken says that a package does not compile. What the type checker knows of it all the same is used, but nobody knows what it runs.
+func broken(p *packages.Package) (Gap, bool) {
+	if len(p.Errors) == 0 && !p.IllTyped {
+		return Gap{}, false
+	}
+	why := p.PkgPath + " does not compile"
+	at := ""
+	if len(p.Errors) > 0 {
+		if x := strings.Split(p.Errors[0].Pos, ":"); len(x) > 1 {
+			at = x[0] + ":" + x[1]
+		}
+		msg, _, _ := strings.Cut(p.Errors[0].Msg, "\n")
+		why += ": " + msg
+	}
+	return Gap{Why: why, At: at}, true
+}
+
+func (r *reader) steps(ps []*packages.Package, out map[string]Unit) {
+	var whole []*packages.Package
+	fset = nil
+	for _, p := range ps {
+		fset = p.Fset
+		u := Unit{Name: p.PkgPath}
+		if p.TypesInfo != nil {
+			r.declare(p, &u, false)
+		}
+		if g, bad := broken(p); bad {
+			if g.At != "" {
+				g.At = r.rel(g.At)
+			}
+			u.Gaps = append(u.Gaps, g)
+		} else {
+			whole = append(whole, p)
+		}
+		out[p.PkgPath] = u
+	}
+	prog, sp := ssautil.Packages(whole, 0)
 	for i, p := range sp {
 		if p == nil {
-			return nil, fmt.Errorf("%s has no code", ps[i].PkgPath)
+			continue
 		}
-		w := &writer{r: r, prog: prog, pkg: p, src: ps[i], info: ps[i].TypesInfo, said: map[said]bool{}, unit: Unit{Name: ps[i].PkgPath}, impls: map[string]bool{}, params: map[*types.TypeParam]Name{},
-			unsafe: ps[i].Imports["unsafe"] != nil}
+		p.Build()
+		src := whole[i]
+		w := &writer{r: r, prog: prog, pkg: p, src: src, info: src.TypesInfo, said: map[said]bool{}, unit: out[src.PkgPath], impls: map[string]bool{}, params: map[*types.TypeParam]Name{},
+			unsafe: src.Imports["unsafe"] != nil, owners: map[types.Object]int{}, numbers: map[ast.Node]number{}}
 		w.generics()
 		w.linked()
+		w.unnamed()
 		w.all()
 		w.leftOut()
-		out = append(out, w.unit)
+		out[src.PkgPath] = w.unit
 	}
-	clear(mattersOf)
-	clear(carriesOf)
-	return out, nil
+}
+
+// tests gives the declarations and the references of tests, and no steps: a walk from a program must not go through the mock of a test.
+func (r *reader) tests(ps []*packages.Package, out map[string]Unit) {
+	for _, p := range ps {
+		fset = p.Fset
+		if p.ForTest == "" || p.TypesInfo == nil {
+			continue
+		}
+		u := out[p.ForTest+testUnit]
+		u.Name, u.Test = p.ForTest+testUnit, true
+		r.declare(p, &u, true)
+		if g, bad := broken(p); bad {
+			u.Gaps = append(u.Gaps, g)
+		}
+		out[u.Name] = u
+	}
 }
 
 type writer struct {
@@ -65,6 +162,8 @@ type writer struct {
 	params   map[*types.TypeParam]Name
 	insides  typeutil.Map // what reflection finds in a type
 	richly   typeutil.Map
+	owners   map[types.Object]int // how many functions without a name it has
+	numbers  map[ast.Node]number
 	pulls    map[string]string // by go:linkname, the other name of a function without a body
 	assembly map[string]*asm   // what the assembly of the package has, by the name of the function
 }
