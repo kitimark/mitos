@@ -159,10 +159,11 @@ def isIndex (s : String) : Bool := s == "0" || s.length < 10 && s.toList.head?.a
     | none => ["{*}", "[*]"]
 
 /-- The function that stands for a fact of a protocol. It runs nothing. -/
-@[expose] def fact (what : String) : Name := ⟨"‹facts›", what, what⟩
+@[expose] def factUnit : String := "‹facts›"
+@[expose] def fact (what : String) : Name := ⟨factUnit, what, what⟩
 /-- The unit with all of them. -/
 def facts (rs : List Row) : Unit :=
-  { name := "‹facts›", impls := [], steps := [], fns := (rs.flatMap fun r => r.dos.flatMap (·.tells)).eraseDups.map fun w => { name := fact w, line := "", method := false, params := [], outs := [] } }
+  { name := factUnit, impls := [], steps := [], fns := (rs.flatMap fun r => r.dos.flatMap (·.tells)).eraseDups.map fun w => { name := fact w, line := "", method := false, params := [], outs := [] } }
 
 /-- `who`: the function in which these steps run. -/
 @[expose] def Here.steps (h : Here) (who : String) : Do → List Step

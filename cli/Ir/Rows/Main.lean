@@ -66,8 +66,11 @@ def project (progs roots : String) : IO Project := do
   let (X, _) := Only.solved rules (Only.Code.of quiet) quiet 1000000000
   return { units := us, ans := X, words := words X us }
 
-def Project.calls (P : Project) : List Call := P.units.flatMap fun u => u.steps.filterMap fun | .call c => some c | _ => none
 def told (c : Call) (what : String) : Bool := c.callee == .known (fact what)
+/-- A method of a library that only the library itself can call tells nothing: no text of the project gets there. -/
+def Project.idle (P : Project) (c : Call) : Bool := c.site.unit == factUnit && !(c.args.any fun a => real a && a.unit == factUnit &&
+  ((P.words.others a).contains .any || (P.words.at' [] 20 a).any fun v => v != unknown && !["go", "brace", "colon", "gateway"].any (v == .text ·)))
+
 
 /-- An operation with who sends it, or what serves it. -/
 structure Told where
@@ -77,12 +80,26 @@ structure Told where
   http : Bool
   deriving Inhabited
 
+/-- Is this of a package of JavaScript, and not of the language or the browser? -/
+def foreign (f : Name) : Bool := f.unit == "library" && match (Script.canon f.text).splitOn "." with
+  | p :: _ :: _ => ((p.drop 3).toString.toList.head?).any fun c => c.isLower || c == '@'
+  | _ => false
+
+def Project.calls (P : Project) : List Call := P.units.flatMap fun u => u.steps.filterMap fun | .call c => if P.idle c then none else some c | _ => none
+
 def Project.sent (P : Project) : List Told := P.calls.flatMap fun c =>
   if told c "sends HTTP" then (Web.sends P.words.vals c).map fun o => ⟨o.map Web.name, c.site.word, c.site.text, true⟩
   else if told c "sends gRPC" then
     let vs := (c.args[1]?.map P.words.vals).getD []
     (if vs.isEmpty then [none] else vs.map fun | .text s => grpcName s | .mix ps => ps.getLast?.bind grpcName | _ => none).eraseDups.map fun o => ⟨o, c.site.word, c.site.text, false⟩
-  else []
+  else
+    -- A package of somebody else that gets an address can ask for it, and so can what nobody knows.
+    let other := match c.callee with
+      | .known f => foreign f
+      | .value p => (P.words.others p).any fun | .any => true | .func f => foreign f | _ => false
+      | _ => false
+    let addressed := c.args.any fun a => (P.words.vals a).any fun | .text s | .mix (s :: _) => s.startsWith "/" || s.startsWith "http" | _ => false
+    if other && addressed then [⟨none, c.site.word, c.site.text, true⟩] else []
 
 def Project.served (P : Project) : List Told :=
   let S : Sol := { vals := P.words.vals, need := fun _ => true, loose := false }
@@ -142,12 +159,19 @@ def Project.links (P : Project) : HashMap String (List String) × HashMap String
 def askOne (P : Project) (a b : String) : IO UInt32 := do
   let (next, holes) := P.links
   let all := P.units.flatMap fun u => u.fns.map (·.name.text)
-  let named (n : String) := if isOp n then [n] else all.filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}"
-  let as := named a; let bs := named b
+  let abs := (P.calls.filterMap fun c => match c.callee with | .method _ m => some m.text | _ => none).eraseDups
+  let bare (s : String) := String.join ((s.splitOn "[").zipIdx.map fun (p, i) => if i == 0 then p else String.intercalate "]" ((p.splitOn "]").drop 1))
+  let named (n : String) := if isOp n then [n] else (all ++ abs).filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}" || ((bare t).replace "(*" "" |>.replace "(" "" |>.replace ")" "").endsWith s!".{n}"
+  let near (x y : String) := match Cli.Route.Op.of? x, Cli.Route.Op.of? y with | some x, some y => x.meets y != Cli.Route.Meets.no || y.meets x != Cli.Route.Meets.no | _, _ => false
+  let wild := (P.calls.filterMap fun c => c.callee.static.bind fun f =>
+    if ["(reflect.Value).Set", "(reflect.Value).SetPointer", "(reflect.Value).SetMapIndex", "(reflect.Value).Call"].contains f then some s!"{c.site.text} calls {f}, which can change each value" else none).take 1
+  -- The language calls each init before main.
+  let inits := if a == "main" then all.filter fun t => (t.splitOn ".init").length > 1 else []
+  let as := named a; let bs := if Cli.Route.isHttp b then b :: next.keys.filter (near · b) else named b
   if as.isEmpty || bs.isEmpty then IO.println s!"NAME {a} {as.length} {b} {bs.length}"; return 2
-  let mut seen : HashMap String String := HashMap.ofList (as.map (·, ""))
-  let mut todo := as
-  let mut hs : List String := []
+  let mut seen : HashMap String String := HashMap.ofList ((as ++ inits).map (·, ""))
+  let mut todo := as ++ inits
+  let mut hs : List String := wild
   for _ in [0:1000000] do
     match todo with
     | [] => break
@@ -167,5 +191,5 @@ def askOne (P : Project) (a b : String) : IO UInt32 := do
 public def main (args : List String) : IO UInt32 := do
   match args with
   | ["ops", p, r] => ops (← project p r); return 0
-  | ["ask", p, r, a, b] => askOne (← project p r) a b
+  | ["ask", p, r, a, b] | ["reach", p, r, a, b] => askOne (← project p r) a b
   | _ => IO.eprintln "mitos-rows ops|ask|missing <readers> <folders> ..."; return 2

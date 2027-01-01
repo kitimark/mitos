@@ -150,6 +150,20 @@ def gateway : List Row :=
 
 /-! ### gRPC -/
 
+/-- More methods than this in one service are an open place, since the steps below name each element of the list. -/
+def methodsAtMost : Nat := 64
+/-- What the server does with a description: it runs each handler with the implementation, and with what runs around it. Who asks for an operation is told. -/
+def serve : Made :=
+  let G := ".google.golang.org/grpc."
+  let D (i : Nat) (kind : String) (h : At → List Do) : List Do := [at' (l s!"{kind} {i}") (v kind) s!"[{i}]{G}{if kind == "Methods" then "MethodDesc" else "StreamDesc"}.Handler"] ++ h (v s!"{kind} {i}")
+  { name := "serve", params := 0, outs := 0
+    body := [.foreign (l "lib"), .give (l "dec") "dec", .give (l "intercept") "intercept", at' (l "around") (a 0) " stream", at' (l "Methods") (a 1) s!"{G}ServiceDesc.Methods", at' (l "Streams") (a 1) s!"{G}ServiceDesc.Streams"] ++
+      (List.range methodsAtMost).flatMap fun i => D i "Methods" (fun h => [run h [a 2, v "lib", v "dec", v "intercept"]]) ++ D i "Streams" fun h => [run h [a 2, v "lib"], run (v "around") [a 2, v "lib", v "lib", h]] }
+/-- The one that a generated handler gets: all of this server, one in the other. -/
+def intercept : Made :=
+  { name := "intercept", params := 4, outs := 2
+    body := [at' (l "f") (a 0) " unary", run (v "f") [p "intercept" 0, p "intercept" 1, p "intercept" 2, p "intercept" 3] [.res "intercept" 0, .res "intercept" 1], run (p "intercept" 3) [p "intercept" 0, p "intercept" 1] [.res "intercept" 0, .res "intercept" 1]] }
+
 def grpc : List Row :=
   let G := "google.golang.org/grpc."
   let conn := ["client unary", "client stream", "client stats"]
@@ -169,7 +183,10 @@ def grpc : List Row :=
    "WithInitialConnWindowSize", "WithReturnConnectionError", "Creds", "MaxRecvMsgSize", "MaxSendMsgSize", "MaxConcurrentStreams", "KeepaliveParams", "KeepaliveEnforcementPolicy", "ConnectionTimeout", "NumStreamWorkers", "ReadBufferSize", "WriteBufferSize",
    "InitialWindowSize", "InitialConnWindowSize", "SharedWriteBuffer", "WaitForHandlers"].map (fun f => row (G ++ f) []) ++
   [send s!"({G}ClientConnInterface).Invoke" 2 "client unary" true, send s!"(*{G}ClientConn).Invoke" 2 "client unary" false, send s!"({G}ClientConnInterface).NewStream" 3 "client stream" true, send s!"(*{G}ClientConn).NewStream" 3 "client stream" false] ++
-  [(s!"({G}ServiceRegistrar).RegisterService", true), (s!"(*{G}Server).RegisterService", false)].map fun (c, more) => { row c [.tell "serves gRPC" [a 0, a 1, a 2]] with more }
+  -- What generated code writes into these is only read there, and the rows above say what the server does with it.
+  ["ServiceDesc", "MethodDesc", "StreamDesc", "UnaryServerInfo", "StreamServerInfo"].map (fun t => { callee := s!"set {G}{t}", word := "", body := [] }) ++
+  ["Serve", "Stop", "GracefulStop", "GetServiceInfo", "ServeHTTP"].map (fun m => row s!"(*{G}Server).{m}" []) ++ ["Close", "Connect", "GetState", "Target"].map (fun m => row s!"(*{G}ClientConn).{m}" []) ++
+  [(s!"({G}ServiceRegistrar).RegisterService", true), (s!"(*{G}Server).RegisterService", false)].map fun (c, more) => { row c ([.tell "serves gRPC" [a 0, a 1, a 2], .give (l "serve") "serve"]) [serve, intercept, { name := "dec", params := 1, body := [] }] with more }
 
 /-- Connect, version 1. A client is made for one operation, with its address. -/
 def connect : List Row :=

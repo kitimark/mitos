@@ -57,26 +57,29 @@ def Words.behind (W : Words) (p : Name) : List Spot := Id.run do
       for y in W.back.getD x [] do unless seen.contains y do seen := seen.insert y; todo := y :: todo
   return seen.toList.map .nr
 
-/-- `deep`: a text that is put together from itself, as in a loop, is not known. -/
+/-- What is there that is no text. -/
+def Words.others (W : Words) (p : Name) : List Val := match W.id p with | .nr i => (Only.at' W.ans.vals i).list.filterMap (W.ans.val[·]?) | .name _ => []
+/-- Something that a library gives, or that nobody knows, can be each text. -/
+def strange (vs : List Val) : Bool := vs.any fun | .any => true | .obj o _ => o == Only.outside || Only.Name.isBox o | _ => false
+
+/-- The texts at a place. A text that is put together from itself, as in a loop, is not known. -/
 def Words.at' (W : Words) (on : List Name) : Nat → Name → List Val
   | 0, _ => [unknown]
   | deep + 1, p => if on.contains p then [unknown] else Id.run do
-    let mut out : List Val := []
+    let mut out : List Val := if strange (W.others p) then [unknown] else []
     for q in W.behind p do for w in W.says.getD q [] do
       if out.length > most then return [unknown]
       match w with
       | .is v => out := v :: out
       | .join a b =>
-        let xs := W.at' (p :: on) deep a; let ys := W.at' (p :: on) deep b
-        for x in xs do for y in ys do
+        -- A part without any text is a number, or comes from a caller that nobody sees.
+        let part (x : Name) := match W.at' (p :: on) deep x with | [] => [unknown] | xs => xs
+        for x in part a do for y in part b do
           let z := x.join y
           out := (if z.pieces.length > 12 || z.pieces.any (·.length > 2000) then unknown else z) :: out
     return out.eraseDups
 
-/-- All values at a place, with the texts. What a library gives is not known. -/
-def Words.vals (W : Words) (p : Name) : List Val :=
-  let others := match W.id p with | .nr i => (Only.at' W.ans.vals i).list.filterMap (W.ans.val[·]?) | .name _ => []
-  let strange := others.any fun | .any => true | .obj o _ => o == Only.outside || Only.Name.isBox o | _ => false
-  (if strange then [.any] else []) ++ others.filter (· != .any) ++ W.at' [] 20 p
+/-- All values at a place, with the texts. -/
+def Words.vals (W : Words) (p : Name) : List Val := W.others p ++ W.at' [] 20 p
 
 end Ir.Rows

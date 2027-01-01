@@ -44,9 +44,44 @@ def find (own : String → Bool) (beside : Bool) : Name → Option Row :=
 /-- These words keep something beside an object. -/
 def besideWords : List String := ["defineProperty", "defineProperties", "assign", "create", "setPrototypeOf", "getPrototypeOf", "__defineGetter__", "__defineSetter__", "Proxy", "getOwnPropertyDescriptors"]
 
+/-! ### Methods of a library that a value of an interface has
+
+A call of an interface can go to a type of the library, `s.RegisterService` to `(*grpc.Server).RegisterService`. That method gets the steps of its row too, once for the
+whole program. If the interface has a row of its own, that one says more, since it stands at the call: then the call goes on only to types of the project.
+This pass is for the exact rule, which needs no promise of a reader. -/
+
+def ofProject (word : String) : String := word ++ " of the project"
+def hosted (f : Name) : Name := { fact ("‹row› " ++ f.text) with word := "" }
+
+/-- The function with the steps of this row. -/
+def host (find : Name → Option Row) (nr : Nat) (f : Name) : List Step × List Fn :=
+  match find f with
+  | none => ([], [])
+  | some r =>
+    let h : Here := ⟨factUnit, nr, "", [], [], fun _ => none⟩
+    let ps := (List.range r.arity).map fun i => h.own (.par "it" i)
+    let os := (List.range r.results).map fun i => h.own (.res "it" i)
+    let x := r.at' { h with args := ps, outs := os } (hosted f).text
+    (unsaid ⟨find, fun _ => none, fun _ => false⟩ r ⟨h.its "it", .known f, ps, os⟩ ++ x.1, ⟨hosted f, "", true, ps, os⟩ :: x.2)
+
+def methods (find : Name → Option Row) (us : List Unit) : List Unit :=
+  let words := Std.HashSet.ofList (all.filterMap fun r => if r.more && r.callee.startsWith "(" && !r.callee.startsWith "(*" then some r.word else none)
+  let fns := (us.flatMap fun u => u.impls.filterMap fun i => if (find i.fn).isSome then some i.fn else none).eraseDups
+  let made := fns.zipIdx.map fun (f, k) => host find k f
+  let unit := facts all
+  us.map (fun u => { u with
+    impls := u.impls.flatMap fun i => if (find i.fn).isSome then [{ i with fn := hosted i.fn }] else if words.contains i.word then [i, { i with word := ofProject i.word }] else [i]
+    steps := u.steps.map fun
+      | .call c => match c.callee with
+        | .method p m => if words.contains m.word && (find m).any (·.more) then .call { c with callee := .method p { m with word := ofProject m.word } } else .call c
+        | _ => .call c
+      | s => s }) ++
+  [{ unit with fns := unit.fns ++ made.flatMap (·.2), steps := made.flatMap (·.1) }]
+
 def grown (us : List Unit) (own : String → Bool) : List Unit :=
   let names (s : Step) : List Name := match s with | .call c => (Callee.name c.callee).toList | .is _ (.func f) => [f] | _ => []
   let beside := us.any fun u => u.steps.any fun s => (names s).any fun n => n.unit == "library" && besideWords.contains (n.text.splitOn "." |>.getLast!) || n.text == "library Proxy" || n.unit == "" && (scripts n).isSome
-  us.map (·.withRows (find own beside)) ++ [facts all]
+  let f := find own beside
+  methods f (us.map (·.withRows f))
 
 end Ir.Rows

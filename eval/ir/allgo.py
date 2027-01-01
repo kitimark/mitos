@@ -1,5 +1,5 @@
 import re,os,sys,subprocess,concurrent.futures as cf,collections,shutil
-P=os.environ['IR_WORK']; C=P+'/build/next/eval/coverage/cases/go'; D=P+'/poc/gocase'; M=P+'/build/next/cli/.lake/build/bin/mitos-ir'
+P=os.environ['IR_WORK']; C=P+'/build/next/eval/coverage/cases/go'; D=P+'/poc/gocase'; M=os.environ.get('IR',P+'/build/next/cli/.lake/build/bin/mitos-ir')
 os.makedirs(D,exist_ok=True)
 today={l.split('\t')[0]:l.split('\t')[1] for l in open(P+'/build/next/eval/coverage/today.tsv') if l.startswith('go/')}
 def run(f):

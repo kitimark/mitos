@@ -336,7 +336,10 @@ class Writer {
   isLibrary(s: ts.Symbol | undefined) { return !!s?.declarations?.length && s.declarations.every(d => this.p.outside(d)) }
   outer(s: ts.Symbol, n: string): Name {
     const q = this.c.getFullyQualifiedName(s).replace(/^"(.*)"/, "$1")
-    return { unit: "library", word: n, text: `library ${q}` }
+    // What a module keeps for itself has no module in its name, so the file says which one it is.
+    const f = s.declarations?.[0]?.getSourceFile()
+    const m = f && ts.isExternalModule(f) && !this.c.getFullyQualifiedName(s).startsWith('"') ? `${f.fileName.replace(/(\.d)?\.[cm]?[jt]sx?$/, "")}.` : ""
+    return { unit: "library", word: n, text: `library ${m}${q}` }
   }
   fnOf(s: ts.Symbol | undefined): FnNode | undefined {
     const d = s?.declarations?.find(isFn)
@@ -1004,6 +1007,8 @@ class Writer {
     for (const p of e.properties) {
       if (p.name && ts.isComputedPropertyName(p.name)) this.text(p.name.expression)
       const k: Key = p.name ? this.p.keyOfName(p.name) : { numeric: false }
+      // Who looks for a part wants to know if it is surely there, and not only what can be there.
+      if ("name" in k && (!(ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) || this.sure(ts.isPropertyAssignment(p) ? p.initializer : p.name))) this.is(this.sub(o, " has"), { is: "text", text: k.name })
       switch (p.kind) {
         case K.PropertyAssignment: {
           const v = this.expr(p.initializer)
@@ -1025,6 +1030,11 @@ class Writer {
     if (inst) this.is(d, { is: "inst", type: o.text })
     if (e.properties.some(inherits)) this.copy(this.far("this of an object", "an object in an object"), d) // the methods of the other one get this one
     return d
+  }
+  /** Is this never undefined? */
+  sure(e: ts.Expression): boolean {
+    const t = this.type(e)
+    return (t.isUnion() ? t.types : [t]).every(x => !(x.flags & (T.Undefined | T.Void | T.Any | T.Unknown)))
   }
   arrayLiteral(e: ts.ArrayLiteralExpression): Name {
     const o = this.literal(e), d = { ...o, text: `${o.text} value` }

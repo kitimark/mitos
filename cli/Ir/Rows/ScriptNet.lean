@@ -28,9 +28,17 @@ def fetches : List Row :=
   let body (url options : Nat) : List Do := address (l "url") (a url) ++ option (l "method") (a options) "method" ++ [at' (l "method") (a url) " method", send (v "method") (v "url") no (a options)]
   ["fetch", "undici.fetch", "undici-types.fetch", "node-fetch.default", "node-fetch.fetch", "cross-fetch.default", "cross-fetch.fetch", "isomorphic-fetch.default", "@microsoft/fetch-event-source.fetchEventSource"].map (row · (body 1 2)) ++
   [row "EventSource" (address (l "url") (a 1) ++ [send no (v "url") no no]), row "eventsource.EventSource" (address (l "url") (a 1) ++ [send no (v "url") no no]),
+   -- A socket begins with a request of HTTP that no route of a page has, so nobody knows what it comes to.
+   row "WebSocket" [.make out "socket", .dark (l "url") "the address of a socket", send no (v "url") no no],
+   row "XMLHttpRequest.open" (address (l "url") (a 2) ++ [send (a 1) (v "url") no no]), row "Navigator.sendBeacon" (address (l "url") (a 1) ++ [.text (l "method") "POST", send (v "method") (v "url") no no]),
    row "Request" ([.make out "request"] ++ address (l "url") (a 1) ++ [to out " url" (v "url")] ++ option (l "method") (a 2) "method" ++ [at' (l "method") (a 1) " method", to out " method" (v "method")]),
    row "URL" ([.make out "url"] ++ address (l "url") (a 1) ++ address (l "base") (a 2) ++ [.without 2 (l "text") (v "url"), .text (l "on") onBase, .join (l "first") (v "base") (v "on"), .join (l "text") (v "first") (v "url"), to out " text" (v "text")]),
    { row "URL.href" [at' out (a 0) " text"] with callee := "js get URL.href" }, { row "URL.pathname" [at' out (a 0) " text"] with callee := "js get URL.pathname" }, row "URL.toString" [at' out (a 0) " text"]]
+
+/-- `http.request(url, options)`, where the address can be in the options too, in parts. -/
+def node : List Row := ["http.request", "https.request", "http.get", "https.get"].map fun n =>
+  row n (address (l "url") (a 1) ++ option (l "path") (a 1) "path" ++ option (l "path") (a 2) "path" ++ [.put (l "url") (v "path")] ++ option (l "method") (a 1) "method" ++ option (l "method") (a 2) "method" ++ [send (v "method") (v "url") no (a 2)] ++
+    [.make out "request", .foreign (l "answer"), .call (a 2) [no, v "answer"] [], .call (a 3) [no, v "answer"] []])
 
 /-- `axios.get(url, options)` and `axios({ url, method })`. An instance has the base address that `create` got. What changes the defaults changes all. -/
 def axios : List Row :=
@@ -52,7 +60,14 @@ def superagent : List Row :=
 
 /-- They call a function with the key, and nothing if it is empty. -/
 def keyed : List Row :=
-  ["swr.default", "swr.useSWR", "swr/immutable.default", "swr/infinite.default"].map fun n => row n [.put (l "key") (a 1), .call (a 1) [no] [l "key"], .call (a 2) [no, v "key"] [l "data"], to (v "data") " used" (v "key")]
+  ["swr.default", "swr.useSWR", "swr/immutable.default", "swr/infinite.default"].map fun n => row n [.put (l "key") (a 1), .call (a 1) [no] [l "key"], .call (a 2) [no, v "key"] [l "data"],
+    .shared (l "given") "swr", .without 2 (l "other") (v "given"), at' (l "f") (v "other") ".fetcher", .call (v "f") [no, v "key"] [l "data"], to (v "data") " used" (v "key")]
+
+/-- A component above gives a function for all that have none. -/
+def given : List Row :=
+  [row "swr.SWRConfig" [at' (l "value") (a 1) ".value", at' (l "f") (v "value") ".fetcher", .shared (l "given") "swr", to (v "given") ".fetcher" (v "f")],
+   -- What makes an element calls the function of the component sooner or later. One that is a class stays with the library.
+   { row "react.createElement" [.call (a 1) [no, a 2] []] with more := true }, { row "JSX" [.call (a 1) [no, a 2] []] with more := true }]
 
 /-! ### Servers -/
 
@@ -97,6 +112,6 @@ def nodeServer : List Row :=
     let (b, r) := route (v "router") no no [.call (a 1) [no, v "w", v "w"] [], .call (a 2) [no, v "w", v "w"] []]
     row n (router (l "router") true ++ b) r
 
-def net : List Row := fetches ++ axios ++ superagent ++ keyed ++ express ++ fastify ++ nodeServer
+def net : List Row := fetches ++ node ++ axios ++ superagent ++ keyed ++ given ++ express ++ fastify ++ nodeServer
 
 end Ir.Rows.Script
