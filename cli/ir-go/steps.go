@@ -492,6 +492,10 @@ func (w *writer) val(v ssa.Value) Name {
 		if c := w.cell(v); c.known {
 			d := w.fresh()
 			w.is(d, Val{IsVal: ValObj, Obj: Obj{c.at, c.size}})
+			if n := named(c.typ(v)); c.field != nil && n != nil && isStruct(n) && n.Obj().Pkg() != nil && !w.own(n.Obj().Pkg()) {
+				// Only a library knows what is in it, so who has it by an address that is not known has to find the same object.
+				w.is(d, Val{IsVal: ValObj, Obj: Obj{w.field(c.field, c.of, "any "), 0}})
+			}
 			if _, ok := v.(*ssa.Global); ok && matters(c.typ(v)) && !isStruct(c.typ(v)) {
 				w.loose(c.at, c.typ(v)) // others can write it through this address
 			}
@@ -1085,7 +1089,11 @@ func (w *writer) call(i ssa.CallInstruction) {
 		s.Callee = Callee{IsCallee: CalleeValue, Value: w.val(c.Value)}
 	}
 	for _, a := range c.Args {
-		s.Args = append(s.Args, w.val(a))
+		if w.away(c) {
+			s.Args = append(s.Args, w.lent(a))
+		} else {
+			s.Args = append(s.Args, w.val(a))
+		}
 	}
 	if f := c.StaticCallee(); f != nil && f.Origin() != nil { // the types are given too
 		ts := f.TypeArgs()
@@ -1109,6 +1117,55 @@ func (w *writer) call(i ssa.CallInstruction) {
 		}
 	}
 	w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: s})
+}
+
+// away says that a call goes to code outside of the project.
+func (w *writer) away(c *ssa.CallCommon) bool {
+	if c.IsInvoke() {
+		return !w.own(c.Method.Pkg())
+	}
+	f := c.StaticCallee()
+	if f != nil && f.Origin() != nil {
+		f = f.Origin()
+	}
+	return f != nil && f.Object() != nil && !w.own(f.Object().Pkg())
+}
+
+// lent is a value for a library. A list has all that can be in it at one place then, also what somebody puts there through another name of it.
+func (w *writer) lent(a ssa.Value) Name {
+	var ts []types.Type
+	switch t := a.Type().Underlying().(type) {
+	case *types.Slice:
+		ts = []types.Type{t.Elem()}
+	case *types.Map:
+		ts = []types.Type{t.Key(), t.Elem()}
+	case *types.Chan:
+		ts = []types.Type{t.Elem()}
+	}
+	if s, ok := a.(*ssa.Slice); ok {
+		if x, ok := s.X.(*ssa.Alloc); ok && x.Comment == "varargs" {
+			return w.val(a) // it was made for this call
+		}
+	}
+	v := w.val(a)
+	if v.Text == "" {
+		return v
+	}
+	d := v
+	for _, t := range ts {
+		if !matters(t) || isStruct(t) {
+			continue
+		}
+		if d == v {
+			d = w.fresh()
+			w.copy(d, v)
+			w.is(d, Val{IsVal: ValObj, Obj: Obj{Name{d.Unit, d.Word, d.Text + " list"}, 0}})
+		}
+		in := Name{d.Unit, d.Word, d.Text + " list[*]"}
+		w.load_(in, v, "[*]")
+		w.copy(in, w.elements(t))
+	}
+	return d
 }
 
 // handed: a method of an interface as a value
