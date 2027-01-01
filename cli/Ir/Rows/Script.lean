@@ -302,7 +302,7 @@ def texts : List Row :=
    S "replaceAll" "replace" [.dark (l "m") "a part of a text", .call (a 2) [no, v "m", v "m", v "m", v "m", v "m", v "m"] [l "r"]], S "search" "search"] ++
   rows "String" ["toString", "valueOf"] [ret (a 0)] ++
   rows "String" ["trim", "trimStart", "trimEnd", "toLowerCase", "toUpperCase", "slice", "substring", "substr", "padStart", "padEnd", "repeat", "charAt", "at", "normalize"] [unknownText out] ++
-  nothing "String" ["startsWith", "endsWith", "includes", "indexOf", "lastIndexOf", "charCodeAt", "codePointAt"] ++
+  nothing "String" ["charCodeAt", "codePointAt"] ++ rows "String" ["startsWith", "endsWith", "includes", "indexOf", "lastIndexOf", "localeCompare"] (texted (a 1)) ++
   [row "String.concat" ([.put (l "x") (.from 1)] ++ texted (v "x") ++ [unknownText out]),
    row "String" (texted (a 1) ++ [unknownText out]), row "encodeURIComponent" (texted (a 1) ++ [unknownText out]), row "encodeURI" (texted (a 1) ++ [unknownText out]),
    row "JSON.stringify" ([.put (l "x") (a 1), at' (l "x") (v "x") "{*}", at' (l "x") (v "x") "[*]", .method (v "x") "get *" [v "x"] [l "x"], at' (l "f") (v "x") ".toJSON", .call (v "f") [v "x"] [l "x"],

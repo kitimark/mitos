@@ -11,6 +11,7 @@ import Ir.Symbol
   mitos-rows ask <reader>,... <folder>,... <a> <b>    does `a` lead to `b`, also through an operation?
   mitos-rows questions <reader>,... <folder>,...      the same for each line `<a> tab <b>` of the input
   mitos-rows show <reader>,... <folder>,... <word>    the steps and the values of each place with this word in its name
+  mitos-rows used <reader>,... <folder>,...           how many calls each row has
   mitos-rows unused <reader>,... <folder>,...         the rows that nothing in these folders calls
   mitos-rows missing <reader>,... <folder>,...        the functions of libraries without a row that cause most open places
 -/
@@ -182,6 +183,19 @@ def unused (progs roots : String) : IO _root_.Unit := do
   IO.println s!"{rest.length} of {all.length} rows have no call here"
   for r in rest do IO.println r.callee
 
+/-- How many calls of this project each row has. Says which row needs a program first. -/
+def used (progs roots : String) : IO _root_.Unit := do
+  let us := (← ((progs.splitOn ",").zip (roots.splitOn ",")).mapM fun (p, r) => readAll p r).flatten
+  let names := HashSet.ofList (all.map (·.callee))
+  let mut count : HashMap String Nat := ∅
+  for u in us do for s in u.steps do
+    let f? := match s with | .call c => Callee.name c.callee | .is _ (.func f) => some f | _ => none
+    if let some f := f? then
+      let n := rowName f
+      let n := if names.contains n then n else anyType n
+      if names.contains n then count := count.insert n (count.getD n 0 + 1)
+  for (w, n) in (count.toArray.qsort fun x y => x.2 > y.2 || x.2 == y.2 && x.1 < y.1) do IO.println s!"{n}\t{w}"
+
 public def main (args : List String) : IO UInt32 := do
   match args with
   | ["ops", p, r] => ops (← project p r); return 0
@@ -193,6 +207,7 @@ public def main (args : List String) : IO UInt32 := do
       if let [a, b] := (line.dropEndWhile (· == '\n')).toString.splitOn "\t" then discard <| askOne P links a b
       line ← (← IO.getStdin).getLine
     return 0
+  | ["used", p, r] => used p r; return 0
   | ["unused", p, r] => unused p r; return 0
   | ["missing", p, r] => missing (← project p r); return 0
   | ["show", p, r, w] => showPlaces (← project p r) w; return 0

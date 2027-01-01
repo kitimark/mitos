@@ -19,7 +19,7 @@ open Ir.Rows
 def onBase : String := "\u0005"
 
 /-- The address in `x`: a text, a `URL` or a `Request`. -/
-def address (d : Own) (x : At) : List Do := [.put d x, at' d x " text", at' d x " url"]
+def address (d : Own) (x : At) : List Do := texted x ++ [.put d x, at' d x " text", at' d x " url"]
 /-- A part that an object of options has, also if it comes from another object there. -/
 def option (d : Own) (o : At) (name : String) : List Do := [at' d o s!".{name}", at' d o "{?}", at' (l "more") o " parts", at' d (v "more") s!".{name}"]
 def send (method url base options : At) : Do := .tell "sends HTTP" [method, url, base, options]
@@ -33,7 +33,14 @@ def fetches : List Row :=
    row "XMLHttpRequest.open" (address (l "url") (a 2) ++ [send (a 1) (v "url") no no]), row "Navigator.sendBeacon" (address (l "url") (a 1) ++ [.text (l "method") "POST", send (v "method") (v "url") no no]),
    row "Request" ([.make out "request"] ++ address (l "url") (a 1) ++ [to out " url" (v "url")] ++ option (l "method") (a 2) "method" ++ [at' (l "method") (a 1) " method", to out " method" (v "method")]),
    row "URL" ([.make out "url"] ++ address (l "url") (a 1) ++ address (l "base") (a 2) ++ [.without 2 (l "text") (v "url"), .text (l "on") onBase, .join (l "first") (v "base") (v "on"), .join (l "text") (v "first") (v "url"), to out " text" (v "text")]),
-   { row "URL.href" [at' out (a 0) " text"] with callee := "js get URL.href" }, { row "URL.pathname" [at' out (a 0) " text"] with callee := "js get URL.pathname" }, row "URL.toString" [at' out (a 0) " text"]]
+   { row "URL.href" [at' out (a 0) " text"] with callee := "js get URL.href" }, { row "URL.pathname" [at' out (a 0) " text"] with callee := "js get URL.pathname" }, row "URL.toString" [at' out (a 0) " text"], row "URL.toJSON" [at' out (a 0) " text"],
+   -- Another path or another address. Which one that is, is not followed.
+   { row "URL.pathname=" [.dark (l "text") "the new path of an address", to (a 0) " text" (v "text")] with callee := "js set URL.pathname" }, { row "URL.href=" [to (a 0) " text" (a 1)] with callee := "js set URL.href" },
+   -- No name of an operation has a query.
+   { row "URL.searchParams" [.make out "query"] with callee := "js get URL.searchParams" }] ++
+  ["host", "hostname", "hash", "search", "port", "protocol", "origin", "username", "password"].map (fun p => { row s!"URL.{p}" [unknownText out] with callee := s!"js get URL.{p}" }) ++
+  ["hash", "search", "username", "password"].map (fun p => { row s!"URL.{p}" (texted (a 1)) with callee := s!"js set URL.{p}" }) ++
+  rows "URLSearchParams" ["get", "toString"] [unknownText out] ++ nothing "URLSearchParams" ["has", "delete", "sort"] ++ rows "URLSearchParams" ["append", "set"] (texted (a 1) ++ texted (a 2))
 
 /-- `http.request(url, options)`, where the address can be in the options too, in parts. -/
 def node : List Row := ["http.request", "https.request", "http.get", "https.get"].map fun n =>
