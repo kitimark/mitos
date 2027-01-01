@@ -120,38 +120,9 @@ hold a function, and a function without a name. The one for TypeScript gives non
 - **`{**}`** at the end is one or more parts.
 - Each side prints what its own code writes. No reader says that two operations meet: [`Cli/Route.lean`](../Cli/Route.lean) decides it. A name of this form that it cannot read is a hole.
 
-**What the reader for TypeScript does** (`http.ts`). It starts at each place that has a client of the table in `clients.ts`, which it knows by its declaration, and works out the text of the address (`texts.ts`).
-**An address, a method or a caller is known only by a form on this short list. Everything else is a hole with its place**:
-
-- A text, a template, `+`, a constant, a member of an enum, `a ? b : c`, `a || b`, `a ?? b`, `String`, `encodeURIComponent`, `new URL`, `new Request`, `join` and `map` of a list that is written there, and a few more functions of a text.
-- A variable that is a `const`, or that is written before this place and only below `if`, and that no function inside writes.
-- A member of an object that is written there. **Each other name of the object, or of a part of it, counts like its own**: `const p = o`, `const { at } = o`, `{ ...o }`, `for (const x of list)`, the `x` of
-  `list.forEach((x) => …)`, what `list.find(…)` gives, and the parameter of a function that gets it. If one of them is written, or goes to somebody who is not followed, the member is not known from there on.
-- A field of a class that has one write, at its start or in the constructor, if no code writes to an object of this type without the name of the member, as `Object.assign(api, x)` and `api[key] = x` do.
-- A condition can turn out both ways, unless what the call gives decides it. If the value asks twice for something that can change in between, such as `this.first`, it is not known. **If two conditions belong together and the code
-  does not say so, as for `kind` and a list that is only full with that `kind`, an operation can be named that never happens.** Such a link is possible by the code of each side.
-- A type that allows no `undefined` is believed. But the text can be empty. With `if (name)` or `name || "all"`, what comes for an empty `name: string` is no link, and a hole to exactly that operation: `sends GET /users only if name is empty`.
-  So it is for `x || "all"` where nobody knows `x`. If that text can be in the path too, the hole is to all operations with the method.
-- A function of the repository that surely is the one that runs, and that has only `if` and `return` around its results. A type is never a value: with `m: "get" | "post"` the method is not known.
-- A client that no code of the repository changes. After `window.fetch = f`, or an interceptor that gives another address, its calls are holes. An interceptor that only replaces a word in the address makes
-  holes of the addresses with this word. A change of the defaults, as in `client.defaults = x`, makes the base address unknown, so `{prefix}` is there. A change counts for the client that it is made to, and for each one
-  if that is not known. A test does not count here: a file with `.test.` or `.spec.` in its name or in `__tests__`, one that uses a library for tests, and one that the settings of a test runner name.
-
-A parameter leads on to each caller, and **the operation is at the function that makes it known**. With `get = (url) => fetch("/api" + url)`, who calls `get("/users")` sends `GET /api/users`.
-What `get` sends for all of its callers is at `get(url)`, and `get` leads there by `takes`, so a question about `get` has it and one about a caller has only its own.
-For that each mention of `get` is looked at, not only the calls. One that takes it out of an object, gives it another name, or hands it on is followed or is a hole there, and so is a call of `x.get()` where `x` is `any`.
-An object of a client counts in each file that gets it. If it goes to a place whose type says something else, that is a hole: `run(axios)` with `run = (c: any) => …`, `on ? axios : other`, and `run(api)` if `api` has a client in a member.
-So it is for a function that sends, under each name: `run(send)` after `const send = fetch`, or a function of a library. `(window as any).fetch` is `fetch`. For any other value of type `any`, a call of a member with the name of a client, such as `x.fetch(url)`, is a hole.
-A hole goes to a group of HTTP operations, those with its method if that is known, so it opens nothing about gRPC.
-
-`useSWR("/users", get)` counts as the call `get("/users")`, also with a function that gives the key, and `useSWRInfinite`. Without a function it calls the one that `SWRConfig` has. If the code has several there, it is a hole.
-**A function of a library that takes what `fetch` takes** (`RequestInit` or `Parameters<typeof fetch>`) is one more `fetch`, if its JavaScript beside the types hands all of it on unchanged. If it does something else with
-it, each call is a hole. If this reader does not run at all, nobody knows of such a function. In the same way `window.fetch = (...args) => real(...args)` changes nothing. A client that is known and not read, such as `got` or a `WebSocket`, is a hole at each call.
-So is a file that is only read as text or does not compile, if it has a word of a client or the name of a function that sends for its callers.
-**A server in TypeScript is not read yet.** Each file that imports one, such as `express`, `fastify` or `@nestjs/core`, or calls `createServer` of `node:http`, and each route of Next.js, is a hole in `serves` to the HTTP operations.
-
-The reason of a hole has what is known: `no part of its path is known: …user` is a base address with `user` behind it. The base can end in the middle of a part, so this is no `/{prefix}/user`. The most common holes in real
-code are this one, a page in a `.vue` file, `/api/files${path}` where `path` can have a `/`, and an address that a loop puts together.
+**The reader for TypeScript knows no client and no server.** It writes what the code does as steps, and a call of something outside is a call of its name, such as `library js.fetch` or
+`library axios.Axios.get`. What such a call sends or serves is a row in [`Ir/Rows/ScriptNet.lean`](../Ir/Rows/ScriptNet.lean), and the core works out the text of the address from the steps. A package without a row
+is an open place where the answer needs it. So a new client or router is a new row, and the reader stays as it is.
 
 `CliTest/testdata/pages` makes small pages with such forms, runs them in Node, and compares the output with what a server saw (suite `Pages`).
 
@@ -178,49 +149,23 @@ A project follows a relation with a `[[wire]]`. The three files in [`wiring/`](.
   and because what a declaration rests on is not all that runs for it.
 - **A call through a value** is the easy one to lose: `b.sync()` where `sync` is a field, or `f()` where `f` is a parameter. A reader that says
   `read` for `uses` has to lead to each function that can be there, or give a hole ([#1769](https://github.com/kitimark/mitos/issues/1769)).
-  The one for TypeScript follows the place: `can-be` leads from the field, the property or the parameter to what is put there.
-- **Where a value lands**, the reader for TypeScript compares its type with the type that is asked for, member by member, as the type checker does. In `view(new Page())`
-  with `view(x: { show(): void })`, `show` of the type leads to `Page.show`. A list, a `Map`, a promise and a cast are places like any other. A function type that stands in no
-  named place, as in `Map<string, () => void>`, leads to each function that is put there. An `any` that lands where members of the repository are asked for is a hole
-  from these members, to what has their name. All this holds as long as no value has another type than the checker says.
+  The one for TypeScript follows no value itself: it writes steps (`copy`, `load`, `store`, `call`), and the core finds from them what can be there.
 - **`can-be`** goes from what the caller sees to what can run. It is needed where a call names only the interface: `s.Area()` in
   Go names `Shape.Area`, and `Square.Area` runs. Give a link for each type that fits, also if nobody passes it. In Lean the
   call itself has the instance as an argument, so `computes` leads to it. An instance `states` its class.
   A method of a generic interface in Go has one name more for each type argument that is known, `iter.It.Next(of int)`. Who calls it there leads to that name, and so not
   to a type that has the method for another argument. A question about `iter.It.Next` is about each of these names too: who leads to one of them leads to it.
-  The code of a method that replaces one is not the same: `Own.get` leads to `Base.get` only by `super.get()`. But to the type checker of
-  TypeScript a `Base` can stand where an `Own` is asked for, if both have the same members. So who calls `own.get()` gets a link to both, unless
-  the value is known, as in `new Own().get()` and `this.get()`.
-  Two classes that only have members with the same names are linked too, by their form. In TypeScript each can stand where the other is asked for, and one object can have
-  both types, so nobody sees each place where a value of the one lands. Such a link only fits, and an answer does not call it written.
-- **What the language calls** has no name in the code. The reader for TypeScript leads from `for … of`, `...list`, `[a] = list` and `yield*` to
-  `[Symbol.iterator]` and `next`, and from a template, `+`, `x++`, `<` and the like to `toString`, `valueOf`, `[Symbol.toPrimitive]` and `[Symbol.toStringTag]`. So it does
-  for `then` where a value is waited for, also after `return` in an `async` function, for `toJSON`, `[Symbol.dispose]` and `[Symbol.hasInstance]`, for the symbols that a
-  text or a list asks for, such as `[Symbol.replace]`, and for `React.createElement` or `jsx` behind `<View />` if the repository has it. Only such members of the
-  repository count. Where nothing is known of the value, it is a hole to them.
-- **A type that ends up in the JavaScript:** with `emitDecoratorMetadata`, and for Angular, a decorated class uses the classes that the types of its constructor name.
+  The code of a method that replaces one is not the same: `Own.get` leads to `Base.get` only by `super.get()`. In TypeScript the reader gives `can-be` from a member of a type to the
+  one of each class, interface and object that the source puts under that type by name or by the type that is asked for there.
+- **What the language calls** has no name in the code. The reader for TypeScript writes these calls as steps: `[Symbol.iterator]` and `next` for `for … of`, `...list`, `[a] = list` and `yield*`,
+  `toString`, `valueOf` and `[Symbol.toPrimitive]` for a template, `+` and `<`, `then` where a value is waited for, and a getter or a setter for each member that is read or written.
+- **A type that ends up in the JavaScript:** with `emitDecoratorMetadata` a decorated class uses the classes that the types of its constructor name.
 - **A member by its key:** `get(api, "update")` with `get<K extends keyof Api>(a: Api, key: K): Api[K]` uses `Api.update`, where the text stands.
-- **A getter behind a plain member:** with `interface I { size: number }` and `class S implements I { get size() {} }`, who reads `x.size` of an `I` leads to `I.size`, and
-  that to `S.size`. So do `{ ...x }`, `const { size } = x`, `JSON.stringify(x)`, `Object.values(x)`, a proxy and `Object.defineProperty(x, "size", { get })`. Such a member has a
-  name only if a getter, a setter or a proxy can stand there.
-  If the key is only named by the callers, as in `lazy(o, "size", get)`, the texts that they give count, also through several functions, a loop over a list and an
-  object of options. If no type says which object gets the getter, it can stand for each member of the repository with that name. So it is for a getter that
-  `Object.getOwnPropertyDescriptors` copies. A getter also stands behind each plain member of a type that its object fits, because the object can go through an `any`.
-- **A member that a library declares** has a name if a class or an object of the repository stands there: `js.Map.get@library` leads to `Cache.get` once a `class Cache extends Map`
-  lands where a `Map` is asked for. A library that gets a value runs those of its members that the types of the library ask for.
-- **What a library runs by itself** (`library.ts`): a call of a method of a package leads to all that a class of the repository put in place of a method of that package, if the
-  value can be such a class: `x.resume()` leads to `S._read`. For the language it is a short list, such as `exec` for a `RegExp`. `x.emit("a")`, `controller.abort()` and
-  `stream.push(x)` lead to who listens to that event, and `console.log(x)` to `[inspect.custom]`. `emit` and `dispatchEvent` stay a hole too, since a listener can be added in a way that nobody sees.
-- **What a library puts somewhere** counts as put there by the code: `Object.assign(x, { f })`, `Object.defineProperty(x, "f", { value })`, `Reflect.set`, each
-  member of a `new Proxy(x, handler)`, and `this` in `f.call(x)`. What stands before the dot is `this` too, if the function says what it asks of that.
-- **A whole module as a value** (TypeScript: `import * as users`) is no use of each thing in it. `(users as any).get` names `get`. If an interface or the
-  type of a list gets the module, `can-be` leads from its members to what the module exports. If a library gets it under its own type, that is a hole to all
-  that it exports, unless a text next to it names one, as in `spyOn(users, "get")`.
+- **What a library does with what it gets** is a row for TypeScript too, in [`Ir/Rows/Script.lean`](../Ir/Rows/Script.lean): `Object.assign`, `Array.push`, `addEventListener` and the like. Without a row it can
+  run all that gets to it, and nothing else.
 - **What a function without a name takes from around it** needs a link of its own. With `const f = () => a()` and `slot.run = () => f()`, what is in
   `slot.run` leads to `a`. Only a variable that plainly holds a function is followed like this. For a parameter, a list, a caught error or an
   object that somebody else can fill, it leads to the function around it, so `Story.func1` can be a user of `Story`.
-- **A constant object** `takes` the functions in it (TypeScript). So an answer about the object has them, and who writes `routes.get` leads to `get` alone. If a library gets
-  the object under a type that does not say what it asks for, that is a use of each function in it.
 - **`takes`** is followed only from what a question is about, and not from code that the walk comes to. With `func run(f func()) { f() }`,
   `func A() { run(x) }` and `func B() { run(y) }`, `can-be` leads from the parameter `run(f)` to `x` and `y`. If `uses` led from `run` to
   `run(f)`, then `A` would lead to `y`. The rule is: print `takes` and not `uses` only if **each caller has a link of its own to what it hands
@@ -228,10 +173,6 @@ A project follows a relation with a `[[wire]]`. The three files in [`wiring/`](.
   another function can call, or library. A closure that calls the parameter `takes` it too, since a question can start there. If one of these is not sure, print `uses`. That way is too wide and loses nothing. A method of an
   interface `takes` the parameters of the methods that it can be. If a closure goes to a function that only calls it, as in `func run(f func()) { do(func() { f() }) }`,
   then `do` `takes` `run(f)` too, since a question can start at `do` and nothing of `uses` leads on. So does each place that keeps such a closure. A reader that never prints `takes` is right too.
-  The one for TypeScript prints it for `run(f)` if each use of `f` calls it, looks whether it is there, or hands it on to such a parameter, and if nobody
-  uses `run` as a value. In any other case, such as a parameter that goes into a field, `run` uses `run(f)`. Only a list of the rest, `...f`, and a pattern have no
-  name of their own, and there `run` stands for them. The class stands for its constructor, as in `Store(f)`. `run` also `takes` a function without a name in it, since `run` has the
-  same links itself, but for what its callers hand over.
 - **What Go runs before `main`:** `main` `takes` the start of each package that its program imports, `app.init`. That is each function with this name, and it
   `uses` each variable of the package that is made with a call of code of the repository. So a question that starts at a `main` has what an `init` sets up, such as the commands
   of a program, and one about another function has not.
@@ -251,16 +192,16 @@ Print one for each place where a link can be that you did not print. These are t
 
 | What the reader meets | In Go | In TypeScript | In Lean |
 |---|---|---|---|
-| Code that does not compile, or is not built | a hole in each relation, for the whole module | a hole in each relation, from each name of the file. An error of types only is no hole, but a name that is not found is one | a hole from the file, to what its text names |
-| A name that is computed at run time | `Invoke(ctx, "/a.B/" + name, …)`: a hole in `sends` from this function | `x[name]()`: a hole from this function, to each member if the type of `x` is known, to each function that is used as a value if the type has none, and to everything if the type is not known | `#eval` that makes a name from a text: a hole from the file |
-| An address that only a run knows | not read yet | `fetch(url)`, where nobody says what `url` is: a hole in `sends`, to the HTTP operations with this method. `HEAD` opens those with `GET` too, since a server answers it there | – |
-| A file of the repository that is not there, such as one that a tool makes | – | `import { run } from "./gen"`: a hole in `sends` from who uses it, to the HTTP operations, since that file can send any request | – |
-| A server that is not read | not read yet | a file that imports `express` or the like: a hole in `serves`, to the HTTP operations | – |
-| A value whose type is not known | a server that is registered through a stored function: a hole in `serves` to its operations | `x.get()` where `x` is `any`: a hole from this function, to what is named `get` | – |
+| Code that does not compile, or is not built | a hole in each relation, for the whole module | a hole from the file, for an error of syntax. An error of types only is no hole | a hole from the file, to what its text names |
+| A name that is computed at run time | `Invoke(ctx, "/a.B/" + name, …)`: a hole in `sends` from this function | `x[name]()`: the call is open from the objects that `x` can be, to each of their parts. In `uses` a text that is the name of something in the project is listed as a place | `#eval` that makes a name from a text: a hole from the file |
+| An address that only a run knows | not read yet | `fetch(url)`, where nobody says what `url` is: the address is open, and the answer names the place | – |
+| A file of the repository that is not there, such as one that a tool makes | – | `import { run } from "./gen"`: a hole from the file, to anything | – |
+| A server that is not read | not read yet | a router without a row: the function that it gets can run, and no operation is known for it | – |
+| A value whose type is not known | a server that is registered through a stored function: a hole in `serves` to its operations | nothing by itself: the values are followed and not the types. What comes from outside of the project is open | – |
 | Something that leaves no trace | – | – | a `simp` theorem that holds by `rfl`, a `simproc`, and what an attribute of a library registers, as for `positivity` of Mathlib: each declaration that has something of a library can run it |
-| A library that is missing | a hole in each relation, between the names that the module can lead to | a hole from each function that uses the import. The reason names node_modules if there is none | the file is not built |
-| Another library for the same job | not seen, below | a hole in `sends` and `serves` from each name of a file that imports `nice-grpc`, `@grpc/grpc-js`, `grpc-web`, connect-query or Connect 1, or an interceptor of `@protobuf-ts` | – |
-| Code in a file that is not read | – | a bundle or a minified `.js`, `.vue`, `.svelte`, `.astro`, `.mdx`, and `.html` of Angular: a hole from the file, to the names and the operations that its text has | – |
+| A library that is missing | a hole in each relation, between the names that the module can lead to | a hole from the file to that package. The reason names node_modules if there is none | the file is not built |
+| Another library for the same job | not seen, below | a call of a package without a row, below | – |
+| Code in a file that is not read | – | the markup of `.vue`, `.svelte`, `.astro`, `.mdx` and `.html`: each word of it can use what has this name | – |
 | The tool itself is missing | end with an error. Mitos makes it a hole in each relation | the same, such as no `node` | the same |
 
 A place that you know of and cannot make a hole of is a limit. Write it where a user reads it, since the answer will not say
@@ -269,13 +210,8 @@ it. Today these are:
 - **Go:** when a library calls what it was given, such as a handler. A server with a setting in front of all its paths, such as a base path from a file: each of its routes is a hole, and none is known. To name them behind an unknown start is the next step. A router of HTTP that is not the one of Go, chi, gorilla, gin, echo or `common/route` of Prometheus, and what such a router does if no route fits and a field says so, like `NotFoundHandler` of gorilla. A library that hands a value on to another one, which looks for an
   interface of its own. What the library of protobuf does with a message. A value of type `any`
   that comes out of a library, or through a call of a function that is a value. Code for another system. Tests are read only for a question about direct uses.
-- **TypeScript:** a value that has another type than the checker says, such as a cat in a list of dogs that somebody took for a list of animals.
-  A getter under a key that nobody says, such as one that a function gets which was handed on, and one behind an `any` that lacks a member of the type.
-  A library that keeps an object and calls it later, but for who listens to an event under a plain name, and for `emit` and `dispatchEvent`, which are holes. `Error.prepareStackTrace`. A function that a library returns and that the
-  library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
-  `any`, if no function has its name and nobody else gets it. Tests are read like all other code.
-  A package that sends HTTP requests or serves them, and that `clients.ts` does not name. One that gets a client of axios and changes its requests, such as a cache.
-  If a package is not installed or has no types, a call of something from it is a hole where it gets a text that begins with `/` or `http`. Any other use of it says nothing, as in `send({ url: "/users" })` and `send(url)` with a `url` that nobody knows.
+- **TypeScript:** a library that runs something that never got to it. What a file does that is not in the project and that nothing imports. Tests are read like all other code. Other limits are in
+  [the README of the reader](ts/README.md#what-it-does-not-do).
 - **Lean:** code in C outside of the project that calls what is exported, a changed option in a lakefile, and a name that a tactic puts together from parts of words.
 
 ## A question about direct uses
@@ -288,15 +224,15 @@ them after the others. The package `api_test` in the folder `api` has the names 
 ### What a type checker does not resolve
 
 A reader that cannot know all ways to a thing prints one line `{"resolves": "TypeScript"}`. `uses` then never says a plain "none" of a name of it: it lists what is resolved, and the holes that can reach the name.
-None of them opens the answer, so one picture that is not found does not take the rest away. Each reason gets its kind by a sentence with `direct`, and the answer has one line for each kind. The one for TypeScript has them in
-`lines.ts` of the old reader. The one for Go prints this only in a module where a file or a package is missing or has an error.
+None of them opens the answer, so one picture that is not found does not take the rest away. Each reason gets its kind by a sentence with `direct`, and the answer has one line for each kind.
+The one for Go prints this only in a module where a file or a package is missing or has an error.
 
 With `"only": true` the holes with these reasons are places where a name can be used and nobody resolved it. `o[key]()` has one, since `o` can have more than its type says. They do not open a walk of `mitos ask`: with no other hole it says `none that TypeScript resolves` and names them.
 
 **What the checker resolves has to be printed, always, and with each line.** That is what `uses` promises ([`Wired.direct_resolved`](../Cli/Proofs/Uses.lean)). It is compared with `findReferences` of TypeScript, and with
 [`Suite/Hidden.lean`](../CliTest/Suite/Hidden.lean), where each program hides a use that has to be listed or named as a place.
 
-For TypeScript `written.ts` of the old reader goes through all code once more, and names each place that has the text of a name and that the checker does not resolve, whatever the form of the code around it.
+For TypeScript [`ts/refs.ts`](ts/refs.ts) names each place that has the text of a name of the project and that the checker does not resolve.
 
 ## The calls that an extension wants
 
@@ -339,31 +275,15 @@ counts does not depend on Git: a file behind a link, one that Git ignores and on
 
 A path is from the root or a whole one. **A question that is left out makes an old answer possible**, so ask too much and not too little. The one for Go follows the rules by which Go
 looks for packages, since Go does not say what it read. It does not ask for what Go keeps in GOROOT and in its cache of modules, which never changes for one
-version. The one for TypeScript stands between TypeScript and Node, and notes each path. A new file in Go is a question of it too, since names depend on which folders have Go. The one for Go misses a header of C outside of the package, and a `go` that is replaced by another one with the same version.
+version. The one for TypeScript asks the disk in one file, [`ts/files.ts`](ts/files.ts), and notes each path for the unit that needed it. A new file in Go is a question of it too, since names depend on which folders have Go. The one for Go misses a header of C outside of the package, and a `go` that is replaced by another one with the same version.
 
-**The one for TypeScript and JavaScript** needs Node.js 20 or newer and npm. It is written in TypeScript itself. The first question
-installs TypeScript 6.0.3 by a lock file with hashes, and builds the reader with it, so a type error stops the build. The version of the
-project does not matter. It is version 6 because version 7 is not faster here. Since 7.1 a program can ask its type checker, and that gives the same links. But the checker is a process
-of its own, and each of the million questions about Renovate goes there as a message: with all answers kept and the questions of a file asked at once, the same reader took 162 s
-and 6.6 GB, and 136 s and 5.6 GB with 6.0.3 (one run each, December 2026). Six forms of old JavaScript would also lose the function that a call means. The reader may use three quarters of the memory
-of the machine, unless `NODE_OPTIONS` says a size: Node alone stops at 2 to 4 GB, and all of Renovate needs more than 4. Each `tsconfig.json` is a unit,
-with those that it refers to. TypeScript that none of them has is read too, with common settings. The operation of a call is in the
-comment `@generated from rpc` that `protoc-gen-es` 2 writes above the method that the type checker finds. So a wrapper around `createClient`,
-a client that is taken apart, and one behind an interface are followed.
+**The one for TypeScript and JavaScript** needs Node.js 22.18 or newer, which runs TypeScript as it is, and npm. The first question installs TypeScript 6.0.3 by a lock file with hashes.
+A project that has a TypeScript from 5.5 to 6 is read with its own, and one with version 7 is read with 6.0.3, since the checker of 7 is a process of its own and each question to it is a message. The reader may use three
+quarters of the memory of the machine, unless `NODE_OPTIONS` says a size. A file is a unit. Its settings are those of the `tsconfig.json` that has it, and a file that none has is read with common settings and `allowJs`,
+so JavaScript needs none. [The README of the reader](ts/README.md) says what its steps look like.
 
-**A client of protobuf-ts** has the names in the generated code: `new ServiceType("shop.Orders", [{ name: "Get" }])`, with `localName` if the method has
-another name than the operation in lower camel case, or the list in the class (version 1). If neither can be read, as in a `.d.ts`, the comment
-`@generated from protobuf rpc: Get` says it. Who calls the method of the class, of its interface, or of a type that is made from one of them, such as
-`Remote<IOrdersClient>`, sends the operation. These are holes: a call of a transport or of `stackIntercept` by hand, `Orders` or `client.methods` where
-somebody gets it as a value, and a generated method whose name is not found. A server that protobuf-ts generates is not read.
-
-**JavaScript** is read by the same reader and the same checker. A file that no `tsconfig.json` has is read with `allowJs`, so a project needs none.
-Most parameters are `any` there, so a name can be missing from more answers: `x.get()` can be each `get`, also one that is stored in an object inside of
-another function. A value of a package without types counts as code of that package, as it would with types. `inherits(Dog, Animal)` and
-`Dog.prototype = Object.create(Animal.prototype)` give `can-be`. Mixins such as `Object.assign(X.prototype, …)` do not: the call is a hole.
-
-**Files of tests** that Vitest or Jest runs are in a line `alone`. `alone.ts` of the old reader decides which, from the files `package.json`, the configs and the text of
-the code, and [the README of `mitos`](../README.md) says when it leaves one out.
+**The operation of a generated client** is in the comment `@generated from rpc` that `protoc-gen-es` 2 writes above the method that the type checker finds. The reader gives each call of such a method, with the text of that
+comment, to a row. A client of protobuf-ts needs no comment: its generated code has the names, `new ServiceType("shop.Orders", [{ name: "Get" }])`, and the core follows them like any other value.
 
 **When it runs.** If the repository has a `tsconfig.json` or a file of JavaScript, but not for one in `node_modules` or `testdata`. A program in Go can have a few such
 files and no Node. So if this reader fails, and no package, lock file or source has the word `grpc`, `connectrpc` or `protobuf-ts` in small letters, the failure opens no answer: that code

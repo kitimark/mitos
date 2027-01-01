@@ -90,11 +90,11 @@ def readers : List Reader := [
     -- Each file after the ones that it imports, and the C that comes of them beside each other. The parser of Lean looks for its own functions in the program, so they stay in it.
     build := ("sh", ["-ec", "mv peek.c native.c; for m in Cli/Registered/Derive Cli/Registered/Needs Cli/Registered/Runs Say Lex Disk Peek Parse World Project Registry Gaps Said Run Steps Lines Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; " ++
       "ls *.c Cli/Registered/*.c | xargs -P4 -I{} leanc -c -O3 -DNDEBUG -o {}.o {}; leanc -rdynamic -o reader *.o Cli/Registered/*.o; rm -r *.c *.o *.olean Cli"]) },
-  -- The reader brings TypeScript 6. Version 7 is not faster here (`readers/README.md`).
+  -- The reader brings TypeScript 6, for a project that has none or version 7 (`readers/README.md`).
   { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "takes", "sends", "serves"]
     tool := some ("node", "--version"), compiled := false
     endings := [".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".jsx"], meets := some "grpc|connectrpc|protobuf-ts"
-    -- `readers/ts/clients.ts` has the same words, for clients and for servers.
+    -- The packages that have a row in `Ir/Rows/ScriptNet.lean`, and others that send or serve.
     web := some ("\\bfetch\\b|\\bfetchEventSource\\b|\\bEventSource\\b|XMLHttpRequest|WebSocket|sendBeacon|new Request\\b|superagent|axios|[\"'](ky|got|undici|node-fetch|cross-fetch|isomorphic-fetch|" ++
       "ofetch|openapi-fetch|wretch|needle|request|phin|bent|tus-js-client|express|fastify|koa|koa-router|@koa/router|hono(/[^\"']*)?|@hono/[^\"']*|@?hapi(/hapi)?|restify|polka|h3|itty-router|elysia|next|@nestjs/(common|core)|@trpc/server(/[^\"']*)?)[\"']|[\"'](node:)?https?2?[\"']|(\\$|jQuery)\\.(ajax|get|post|getJSON)\\b")
     source := [(".gitignore", include_str ".." / "readers" / "ts" / ".gitignore"),
