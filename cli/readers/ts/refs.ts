@@ -58,7 +58,7 @@ export function gaps(p: Project, u: string, f: ts.SourceFile): Gap[] {
   const conf = p.files.confOf(u)
   if (conf.error) put(`its settings are not understood: ${conf.error}`, 0)
   const [bad] = (f as unknown as { parseDiagnostics: readonly ts.DiagnosticWithLocation[] }).parseDiagnostics
-  if (bad) put(`an error: ${ts.flattenDiagnosticMessageText(bad.messageText, " ")}`, bad.start)
+  if (bad) put(`does not compile: ${ts.flattenDiagnosticMessageText(bad.messageText, " ")}`, bad.start)
   const go = (n: ts.Node): void => {
     const call = ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || ts.isIdentifier(n.expression) && n.expression.text === "require")
     const s = call ? n.arguments[0] : ts.isImportDeclaration(n) || ts.isExportDeclaration(n) ? n.moduleSpecifier : ts.isExternalModuleReference(n) ? n.expression : undefined

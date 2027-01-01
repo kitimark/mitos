@@ -38,10 +38,20 @@ def impact_ : Suite where
       ("b.ts", "import { load } from \"./a\";\nexport const run = () => load();\n"), ("b.test.ts", "import { run } from \"./b\";\nrun();\n"), ("c.test.ts", "import { other } from \"./a\";\nother();\n")]
     q.case "a file of tests in TypeScript" do
       q.edit "a.ts" "return 1" "return 3"
-      let r ← q.run ["impact"]; r.code? 0; r.says ["a.ts: load", "1 file with tests to run again:\n  .: b.test.ts\n"]
+      let r ← q.run ["impact"]; r.code? 0; r.says ["of TypeScript only who names what was followed", "a.ts: load", "1 file with tests to run again:\n  .: b.test.ts\n"]
     let l ← c.project "lean" [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"), ("lakefile.toml", "name = \"toy\"\ndefaultTargets = [\"T\"]\n[[lean_lib]]\nname = \"T\"\n"),
       ("T.lean", "import T.A\nimport T.B\nimport T.Test.C\n"), ("T/A.lean", "def two : Nat := 2\n\ndef three : Nat := 3\n"), ("T/B.lean", "import T.A\n\ntheorem is : two = 2 := rfl\n\ntheorem apart : three = 3 := rfl\n"),
       ("T/Test/C.lean", "import T.A\n\n#guard two == 2\n")]
+    l.case "a file whose text Lean takes" do
+      l.write "data/rows.txt" "a\n"; l.edit "T/A.lean" "def three : Nat := 3\n" "def three : Nat := 3\n\ndef rows : String := include_str \"..\" / \"data\" / \"rows.txt\"\n"
+      l.edit "T/B.lean" "theorem apart" "theorem rest : rows = rows := rfl\n\ntheorem apart"; discard <| must l.dir "lake" #["build"]; l.commit
+      l.write "data/rows.txt" "b\n"
+      let r ← l.run ["impact"]; r.code? 0; r.says ["The text of a changed file is a part of rows (T/A.lean)", "1 theorem to check again:\n  T/B.lean: rest\n"]
+    l.case "one language on request, next to a link of another wiring" do
+      l.write "mitos.toml" "use = [\"lean\", \"grpc\"]\n\n[[link]]\nrel = \"computes\"\nfrom = \"two\"\nto = \"three\"\n"; l.write "go.mod" "module a.test/a\n\ngo 1.24\n"; l.write "a.go" "package a\n\nfunc F() { g() }\n\nfunc g() {}\n"
+      let r ← l.run ["uses", "a.g"]; r.code? 0 "Go alone"; r.says ["a.F"]
+      let r ← l.run ["uses", "three"]; r.code? 0 "Lean alone"; r.says ["two  mitos.toml:"]
+      l.edit "mitos.toml" "computes" "compute"; let r ← l.run ["uses", "three"]; r.code? 1 "a slip"; r.says ["a link says `compute`, which no wire follows. Here it can be "]
     l.case "theorems, and a file of tests" do
       discard <| must l.dir "lake" #["build"]; l.commit
       l.edit "T/A.lean" "two : Nat := 2" "two : Nat := 1 + 1"

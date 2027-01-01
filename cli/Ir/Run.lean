@@ -490,10 +490,11 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   let P : Program := { rules := L, units := us, ans := S, only := hands.only, own := hands.own, giver := hands.giver, starts := hands.starts, rep := less.rep, few := less.few, via := less.via, rank := less.rank, shown, place, cause, wild := Rows.Rules.wild, rels, who, refs, given }
   let facts ← timed "facts" (fun fs => s!"{fs.length}") fun _ => P.facts
   -- What a library got is no name of a source. But a name without a file could be in any group, so each open place would stand behind it.
+  -- It is a name of what the library keeps, and no code. So a question never means it.
   let boxed := facts.foldl (init := (∅ : HashSet String)) fun m f => match f with
     | .link _ l => [l.src, l.dst].foldl (fun m n => if n.startsWith Program.boxHead then m.insert n else m) m
     | _ => m
-  let facts := boxed.toList.map (fun n => .name P.home (rels.headD "uses") n (some P.home) none false none) ++ facts
+  let facts := boxed.toList.map (fun n => .name P.home "keeps" n (some P.home) none false none) ++ facts
   -- A row says what a library does with words of its own. No way goes on from there, so nobody has to see them.
   let bare (t : String) := !t.contains '.' && !t.contains '/' && !Program.isBox t
   let words := us.flatMap fun u => (if own.contains u.name then [] else (u.fns.map (·.name.text)).filter bare) ++ u.steps.filterMap fun
