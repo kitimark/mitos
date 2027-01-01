@@ -105,21 +105,21 @@ def readers : List Reader := [
     -- `readers/ts/clients.ts` has the same words, for clients and for servers.
     web := some ("\\bfetch\\b|\\bfetchEventSource\\b|\\bEventSource\\b|XMLHttpRequest|WebSocket|sendBeacon|new Request\\b|superagent|axios|[\"'](ky|got|undici|node-fetch|cross-fetch|isomorphic-fetch|" ++
       "ofetch|openapi-fetch|wretch|needle|request|phin|bent|tus-js-client|express|fastify|koa|koa-router|@koa/router|hono(/[^\"']*)?|@hono/[^\"']*|@?hapi(/hapi)?|restify|polka|h3|itty-router|elysia|next|@nestjs/(common|core)|@trpc/server(/[^\"']*)?)[\"']|[\"'](node:)?https?2?[\"']|(\\$|jQuery)\\.(ajax|get|post|getJSON)\\b")
-    source := [(".gitignore", include_str ".." / "ir-ts" / ".gitignore"),
-      ("facts.ts", include_str ".." / "ir-ts" / "facts.ts"),
-      ("files.ts", include_str ".." / "ir-ts" / "files.ts"),
-      ("less.ts", include_str ".." / "ir-ts" / "less.ts"),
-      ("main.ts", include_str ".." / "ir-ts" / "main.ts"),
-      ("names.ts", include_str ".." / "ir-ts" / "names.ts"),
-      ("package-lock.json", include_str ".." / "ir-ts" / "package-lock.json"),
-      ("package.json", include_str ".." / "ir-ts" / "package.json"),
-      ("pen.ts", include_str ".." / "ir-ts" / "pen.ts"),
-      ("project.ts", include_str ".." / "ir-ts" / "project.ts"),
-      ("refs.ts", include_str ".." / "ir-ts" / "refs.ts"),
-      ("start.sh", include_str ".." / "ir-ts" / "start.sh"),
-      ("start.ts", include_str ".." / "ir-ts" / "start.ts"),
-      ("steps.ts", include_str ".." / "ir-ts" / "steps.ts"),
-      ("tsconfig.json", include_str ".." / "ir-ts" / "tsconfig.json")]
+    source := [(".gitignore", include_str ".." / "readers" / "ts" / ".gitignore"),
+      ("facts.ts", include_str ".." / "readers" / "ts" / "facts.ts"),
+      ("files.ts", include_str ".." / "readers" / "ts" / "files.ts"),
+      ("less.ts", include_str ".." / "readers" / "ts" / "less.ts"),
+      ("main.ts", include_str ".." / "readers" / "ts" / "main.ts"),
+      ("names.ts", include_str ".." / "readers" / "ts" / "names.ts"),
+      ("package-lock.json", include_str ".." / "readers" / "ts" / "package-lock.json"),
+      ("package.json", include_str ".." / "readers" / "ts" / "package.json"),
+      ("pen.ts", include_str ".." / "readers" / "ts" / "pen.ts"),
+      ("project.ts", include_str ".." / "readers" / "ts" / "project.ts"),
+      ("refs.ts", include_str ".." / "readers" / "ts" / "refs.ts"),
+      ("start.sh", include_str ".." / "readers" / "ts" / "start.sh"),
+      ("start.ts", include_str ".." / "readers" / "ts" / "start.ts"),
+      ("steps.ts", include_str ".." / "readers" / "ts" / "steps.ts"),
+      ("tsconfig.json", include_str ".." / "readers" / "ts" / "tsconfig.json")]
     core := true
     -- Node runs TypeScript as it is, so nothing is compiled.
     build := ("sh", ["-ec", "npm ci --ignore-scripts --no-audit --no-fund >&2; a=app-$$; mkdir ../$a; mv *.ts package.json node_modules ../$a/; sed \"s/APP/$a/\" start.sh > reader; chmod +x reader"]) }]
