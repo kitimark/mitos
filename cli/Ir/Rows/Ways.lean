@@ -30,6 +30,8 @@ structure Ways where
   /-- The function of a parameter, and its number. -/
   params : HashMap Name (String × Nat)
   callers : HashMap String (List Call)
+  /-- The methods of a type. -/
+  impls : HashMap String (List Impl)
   back : Array (List Nat)
   /-- The texts that a text is made of. -/
   pieces : Array (List Nat)
@@ -52,6 +54,11 @@ def fieldOf (p : Name) : Option (String × String) :=
 
 /-- `shop.t3` of `shop.t3.shop.row.p`, if it is this field of this type. -/
 def structOf (t f : String) (a : Name) : Option String := (a.text.dropSuffix? ("." ++ t ++ f)).map (·.copy)
+
+/-- `b.c` and `c` of `a`, `b`, `c`. -/
+def ends : List String → List String
+  | [] | [_] => []
+  | _ :: t => ".".intercalate t :: ends t
 
 /-- The options that a row makes in a call. Each call makes new ones, so what one puts there no other one finds. -/
 def eachCall (o : Name) : Bool := o.text.startsWith "‹" && o.text.endsWith "› config"
@@ -99,13 +106,14 @@ def Ways.of (units : List Unit) (W : Words) : Ways := Id.run do
     match (d.text.splitOn ".").reverse with
     | _ :: rest =>
       let front := ".".intercalate rest.reverse
-      for t in types do if front.endsWith ("." ++ t) then
+      -- Each end of the name that is a type.
+      for t in ends rest.reverse do if types.contains t then
         let x := (front.dropEnd (t.length + 1)).copy
         unless (rows.getD t []).contains x do rows := rows.insert t (x :: rows.getD t [])
     | [] => pure ()
   let named := HashMap.ofList (defs.toList.map fun (d, _) => (d.text, d))
   let fields := group (fun d => ((fieldOf d).map (·.1)).getD "") (defs.toList.filterMap fun (d, _) => if (fieldOf d).isSome then some d else none)
-  return { words := W, defs, params, callers, back, pieces, plain, rows, named, fields }
+  return { words := W, defs, params, callers, impls, back, pieces, plain, rows, named, fields }
 
 /-- One way to a call: the calls that lead there, from the inside, and which row of a table is meant. -/
 structure Way where

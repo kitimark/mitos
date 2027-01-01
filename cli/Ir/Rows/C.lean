@@ -114,9 +114,14 @@ def streams : List Row :=
   let T := "_ZTSSt15basic_streambufIcSt11char_traitsIcEE"
   [{ row "std::stream" (.foreign (l "lib") :: (List.range 12).map fun i => .method (.there ⟨"", s!"vptr {T}", s!"vptr {T}"⟩) s!"{T}+{16 + 8 * i}" [v "lib", v "lib", v "lib"] []) with more := true }]
 
+/-- A thread of C++ is an object of the library with a method that runs what the program gave. -/
+def threads : List Row :=
+  let T := "_ZTSNSt6thread6_StateE"
+  [row "_ZNSt6thread15_M_start_threadESt10unique_ptrINS_6_StateESt14default_deleteIS1_EEPFvvE" [.method (.there ⟨"", s!"vptr {T}", s!"vptr {T}"⟩) s!"{T}+16" [a 1] []]]
+
 /-- It finds a function by a name that only the run knows. -/
 def byName : List Row := ["dlsym", "dlvsym"].map fun f => row f [.dark out byItsName]
 
-def all : List Row := row "std::plain" [] :: calls ++ quiet ++ streams ++ byName ++ (["dlopen", "dlerror", "dlclose"].map fun f => row f [])
+def all : List Row := row "std::plain" [] :: calls ++ quiet ++ streams ++ threads ++ byName ++ (["dlopen", "dlerror", "dlclose"].map fun f => row f [])
 
 end Ir.Rows.C

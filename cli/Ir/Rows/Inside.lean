@@ -35,30 +35,52 @@ structure Inside where
   calls : HashMap String (List Call)
   /-- The method of a type of the project that serves a request. -/
   serve : String → List String
+  /-- How many arguments a caller writes. Who hands a request on calls something of its own kind. -/
+  arity : HashMap String Nat
+  /-- What a function names. -/
+  names : HashMap String (List String)
 
 def Inside.of (D : Ways) (us : List Unit) (serve : String → List String) : Inside :=
   let fns := us.flatMap (·.fns)
   { ways := D, outs := HashMap.ofList (fns.map fun F => (F.name.text, F.outs)), params := HashMap.ofList (fns.map fun F => (F.name.text, F.params))
-    calls := group (·.site.word) (us.flatMap fun u => u.steps.filterMap fun | .call c => some c | _ => none), serve }
+    calls := group (·.site.word) (us.flatMap fun u => u.steps.filterMap fun | .call c => some c | _ => none), serve
+    arity := HashMap.ofList (fns.map fun F => (F.name.text, F.params.length - if F.method then 1 else 0))
+    names := (group (·.1) (us.flatMap fun u => u.refs.map fun r => (r.src.text, r.dst.text))).map fun _ xs => xs.map (·.2) }
 
 def Frame.find (f : String) : List Frame → Option (List Name × List Frame)
   | [] => none
   | .call g args outer :: more => if g == f then some (args, outer) else Frame.find f more
 
+/-- The function that a place is in. A place of a row has none, and a variable that all functions see has none either, or the function of its file. -/
+def Inside.owner (I : Inside) (p : Name) : Option String :=
+  let rec go (front : String) : Nat → Option String
+    | 0 => none
+    | n + 1 => if I.params.contains front then some front else
+      let less := ((front.dropEndWhile fun c => c != '.' && c != ' ' && c != '(').dropEnd 1).copy
+      if less == "" then none else go less n
+  go p.text 40
+
+/-- Does `a` have the same call around it as `p`, which has its value? A variable that outlives the call has what other calls put there. -/
+def Inside.near (I : Inside) (p a : Name) : Bool := p.text.startsWith "‹" || a.text.startsWith "‹" || match I.owner p, I.owner a with
+  | some f, some g => f == g || (f.startsWith g && !(f.drop g.length).copy.front.isAlphanum && (f.drop g.length).copy.front != '_')
+  | none, some _ => false
+  | _, none => true
+
 /-- So many places are looked at for one handler. With more, the way to it is not known. -/
 def stepsAtMost : Nat := 400
 
-/-- The functions that can be at this place, by these calls. The state is how many places may still be looked at. -/
-def Inside.at' (I : Inside) : Nat → List Frame → List String → Name → StateT Nat Option (List Served)
+/-- The functions that can be at this place, by these calls. The state is how many places may still be looked at. What is at a place of `base` is known to who asks, and has no name here. -/
+def Inside.at' (I : Inside) (base : List Name) : Nat → List Frame → List String → Name → StateT Nat Option (List Served)
   | 0, _, _, _ => failure
   | n + 1, scope, makers, p => do
+    if base.contains p then return [{ fn := "", scope := [], makers }]
     if (← get) == 0 then failure
     modify (· - 1)
     match I.ways.params[p]? with
     | some (f, i) =>
       let some (args, outer) := Frame.find f scope | failure
       let some a := args[i]? | failure
-      I.at' n outer makers a
+      I.at' base n outer makers a
     | none =>
       let idle := I.ways.idle p
       let ds := (I.ways.defs.getD p []).filter fun | .copy a => !idle.contains a | _ => true
@@ -72,46 +94,78 @@ def Inside.at' (I : Inside) : Nat → List Frame → List String → Name → St
         | _ => []
       if ds.isEmpty || !I.ways.whole p sources then failure
       return (← ds.mapM fun
-        | .copy a => I.at' n scope makers a
+        | .copy a => I.at' base n (if I.near p a then scope else []) makers a
         | .val (.func f) => pure [{ fn := f.text, scope, makers }]
         | .val (.inst t) => pure ((I.serve t).map fun f => { fn := f, scope := [], makers })
         -- A list of arguments.
         | .val (.obj o k) => if k == 0 || o == Only.outside || Only.Name.isBox o || o.word == Only.viewWord then failure else
-          return (← (List.range k).mapM fun i => I.at' n scope makers (o.sub s!"[{i}]")).flatten
+          return (← (List.range k).mapM fun i => I.at' base n (if I.near p o then scope else []) makers (o.sub s!"[{i}]")).flatten
         | .val (.text _) | .val (.mix _) => pure []
         | .out c => do
           let some i := c.outs.idxOf? p | failure
           let into (f : String) (scope' : List Frame) : StateT Nat Option (List Served) := do
             let some o := (I.outs.getD f [])[i]? | failure
-            I.at' n (.call f c.args scope :: scope') (f :: makers) o
+            I.at' base n (.call f c.args scope :: scope') (f :: makers) o
           match c.callee with
           | .known f => into f.text []
-          | .value q => return (← (← I.at' n scope [] q).mapM fun (m : Served) => into m.fn m.scope).flatten
+          | .value q => return (← (← I.at' base n scope [] q).mapM fun (m : Served) => into m.fn m.scope).flatten
           | .method .. => failure
         | _ => failure).flatten
 
-/-- Does this function give the request that it gets to somebody else? Then that one is at these places. -/
-def Inside.next (I : Inside) (f : String) : List Name :=
+/-- Does this function give the request that it gets to somebody else, as somebody gave it to this one? Then that one is at these places. The second part is the method that it asks for. -/
+def Inside.next (I : Inside) (f : String) : List (Name × Option Name) :=
   let mine (a : Name) : Bool := (I.params.getD f []).contains a || (I.ways.defs.getD a []).any fun | .copy b => (I.params.getD f []).contains b | _ => false
   ((I.calls.getD f []).filterMap fun c => match c.callee with
-    | .value q => if c.args.any mine then some q else none
-    | .method q m => if m.word == "ServeHTTP" && (c.args.drop 1).any mine then some q else none
+    | .value q => if c.args.length == I.arity.getD f 0 && c.args.any mine then some (q, none) else none
+    | .method q m => if (m.word == "ServeHTTP" || m.word == ofProject "ServeHTTP") && (c.args.drop 1).any mine then some (q, some m) else none
     | _ => none).eraseDups
 
-/-- The handlers behind the middleware at these functions. -/
-def Inside.behind (I : Inside) : Nat → List Served → StateT Nat Option (List Served)
+/-- The handlers behind the middleware at these functions, and this middleware. -/
+def Inside.behind (I : Inside) (base : List Name) : Nat → List Served → StateT Nat Option (List Served × List String)
   | 0, _ => failure
-  | n + 1, ms => return (← ms.mapM fun m => match I.next m.fn with
-    | [] => pure [m]
-    | qs => do
-      let inner := (← qs.mapM fun q => I.at' 40 m.scope [] q).flatten
-      if inner.isEmpty then failure else I.behind n inner).flatten
+  | n + 1, ms => do
+    let found ← ms.mapM fun m => match I.next m.fn with
+      | [] => pure ([m], [])
+      | qs => do
+        let inner := (← qs.mapM fun q => I.at' base 40 m.scope [] q.1).flatten
+        if inner.isEmpty then failure
+        let (hs, through) ← I.behind base n inner
+        return (hs, m.fn :: through)
+    return (found.flatMap (·.1), (found.flatMap (·.2)).eraseDups)
 
-/-- The handlers of a route that gets these, by the calls around it. -/
-def Inside.handlers (I : Inside) (scope : List Frame) (places : List Name) : Option (List Served) :=
-  let found : StateT Nat Option (List Served) := do
-    let direct ← places.mapM fun g => I.at' 40 scope [] g
-    I.behind 8 direct.flatten
-  (found.run' stepsAtMost).filter (!·.isEmpty)
+/-- What a router puts around the handler of this route: `Use(auth)` calls `auth(h)` there. Gives the middleware that hands on, and who gets the request besides `h`, or nothing if that is not known of each one. -/
+def Inside.around (I : Inside) (route : String) : StateT Nat Option (List Served × List String) := do
+  let cs := (I.calls.getD route []).filterMap fun c => match c.callee, c.outs with | .value q, o :: _ => if o.text == "" then none else some (c, q) | _, _ => none
+  let found ← cs.mapM fun (c, q) => do
+    return (← (I.ways.words.others q).mapM fun
+      | .func f => do
+        let some o := (I.outs.getD f.text []).head? | failure
+        I.behind c.args 8 (← I.at' c.args 40 [.call f.text c.args []] [] o)
+      | _ => failure)
+  return (found.flatten.flatMap fun (hs, _) => hs.filter (·.fn != ""), (found.flatten.flatMap (·.2)).eraseDups)
+
+/-- The handlers of a route that gets these, by the calls around it, and the middleware before them, if it is known where each of it hands the request on. -/
+def Inside.handlers (I : Inside) (scope : List Frame) (places : List Name) (routes : List String) : Option (List Served) × List String :=
+  let found : StateT Nat Option (List Served × List String) := do
+    I.behind [] 8 (← places.mapM fun g => I.at' [] 40 scope [] g).flatten
+  match (found.run' stepsAtMost).filter (!·.1.isEmpty) with
+  | none => (none, [])
+  | some (hs, through) => match (routes.mapM I.around).run' stepsAtMost with
+    | none => (some hs, [])
+    | some more => (some (hs ++ more.flatMap (·.1)), (through ++ more.flatMap (·.2)).eraseDups)
+
+/-- What this middleware only leads to because it hands the request on. What it calls or names besides is not here. -/
+def Inside.handed (I : Inside) (f : String) : List String :=
+  let on := I.next f
+  let to (q : Name) : Option Name → List String
+    | none => (I.ways.words.others q).filterMap fun | .func g => some g.text | _ => none
+    | some m => m.text :: (I.ways.words.others q).flatMap fun | .inst t => (I.ways.impls.getD t []).filterMap fun i => if i.word == m.word then some i.fn.text else none | .func g => [g.text] | _ => []
+  let more := (I.calls.getD f []).flatMap fun c => match c.callee with
+    | .known g => [g.text]
+    | .value q => if on.contains (q, none) then [] else to q none
+    | .method q m => if on.contains (q, some m) then [] else to q (some m)
+  let methods := on.filterMap fun (_, m) => m.map (·.text)
+  let named := (I.names.getD f []).filter (!methods.contains ·)
+  (on.flatMap fun (q, m) => to q m).eraseDups.filter fun g => !more.contains g && !named.contains g
 
 end Ir.Rows
