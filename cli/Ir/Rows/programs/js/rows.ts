@@ -211,6 +211,16 @@ export const all: Record<string, () => unknown> = {
   timer_nextTick() { return new Promise<void>((done) => { process.nextTick((f: F) => { f(); done() }, hit) }) },
   error_stack() { const E = Error as unknown as { prepareStackTrace?: F }; E.prepareStackTrace = () => { hit() }; const x = new Error("a").stack; delete E.prepareStackTrace; return x },
   string_plain_no() { const s = " a "; s.trim(); s.toLowerCase(); s.slice(1); s.padStart(5); s.startsWith("a"); s.indexOf("a"); s.charCodeAt(0); s.toString(); encodeURI(s) },
+  string_more_no() { const s = " ab "; s.includes("a"); s.endsWith("b"); s.substring(1); s.toUpperCase(); s.lastIndexOf("a"); s.trimEnd(); s.trimStart(); s.charAt(0); s.repeat(2); s.at(0); s.codePointAt(0); s.localeCompare("a"); s.normalize(); s.substr(1); s.concat("c"); s.padEnd(9) },
+  url_plain_no() { const u = new URL("http://a.b/c?d=e#f"); u.toString(); u.pathname; u.href; u.host; u.hash; u.search; u.searchParams.get("d"); u.toJSON() },
+  url_of_object() { new URL({ toString() { hit(); return "http://a.b" } } as unknown as string) },
+  string_coerces() { "a".includes({ toString() { hit(); return "a" } } as unknown as string) },
+  url_search_no() { const q = new URL("http://a.b/?c=d").searchParams; q.append("e", "f"); q.set("e", "g"); q.has("e"); q.delete("e"); q.toString() },
+  url_set_no() { const u = new URL("http://a.b"); u.pathname = "/c"; u.search = "?d"; u.hash = "e"; u.href = "http://a.c"; u.toJSON() },
+  error_aggregate() { (new AggregateError([hit]).errors[0] as F)() },
+  error_type_no() { new TypeError("a", { cause: hit }).message },
+  error_type_cause() { (new TypeError("a", { cause: hit }).cause as F)() },
+  weakmap_has_no() { const m = new WeakMap<object, F>(); const k = {}; m.set(k, hit); m.has(k); m.delete(k) },
   console_custom() { const log = console.log; const out = process.stderr.write; process.stderr.write = (() => true) as typeof out; console.error({ [Symbol.for("nodejs.util.inspect.custom")]() { hit(); return "" } }); process.stderr.write = out; return log },
 }
 

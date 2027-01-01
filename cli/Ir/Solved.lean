@@ -146,17 +146,39 @@ def Net.take (N : Net σ) (L : Rules) (K : Code) : ST σ _root_.Unit := do
         for v in (← N.vals.get)[p]!.list do
           for c in react L K w (← N.val.get)[v]! do N.todo.modify (·.push c)
 
+/-- A place that only one copy writes has what the place has that it is copied from. -/
+def copies (us : List Unit) : HashMap Name Name := Id.run do
+  let mut wrote : HashMap Name (Option Name) := ∅
+  let once (t : HashMap Name (Option Name)) (d : Name) (s : Option Name) := t.insert d (if t.contains d then none else s)
+  for u in us do
+    for F in u.fns do for p in F.params ++ F.outs do wrote := wrote.insert p none
+    for s in u.steps do match s with
+      | .copy d x => wrote := once wrote d x
+      | .is d _ | .load d _ _ | .join d _ _ | .dark d _ => wrote := once wrote d none
+      | .call c => for o in c.outs do wrote := wrote.insert o none
+      | .store .. => pure ()
+  let mut one : HashMap Name Name := ∅
+  for (d, x) in wrote do if let some x := x then if d.word == "" && !(d.text.endsWith "]" || d.text.endsWith "}") then one := one.insert d x
+  return one
 def solved (L : Rules) (K : Code) (us : List Unit) (stop : Nat) : Ans × Nat := runST fun σ => do
   let N : Net σ := { place := ← ST.mkRef ∅, valId := ← ST.mkRef ∅, val := ← ST.mkRef #[], actId := ← ST.mkRef ∅, act := ← ST.mkRef #[], up := ← ST.mkRef #[],
                      vals := ← ST.mkRef #[], new := ← ST.mkRef #[], acts := ← ST.mkRef #[], to := ← ST.mkRef #[], goes := ← ST.mkRef ∅, work := ← ST.mkRef #[],
                      todo := ← ST.mkRef #[], tried := ← ST.mkRef ∅, rings := ← ST.mkRef #[], facts := ← ST.mkRef 0 }
+  for (d, x) in copies us do N.one (← N.idOf x) (← N.idOf d)
   for c in start L K us do
     N.todo.modify (·.push c)
     N.take L K
+  -- First in, first out: a place that waits collects what comes to it, and tells it once.
+  let mut now : Array Nat := #[]
+  let mut at' := 0
   repeat
-    let some p := (← N.work.get).back? | break
+    if at' ≥ now.size then
+      now ← N.work.get
+      at' := 0
+      N.work.set #[]
+    let some p := now[at']? | break
     if (← N.facts.get) > stop then break
-    N.work.modify (·.pop)
+    at' := at' + 1
     if (← N.find p) != p then continue
     let vs := (← N.new.get)[p]!.toList
     N.new.modify (·.set! p #[])

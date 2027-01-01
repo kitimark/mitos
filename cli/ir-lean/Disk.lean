@@ -12,9 +12,9 @@ set_option autoImplicit false
 open Lean
 
 /-- The questions of this run, for `mitos` to ask again before it uses what was found. -/
-initialize asked : IO.Ref (Std.HashSet Ir.Question) ← IO.mkRef {}
+initialize asked : IO.Ref (List Ir.Question) ← IO.mkRef []
 
-private def asks (q : Ir.Question) : IO Unit := asked.modify (·.insert q)
+private def asks (q : Ir.Question) : IO Unit := asked.modify (q :: ·)
 
 private def quiet {α : Type} (act : IO α) : IO (Option α) := try some <$> act catch _ => pure none
 

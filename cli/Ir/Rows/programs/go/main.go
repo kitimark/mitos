@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"iter"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -252,6 +253,62 @@ func http_around() {
 	ask(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.HandlerFunc(handler).ServeHTTP(w, r) }), "/")
 }
 
+func listen() net.Listener {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	return l
+}
+func get(c *http.Client, l net.Listener) { c.Get("http://" + l.Addr().String()) }
+func group_Add_no() {
+	var g sync.WaitGroup
+	f := hit
+	g.Add(1)
+	_ = f
+	g.Done()
+	g.Wait()
+}
+func timer_Stop_no() {
+	t := time.AfterFunc(time.Hour, other)
+	t.Reset(time.Hour)
+	t.Stop()
+	time.Sleep(1)
+}
+func timer_Reset() {
+	c := make(chan int)
+	t := time.AfterFunc(time.Hour, func() { hit(); close(c) })
+	t.Reset(0)
+	<-c
+}
+func sort_Search_no() { sort.SearchStrings([]string{"a"}, "a"); sort.SearchInts([]int{1}, 1) }
+func http_Serve() {
+	l := listen()
+	go http.Serve(l, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit() }))
+	get(new(http.Client), l)
+	l.Close()
+}
+func http_Server() {
+	l := listen()
+	s := http.Server{Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit() })}
+	go s.Serve(l)
+	get(http.DefaultClient, l)
+	s.Close()
+}
+func http_Server_no() {
+	l := listen()
+	s := http.Server{Handler: http.NotFoundHandler()}
+	go s.Serve(l)
+	q, _ := http.NewRequest("GET", "http://"+l.Addr().String(), nil)
+	http.DefaultClient.Do(q)
+	s.Close()
+}
+
+func http_Timeout() {
+	h := http.AllowQuerySemicolons(http.MaxBytesHandler(http.TimeoutHandler(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit() }), time.Hour, ""), 9))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+}
+
 func main() {
 	for _, t := range []struct {
 		name string
@@ -345,6 +402,14 @@ func main() {
 		{"http_Mux_method", http_Mux_method},
 		{"http_Default", http_Default},
 		{"http_around", http_around},
+		{"group_Add_no", group_Add_no},
+		{"timer_Stop_no", timer_Stop_no},
+		{"timer_Reset", timer_Reset},
+		{"sort_Search_no", sort_Search_no},
+		{"http_Serve", http_Serve},
+		{"http_Timeout", http_Timeout},
+		{"http_Server", http_Server},
+		{"http_Server_no", http_Server_no},
 	} {
 		hits = 0
 		t.f()
