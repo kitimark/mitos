@@ -557,8 +557,8 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
   let L := (Rows.Rules.of own.toList).with' us
   let solve (L : Only.Rules) (us : List Unit) := timed "solve" (fun (S, n) => s!"{n} facts, {S.goes.size} ways") fun _ => Only.solved L (Only.Code.of us) us 1000000000
   -- The first answer is about the project alone. The reader for Go has a step for what other packages do with the exported types.
-  -- What nobody could read can be some that is in the project.
-  let (S, _) ← solve L (us.map fun u => if us.any (·.gaps.any (·.src.text == "")) then u else { u with steps := u.steps.filter fun | .is d _ | .copy d _ => d != Only.outside | _ => true })
+  -- What nobody could read is said apart, below.
+  let (S, _) ← solve L (us.map fun u => { u with steps := u.steps.filter fun | .is d _ | .copy d _ => d != Only.outside | _ => true })
   -- What is called there without anybody outside. All else that is not known comes from them.
   let here := S.goes.fold (init := (∅ : HashSet String)) fun m (_, b, w) => if b == Program.dark then m.insert w else m
   let methods := group (·.type) (us.flatMap (·.impls))
@@ -737,6 +737,7 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
     | _ => m
   let reaches := HashMap.ofList (blind.filterMap fun u => (Blind.reach textOf units into.contains u).map (u.name, ·))
   let homeOf := if blind.isEmpty then ∅ else HashMap.ofList (us.flatMap fun u => u.fns.flatMap fun F => [(F.name.text, F.name.unit), (shown F.name.text, F.name.unit)])
+  let canCall (u : String) := s!"what {u} can call"
   let (blank, more') := if blind.isEmpty then ([], []) else
     let whys := HashMap.ofList (blind.map fun u => (u.name, (u.gaps.filter (·.src.text == "")).map saysGap))
     let called := source.flatMap fun u => u.steps.filterMap fun
@@ -755,12 +756,15 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
     let names := "code that nobody could read"
     let bare := blind.any fun u => u.fns.isEmpty && u.decls.isEmpty
     (called.flatMap fun (u, site, f) => Told.link u "uses" (shown site.word) (shown f.text) site.text :: (whys[f.unit]?.getD (whys.toList.flatMap (·.2))).map (Told.hole u "uses" (.name (shown f.text)) .any),
-      Told.set names (blind.flatMap fun u => u.decls.map (shown ·.name.text)) ::
-        (HashSet.ofList (given.filterMap fun (a, at', m) => (able a m).map fun u => (a, at', ((whys.getD u.name []).head?).getD ""))).toList.map fun (a, at', first) => Told.hole P.home "uses" (.name (if defined.contains a then shown a else a)) (if bare then .any else .group names) s!"{at'} can get something of code that is not read: {first}")
+      Told.set names (blind.flatMap (fun u => u.decls.map (shown ·.name.text)) ++ called.map fun (_, _, f) => shown f.text) ::
+        (HashSet.ofList (given.filterMap fun (a, at', m) => (able a m).map fun u => (a, at', m, u.name, ((whys.getD u.name []).head?).getD ""))).toList.flatMap fun (a, at', m, u, first) =>
+          (match m with
+            | some m => if asked.contains m then some [Mitos.Region.group (Told.byName m), .group names] else none
+            | none => none).getD (if reaches.contains u then [.group (canCall u), .group names] else [if bare then .any else .group names]) |>.map fun dst =>
+            Told.hole P.home "uses" (.name (if defined.contains a then shown a else a)) dst s!"{at'} can get something of code that is not read: {first}")
   let more := more ++ blank.map (fun | .hole u h => .hole u { h with dst := if alone then h.dst else .group ours } | f => f) ++
     more'.map (fun | .hole u h => .hole u { h with dst := if h.dst == .any && !alone then .group ours else h.dst } | f => f)
   -- And it calls only what it can name, or has as a value.
-  let canCall (u : String) := s!"what {u} can call"
   -- An operation of gRPC has a service, and who serves or sends it writes that, or calls generated code with its name.
   let canServe (u : String) := s!"operations that {u} can serve or send"
   let operations := if reaches.isEmpty then [] else Told.once (ops.flatMap fun | .link _ l => if l.rel == "sends" then [l.dst] else if l.rel == "serves" then [l.src, l.dst] else [] | .hole _ h => (h.src.name?.toList ++ h.dst.name?.toList) | _ => []) |>.filter fun o => o.contains '/'

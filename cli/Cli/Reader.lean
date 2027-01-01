@@ -267,8 +267,18 @@ private def unreadable (root : String) (onDisk : List String) (us : List Ir.Unit
     let some t ← text f | return none
     let ds := (t.replace "(" " ").replace ")" " " |>.splitOn "\n" |>.flatMap fun l => ((l.splitOn "//").headD "").splitOn " " |>.map (·.trimAscii.copy) |>.filter (·.startsWith ".")
     return some (ds.filterMap fun d => named.lookup (let d := (d.dropPrefix? "./").elim "" (·.copy); if folder f == "" then d else if d == "" then folder f else s!"{folder f}/{d}"))
+  -- The compiler does not always name a file, and the path of a package says its folder.
+  let byPath (u : String) : List String :=
+    let fits := (named.filter fun (_, m) => u == m || u.startsWith (m ++ "/")).mergeSort fun a b => b.2.length ≤ a.2.length
+    match fits.head? with
+    | none => []
+    | some (d, m) =>
+      let rest := (u.drop (m.length + 1)).copy
+      let dir := if rest == "" then d else if d == "" then rest else s!"{d}/{rest}"
+      onDisk.filter fun f => f.endsWith ".go" && folder f == dir
   us.mapM fun u => do
     let files ← (unique (u.decls.map (·.file) ++ u.gaps.filterMap fun g => match g.at'.splitOn ":" with | f :: _ :: _ => some f | _ => none)).filterM fun f => (at_ f).pathExists
+    let files := if files.isEmpty then byPath u.name else files
     let modules := files.filter fun f => f.endsWith "go.mod" || f.endsWith "go.work"
     let paths ← modules.filterMapM fun f => do return (← text f).bind modulePath
     let lost := (u.name, none, paths)

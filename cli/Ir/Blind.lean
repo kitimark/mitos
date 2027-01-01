@@ -59,8 +59,8 @@ def reach (text : String → Option (String × List String)) (units : HashMap St
           else if p.startsWith "net" then net := true
           else if ((p.splitOn "/").headD "").contains '.' then
             net := true
-            -- What is not there can import what the go.mod leads to, and no more.
-            todo := (units.toList.filterMap fun (q, _) => if modules.any fun m => q == m || q.startsWith (m ++ "/") then some q else none) ++ todo
+            -- Somebody else's package knows nothing of the project. One that is not there can import what the go.mod leads to, and no more.
+            if v.gaps.any fun g => [s!"could not import {p} ", "could not be loaded"].any fun t => (g.why.splitOn t).length > 1 then todo := (units.toList.filterMap fun (q, _) => if modules.any fun m => q == m || q.startsWith (m ++ "/") then some q else none) ++ todo
       else todo := v.imports ++ todo
     return { unit := u.name, packages := seen, wide, net, text := own }
 
