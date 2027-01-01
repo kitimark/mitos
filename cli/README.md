@@ -6,7 +6,7 @@
 - **Who uses this function or lemma, and what do I have to edit with it?** `mitos uses`, for Lean, Go and TypeScript.
 - **What is the code of this function?** `mitos show`, by its name, for Go, TypeScript, JavaScript and Lean.
 - **What does this function or operation reach, and what reaches it?** `mitos ask`, for any wiring that a project describes.
-  gRPC between Go services comes with it, and so does Lean itself.
+  gRPC between Go services and HTTP from a page to its server come with it, and so does Lean itself.
 
 This is an experiment: steps 1 and 3 of [the redesign](../research_notes/redesign/README.md). Nobody uses it yet, so names and
 files can change without notice. The open work is in
@@ -271,7 +271,7 @@ is one, also if one that is less sure is shorter. A step with `~` only fits, and
 was read whole is enough for a `no`. A name with a `*` also stands for names in a file that nobody could read, so then it has to
 be the other end. This goes for a rule too. `yes` says that there is such a way in the code, and not that a run takes it: a function
 can come to the next one only for some inputs. In Go and TypeScript
-only calls count. What goes through a queue, a log, a database or HTTP is not followed, so there it is `no, unless the code hands it on as data`. A `[[link]]` adds it.
+only calls count. What goes through a queue, a log, a database or an HTTP library that no reader knows is not followed, so there it is `no, unless the code hands it on as data`. A `[[link]]` adds it.
 
 **No `mitos.toml` is needed to ask.** If neither its `use` nor `--use` says what to read, `mitos` takes the languages that are here, and one line on stderr says which.
 One with less than a tenth of the files of the largest waits, so a small helper program makes no question slow. It is read if a name is not found without it or has a `*`, and
@@ -317,13 +317,13 @@ relation are written there. A rule is `[holds]`, `[BROKEN]` with the way, or `[n
 ## Ask what a web page reaches
 
 ```bash
-mitos ask web/src/rules.load --to api.API.rules --use http   # whether this page comes to this handler, and how
-mitos ask api.API.rules --back --use http                    # which pages come to it
-mitos ask "GET /api/v1/rules" --back --use http              # who sends this. The name has a space, so put it in quotes
-mitos uses "GET /api/v1/rules/{}" --use http                 # only who sends it directly
+mitos ask web/src/rules.load --to api.API.rules   # whether this page comes to this handler, and how
+mitos ask api.API.rules --back                    # which pages come to it
+mitos ask "GET /api/v1/rules" --back              # who sends this. The name has a space, so put it in quotes
+mitos uses "GET /api/v1/rules/{}"                 # only who sends it directly
 ```
 
-An operation is the method and the path: `GET /api/v1/rules/{}`. `{}` is one part that only the run knows, `{**}` one or more parts, and `*` in place of the method each
+This is on wherever Go or TypeScript is followed: `use = ["grpc"]` brings [`http`](wiring/http.toml). An operation is the method and the path: `GET /api/v1/rules/{}`. `{}` is one part that only the run knows, `{**}` one or more parts, and `*` in place of the method each
 method. A question can also write it as code does (`/rules/:id`, `GET /rules/{id}`), or give a path that comes to it (`/rules/5`). The reader of each language prints what its own side sends or serves, and [`Cli/Route.lean`](Cli/Route.lean) decides which of them meet:
 
 | The page sends | The server has | The answer |
