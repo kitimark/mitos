@@ -153,7 +153,7 @@ func folder(dir string) Folder { return Folder{dir, append([]string{"go.mod"}, b
 
 // index names the packages of the project, and those of others that import one of these. No type is checked.
 func (r *reader) index(through []string) ([]string, error) {
-	r.units, r.folders, r.words = map[string]*unit{}, map[string]string{}, map[string]map[string]bool{}
+	r.units, r.folders, r.words, r.libraries = map[string]*unit{}, map[string]string{}, map[string]map[string]bool{}, map[string]*library{}
 	dirs, work := r.modules()
 	done := map[string]bool{}
 	load := func(m *module, what string) error {
@@ -209,6 +209,7 @@ func (r *reader) index(through []string) ([]string, error) {
 			}
 		}
 	}
+	r.units[libsUnit] = &unit{}
 	r.walked(dirs)
 	return sorted(r.units), nil
 }
@@ -225,10 +226,18 @@ func generated(file string) bool {
 	return byTool.Match(head)
 }
 
+func moduleDir(p *packages.Package) string {
+	if p.Module == nil {
+		return ""
+	}
+	return p.Module.Dir
+}
+
 func (r *reader) packages(m *module, ps []*packages.Package, through, dirs []string, done map[string]bool) (found bool) {
 	speaks := &speaking{through: through, libs: map[string]*speaker{}}
 	packages.Visit(ps, nil, func(p *packages.Package) {
 		if slices.Contains(through, p.PkgPath) {
+			r.library(m, p)
 			return // the library itself is what the rules speak of
 		}
 		own := p.Module != nil && p.Module.Main
@@ -249,6 +258,9 @@ func (r *reader) packages(m *module, ps []*packages.Package, through, dirs []str
 		}
 		for _, t := range through { // what a person wrote is a library like any other one
 			own = own || p.Imports[t] != nil && slices.ContainsFunc(p.GoFiles, generated)
+		}
+		if !own && !slices.Contains(dirs, moduleDir(p)) {
+			r.library(m, p)
 		}
 		if !own || len(files) == 0 || strings.HasSuffix(p.ID, ".test") {
 			return
@@ -365,6 +377,9 @@ func (r *reader) wordsOf(u string) map[string]bool {
 		return w
 	}
 	w := map[string]bool{}
+	if u == libsUnit {
+		w[r.libWord()] = true
+	}
 	for _, name := range r.units[u].files {
 		f, _ := parser.ParseFile(token.NewFileSet(), name, nil, parser.SkipObjectResolution|parser.ParseComments)
 		if f == nil {

@@ -24,6 +24,10 @@ func (r *reader) read(units []string, done func(Unit)) error {
 	byDir := map[*module][]string{} // each module by itself
 	var mods []*module
 	for _, u := range units {
+		if u == libsUnit {
+			done(r.libs())
+			continue
+		}
 		if r.units[u] == nil {
 			r.units[u] = &unit{failed: u + " is no package now"}
 		}

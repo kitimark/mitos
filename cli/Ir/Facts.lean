@@ -103,8 +103,18 @@ variable (P : Program)
 @[expose] def away (n : Nat) : String := s!"functions that code outside of the project can have, for {n} arguments"
 /-- With how many arguments something is called that is no known function. -/
 @[expose] def counts : List Nat := (P.units.flatMap fun u => u.steps.filterMap fun | .call { callee := .value _, args, .. } => some args.length | _ => none).eraseDups
-/-- Only Go insists on the number. -/
-@[expose] def fitting (sizes : HashMap String Nat) (n : Nat) (f : String) : Bool := match sizes[f]? with | some k => k == n | none => true
+/-- With how many arguments each function can be called as a value. Only Go insists on the number. A method is there with its object, `x.Run`, or takes it first, `T.Run`. -/
+@[expose] def sizes : HashMap String (List Nat) := .ofList (P.fns.filterMap fun F =>
+  if F.line.contains ".go:" then some (F.name.text, if F.method then [F.params.length, F.params.length - 1] else [F.params.length]) else none)
+@[expose] def fitting (sizes : HashMap String (List Nat)) (n : Nat) (f : String) : Bool := match sizes[f]? with | some ks => ks.contains n | none => true
+
+/-- **What outside code can give there, where these are few.** Then each of them is a link of its own, and nothing is open. By the name of the group. -/
+@[expose] def near : HashMap String (List String) :=
+  let sizes := P.sizes
+  match P.given with
+  | none => ∅
+  | some fs => .ofList (P.counts.filterMap fun n => let few := fs.filter (fitting sizes n); if few.length ≤ 10 then some (away n, few) else none)
+@[expose] def nearOf (N : HashMap String (List String)) : Mitos.Region → Option (List String) | .group g => N[g]? | _ => none
 
 /-- A method counts also if no value of its type gets into an interface by a step: reflection can make one. -/
 @[expose] def groups : List Cli.Fact :=
@@ -112,7 +122,7 @@ variable (P : Program)
   let is := group (·.word) (P.units.flatMap (·.impls))
   let ds := group (·.name.word) (P.units.flatMap (·.decls))
   let hand := ((values P.units).map (P.shown ·.text)) ++ (P.units.flatMap (·.impls)).map (P.shown ·.fn.text) ++ (P.fns.filter (·.method)).map (P.shown ·.name.text)
-  let sizes : HashMap String Nat := .ofList (P.fns.filterMap fun F => if F.line.contains ".go:" && !F.method then some (F.name.text, F.params.length) else none)
+  let sizes := P.sizes
   P.counts.map (fun n => set (away n) (match P.given with | none => hand | some fs => (fs.filter (fitting sizes n)).map P.shown)) ++ set byHand hand ::
     P.wanted.map (fun m => set (byName m) ((is.getD m []).map (P.shown ·.fn.text) ++ ((fs.getD m []).filter (·.method)).map (P.shown ·.name.text))) ++
     P.units.map (fun u => set (inUnit u.name) (u.fns.map (P.shown ·.name.text) ++ u.decls.map (·.shown))) ++
@@ -144,8 +154,10 @@ structure Sites where
 @[expose] def says (a w : String) : String := w ++ match P.cause a w with | some w => ": " ++ w | none => ""
 
 /-- Two functions with one name are one thing for a person. That is no link, unless a function really calls itself. -/
-@[expose] def ofWay (T : Sites) (unit a b w : String) : List Cli.Fact :=
-  if b = dark then (ends T a w).map fun r => hole unit (rel a b) (.name (P.name a)) r (P.says a w)
+@[expose] def ofWay (N : HashMap String (List String)) (T : Sites) (unit a b w : String) : List Cli.Fact :=
+  if b = dark then (ends T a w).flatMap fun r => match nearOf N r with
+    | some fs => fs.map fun f => link unit (how P.rels a f lent) (P.name a) (P.name f) (P.place a f)
+    | none => [hole unit (rel a b) (.name (P.name a)) r (P.says a w)]
   else if P.name a = P.name b ∧ a ≠ b then [] else [link unit (how P.rels a b w) (P.name a) (P.name b) (P.place a b)]
 
 /-- A question can start at a method of an interface. What it can be is known from the calls. `behind` says whether a function can stand behind a
@@ -162,8 +174,17 @@ method with this word. -/
   if n.text ≠ "" then .name (P.shown n.text) else if n.word ≠ "" then .group (byWord n.word) else if P.units.any (·.name == n.unit) then .group (inUnit n.unit) else .any
 @[expose] def src' (u : Unit) (n : Name) : Mitos.Region := if n.text = "" then .group (inUnit u.name) else .name (P.shown n.text)
 
-@[expose] def gap (u : Unit) (g : Gap) : List Cli.Fact :=
-  P.rels.flatMap fun rel => (if g.dst = [] then [Mitos.Region.any] else g.dst.map P.end').map fun dst => hole u.name rel (P.src' u g.src) dst s!"{g.at'} {g.why}"
+/-- The sets of a unit, or none if one of them has a name without a text. Then the facts that say who is in them. -/
+@[expose] def whole (u : Unit) : List (String × List Name) := if u.sets.all fun s => s.2.all (·.text != "") then u.sets else []
+@[expose] def sets (u : Unit) : List Cli.Fact := (whole u).map fun (s, ns) => set (inSet u.name s) (ns.map (P.shown ·.text))
+/-- A side of a gap. `other` is for one that is no set. -/
+@[expose] def side (names : List String) (u : Unit) (n : Name) (other : Mitos.Region) : Mitos.Region :=
+  if n.isSet then if names.contains n.text then .group (inSet u.name n.text) else .any else other
+
+@[expose] def gap (names : List String) (u : Unit) (g : Gap) : List Cli.Fact :=
+  let src := side names u g.src (P.src' u g.src)
+  let dst := if g.dst = [] then [Mitos.Region.any] else g.dst.map fun n => side names u n (P.end' n)
+  P.rels.flatMap fun rel => dst.map fun dst => hole u.name rel src dst s!"{g.at'} {g.why}"
 
 /-- A name that the compiler does not resolve is a hole to all that have this word, and to anything without a word, in a question that is about names. -/
 @[expose] def ref (u : Unit) (r : Ref) : List Cli.Fact :=
@@ -192,7 +213,7 @@ method with this word. -/
     (if lined holds d then some ⟨d.shown, d.file, d.first, d.last, ""⟩ else none)
 
 @[expose] def ofUnit (u : Unit) : List Cli.Fact :=
-  P.rels.map (.read u.name · (P.who u.name)) ++ u.asked.map (.asked (some u.name) ·) ++ u.decls.map (let holds := inside u; P.decl u holds) ++ u.refs.flatMap (P.ref u) ++ u.gaps.flatMap (P.gap u) ++ u.steps.flatMap (P.loose u)
+  P.rels.map (.read u.name · (P.who u.name)) ++ u.asked.map (.asked (some u.name) ·) ++ u.decls.map (let holds := inside u; P.decl u holds) ++ u.refs.flatMap (P.ref u) ++ (let names := (whole u).map (·.1); P.sets u ++ u.gaps.flatMap (P.gap names u)) ++ u.steps.flatMap (P.loose u)
 
 /-- The unit of each function, and its word. -/
 @[expose] def homes : HashMap String (String × String) := .ofList (P.units.flatMap fun u => u.fns.map fun F => (F.name.text, (u.name, F.name.word)))
@@ -209,12 +230,13 @@ method with this word. -/
 
 @[expose] def facts : List Cli.Fact :=
   let T := sites P.units
+  let N := P.near
   let H := P.homes
   let less := P.thin
   -- In C++ the word of a method is its place in the table of a class, and its function has the word of its symbol.
   let fits : HashSet (String × String) := .ofList (P.units.flatMap fun u => u.impls.map fun i => (i.word, i.fn.text))
   P.groups ++ P.units.flatMap P.ofUnit ++ ((if less then P.few.map fun (a, b) => link P.home "keeps" (boxName a) (boxName b) "" else []) ++ P.ans.goes.toList.flatMap fun (a, b, w) =>
-    if less && isBox a && isBox b then [] else if P.through a b w then P.handed (P.unitOf H a) a b else P.ofWay T (P.unitOf H a) a b w ++ P.ofAsk T (fun m b => (H[b]?).any (·.2 == m) || fits.contains (m, b)) (P.unitOf H a) a b) ++
+    if less && isBox a && isBox b then [] else if P.through a b w then P.handed (P.unitOf H a) a b else P.ofWay N T (P.unitOf H a) a b w ++ P.ofAsk T (fun m b => (H[b]?).any (·.2 == m) || fits.contains (m, b)) (P.unitOf H a) a b) ++
   ((P.own.toList.flatMap fun ((a, b), at') => if P.name a = P.name b then [] else [link (P.unitOf H a) (rel a b) (P.name a) (P.name b) at']) ++
   P.starts.flatMap fun (a, b, at') => if isBox a || P.name a = P.name b then [] else [link (P.unitOf H a) "takes" (P.name a) (P.name b) at'])
 

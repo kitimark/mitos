@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+const r: any = /a/
+r.exec = () => { target(); return null }
+function start() { return "a".replace(r, "b") }
+start()
+== case
+form: replace calls the exec that a regular expression got
+true: yes

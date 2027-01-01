@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+const o: any = [1]
+Object.defineProperty(o, Symbol.isConcatSpreadable, { get: target })
+function start() { return ([] as number[]).concat(o) }
+start()
+== case
+form: concat asks whether it can spread an object, and a described getter answers
+true: yes

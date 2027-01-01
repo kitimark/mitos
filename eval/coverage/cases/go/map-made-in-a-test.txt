@@ -1,0 +1,24 @@
+== go.mod
+module a
+
+go 1.23
+== lib/a.go
+package lib
+type Many struct { m map[string]func() }
+func (m *Many) add() { m.m["a"] = target }
+func (m *Many) Start() { m.add(); m.m["a"]() }
+func target() { println("HIT") }
+== lib/a_test.go
+package lib
+import "testing"
+func TestMany(*testing.T) { (&Many{m: map[string]func(){}}).Start() }
+== main.go
+package main
+func main() {}
+== case
+form: only a test makes the map in a field
+true: yes
+truth: hand
+note: go test ./lib prints HIT
+start: lib.Many.Start
+target: lib.target

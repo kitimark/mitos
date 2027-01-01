@@ -1,6 +1,8 @@
 module
 
 import Ir.Symbol
+import Ir.Run
+import Ir.Shared
 import Ir.Solved
 import Ir.Fast
 import Ir.Found
@@ -37,35 +39,6 @@ def isQuiet (c : Call) : Bool := match c.callee with
   | .known f => f.unit == "" && (quiet.contains f.text || quietCpp.any (f.text.startsWith ·) && !loudCpp.any fun w => (f.text.splitOn w).length > 1)
   | _ => false
 
-structure Pipe where
-  send : Ask → IO Say
-
-def recv (h : IO.FS.Stream) : IO Say := do
-  let rec size (n k : Nat) : Nat → IO Nat
-    | 0 => throw (.userError "the reader sent no size")
-    | f + 1 => do
-      let b ← h.read 1
-      if b.size == 0 then throw (.userError "the reader stopped")
-      let x := b[0]!.toNat
-      if x < 128 then return n + x * k else size (n + (x - 128) * k) (k * 128) f
-  let n ← size 0 1 10
-  let mut b := ByteArray.emptyWithCapacity n
-  while b.size < n do
-    let c ← h.read (n - b.size).toUSize
-    if c.size == 0 then throw (.userError "the reader stopped")
-    b := b ++ c
-  match decode say b with
-  | some (.failed why) => throw (.userError why)
-  | some s => return s
-  | none => throw (.userError "what the reader sent is not of the schema")
-
-def start (prog root : String) : IO (Pipe × IO _root_.Unit) := do
-  let c ← IO.Process.spawn { cmd := prog, args := #[root], stdin := .piped, stdout := .piped, stderr := .inherit }
-  let put (a : Ask) : IO _root_.Unit := do
-    let b := encode ask a
-    c.stdin.write (writeNat b.size .empty ++ b); c.stdin.flush
-  return ({ send := fun a => do put a; recv (.ofHandle c.stdout) }, do put .stop; discard <| c.wait)
-
 def calls (s : State) : List (Ir.Unit × Call) := s.units.toList.flatMap fun u => u.steps.filterMap fun | .call c => some (u, c) | _ => none
 
 /-- The places that this value leads to: the parts of an object, also of a reader that puts each part at `{*}` too, and what a function gives back. -/
@@ -98,7 +71,7 @@ def wild : List String := ["(reflect.Value).Set", "(reflect.Value).SetPointer", 
 def reach (prog root a b : String) : IO UInt32 := do
   let T : Protocol := { name := "", packages := [] }
   -- More than one reader: `go,c` and `dir,dir`. Each has its own units, and `bySymbol` joins them.
-  let pipes ← ((prog.splitOn ",").zip (root.splitOn ",")).mapM fun (p, r) => start p r
+  let pipes ← ((prog.splitOn ",").zip (root.splitOn ",")).mapM fun (p, r) => return (let q := (← start p [r] r); (q, q.stop))
   let stop := for (_, s) in pipes do s
   let only ← IO.getEnv "ONLY"
   let mut whose : List (Pipe × List String) := []
@@ -114,8 +87,17 @@ def reach (prog root a b : String) : IO UInt32 := do
                       let rs := (← all.mapM fun (p, ns) => do match ← p.send (.read (us.filter ns.contains)) with | .read r => return r | _ => throw (.userError "no units")).flatten
                       -- This question is not about texts, and a large program has thousands of them in one place.
                       let own := HashSet.ofList names
+                      if (← IO.getEnv "ROWSTAT").isSome then
+                        let mut n : HashMap Name (Nat × Ir.Unit × Call) := ∅
+                        for u in rs do for s in u.steps do if let .call c := s then
+                          let k := match c.callee with | .known f => f | .method _ m => m | .value _ => default
+                          let (m, _, _) := n.getD k (0, u, c); n := n.insert k (m + 1, u, c)
+                        for (k, m, u, c) in n.toList do
+                          let g := (Rows.grown [{ u with steps := [.call c], fns := [], decls := [], refs := [], impls := [] }] own.contains).foldl (fun n u => n + u.steps.length) 0
+                          IO.println s!"{m}\t{g}\t{m*g}\t{k.unit}\t{k.text}"
+                        IO.Process.exit 0
                       let rs := if noRows then rs else Rows.grown rs own.contains
-                      return (rs ++ [bySymbol rs]).map (·.quiet) }
+                      return (rs ++ [bySymbol rs]).map (·.quiet.shared) }
   let outsOf (t : HashMap Name (List Fn)) (f : Name) : List Name := (t.getD f []).flatMap fun F => F.outs.filter (·.text != "")
   let fnsOf (s : State) := HashSet.ofList (s.units.toList.flatMap fun u => u.fns.map (·.name))
   let t0 ← IO.monoMsNow
@@ -126,7 +108,7 @@ def reach (prog root a b : String) : IO UInt32 := do
   if loud then IO.eprintln s!"read {s.units.size} units, {s.units.foldl (fun n u => n + u.steps.length) 0} steps in {t1-t0} ms"
   let exact := (← IO.getEnv "EXACT").isSome
   let lib' := (← IO.getEnv "API").isSome
-  let rules : Only.Rules := Rows.Rules.of (s.units.toList.map (·.name))
+  let rules : Only.Rules := (Rows.Rules.of (s.units.toList.map (·.name))).with' s.units.toList
   let us := (s.units.toList).map (·.quiet)
   let used := HashSet.ofList (us.flatMap fun u => u.impls.map (·.fn) ++ u.steps.filterMap fun | .call { callee := .known f, .. } | .is _ (.func f) => some f | _ => none)
   let rules := if lib' then { rules with api := fun F => !used.contains F.name } else rules
@@ -149,8 +131,8 @@ def reach (prog root a b : String) : IO UInt32 := do
     let mut top : Array (Nat × Nat × Nat × String) := #[]
     let inv := X.place.fold (fun (m : HashMap Nat Name) p i => m.insert i p) ∅
     let tag : Only.Act → String
-      | .load .. => "load" | .store .. => "store" | .blind .. => "blind" | .call .. => "call" | .away .. => "away" | .lent .. => "lent" | .out => "out" | .ran .. => "ran"
-      | .fill .. => "fill" | .first => "first" | .look .. => "look" | .gain .. => "gain" | .into .. => "into" | .inside .. => "inside"
+      | .load .. => "load" | .store .. => "store" | .call .. => "call" | .away .. => "away" | .lent .. => "lent" | .out => "out" | .ran .. => "ran"
+      | .fill .. => "fill" | .first => "first" | .look .. => "look" | .gain .. => "gain" | .into .. => "into" | .dig .. => "dig" | .inside .. => "inside"
     for i in [0:X.vals.size] do
       let n := X.vals[i]!.size; let w := X.acts[i]!.list; let e := X.to[i]!.size
       if n == 0 && e == 0 then continue
@@ -160,6 +142,9 @@ def reach (prog root a b : String) : IO UInt32 := do
       let (a, b, c) := by'.getD kind (0, 0, 0); by' := by'.insert kind (a + 1, b + n, c + n * e)
       if n * (w.length + e) > 2000 then top := top.push (n, w.length, e, t)
     for (t, a, b, c) in by'.toList do IO.eprintln s!"{t}: {a}, {b} values, {c} along edges"
+    if (← IO.getEnv "NAMES").isSome then
+      for (q, i) in X.place.toList do IO.println s!"{X.vals[i]!.size}\t{X.acts[i]!.size}\t{X.to[i]!.size}\t{q.text}"
+      return 0
     IO.eprintln s!"{X.place.size} names, {inv.size} places, {X.val.size} values, {X.goes.size} ways, {X.vals.foldl (· + ·.size) 0} values at places"
     for (n, w, e, t) in (top.qsort fun x y => x.1 * (x.2.1 + x.2.2.1) > y.1 * (y.2.1 + y.2.2.1)).toList.take 25 do IO.eprintln s!"{n} values, {w} acts, {e} out  {t}"
     let big := (List.range X.vals.size).foldl (fun b i => if (((inv[i]?).getD default).text.endsWith "box[*]") && X.vals[i]!.size > X.vals[b]!.size then i else b) 0
