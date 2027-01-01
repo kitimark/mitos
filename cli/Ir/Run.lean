@@ -455,6 +455,9 @@ structure Solved where
   fits : String → List Name
   ok : Bool
 
+/-- The functions in files of a script. -/
+def anyScript : String := "functions of JavaScript and TypeScript"
+
 /-- With `MITOS_TIMES` each part says how long it took. -/
 def timed {α : Type} (what : String) (say : α → String) (act : _root_.Unit → α) : IO α := do
   let t ← IO.monoMsNow
@@ -525,7 +528,8 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   let gave := HashSet.ofList ((valsOf S Only.outside).filterMap fun | .func f => some f.text | _ => none)
   let L := { L with api := fun F => L.api F || out.contains F.name.text }
   -- Functions that the project uses as a value, such as one that `Update` gives back. Outside can have these without a name.
-  let taken := HashSet.ofList (us.flatMap fun u => u.steps.filterMap fun | .is p (.func f) => if p.text == "left out of the build" then none else some f.text | _ => none)
+  let types := HashSet.ofList (us.flatMap fun u => u.decls.filterMap fun d => if d.kind == "type" then some d.name.text else none)
+  let taken := HashSet.ofList (us.flatMap fun u => u.steps.filterMap fun | .is p (.func f) => if p.text == "left out of the build" || types.contains f.text then none else some f.text | _ => none)
   -- Who calls it from outside can give it each of these functions, and an object of each type of the project. The reader for Go says itself which types it can make.
   let named : Name := ⟨"", "", "what code outside of the project names"⟩
   -- A library can find each function by its name.
@@ -548,10 +552,8 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   let vals := valsOf S
   let hands ← timed "handed" (fun h => s!"{h.only.size} ways, and {h.own.size} of callers") fun _ => Handed.of S vals starts us
   -- A variable that others can read has a place with its own name only in Go. Where it has none, nobody knows what is in it.
-  -- A file of a script that is no library can be imported all the same, such as by a test, and its reader does not say what it exports.
-  let scripts := us.flatMap fun u => if own.contains u.name && u.decls.any (script ·.file) then u.fns.map (·.name.text) else []
   let given := if all || shared.any (fun d => !(S.place.contains d.name || d.file.endsWith ".go")) then none else
-    some (open'.toList.filter defined.contains ++ scripts ++ (Only.outside :: shared.map (·.name)).flatMap (has S fun f => out.contains f && !gave.contains f && !taken.contains f))
+    some (Told.once (open'.toList.filter defined.contains ++ (Only.outside :: shared.map (·.name)).flatMap (has S fun f => out.contains f && !gave.contains f && !taken.contains f)))
   -- Nobody calls those of `out`, and nobody gave away those that are not in `gave`. So each is there as one that can be called, and not as one that somebody gave away.
   let P : Program := { rules := L, units := us, ans := S, only := hands.only, own := hands.own, giver := hands.giver, starts := hands.starts, rep := less.rep, few := less.few, via := less.via, rank := less.rank, shown, place, cause, wild := Rows.Rules.wild, rels, who, refs, given }
   let facts ← timed "facts" (fun fs => s!"{fs.length}") fun _ => P.facts
@@ -640,7 +642,13 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
         | .known _ => (none, "")
       if p.any fun p => p.text != "" && (valsOf S p).isEmpty && !byCall p then some (Told.hole u.name "uses" (.name (shown c.site.word)) (.group dst) s!"{c.site.text} calls what only code outside of the project can put there") else none
     | _ => none
-  let more := more ++ empty
+  -- A file of a script that is no library can be imported all the same, such as by a test, and its reader does not say what it exports. So each function there can come back from
+  -- outside. The ones that the project itself gave away are links, and the others stand behind the line.
+  let scripted := us.filter fun u => own.contains u.name && u.decls.any (script ·.file)
+  let homes := HashMap.ofList (scripted.flatMap fun u => u.fns.map fun F => (F.name.text, u.name))
+  let back := S.goes.toList.filterMap fun (a, b, w) => if b != Program.dark || !w.endsWith libraryGives then none else
+    homes[a]?.map fun u => Told.hole u "uses" (.name (shown a)) (.group anyScript) ((w.dropEnd libraryGives.length).copy ++ " calls a function that code outside of the project gives")
+  let more := more ++ empty ++ (if back.isEmpty then [] else Told.set anyScript (homes.toList.map (shown ·.1)) :: back)
   let calls := (if calls.isEmpty then [] else [Cli.Fact.unless Cli.Book.strangers (calls.map fun (F, _) => why F) false false]) ++ (match Told.once (theirs.toList.map (·.2.1) ++ more.filterMap fun | .hole _ h => some h.why | _ => none) with | [] => [] | whys => [Cli.Fact.unless Cli.Book.gives whys false false]) ++ more ++ calls.map (·.2)
   -- A question can start at a method of an interface that nobody here calls. What can stand behind it is what the types say.
   -- A reader says that of a parameter too, and that is no name to ask for.
