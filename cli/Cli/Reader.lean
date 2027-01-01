@@ -50,19 +50,19 @@ structure Reader where
 def readers : List Reader := [
   { name := "go", file := "go.mod", rels := ["uses", "can-be", "takes", "sends", "serves", "forwards"]
     tool := some ("go", "version")
-    source := [("decls.go", include_str ".." / "ir-go" / "decls.go"),
-      ("go.mod", include_str ".." / "ir-go" / "go.mod"),
-      ("go.sum", include_str ".." / "ir-go" / "go.sum"),
-      ("index.go", include_str ".." / "ir-go" / "index.go"),
-      ("leftout.go", include_str ".." / "ir-go" / "leftout.go"),
-      ("linked.go", include_str ".." / "ir-go" / "linked.go"),
-      ("main.go", include_str ".." / "ir-go" / "main.go"),
-      ("pen.go", include_str ".." / "ir-go" / "pen.go"),
-      ("place.go", include_str ".." / "ir-go" / "place.go"),
-      ("read.go", include_str ".." / "ir-go" / "read.go"),
-      ("schema.go", include_str ".." / "ir-go" / "schema.go"),
-      ("steps.go", include_str ".." / "ir-go" / "steps.go"),
-      ("types.go", include_str ".." / "ir-go" / "types.go")]
+    source := [("decls.go", include_str ".." / "readers" / "go" / "decls.go"),
+      ("go.mod", include_str ".." / "readers" / "go" / "go.mod"),
+      ("go.sum", include_str ".." / "readers" / "go" / "go.sum"),
+      ("index.go", include_str ".." / "readers" / "go" / "index.go"),
+      ("leftout.go", include_str ".." / "readers" / "go" / "leftout.go"),
+      ("linked.go", include_str ".." / "readers" / "go" / "linked.go"),
+      ("main.go", include_str ".." / "readers" / "go" / "main.go"),
+      ("pen.go", include_str ".." / "readers" / "go" / "pen.go"),
+      ("place.go", include_str ".." / "readers" / "go" / "place.go"),
+      ("read.go", include_str ".." / "readers" / "go" / "read.go"),
+      ("schema.go", include_str ".." / "readers" / "go" / "schema.go"),
+      ("steps.go", include_str ".." / "readers" / "go" / "steps.go"),
+      ("types.go", include_str ".." / "readers" / "go" / "types.go")]
     core := true
     build := ("go", ["build", "-o", "reader", "."]) },
   -- Only the Lean that made a compiled file can read it, so the reader is built with the Lean of the project.
@@ -248,7 +248,9 @@ def readCore (rs : List Reader) (root : String) (onDisk : List String) (direct n
       let s ← Ir.solved shown (rels ++ Ir.Program.libraryRels) name walkRefs us
       unless s.ok do throw (.userError "the check refuses the answer")
       -- What `It.At(of int)` can be, `It.At` can be too.
-      return s.facts ++ s.facts.filterMap fun
+      -- A name of another language can begin in the same way.
+      let programs := if rs.length == 1 then Ir.programs shown (["uses", "can-be", "takes"] ++ Ir.Program.libraryRels) us else []
+      return s.facts ++ programs ++ s.facts.filterMap fun
         | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
         | .hole u h => if h.rel == "takes" then (h.src.name?.bind genericOf).map fun g => .hole u { h with src := .name g } else none
         | _ => none
