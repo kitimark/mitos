@@ -63,7 +63,8 @@ missing: none
 | `can be` | Read the first place after `?`, and the lines under `Found as text` |
 
 **`wrong` says how many names are less sure.** They stand in groups: `written` is in the code at that line, `fits` comes through an interface or a stored function, and `wide` is one of many that
-fit. Also a `written` step can never happen in a run, since nobody checks the conditions on the way.
+fit. What the code comes to only if a library runs what it was given has one line after the groups, with a count, and `--all` lists it. If mitos has a rule for the library, as for `sort.Slice`,
+it is code like any other. Also a `written` step can never happen in a run, since nobody checks the conditions on the way.
 
 `not known` is no "no". What only goes over HTTP stands apart, under `over HTTP`. `ask` and `uses` end with 0 for each answer and with 1 on an error, and `-o name` and `-o line` with 3 if something
 can be missing. `--json` has more, and with `--all` each step. An answer of `checks` begins with `COMPLETE` or `OPEN`.

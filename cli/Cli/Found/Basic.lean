@@ -122,6 +122,13 @@ structure Found where
   /-- Why it read nothing at all. -/
   failed : Option String := none
 
+/-- How the name of something begins that code outside of the project got. -/
+def libraryHead := "what a library got: "
+/-- Whether this is code of a library of which nobody knows what it runs. What a row says of one is known, and its name has this sign after the head. -/
+@[expose] def unknownLibrary (n : Name) : Bool := n.startsWith libraryHead && !n.startsWith (libraryHead ++ "‹")
+/-- Whether only a library can take this step, with what it was given. -/
+@[expose] def ofLibrary (l : Link) : Bool := unknownLibrary l.src
+
 /-- Why code that a test has, or that only tests import, is told apart. -/
 def onlyTests := "code that nothing but a test of this repository imports"
 
