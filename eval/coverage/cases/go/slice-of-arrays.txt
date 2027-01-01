@@ -1,0 +1,8 @@
+== a.go
+package main
+func start() { xs := [][1]func(){{target}}; for _, x := range xs { x[0]() } }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: slice of arrays
+true: yes

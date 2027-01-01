@@ -1,0 +1,10 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+class I { *[Symbol.iterator]() { target(); yield 1 } }
+export function start() { return Array.from(new I()) }
+on = true
+start()
+== case
+form: the language makes the call: Array.from
+true: yes

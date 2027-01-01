@@ -70,13 +70,13 @@ func (r *reader) shown(m *module, id string) string {
 func (w *writer) gaps() {
 	m, all := w.m, Name{Unit: w.m.name}
 	if m.failed != "" {
-		w.unit.Gaps = append(w.unit.Gaps, Gap{all, "it does not compile: " + m.failed, m.name})
+		w.unit.Gaps = append(w.unit.Gaps, Gap{Src: all, Why: "it does not compile: " + m.failed, At: m.name})
 	}
 	if m.asm {
-		w.unit.Gaps = append(w.unit.Gaps, Gap{all, "assembly outside of a function", m.name})
+		w.unit.Gaps = append(w.unit.Gaps, Gap{Src: all, Why: "assembly outside of a function", At: m.name})
 	}
 	for _, op := range sorted(m.odd) {
-		w.unit.Gaps = append(w.unit.Gaps, Gap{all, "no rule for " + op, m.odd[op]})
+		w.unit.Gaps = append(w.unit.Gaps, Gap{Src: all, Why: "no rule for " + op, At: m.odd[op]})
 	}
 	// A function that nobody has can be in a file that does not compile.
 	for _, n := range sorted(m.funcs) {

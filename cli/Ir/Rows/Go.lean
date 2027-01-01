@@ -1,0 +1,128 @@
+module
+
+public import Ir.Rows.Basic
+
+public section
+
+/-!
+# What the library of Go does
+
+Argument 0 of a method is its receiver. A list, a map and a channel have all that is in them at `[*]`. All that begins with a space is the library's own.
+-/
+
+namespace Ir.Rows.Go
+open Ir.Rows
+
+instance : Coe Own At := ⟨.own⟩
+abbrev a (i : Nat) : At := .arg i
+abbrev l (s : String) : Own := .its s
+abbrev v (s : String) : At := .own (.its s)
+abbrev out (i : Nat := 0) : Own := .out i
+abbrev no : At := v "nothing"
+abbrev p (f : String) (i : Nat) : At := .own (.par f i)
+def at' (d : Own) (x : At) (path : String) : Do := .load d x (.fix path)
+def to (x : At) (path : String) (s : At) : Do := .store x (.fix path) s
+def run (f : At) (args : List At := []) (outs : List Own := []) : Do := .call f args outs
+
+/-- `f`: a function with its package, `sort.Slice`, or a method, `(*sync.Once).Do`. -/
+def row (f : String) (body : List Do) (made : List Made := []) (results : Nat := 1) : Row :=
+  { callee := f, word := (((f.splitOn ".").getLast!).splitOn "[").head!, body, made, results }
+def rows (pkg : String) (names : List String) (body : List Do) (made : List Made := []) : List Row := names.map fun n => row s!"{pkg}.{n}" body made
+
+/-- A new list with these in it. -/
+def list (d : Own) (xs : List At) : List Do := .make d s!"list {repr d}" :: xs.map (to d "[*]")
+def each (d : String) (x : At) : Do := at' (l d) x "[*]"
+
+/-! ### sync and sync/atomic -/
+
+def atomic : List Row :=
+  let T (t : String) : List Row :=
+    let M (m : String) := row s!"(*sync/atomic.{t}).{m}"
+    [M "Store" [to (a 0) " value" (a 1)], M "Load" [at' out (a 0) " value"], M "Swap" [to (a 0) " value" (a 1), at' out (a 0) " value"], M "CompareAndSwap" [to (a 0) " value" (a 2)]]
+  T "Pointer[T]" ++ T "Value" ++
+  -- The pointer itself is the place, so what is there has no name of its own.
+  [row "sync/atomic.StorePointer" [to (a 0) "" (a 1)], row "sync/atomic.LoadPointer" [at' out (a 0) ""], row "sync/atomic.SwapPointer" [to (a 0) "" (a 1), at' out (a 0) ""],
+   row "sync/atomic.CompareAndSwapPointer" [to (a 0) "" (a 2)]]
+
+def sync : List Row :=
+  let M (t : String) (ms : List String) (b : List Do) := ms.map fun m => row s!"(*sync.{t}).{m}" b
+  let key : Part := .key " value" (a 1)
+  M "Once" ["Do"] [run (a 1)] ++ M "WaitGroup" ["Go"] [run (a 1)] ++ M "WaitGroup" ["Add", "Done", "Wait"] [] ++ M "Mutex" ["Lock", "Unlock", "TryLock"] [] ++
+  M "RWMutex" ["Lock", "Unlock", "RLock", "RUnlock", "TryLock", "TryRLock"] [] ++ M "Cond" ["Wait", "Signal", "Broadcast"] [] ++
+  [row "sync.OnceFunc" [.give out "once"] [{ name := "once", params := 0, outs := 0, body := [run (a 0)] }],
+   row "sync.OnceValue" [.give out "once"] [{ name := "once", params := 0, body := [run (a 0) [] [.res "once" 0]] }],
+   row "sync.OnceValues" [.give out "once"] [{ name := "once", params := 0, outs := 2, body := [run (a 0) [] [.res "once" 0, .res "once" 1]] }]] ++
+  M "Map" ["Store"] [.store (a 0) key (a 2), to (a 0) " key" (a 1)] ++ M "Map" ["Load", "LoadAndDelete"] [.load out (a 0) key] ++
+  M "Map" ["LoadOrStore", "Swap"] [.store (a 0) key (a 2), to (a 0) " key" (a 1), .load out (a 0) key] ++ M "Map" ["CompareAndSwap"] [.store (a 0) key (a 3)] ++
+  M "Map" ["Delete", "CompareAndDelete", "Clear"] [] ++ M "Map" ["Range"] [at' (l "k") (a 0) " key", at' (l "x") (a 0) " value*", run (a 1) [v "k", v "x"]]
+
+/-! ### Lists and maps -/
+
+/-- Two elements of a list, for a function that compares them. -/
+def compares (f : At) (x : At) : List Do := [each "e" x, run f [v "e", v "e"]]
+/-- `func(yield func(T) bool)`: a walk through what is at `x`. `k` is for two values at once. -/
+def walk (two : Bool) (x : At) : Made := { name := "walk", params := 1, outs := 0, body := [run (p "walk" 0) (if two then [x, x] else [x])] }
+/-- What a walk gives comes to `d`. -/
+def taken (name : String) (d : Own) : Made := { name, params := 2, body := [.put d (p name 0), .put d (p name 1)] }
+
+def S (names : List String) (body : List Do) (made : List Made := []) : List Row := rows "slices" names body made
+def C (names : List String) (body : List Do) (made : List Made := []) : List Row := rows "context" names body made
+
+def lists : List Row :=
+  let less (f : String) (data : At) : List Do := f.splitOn " " |>.map fun m => .method data m [data, no, no] []
+  rows "sort" ["Slice", "SliceStable", "SliceIsSorted", "Search"] [run (a 1)] ++ rows "sort" ["Find"] [run (a 1)] ++
+  rows "sort" ["Sort", "Stable", "IsSorted"] (less "Len Less Swap" (a 0)) ++ rows "sort" ["Reverse"] [.put out (a 0)] ++
+  rows "sort" ["Strings", "Ints", "Float64s", "StringsAreSorted", "IntsAreSorted", "Float64sAreSorted", "SearchStrings", "SearchInts", "SearchFloat64s"] [] ++
+  S ["SortFunc", "SortStableFunc", "IsSortedFunc"] (compares (a 1) (a 0)) ++ S ["MinFunc", "MaxFunc"] (compares (a 1) (a 0) ++ [.put out (v "e")]) ++
+  S ["BinarySearchFunc"] [each "e" (a 0), run (a 2) [v "e", a 1]] ++ S ["IndexFunc", "ContainsFunc"] [each "e" (a 0), run (a 1) [v "e"]] ++
+  S ["DeleteFunc"] [each "e" (a 0), run (a 1) [v "e"], .put out (a 0)] ++ S ["CompactFunc"] (compares (a 1) (a 0) ++ [.put out (a 0)]) ++
+  S ["EqualFunc", "CompareFunc"] [each "x" (a 0), each "y" (a 1), run (a 2) [v "x", v "y"]] ++
+  S ["Clone", "Compact", "Clip", "Grow", "Delete"] [.put out (a 0)] ++ S ["Concat"] ([each "l" (a 0), each "e" (v "l")] ++ list out [v "e"]) ++ S ["Insert", "Replace", "Repeat"] ([each "e" (.from 0)] ++ list out [v "e"] ++ [.put out (a 0)]) ++
+  S ["Sort", "Reverse", "Contains", "Index", "Equal", "Compare", "IsSorted", "BinarySearch"] [] ++ S ["Min", "Max"] [each "e" (a 0), .put out (v "e")] ++
+  (S ["Values", "All", "Backward"] [each "e" (a 0), .give out "walk"] [walk true (v "e")]) ++
+  (S ["Collect"] (list out [v "e"] ++ [.give (l "take") "take", run (a 0) [v "take"]]) [taken "take" (l "e")]) ++
+  (S ["Sorted"] (list out [v "e"] ++ [.give (l "take") "take", run (a 0) [v "take"]]) [taken "take" (l "e")]) ++
+  (S ["SortedFunc", "SortedStableFunc"] (list out [v "e"] ++ [.give (l "take") "take", run (a 0) [v "take"], run (a 1) [v "e", v "e"]]) [taken "take" (l "e")]) ++
+  (S ["AppendSeq"] (list out [v "e"] ++ [.put out (a 0), .give (l "take") "take", run (a 1) [v "take"]]) [taken "take" (l "e")]) ++
+  (S ["Chunk"] ([each "e" (a 0)] ++ list (l "some") [v "e"] ++ [.give out "walk"]) [walk false (v "some")]) ++
+  rows "maps" ["Keys", "Values", "All"] [each "e" (a 0), .give out "walk"] [walk true (v "e")] ++
+  rows "maps" ["Collect"] (list out [v "e"] ++ [.give (l "take") "take", run (a 0) [v "take"]]) [taken "take" (l "e")] ++
+  rows "maps" ["Insert"] [to (a 0) "[*]" (v "e"), .give (l "take") "take", run (a 1) [v "take"]] [taken "take" (l "e")] ++
+  rows "maps" ["Clone"] [.put out (a 0)] ++ rows "maps" ["Copy"] [each "e" (a 1), to (a 0) "[*]" (v "e")] ++ rows "maps" ["DeleteFunc"] [each "e" (a 0), run (a 1) [v "e", v "e"]] ++
+  rows "maps" ["EqualFunc"] [each "x" (a 0), each "y" (a 1), run (a 2) [v "x", v "y"]] ++ rows "maps" ["Equal"] [] ++
+  [row "iter.Pull" [.give (l "take") "take", run (a 0) [v "take"], .give out "next", .give (out 1) "stop"]
+    [taken "take" (l "e"), { name := "next", params := 0, outs := 2, body := [.put (.res "next" 0) (v "e")] }, { name := "stop", params := 0, outs := 0, body := [] }] 2,
+   row "iter.Pull2" [.give (l "take") "take", run (a 0) [v "take"], .give out "next", .give (out 1) "stop"]
+    [taken "take" (l "e"), { name := "next", params := 0, outs := 3, body := [.put (.res "next" 0) (v "e"), .put (.res "next" 1) (v "e")] }, { name := "stop", params := 0, outs := 0, body := [] }] 2] ++
+  ["strings.Map"].map (fun f => row f [run (a 0), .words out ["", ""]]) ++
+  rows "strings" ["IndexFunc", "LastIndexFunc", "ContainsFunc"] [run (a 1)] ++ rows "strings" ["TrimFunc", "TrimLeftFunc", "TrimRightFunc"] [run (a 1), .words out ["", ""]] ++
+  rows "strings" ["FieldsFunc"] ([run (a 1), .words (l "e") ["", ""]] ++ list out [v "e"])
+
+/-! ### Time and context -/
+
+/-- A context stands for the one that it is made from too. The functions that wait for its end run when somebody ends it. -/
+def context : List Row :=
+  let under : List Do := ["Value", "Done", "Err", "Deadline"].map (fun m => .method (a 0) m [a 0, no] []) ++ [.put out (a 0), .make out "context", to out " parent" (a 0)]
+  let ends : Made := { name := "cancel", params := 1, outs := 0, body := [at' (l "f") out " after", run (v "f")] }
+  let withEnd := ["WithCancel", "WithTimeout", "WithDeadline", "WithCancelCause", "WithTimeoutCause", "WithDeadlineCause"]
+  withEnd.map (fun f => row s!"context.{f}" (under ++ [.give (out 1) "cancel"]) [ends] 2) ++
+  C ["WithValue"] (under ++ [.store out (.key " value" (a 1)) (a 2)]) ++
+  -- A context of the project has its own `Value`, and that one runs too.
+  [{ row "(context.Context).Value" [at' (l "up") (a 0) " parent", at' (l "up") (v "up") " parent", .load out (a 0) (.key " value" (a 1)), .load out (v "up") (.key " value" (a 1))] with more := true }] ++
+  C ["AfterFunc"] [at' (l "up") (a 0) " parent", at' (l "up") (v "up") " parent", to (a 0) " after" (a 1), to (v "up") " after" (a 1), run (a 1), .give out "stop"] [{ name := "stop", params := 0, outs := 0, body := [] }] ++
+  C ["WithoutCancel"] under ++ [row "time.AfterFunc" [run (a 1), .make out "timer"]] ++
+  ["Stop", "Reset"].map (fun m => row s!"(*time.Timer).{m}" []) ++ rows "time" ["Sleep"] []
+
+def all : List Row := atomic ++ sync ++ lists ++ context
+
+/-- The same name for each major version: `(*github.com/go-chi/chi/v5.Mux).Get` is `(*github.com/go-chi/chi.Mux).Get`. -/
+def canon (t : String) : String :=
+  "/".intercalate <| (t.splitOn "/").foldl (init := []) fun done s =>
+    let n := (s.drop 1).toString.toList.takeWhile Char.isDigit
+    if !done.isEmpty && s.startsWith "v" && !n.isEmpty && (s.length == n.length + 1 || (s.drop (n.length + 1)).toString.startsWith ".") then
+      match done.reverse with | x :: r => r.reverse ++ [x ++ (s.drop (n.length + 1)).toString] | [] => [s]
+    else done ++ [s]
+
+#guard canon "(*github.com/go-chi/chi/v5.Mux).Get" == "(*github.com/go-chi/chi.Mux).Get" && canon "github.com/a/v2/b.F" == "github.com/a/b.F" && canon "x/vault.F" == "x/vault.F"
+
+end Ir.Rows.Go

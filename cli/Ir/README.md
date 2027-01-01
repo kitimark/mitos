@@ -36,3 +36,12 @@ The bridge gives `Cli.Fact`, which is what `Cli/Found.lean` takes today. So the 
 7. **A fix is general.** The case that showed the problem is a test. Its name and its shape are not in the code.
 
 A new step is added to the core only if no mix of the others can say it. The core has no old versions: a message of another form is refused.
+
+## The exact rule
+
+`Ir/Only.lean` has a second meaning, for a project that was read as a whole: code outside can run only what gets there. Its one table, `react`, says what
+follows if a value gets to a place. A result of a library is `obj (box c)`, what it got at this call, and not `any`. `solved` makes an answer, `closed` checks it,
+and `only_found` says that nothing is missing in an answer that `closed` accepts. Texts are not in it.
+
+A store through a place that is not known: here the part of this name is open in each object of the project. In `Holds` such a store says nothing, and the check
+opens each needed place with this path.

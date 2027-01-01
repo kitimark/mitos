@@ -19,7 +19,7 @@ func name(f *ssa.Function) string {
 		f = o
 	}
 	if o, ok := f.Object().(*types.Func); ok {
-		if o.Name() == "init" || o.Name() == "_" {
+		if (o.Name() == "init" || o.Name() == "_") && o.Signature().Recv() == nil {
 			return o.Pkg().Path() + "." + f.Name()
 		}
 		return o.Origin().FullName()
