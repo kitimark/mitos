@@ -85,10 +85,11 @@ unit says what that one asks for, or the signature of a method is not known, not
 rules nothing out either. -/
 def never (us : List Unit) : HashSet (Name × Name) :=
   let form : HashMap Name String := us.foldl (init := ∅) fun t u => u.refs.foldl (init := t) fun t r => if r.how == "has" then t.insert r.dst r.at' else t
-  let inside := HashSet.ofList (us.flatMap fun u => u.decls.flatMap fun d => match d.name.text.splitOn "@" with
-    | [_] => []
-    | ps => (List.range ps.length).map fun n => "@".intercalate (ps.take n))
-  let asks : HashMap String (List (String × String)) := (table us "asks").fold (init := ∅) fun t i ms => if inside.contains i.text then t else t.insert i.text (ms.map fun (m, s) => (m.word, s))
+  let said := table us "asks"
+  let inside := said.fold (init := (∅ : HashSet String)) fun m i _ => match i.text.splitOn "@" with
+    | [_] => m
+    | ps => m.insertMany ((List.range ps.length).map fun n => "@".intercalate (ps.take n))
+  let asks : HashMap String (List (String × String)) := said.fold (init := ∅) fun t i ms => if inside.contains i.text then t else t.insert i.text (ms.map fun (m, s) => (m.word, s))
   let impls := us.flatMap (·.impls)
   let has := group (·.type) impls
   let types := group (·.fn) impls
