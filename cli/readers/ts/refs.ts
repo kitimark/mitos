@@ -1,7 +1,7 @@
 // What a file declares, which of its names mean which declaration, and what it could not say. None of it is a step of a run.
 import { isBuiltin } from "node:module"
 import ts from "typescript"
-import { bare } from "./facts.ts"
+import { bare, ways } from "./facts.ts"
 import { type Named, type Names, isTest, memberName } from "./names.ts"
 import type { Decl, Gap, Name, Ref, Unit } from "./pen.ts"
 import { type Project, isFn } from "./project.ts"
@@ -72,6 +72,15 @@ export function gaps(p: Project, u: string, f: ts.SourceFile): Gap[] {
   return out
 }
 
+/** Is this literal the left side of an assignment, so that it takes members and makes none? */
+function isTarget(n: ts.Node): boolean {
+  const q = n.parent
+  if (ts.isParenthesizedExpression(q) || ts.isArrayLiteralExpression(q) || ts.isSpreadElement(q) || ts.isSpreadAssignment(q)) return isTarget(q)
+  if (ts.isPropertyAssignment(q)) return isTarget(q.parent)
+  if (ts.isForOfStatement(q)) return q.initializer === n
+  return ts.isBinaryExpression(q) && q.operatorToken.kind === ts.SyntaxKind.EqualsToken && (q.left === n || ts.isPropertyAssignment(q.parent) && q.parent.initializer === q && isTarget(q.parent.parent) && q.left === n)
+}
+
 class Refs {
   private seen = new Set<string>()
   private p: Project; private u: string; private f: ts.SourceFile; private unit: Unit; private names: Names
@@ -92,6 +101,38 @@ class Refs {
   private named(d: ts.Node): Named | undefined { return this.p.namesOf(d.getSourceFile())?.at(d) }
   /** A place with this text, and the checker does not say what it means. It matters if something of the project has this name. */
   private written(src: Named, w: string, n: ts.Node) { if (/^[\p{ID_Start}$_#][\p{ID_Continue}$-]*$/u.test(w) && (this.p.any("names", w) || this.p.any("makes", w))) this.put(src, { unit: "", word: w, text: "" }, "uses", n) }
+  /** `x.f()`, and nobody knows what `x` is: an export or a member with this name can be something that has another name of its own, as with `{ f: target }`. */
+  private member(src: Named, w: string, n: ts.Node) { for (const x of this.p.said.also(w, this.p.rests)) this.written(src, x, n) }
+
+  /** Here the code gets to parts of an object and does not name them, so each one can be meant. With `reads` it takes only what is there, and that runs an accessor. */
+  private unnamed(src: Named, n: ts.Node, reads = false) { if (!reads || this.p.any("way", ways.accessor)) this.put(src, { unit: "", word: "", text: "" }, "uses", n) }
+  /** `x[k]`, also in a pattern. A number in a list names nothing, and what a library declares has no part of the project. */
+  private computed(src: Named, of: ts.Type, k: ts.Expression) {
+    const c = this.p.checker, T = ts.TypeFlags, key = c.getTypeAtLocation(k), all = (t: ts.Type, f: (t: ts.Type) => boolean): boolean => t.isUnion() ? t.types.every(x => all(x, f)) : f(t)
+    of = c.getNonNullableType(of)
+    if (of.flags & T.TypeParameter) of = c.getBaseConstraintOfType(of) ?? of
+    const listed = (t: ts.Type) => !(t.flags & (T.Any | T.Unknown | T.Never)) && (!!(t.flags & T.StringLike) || c.isArrayLikeType(t) || !!t.symbol?.declarations?.length && !!(t.symbol.flags & (F.Class | F.Interface)) && t.symbol.declarations.every(d => this.p.outside(d)))
+    if (all(of, listed) || ts.isElementAccessExpression(k.parent) && this.p.ofPackage(k.parent.expression)) return
+    // The type of the key says which ones, as long as no cast stands here.
+    let e = k
+    while (ts.isParenthesizedExpression(e)) e = e.expression
+    if (bare(e) === e && all(key, t => t.isStringLiteral() || t.isNumberLiteral() || !!(t.flags & T.UniqueESSymbol))) {
+      const ks = key.isUnion() ? key.types : [key], known = ks.map(t => t.isStringLiteral() ? this.part(of, t.value) : [])
+      if (known.every((ss, i) => ss.length || !ks[i]!.isStringLiteral())) { for (const s of known.flat()) this.to(src, s, k); return }
+    }
+    const plain = (t: ts.Type) => !!(t.flags & (T.StringLike | T.NumberLike | T.BooleanLike | T.BigIntLike | T.Null | T.Undefined | T.ESSymbolLike))
+    this.unnamed(src, k, bare(e) === e && !(of.flags & (T.Any | T.Unknown)) && all((ts.isElementAccessExpression(k.parent) ? c.getTypeAtLocation(k.parent) : c.getAnyType()), plain))
+  }
+  /** `Object.values(x)` and the like get to all that `x` has. */
+  private reflects(src: Named, n: ts.CallExpression) {
+    const d = this.p.checker.getResolvedSignature(n)?.declaration, q = d?.parent
+    if (!d || !q || !this.p.outside(d)) return
+    const of = ts.isInterfaceDeclaration(q) ? q.name.text : ts.isModuleBlock(q) ? q.parent.name.getText() : "", w = (d as ts.NamedDeclaration).name?.getText() ?? ""
+    const gets = of === "ObjectConstructor" ? /^(values|entries|getOwnPropertyDescriptors?)$/ : of === "Reflect" ? /^(get|getOwnPropertyDescriptor)$/ : undefined
+    const at = n.arguments[1] && bare(n.arguments[1])
+    if (gets?.test(w) && n.arguments.length) { if (!at || !ts.isStringLiteralLike(at)) this.unnamed(src, n) } // a text is a place by itself
+    else if (of === "ObjectConstructor" && w === "assign" || of === "JSON" && w === "stringify") this.unnamed(src, n, true)
+  }
   private part(t: ts.Type, w: string) { return t.isUnion() ? t.types.map(x => this.p.checker.getPropertyOfType(x, w)).filter(x => !!x) : [this.p.checker.getPropertyOfType(t, w)].filter(x => !!x) }
 
   /** Each word of what is not read can mean something. */
@@ -118,14 +159,24 @@ class Refs {
     if (ts.isIdentifier(n) || ts.isPrivateIdentifier(n)) { this.name(n, src, type); return }
     if (ts.isElementAccessExpression(n)) {
       const k = bare(n.argumentExpression)
-      if (ts.isStringLiteralLike(k)) { const ss = this.part(c.getTypeAtLocation(n.expression), k.text); if (!ss.length && !this.p.ofPackage(n.expression)) this.written(src, k.text, k); for (const s of ss) this.to(src, s, k) }
+      if (ts.isStringLiteralLike(k)) { const ss = this.part(c.getTypeAtLocation(n.expression), k.text); if (!ss.length && !this.p.ofPackage(n.expression)) this.member(src, k.text, k); for (const s of ss) this.to(src, s, k) }
+      else this.computed(src, c.getTypeAtLocation(n.expression), n.argumentExpression)
     } else if (ts.isStringLiteralLike(n) && !ts.isLiteralTypeNode(n.parent) && !ts.isElementAccessExpression(n.parent) && !((n.parent as ts.NamedDeclaration).name === n)) { const ss = this.keyed(n); if (!ss.length) this.written(src, n.text, n); for (const s of ss) this.to(src, s, n) }
     else if (ts.isObjectLiteralExpression(n)) this.gives(n, src)
+    else if (ts.isSpreadAssignment(n)) this.unnamed(src, n, true)
+    else if (ts.isComputedPropertyName(n) && !ts.isStringLiteralLike(bare(n.expression))) {
+      const q = n.parent
+      if (ts.isBindingElement(q)) this.computed(src, c.getTypeAtLocation(q.parent), n.expression)
+      else if (ts.isPropertyAssignment(q) && isTarget(q.parent)) this.computed(src, c.getTypeAtLocation(q.parent), n.expression)
+    }
     else if (ts.isImportDeclaration(n) || ts.isExportDeclaration(n) || ts.isExternalModuleReference(n) || ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || ts.isIdentifier(n.expression) && n.expression.text === "require")) {
       const s = ts.isCallExpression(n) ? n.arguments[0] : ts.isExternalModuleReference(n) ? n.expression : n.moduleSpecifier, m = s && this.p.moduleOf(s, this.f)
       if (m) this.put(src, this.p.fn(m), "uses", n)
     }
     else if (ts.isClassLike(n) || ts.isInterfaceDeclaration(n)) this.above(n)
+    // `new this()` in a static method is one of its class.
+    if (ts.isNewExpression(n) && bare(n.expression).kind === ts.SyntaxKind.ThisKeyword) this.to(src, c.getTypeAtLocation(n.expression).symbol, n.expression)
+    if (ts.isCallExpression(n)) this.reflects(src, n)
     // `const { a, b } = f()`: each of the names needs what `f` is.
     const parts = ts.isVariableDeclaration(n) && !ts.isIdentifier(n.name) ? this.names.within(n.name) : []
     ts.forEachChild(n, x => { if (parts.length && x === (n as ts.VariableDeclaration).initializer) for (const d of parts) this.go(x, d, type); else this.go(x, src, type) })
@@ -137,9 +188,15 @@ class Refs {
     if (ts.isBindingElement(q) && ts.isObjectBindingPattern(q.parent)) {
       if (q.dotDotDotToken || (q.propertyName ?? q.name) !== n) return
       const ss = this.part(c.getTypeAtLocation(q.parent), n.text)
-      if (!ss.length && !(ts.isVariableDeclaration(q.parent.parent) && q.parent.parent.initializer && this.p.ofPackage(q.parent.parent.initializer))) this.written(src, n.text, n)
+      if (!ss.length && !(ts.isVariableDeclaration(q.parent.parent) && q.parent.parent.initializer && this.p.ofPackage(q.parent.parent.initializer))) this.member(src, n.text, n)
       for (const s of ss) this.to(src, s, n)
       return
+    }
+    // `({ target: f } = x)` and `for ({ target: f } of xs)` take a member.
+    if ((ts.isPropertyAssignment(q) || ts.isShorthandPropertyAssignment(q)) && q.name === n && isTarget(q.parent)) {
+      const s = ts.isIdentifier(n) ? c.getPropertySymbolOfDestructuringAssignment(n) : undefined
+      if (!s || !this.to(src, s, n)) this.member(src, n.text, n)
+      if (ts.isPropertyAssignment(q)) return
     }
     if (ts.isShorthandPropertyAssignment(q) && q.name === n) { this.to(src, c.getShorthandAssignmentValueSymbol(q), n); return }
     if ((q as ts.NamedDeclaration).name === n && !ts.isPropertyAccessExpression(q) && !ts.isImportSpecifier(q) && !ts.isExportSpecifier(q) && !ts.isImportClause(q) && !ts.isJsxAttribute(q) && !ts.isMetaProperty(q)) return
@@ -148,7 +205,7 @@ class Refs {
     const s = ts.isExportSpecifier(q) ? c.getExportSpecifierLocalTargetSymbol(q) : c.getSymbolAtLocation(n)
     if (this.to(src, s, n)) { if (runs) this.library(src, s, n); return }
     if (n.text === "undefined" || n.text === "arguments" || (ts.isPropertyAccessExpression(q) && q.name === n ? this.p.ofPackage(q.expression) : this.p.ofPackage(n))) return
-    this.written(src, n.text, n)
+    if (ts.isPropertyAccessExpression(q) && q.name === n) this.member(src, n.text, n); else this.written(src, n.text, n)
   }
   /** Something of a package, by the name that a call of it has. What a value of a library has, such as `map` of a list, is left out. */
   private library(src: Named, s: ts.Symbol | undefined, n: ts.Node) {

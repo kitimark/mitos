@@ -128,7 +128,8 @@ def filled : List Part :=
 
 /-- A reader knows one language. What it read has no links of another one. Of its own relations it has to say itself that it read them. -/
 def apart : List Part :=
-  let foreign := G.config.readers.flatMap fun a => (readers.filter (·.name == a)).flatMap fun r => r.rels
+  -- Also one that was not asked for: with `--lang` a relation of its own can be in a wiring that is used.
+  let foreign := readers.flatMap (·.rels)
   G.read.flatMap fun s =>
     let has := (s.found.parts.flatMap (·.read)).eraseDups
     (s.found.parts.map (·.unit)).eraseDups.map fun u => { unit := u, read := foreign.filter fun r => !has.contains r && !s.rels.contains r }

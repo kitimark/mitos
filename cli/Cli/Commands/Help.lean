@@ -35,12 +35,14 @@ def commands : List Command := [
       agents. It never replaces a mitos.toml.")] },
   { name := "doctor", rows := [("mitos doctor",
 "      What the tool cannot read here, which programs it misses, and which Lean files no check builds.")] },
-  { name := "uses", rows := [("mitos uses <name>... [--signature] [--in <folder>]... [--use grpc] [--json] [--all]",
+  { name := "uses", rows := [("mitos uses <name>... [--signature] [--in <folder>]... [--lang go|typescript|lean] [-o name|line|json] [--use grpc] [--json] [--all]",
 "      All that use it directly, in the project or in the folders and files after each --in. Ask this before you change it. In Go and TypeScript
       each line that uses it is there. With --signature: all that has to change with its signature, so also who uses the other
       functions and methods that need the same one.
-      It is short for `mitos ask <name> --back --direct`. `missing: none` is then said of these uses and of these folders.")] },
-  { name := "ask", rows := [("mitos ask <name>... [--back] [--direct] [--in <folder>]... [--use grpc] [--json] [--all]",
+      It is short for `mitos ask <name> --back --direct`. `missing: none` is then said of these uses and of these folders.
+      It starts only the reader of the language that declares the name. --lang says which one, and starts no other.
+      -o name and -o line (file:line:text) are for other programs: what can be missing is on standard error, and then it exits 3.")] },
+  { name := "ask", rows := [("mitos ask <name>... [--back] [--direct] [--in <folder>]... [--lang go|typescript|lean] [--use grpc] [--json] [--all]",
 "      What a function, an operation or another named thing reaches. With --back: what reaches it.
       --direct stops after one step. --in shows only what is in a folder or file, and several show what is in any of them.
       The end of a name is enough, such as Server.Get, and several names are answered one after the other. If neither mitos.toml nor
@@ -49,9 +51,15 @@ def commands : List Command := [
 "      Whether the first leads to the second, with each step of the surest way. It says `no` only if no link can be missing, and what
       that rests on, such as `no, unless …`. Else it says `not known`.
       A name with a * stands for all that it fits, also in a file that cannot be read.")] },
-  { name := "show", rows := [("mitos show <name>... | <file>:<line>... [--all]",
+  { name := "show", rows := [("mitos show <name>... | <file>:<line>... | - [--max <lines>] [--in <folder>]... [--lang go|typescript|lean] [--all]",
 "      The whole code of a function, a type or a constant, with its comment and line numbers, also from a file that does not compile.
-      The end of a name is enough. With a line: the declaration around it. More than 400 lines or 20,000 signs are cut, and --all shows them.")] },
+      The end of a name is enough. With a line: the declaration around it, and with 10-40 each one in these lines. `-` reads names or lines
+      from standard input. Nothing is cut: what does not fit in 400 lines, or in --max, is named with its size.")] },
+  { name := "outline", rows := [("mitos outline <file or folder>... [-o name|line|json] [--max <lines>] [--lang go|typescript|lean] [--all]",
+"      What is in a file: each declaration with its lines, its signature and the first line of its comment, and no code. It needs no build.
+      What does not fit in 400 lines is named with its size. --all also has members, tests and what has no name.")] },
+  { name := "at", rows := [("mitos at [<file>:<line>...] [-o name|line|json] [--lang go|typescript|lean]",
+"      The declaration around each of these lines, once, with the lines. Without any it reads standard input: rg -n word | mitos at")] },
   { name := "rules", rows := [("mitos rules [--use grpc] [--all]",
 "      Whether the [[rule]] rows of mitos.toml hold.")] },
   { name := "trial", rows := [("mitos trial [check <folder or file> [--run]]",
@@ -65,7 +73,9 @@ def exits : List (List String × String) := [
 "`run` exits 0 when all passed, 1 when one failed, and 3 when that is not known yet, when more checks can be needed, or when no
 check builds or reads what changed."),
   (["uses", "ask"],
-"`uses` and `ask` exit 0 for each answer and 1 on an error. The line `missing` says if a name can be missing, `wrong` how many of the names only fit."),
+"`uses` and `ask` exit 0 for each answer in text and 1 on an error. The line `missing` says if a name can be missing, `wrong` how many of the names only fit."),
+  (["uses", "outline", "at"],
+"With `-o name` and `-o line` they exit 3 if something can be missing, and standard error says what."),
   (["checks"],
 "`checks` exits 0 when the answer is complete, 3 when it is open, and 1 on an error."),
   (["rules"],
@@ -83,7 +93,7 @@ def Command.help (c : Command) : String := text [c]
 
 /-- The options that its text names. -/
 def Command.options (c : Command) : List String :=
-  (c.rows.flatMap fun (type, _) => (type.map fun ch => if "[]|".contains ch then ' ' else ch).splitOn " ").filter (·.startsWith "--") |>.eraseDups
+  (c.rows.flatMap fun (type, _) => (type.map fun ch => if "[]|".contains ch then ' ' else ch).splitOn " ").filter (fun w => w.startsWith "--" || w == "-o") |>.eraseDups
 
 def isHelp (word : String) : Bool := ["--help", "-h"].contains word
 
@@ -113,10 +123,10 @@ def unknownOption (command asked : String) : String :=
 
 private def optionsOf (name : String) := ((commands.find? (·.name == name)).map (·.options)).getD []
 #guard commands.all fun c => c.rows.all (·.1.startsWith s!"mitos {c.name}") && exits.all (·.1.all (commands.map (·.name)).contains)
-#guard optionsOf "uses" == ["--signature", "--in", "--use", "--json", "--all"] && optionsOf "run" == ["--base", "--wait", "--stop", "--before"] && optionsOf "doctor" == []
+#guard optionsOf "uses" == ["--signature", "--in", "--lang", "-o", "--use", "--json", "--all"] && optionsOf "run" == ["--base", "--wait", "--stop", "--before"] && optionsOf "doctor" == []
 #guard nearest "user" (commands.map (·.name)) == some "uses" && nearest "check" (commands.map (·.name)) == some "checks" && nearest "callers" (commands.map (·.name)) == none
 #guard nearest "--sig" (optionsOf "uses") == some "--signature" && nearest "-in" (optionsOf "uses") == some "--in" && nearest "--in=a" (optionsOf "uses") == some "--in"
 #guard nearest "--bakc" (optionsOf "ask") == some "--back" && nearest "--base" (optionsOf "uses") == none
-#guard unknownOption "uses" "--folder" == "unknown option --folder. `mitos uses` has --signature, --in, --use, --json, --all"
+#guard unknownOption "uses" "--folder" == "unknown option --folder. `mitos uses` has --signature, --in, --lang, -o, --use, --json, --all"
 
 end Cli.Commands
