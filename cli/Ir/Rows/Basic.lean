@@ -18,11 +18,11 @@ holds for a program with them.
 namespace Ir.Rows
 open Ir
 
-/-- A part of a text that is there only if it has a text. Any other part without one is not known. -/
-def ifAny : String := " if any"
-
 /-- What a library gives by a name that only a run knows. It can be each function of the program. -/
 def byItsName : String := "a function by its name"
+
+/-- A part of a text that is there only if it has a text. Any other part without one is not known. -/
+def ifAny : String := " if any"
 
 /-- A place that the row can write. -/
 inductive Own where

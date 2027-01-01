@@ -67,6 +67,9 @@ example : own = strangeText := rfl
 /-- The methods with this word of what got outside. -/
 @[expose] def lentBy (word : String) : Name := ⟨"", word, s!"outside.{word}"⟩
 
+/-- What code outside can have as a value of this type, if a reader says it: the receiver of a method that it calls. -/
+@[expose] def valuesOf (t : String) : Name := ⟨"", "", s!"values of {t}"⟩
+
 /-- Who waits at a place. -/
 inductive Act where
   | load (d : Name) (path : String)
@@ -82,6 +85,7 @@ inductive Act where
   | gain (b : Name)                      -- and this box has such an object
   | fill (s : Name)                      -- an object of a library gets this
   | into (b : Name)                      -- a library has the address of this, and can write there what it has in this box
+  | inside (b : Name)                    -- the same for the fields of what reflection finds here
   deriving DecidableEq, Hashable, Repr, Inhabited
 
 inductive Clause where
@@ -181,7 +185,7 @@ variable (L : Rules) (K : Code)
   | none => []
   | some f =>
     (if f.text.startsWith "set " then as.map (fun a => .link (full (ref a)) (all (keptBy f.unit f.text))) else []) ++
-    if L.forgets f.text then [] else as.map (fun a => .on a (.into b)) ++
+    if L.forgets f.text then [] else as.map (fun a => .on a (.into b)) ++ as.map (fun a => .on a (.inside (keptBy f.unit "kept"))) ++
     if f.text.startsWith "(" then match as with | a :: r => r.map fun x => .on a (.fill x) | [] => []
     else if c.outs.isEmpty then as.map (fun a => .link (full (ref a)) (all (keptBy f.unit "kept"))) else []
 
@@ -231,7 +235,7 @@ variable (L : Rules) (K : Code)
   | .lent _, _ => []
   | .out, .func f => (K.fns f).flatMap fun F => F.params.map (.put · lib) ++ F.outs.map (.link · outside)
   | .out, .inst t => (seen L K t).flatMap fun i => .put (lentBy i.word) (.func i.fn) :: (K.fns i.fn).flatMap fun F =>
-      (F.params.take 1).map (.put · v) ++ (F.params.drop 1).map (.put · lib) ++ F.outs.map (.link · outside)
+      (F.params.take 1).map (.put · v) ++ (F.params.take 1).map (.link (valuesOf t) ·) ++ (F.params.drop 1).map (.put · lib) ++ F.outs.map (.link · outside)
   | .out, .obj o n => if o = outside then [] else .put (gone o) lib :: ("{*}" :: parts "[*]" n).map fun x => .link (o.sub x) outside
   | .out, _ => []
   | .ran b, .text _ | .ran b, .mix _ => []
@@ -253,6 +257,8 @@ variable (L : Rules) (K : Code)
   | .fill _, _ => []
   | .into b, .obj o _ => if o = outside ∨ Name.isBox o = true ∨ Name.closed o "" = true then [] else [.link (full b) (o.sub "")]
   | .into _, _ => []
+  | .inside b, .obj o _ => if o.word == viewWord then [.link (full b) (o.sub " fields")] else []
+  | .inside _, _ => []
 
 /-- What a step says. -/
 @[expose] def ofStep : Step → List Clause
