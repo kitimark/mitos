@@ -557,7 +557,7 @@ def wrapped (shown : String → String) (ws : HashMap String Callee) (t : String
       s!"{shown (if type.startsWith "*" then (type.drop 1).copy else type)}.{(t.splitOn ".").getLastD ""}"
 
 /-- `textOf`: the text of a unit that could not be read, if its files are known. `lost`: a package with this path is of a module of the project that could not be read. `mine` says which files are of the project. Generated code of a library is read too, and who calls that is no question. -/
-def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (String × List String)) (lost : String → Bool) (shown : String → String) (rels : List String) (who : String → String) (refs : String → Option String) (us : List Unit) : IO Solved := do
+def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (String × List String × List String)) (lost : String → Bool) (shown : String → String) (rels : List String) (who : String → String) (refs : String → Option String) (us : List Unit) : IO Solved := do
   let defined := HashSet.ofList (us.flatMap fun u => u.fns.map (·.name.text))
   let made := wrappers us
   let shown := wrapped shown made
@@ -811,7 +811,10 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
   let serves (r : Blind.Reach) (o : String) : Bool :=
     let service := (((o.splitOn "/").headD "").splitOn ".").getLastD ""
     o.contains ' ' || r.text.contains service || us.any fun v => r.packages.contains v.name && v.fns.any (·.name.word.contains service)
-  let valued := if reaches.isEmpty then ∅ else taken.insertMany lent
+  -- The reader gives all that such a package imports to code outside, which is no value that the code has.
+  let valued := if reaches.isEmpty then ∅ else HashSet.ofList (us.flatMap fun u => u.steps.filterMap fun
+    | .is p (.func f) => if p == Only.outside || p == named || p.text == "left out of the build" then none else some f.text
+    | _ => none)
   let shownHome := if reaches.isEmpty then ∅ else HashMap.ofList (us.flatMap fun u => u.fns.map fun F => (shown F.name.text, u.name))
   -- Code behind a symbol knows the symbols that are given here, and what a call hands to it.
   let lostOf (w : String) : Bool := (w.splitOn Ir.noSymbol).length > 1

@@ -355,7 +355,7 @@ export function callN() { s.i.n(); }\n")]
     q.case "who calls an operation through a client of protobuf-ts" do
       for (op, client, users) in [
         -- By the class, and by a type that is made from its interface.
-        ("k.v1.Keys/GetAPIKey", "keys/keys.client.KeysClient.getAPIKey", ["app.Page.open", "app.byClass"]),
+        ("k.v1.Keys/GetAPIKey", "keys/keys.client.KeysClient.getAPIKey", ["app.Page.open", "app.byClass", "app.setsDouble"]),
         -- Server streaming, client streaming and both.
         ("k.v1.Keys/list_all_keys", "keys/keys.client.KeysClient.listAllKeys", ["app.byInterface"]),
         ("k.v1.Keys/Upload2_part", "keys/keys.client.KeysClient.upload2Part", ["app.upload"]),

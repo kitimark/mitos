@@ -38,9 +38,9 @@ structure Reach where
   net : Bool
   text : String
 
-/-- `text` is the text of a package that nobody could read, if it is known, with the modules of the project that its go.mod leads to. `handed` says that other code calls this one. -/
-def reach (text : String → Option (String × List String)) (units : HashMap String Unit) (handed : String → Bool) (u : Unit) : Option Reach := do
-  let (own, _) ← text u.name
+/-- `text` is the text of a package that nobody could read, if it is known, with the modules of the project that its go.mod leads to, and the packages that it imports and that are there. `handed` says that other code calls this one. -/
+def reach (text : String → Option (String × List String × List String)) (units : HashMap String Unit) (handed : String → Bool) (u : Unit) : Option Reach := do
+  let (own, _, _) ← text u.name
   let places : List String := u.decls.map (·.file) ++ u.gaps.filterMap fun (g : Gap) => match g.at'.splitOn ":" with | f :: _ :: _ => some f | _ => none
   guard (places.all fun f => f == "" || f.endsWith ".go" || f.endsWith "go.mod")
   return Id.run do
@@ -56,14 +56,14 @@ def reach (text : String → Option (String × List String)) (units : HashMap St
       seen := seen.insert x
       let some v := units[x]? | continue
       if v.gaps.any (·.src.text == "") then
-        let some (t, modules) := text x | wide := true; gone := true; net := true; continue
+        let some (t, modules, there) := text x | wide := true; gone := true; net := true; continue
         for p in importsOf t do
           if units.contains p then todo := p :: todo; continue
           let of (q m : String) : Bool := q == m || q.startsWith (m ++ "/")
           let elsewhere := ((p.splitOn "/").headD "").contains '.'
           if elsewhere || p.startsWith "net" then net := true
           -- Somebody else's package knows nothing of the project. One that is not there can be of the project, or import what the go.mod leads to.
-          if modules.any (of p) || elsewhere && v.gaps.any fun g => [s!"could not import {p} ", "could not be loaded"].any fun t => (g.why.splitOn t).length > 1 then
+          if modules.any (of p) && !there.contains p || elsewhere && v.gaps.any fun g => [s!"could not import {p} ", "could not be loaded"].any fun t => (g.why.splitOn t).length > 1 then
             gone := true
             net := true
             todo := (units.toList.filterMap fun (q, _) => if modules.any (of q) then some q else none) ++ todo

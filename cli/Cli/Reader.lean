@@ -253,7 +253,7 @@ def kinds (lean other : String → Bool) : Fact → List Fact
   | f => [f]
 
 /-- Of each unit that could not be read: its text with the modules of the project that it requires, if all of that is known, and the modules whose go.mod could not be read. -/
-private def unreadable (root : String) (onDisk : List String) (us : List Ir.Unit) : IO (List (String × Option (String × List String) × List String)) := do
+private def unreadable (root : String) (onDisk : List String) (us : List Ir.Unit) : IO (List (String × Option (String × List String × List String) × List String)) := do
   if us.isEmpty then return []
   let folder (f : String) : String := "/".intercalate (f.splitOn "/").dropLast
   let at_ (f : String) : System.FilePath := if f.startsWith "/" then f else s!"{root}/{f}"
@@ -298,7 +298,9 @@ private def unreadable (root : String) (onDisk : List String) (us : List Ir.Unit
     let cut := texts.any fun t => (((t.splitOn "\nfunc ").headD "").splitOn "\"").length % 2 == 0
     let mine := (modulePath goMod).toList
     let near := (together.filter fun ms => mine.any ms.contains).flatten
-    return (u.name, if cut || first.startsWith "/" && !modules.isEmpty then none else some ("\n".intercalate texts, unique (mine ++ needs.filter own.contains ++ near)), paths)
+    if cut || first.startsWith "/" && !modules.isEmpty then return lost
+    let there := (texts.flatMap Ir.Blind.importsOf).filter fun p => !(byPath p).isEmpty
+    return (u.name, some ("\n".intercalate texts, unique (mine ++ needs.filter own.contains ++ near), there), paths)
 
 /-- What these found, solved as one program. A value can go from one language to another one. `direct`: with the tests. `names`: about who names what. `alone`: nobody else
 is read, so what is not known can be anything. -/
