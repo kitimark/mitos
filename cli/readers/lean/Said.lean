@@ -33,8 +33,10 @@ def link (p : Project) (m : Source) (how : String) (a b : Name) (line : Option N
   modify fun s => { s with seen := s.seen.insert (a, b), refs := s.refs.push ⟨p.name m.i a, p.name m.i b, how, place p m a line⟩ }
 
 /-- With no name in `to` nothing is missing. -/
-def gap (p : Project) (m : Source) (src : Ir.Name) (to : List Name) (why : String) : Say Unit := do
-  unless to.isEmpty do modify fun s => { s with gaps := s.gaps.push { src, dst := (Std.HashSet.ofList to).toList.map (p.name m.i), why } }
+def gap (p : Project) (m : Source) (src : Ir.Name) (to : List Name) (why : String) (inAll : String := "") : Say Unit := do
+  unless to.isEmpty do modify fun s => { s with gaps := s.gaps.push { src, dst := (Std.HashSet.ofList to).toList.map (p.name m.i), why, inAll := if inAll == "" then "" else s!"{m.path} {inAll}" } }
+
+def unfolds : String := "can have an instance that Lean unfolds, and then nothing says so"
 
 /-- Whether `a` stands above `b`. Nothing uses what stands below it in its file. -/
 def isAbove (m : Source) (a b : Name) : Bool := match m.spans[a]?, m.spans[b]? with
@@ -170,11 +172,14 @@ def sayHidden (around : Around) : Say Unit := do
     for e in quiet do
       if some e.name != handler && (acts e.name || e.words.any outer.words.contains) then
         let t := p.shown i e.name
-        gap p h.m src [e.name] <|
-          if e.ext == derivesBy then s!"{p.shown i d} can be made by a deriving handler of the project, and Lean does not say by which"
-          else if e.byTactic then s!"{t} is {if e.isProof then "a simp theorem that holds by rfl" else "a simproc"}, and simp leaves no trace of it"
-          else if e.ext == `Lean.Meta.unificationHintExtension then s!"{p.shown i d} can have an instance that Lean unfolds, and then nothing says so"
-          else s!"{t} is registered in {plain e.ext}, and Lean does not say for which declaration something took it from there"
+        let (why, inAll) := if e.ext == derivesBy then (s!"{p.shown i d} can be made by a deriving handler of the project, and Lean does not say by which", "")
+          else if e.byTactic then
+            let what := if e.isProof then "a simp theorem that holds by rfl" else "a simproc"
+            (s!"{t} is {what}, and simp leaves no trace of it", s!"can use {what}, and simp leaves no trace of it")
+          else if e.ext == `Lean.Meta.unificationHintExtension then (s!"{p.shown i d} {unfolds}", unfolds)
+          else (s!"{t} is registered in {plain e.ext}, and Lean does not say for which declaration something took it from there",
+            s!"can use what is registered in {plain e.ext}, and Lean does not say for which declaration something took it from there")
+        gap p h.m src [e.name] why inAll
     -- What a coercion leaves can only get lost in a proof, or in a type that is written for a term, as in `(x : t)`.
     let keeps := ![``Parser.Term.byTactic, ``Parser.Term.show, ``Parser.Term.typeAscription, `Lean.calc].any w.kinds.contains
     let isGone (n : Name) : Bool := keeps && !isCopy && (let left := leftOf h.m n; !left.isEmpty && !left.any terms.contains)
@@ -187,7 +192,7 @@ def sayHidden (around : Around) : Say Unit := do
         let next := around.copied.foldl (init := asks) fun s n => if s.contains (r.classOf.getD n .anonymous) then s.insertMany (r.spare.getD n []) else s
         (asks, more) := (next, next.size > asks.size)
       let asked := if asks.isEmpty then [] else around.copied.filter fun n => asks.contains (r.classOf.getD n .anonymous) && n != d && acts n && !names.contains n
-      gap p h.m src (names ++ asked) s!"{p.shown i d} can have an instance that Lean unfolds, and then nothing says so"
+      gap p h.m src (names ++ asked) s!"{p.shown i d} {unfolds}" unfolds
 
 /-- Code that Lean checked and forgot. -/
 def sayForgotten : Say Unit := do
