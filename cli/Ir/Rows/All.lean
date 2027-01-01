@@ -100,7 +100,8 @@ def withMembers (us : List Unit) : List Unit := Id.run do
     for s in u.steps do if let .is _ (.obj o _) := s then if o.unit == "library" && o.text.startsWith "library " && !seen.contains o.text then
       seen := seen.insert o.text
       for (n, f) in membersOf ((Script.canon o.text).drop 3).copy do
-        for at_ in ["." ++ n, "{*}"] do more := .is (o.sub at_) (.func ⟨"library", n, f⟩) :: more
+        -- A name that only a run knows can be each of them for the language itself. For a package it is not known, which is said below.
+        for at_ in (["." ++ n] ++ if o.text.startsWith "library js." then ["{*}"] else []) do more := .is (o.sub at_) (.func ⟨"library", n, f⟩) :: more
       if o.text == "library axios.axios" || o.text == "library axios.default" then more := .is (o.sub ".defaults") (.obj ⟨"", "", "‹shared› axios"⟩ 0) :: more
       -- What a package has under a name that is computed, nobody says.
       unless o.text.startsWith "library js." do more := .is (o.sub "{*}") .any :: more
@@ -115,7 +116,7 @@ def grown (us : List Unit) (own : String → Bool) : List Unit :=
   let idle (s : Step) : Bool := match s with | .call c => (match c.callee with | .method _ m => m.unit == "" && isPart m.text && !hooks.contains m.word | _ => false) | _ => false
   let us := if beside then us else us.map fun u => { u with steps := u.steps.filter (!idle ·) }
   let rows := find own beside
-  let us := withMembers (Format.withFills Go.canon (Format.withUrls (us.map Format.withFormats)))
+  let us := withMembers (Format.withFills Go.canon (Format.withUrls (us.map (Format.withFormats Go.canon))))
   let f := rows.ask
   methods f (us.map (·.withRows f))
 

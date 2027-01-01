@@ -53,6 +53,9 @@ def fieldOf (p : Name) : Option (String × String) :=
 /-- `shop.t3` of `shop.t3.shop.row.p`, if it is this field of this type. -/
 def structOf (t f : String) (a : Name) : Option String := (a.text.dropSuffix? ("." ++ t ++ f)).map (·.copy)
 
+/-- The options that a row makes in a call. Each call makes new ones, so what one puts there no other one finds. -/
+def eachCall (o : Name) : Bool := o.text.startsWith "‹" && o.text.endsWith "› config"
+
 def Ways.of (units : List Unit) (W : Words) : Ways := Id.run do
   let X := W.ans
   let mut defs : HashMap Name (List Def) := ∅
@@ -69,7 +72,7 @@ def Ways.of (units : List Unit) (W : Words) : Ways := Id.run do
       | .load d b f => defs := defs.insert d (.load b f :: defs.getD d [])
       | .join d a b => defs := defs.insert d (.join a b :: defs.getD d [])
       | .dark d _ => defs := defs.insert d (.dark :: defs.getD d [])
-      | .store .. => pure ()
+      | .store p f a => for v in W.others p do if let .obj o _ := v then if eachCall o then defs := defs.insert (o.sub f) (.copy a :: defs.getD (o.sub f) [])
       | .call c =>
         for d in c.outs do if d.text != "" then defs := defs.insert d (.out c :: defs.getD d [])
         let fs := match c.callee with
@@ -181,7 +184,7 @@ def Ways.eval (D : Ways) (w : Way) (site : String) : Nat → List Name → Nat �
           | .load b f => do
             let objects ← match w.objects.lookup b with | some v => pure [v] | none => D.eval w site n (p :: on) level b
             return (← objects.mapM fun
-              | .obj o k => if o == Only.outside || Only.Name.isBox o then return [.obj o k] else return (← (parts f k).mapM fun x => D.all (o.sub x)).flatten
+              | .obj o k => if o == Only.outside || Only.Name.isBox o then return [.obj o k] else return (← (parts f k).mapM fun x => if eachCall o then D.eval w site n (p :: on) level (o.sub x) else D.all (o.sub x)).flatten
               | .any => return [.any]
               | _ => return []).flatten
           | .join a b => do

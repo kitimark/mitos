@@ -1,0 +1,8 @@
+== a.c
+static int target = 1; // target
+int start(void) { int target = 2; return target; }
+int other(void) { return target; }
+== case
+form: a local variable with the name of one of the file
+true: no
+asks: name

@@ -118,6 +118,14 @@ def reach (prog root a b : String) : IO UInt32 := do
   let (S, facts, net) := if exact then ({ vals := fun _ => [], need := fun _ => true, loose := false }, n, {}) else whole {} false s.units
   if facts == 1 then IO.eprintln ""
   let t2 ← IO.monoMsNow
+  if exact && b == "edges" then  -- the same for the exact rule: where the value named by WHY is, and where it goes on from there
+    let w := (← IO.getEnv "WHY").getD ""
+    let some v := X.val.findIdx? fun v => (match v with | .obj o _ => o.text | .func f => f.text | .inst t => t | .any => "any" | _ => "") == w | throw (.userError "no such value")
+    let inv := X.place.fold (fun (m : HashMap Nat Name) p i => m.insert i p) ∅
+    let name (i : Nat) := ((inv[i]?).getD default).text
+    for u in us do for x in u.steps do if let .is d v' := x then if X.val[v]? == some v' then IO.println s!"IS\t{((X.place[d]?).map name).getD d.text}"
+    for i in [0:X.vals.size] do if X.vals[i]!.has v then IO.println s!"{name i}\t{String.intercalate "\t" (X.to[i]!.list.map name)}"
+    return 0
   if exact && (← IO.getEnv "STOP").isSome then
     let mut by' : HashMap String (Nat × Nat × Nat) := ∅
     let mut top : Array (Nat × Nat × Nat × String) := #[]

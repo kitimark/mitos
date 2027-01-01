@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+const run = new Proxy(() => { target() }, {})
+function start() { run() }
+start()
+== case
+form: a call of a Proxy around a function, without a trap for it
+true: yes

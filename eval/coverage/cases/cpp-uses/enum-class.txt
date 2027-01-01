@@ -1,0 +1,7 @@
+== a.cpp
+enum class E { one, target }; // target
+E start() { return E::target; }
+== case
+form: a constant of an enum class
+true: yes
+asks: name

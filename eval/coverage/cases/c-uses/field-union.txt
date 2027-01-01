@@ -1,0 +1,7 @@
+== a.c
+union u { int a; float target; }; // target
+float start(union u *x) { return x->target; }
+== case
+form: a field of a union
+true: yes
+asks: name

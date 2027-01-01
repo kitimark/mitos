@@ -71,7 +71,8 @@ export function open<T>(b: Box<T>) { return (b.get as NonNullable<T>); }\nexport
       reaches (← p.answer 0 ["ask", "box.open", "--back"]) "code:web/src/box.load"
     p.case "a value of type any" do
       p.edit page returned "return (title as any).heading();"
-      openFor (← p.answer 3 heading) "web/src/page.ts:18 calls something that is not known"
+      -- The value is `title`, and only code outside gives that. The object itself is found by what it is.
+      reaches (← p.answer 0 heading) "code:web/src/page.OrderPage.open"
       -- It can only be something with this name.
       expectEq "another name is not touched" ((← texts (← p.answer 0 ["ask", "clientFor", "--back"]) "open_because")) []
     p.case "an operation that a client calls by another spelling" do
@@ -294,7 +295,7 @@ export function plain() { for (const x of [1, 2]) void `${x}` }\n")]
       for n in ["plain", "data"] do (← q.run ["ask", s!"v.{n}"]).says ["missing: none", "what does it reach: nothing"]
       -- Of `unknown` nobody knows it.
       q.append "v.ts" "export function any(x: unknown) { return `${x}` }\n"
-      openFor (← q.answer 3 ["ask", "v.any"]) "v.ts:3 calls a function that the library gives"
+      openFor (← q.answer 0 ["ask", "v.any"]) "v.ts:3 calls a function that the library gives"
     p.case "a function that gets somewhere in another way" do
       let tsconfig := "{ \"compilerOptions\": { \"strict\": true, \"noImplicitAny\": false, \"skipLibCheck\": true, \"types\": [], \"target\": \"es2022\", \"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"jsx\": \"preserve\" } }\n"
       let q ← c.project "jsx" [("mitos.toml", "use = [\"grpc\"]\n"), ("tsconfig.json", tsconfig),
@@ -334,7 +335,7 @@ export function kept() {}
 export function set(x: any, all: (() => void)[]) { all.push(kept); s.i = { m: () => x.kept(), n: () => { for (const f of all) f(); } }; }
 export function callM() { s.i.m(); }
 export function callN() { s.i.n(); }\n")]
-      openFor (← q.answer 3 ["ask", "v.callM"]) "v.ts:4 calls a function that the library gives"
+      openFor (← q.answer 0 ["ask", "v.callM"]) "v.ts:4 calls a function that the library gives"
       -- A list says what it has.
       reaches (← q.answer 0 ["ask", "v.callN"]) "code:v.kept"
       reaches (← q.answer 3 ["ask", "v.kept", "--back"]) "code:v.callN"

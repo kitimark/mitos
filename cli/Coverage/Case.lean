@@ -91,6 +91,8 @@ def languages : List Language := [
   { name := "ts", common := ts, judge := .run fun _ _ => ("node", #["--no-warnings", "a.ts"]) },
   { name := "c", common := cFiles, judge := .run fun _ _ => built " *.c" },
   { name := "cpp", common := cppFiles, judge := .run fun _ _ => built " --driver-mode=g++ -std=c++20 *.cpp" },
+  { name := "c-uses", common := [⟨"mitos.toml", ["use = [\"grpc\"]"]⟩], judge := .edit (checked "") "int _" },
+  { name := "cpp-uses", common := [⟨"mitos.toml", ["use = [\"grpc\"]"]⟩, ⟨"compile_flags.txt", ["-std=c++20"]⟩], judge := .edit (checked " -std=c++20") "int _" },
   { name := "go-grpc", common := ⟨"mitos.toml", ["use = [\"grpc\"]"]⟩ :: grpcFiles, judge := .run fun _ _ => ("go", #["run", "."]) },
   { name := "http", common := go ++ ts.filter (·.path != "mitos.toml") ++ httpFiles, judge := .run fun _ _ => visited },
   { name := "go-uses", common := go, judge := .edit ("go", #["build", "-gcflags=-e", "-o", "/dev/null", "./..."]) "_ int" },

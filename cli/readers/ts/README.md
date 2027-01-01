@@ -30,6 +30,11 @@ A row can say what they do.
 `asked` has the file, its settings, the paths that an import tried, and the `package.json` of each package that it imports: a package of one version never changes. What the files that
 it imports rest on counts too, and `imports` names them. `rests` has words about all files, such as `makes then`: if no file makes such a part, `await` runs nothing of the project.
 
+## What code outside can name
+
+`outside` is true for what a file exports if its package has `main`, `module`, `exports`, `types`, `files` or an index, and is not private. A file that code of such a package imports counts too, since
+that code can hand it on. With an export go the public members of a class, and what an object, a list or a result has in it. `exports` can hide a file, and it counts all the same.
+
 ## What it does not do
 
 - **TypeScript 7.** Its checker is another program with another interface. A project that has it is read with 6.0.3.

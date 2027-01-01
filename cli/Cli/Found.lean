@@ -70,17 +70,6 @@ def grounded (fs : List Fact) : List Fact :=
   let ground := groundOf fs
   fs ++ fs.filterMap fun | .read u rel _ => if ground.contains u then none else some (.hole u { rel, why := groundless u }) | _ => none
 
-/-- What a question that is not about direct uses has of these facts: of the lines of a link the first one stays. -/
-def forWalk (fs : List Fact) : List Fact := fs.map fun
-  | .link u l => .link u (if l.at_.contains ',' then { l with at_ := (Place.of l.at_).text } else l)
-  | f => f
-
-/-- **A walk has each link and each hole that a question about direct uses has**, so it can not be surer. -/
-theorem forWalk_keeps {fs : List Fact} :
-    (∀ u l, .link u l ∈ fs → ∃ l', .link u l' ∈ forWalk fs ∧ l'.rel = l.rel ∧ l'.src = l.src ∧ l'.dst = l.dst) ∧ ∀ u h, .hole u h ∈ fs → .hole u h ∈ forWalk fs := by
-  refine ⟨fun u l hl => ⟨if l.at_.contains ',' then { l with at_ := (Place.of l.at_).text } else l, List.mem_map.2 ⟨_, hl, rfl⟩, ?_⟩, fun u h hh => List.mem_map.2 ⟨_, hh, rfl⟩⟩
-  split <;> simp
-
 def Found.ofFacts (fs : List Fact) : Except String Found := do
   let (homes, also) := filesOf fs
   return { parts := (← partsOf fs) ++ unreadUnits fs, groups := ← groupsOf fs, homes, also

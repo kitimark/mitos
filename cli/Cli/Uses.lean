@@ -98,9 +98,20 @@ private def textT := ["def a :=", "  1", "", "theorem b : a = 1 := rfl"]
 #guard touched spansT textT (textT ++ ["instance : X := y"]) [((4, 0), (5, 1))] == none
 #guard touched spansT textT ["open Nat"] [((3, 0), (1, 1))] == none
 
+/-- The lines of these names in a text that no reader gives lines for, or `none` if a line can mean two of them. -/
+def spansIn (names : List String) (f : String) (text : List String) : Option (List Span) :=
+  let at_ := (text.zipIdx 1).filter fun (l, _) => margin l
+  let last (i : Nat) :=
+    let lines := (text.zipIdx 1).filter fun (l, k) => i ≤ k && !blank l && !(at_.any fun (_, m) => i < m && m ≤ k)
+    (lines.getLast?.map (·.2)).getD i
+  (at_.filterMap fun (l, i) => (declares l).map (·, i)).mapM fun (n, i) => match names.filter fun m => (⟨m, f, 0, 0, ""⟩ : Span).called n with
+    | [m] => some ⟨m, f, i, last i, ""⟩
+    | _ => none
+
+#guard (spansIn ["N.a", "N.b"] "f" textT).map (·.map fun s => (s.name, s.first, s.last)) == some [("N.a", 1, 2), ("N.b", 4, 4)] && (spansIn ["N.a", "M.a", "N.b"] "f" textT).isNone
+
 /-- What changed in a file since `base`, in the names of its compiled file. `none` stands for all of it. -/
-private def changedIn (root base : String) (spans : List Span) (f : String) : IO (Option (List String)) := do
-  let some s := spans.head? | return none
+private def changedIn (root base : String) (spans : List Span) (names : List String) (f : String) : IO (Option (List String)) := do
   let now ← try IO.FS.readFile s!"{root}/{f}" catch _ => return none
   let git (args : Array String) : IO String := sh "git" (#["-c", "core.quotePath=false"] ++ args) root
   let before ← try git #["show", s!"{base}:{f}"] catch _ => return none
@@ -108,12 +119,13 @@ private def changedIn (root base : String) (spans : List Span) (f : String) : IO
   -- Before an edit, the question is about the whole file.
   if hunks.isEmpty then return none
   let (now', before') := (now.splitOn "\n", before.splitOn "\n")
-  return if s.of == textHash now then
+  -- The reader gives lines only for the text that was built. After an edit that is the one of `base`, as far as anybody knows.
+  return if !spans.isEmpty then
       -- A name that was removed is in no compiled file, so `touched` sees it on the other side.
       if (hunks.all fun h => ((before'.drop (h.old.1 - 1)).take h.old.2).all fun l => !margin l || (declares l).any fun n =>
         spans.any (·.called n))
       then touched spans now' before' (hunks.map fun h => (h.new, h.old)) else none
-    else if s.of == textHash before then touched spans before' now' (hunks.map fun h => (h.old, h.new)) else none
+    else (spansIn names f before').bind fun spans => touched spans before' now' (hunks.map fun h => (h.old, h.new))
 
 /-- The users of these names, and one use in each file as name, user and place, the nearest first. Who only proves something with a name ends the
 way: what it says stays the same, so its own users see no difference. -/
@@ -158,23 +170,25 @@ def usesOf (root base : String) (changed : List String) : IO Uses := do
   let some r := readers.find? (·.name == "lean") | return {}
   let onDisk ← files root
   unless onDisk.any (named r) do return { failed := "there is no lean-toolchain" }
-  let read ← r.read root onDisk []
+  let read ← r.found root onDisk
   if read.spans.isEmpty then
     let why := read.holes.find? fun h => h.src == .any && h.dst == .any
     return { failed := (why.map (·.why)).getD "no Lean file is built" }
   let base ← try pure (← sh "git" #["merge-base", base, "HEAD"] root).trimAscii.copy catch _ => pure "HEAD"
   let byFile := read.spans.foldl (init := (∅ : Std.HashMap String (List Span))) fun m s => m.insert s.file (s :: m.getD s.file [])
   let mut names := []
+  let has := read.homes.toList.foldl (init := (∅ : Std.HashMap String (List String))) fun m (n, f) => m.insert f (n :: m.getD f [])
   for f in changed do
-    -- Who imports a file that is not built is not built either, so the reader has a hole for it.
-    if let some spans := byFile[f]? then names := (← changedIn root base spans f).getD (spans.map (·.name)) ++ names
+    let (spans, own) := (byFile.getD f [], has.getD f [])
+    names := (← changedIn root base spans own f).getD own ++ names
   let (seen, found) := usersOf read.links (unique names)
   let places := read.spans.foldl (init := (∅ : Std.HashMap String String)) fun m s => m.insert s.name s.file
   let mut unsure := Std.HashSet.ofList (mayUse read.inside places seen read.holes)
   -- A changed file that is not built has names that nobody knows.
   let known := changed.all byFile.contains
   for h in read.holes do
-    if let some src := h.src.name? then
+    -- A file that was not read stands for all that is in it.
+    if let some src := h.src.name?.or (match h.src with | .group g => read.parts.findSome? (fun p => if g == Ir.Told.inUnit p.unit then some p.unit else none) | _ => none) then
       -- A file built before a change above it still has its own uses, because its own text is the same.
       if (!known || h.dst == .any) && !places.contains src && src.endsWith ".lean" && !h.why.startsWith s!"{src} was built before" then unsure := unsure.insert src
   let first := (found.toList.filter (!changed.contains ·.2.2.path)).take 4
