@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <exception>
+struct E { bool last = false; E() {} E(const E &) { last = true; } ~E() { target(); } };
+void start() { std::exception_ptr p = std::make_exception_ptr(E{}); p = nullptr; }
+== case
+form: the destructor of an exception that is kept
+true: yes

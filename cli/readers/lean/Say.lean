@@ -58,6 +58,11 @@ structure Gap where
   dst : List Name := []
   /-- It begins with the name of what it is about. -/
   why : String
+  /-- The same said of the whole file, for a file that has so many of these that nobody reads them one by one. -/
+  inAll : String := ""
+  /-- In place of `src`, until they are a set. -/
+  sources : List Name := []
+  deriving Inhabited
 
 /-- The set `s` of the same unit, as a side of a gap. -/
 def Name.ofSet (s : String) : Name := ⟨"", " set", s⟩
@@ -80,6 +85,56 @@ structure Unit where
   /-- Names that many gaps have on one side. -/
   sets : Array (String × List Name) := #[]
   deriving Inhabited
+
+/-- So many gaps of a file are said one by one. -/
+def few : Nat := 200
+
+/-- The same gaps with sets in place of long lists. A simp theorem can have acted in each proof below it, so a large file has a gap for each pair of them, and most proofs have the
+same theorems. Nothing gets lost: each pair of before is a pair of one gap. -/
+def Unit.packed (u : Unit) : Unit := Id.run do
+  let mut sets : Array (String × List Name) := #[]
+  let mut known : Std.HashMap (Array String) Name := {}
+  let mut gaps := #[]
+  let mut pairs : Std.HashMap String Nat := {}
+  for g in u.gaps do unless g.inAll == "" do pairs := pairs.alter g.inAll fun n => some (n.getD 0 + g.dst.length)
+  -- By the reason and the source, the ends. Then by the reason and the ends, the sources.
+  let mut ends : Std.HashMap (String × String) (Name × Array Name) := {}
+  let mut order := #[]
+  for g in u.gaps do
+    if g.src.text == "" || g.dst.isEmpty || pairs.getD g.inAll 0 ≤ few then gaps := gaps.push g else
+      let k := (g.inAll, g.src.text)
+      unless ends.contains k do order := order.push k
+      ends := ends.alter k fun o => some (g.src, ((o.map (·.2)).getD #[]) ++ g.dst)
+  let sorted (ns : Array Name) : Array Name := (ns.qsort fun a b => a.text < b.text).toList.eraseReps.toArray
+  let mut sources : Std.HashMap (String × Array String) (Array Name × Array Name) := {}
+  let mut order' := #[]
+  for k in order do
+    let some (src, dst) := ends[k]? | continue
+    let dst := sorted dst
+    let k := (k.1, dst.map (·.text))
+    unless sources.contains k do order' := order'.push k
+    sources := sources.alter k fun o => some (((o.map (·.1)).getD #[]).push src, dst)
+  for k in order' do
+    let some (srcs, dst) := sources[k]? | continue
+    gaps := gaps.push { src := default, dst := dst.toList, why := k.1, sources := srcs.toList }
+  let mut out := #[]
+  for g in gaps do
+    let mut g := g
+    for isSource in [true, false] do
+      let ns := if isSource then g.sources else g.dst
+      let mut side : Option Name := match ns with | [x] => some x | _ => none
+      -- A name without a text stands for many, so it is in no set.
+      if side.isNone && !ns.isEmpty && (isSource || ns.length > few) && ns.all (fun x => x.text != "") then
+        let k := (ns.map (·.text)).toArray
+        side := known[k]?
+        if side.isNone then
+          let s := toString (sets.size + 1)
+          sets := sets.push (s, ns)
+          known := known.insert k (.ofSet s)
+          side := some (.ofSet s)
+      if let some x := side then g := if isSource then { g with src := x } else { g with dst := [x] }
+    out := out.push g
+  return { u with gaps := out, sets }
 
 /-! ## The bytes, in the order of the schema: numbers with seven bits in a byte, and each text once -/
 

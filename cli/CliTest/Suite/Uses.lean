@@ -98,5 +98,21 @@ def uses : Suite where
       p.write "pkg/Toy/New.lean" "import Toy.Base\n"; p.write "pkg/Toy/Newer.lean" "import Toy.New\n"
       p.edit base "Nat := 7" "Nat := 8"
       expectEq "only who imports it may use it" (← using_ p [base, "pkg/Toy/New.lean"]) (some ["Newer.lean"])
+    let w ← c.project "where" [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), ("lakefile.toml", "name = \"w\"\ndefaultTargets = [\"W\"]\n[[lean_lib]]\nname = \"W\"\nglobs = [\"W.+\"]\n"),
+      (".gitignore", ".lake/\nlake-manifest.json\n"),
+      ("mitos.toml", "[[check]]\nrun = \"lake build\"\nwhen = \"every push\"\n"),
+      ("W/Loop.lean", "def loop (n : Nat) : Nat := go n + 1\n  where\n  go : Nat → Nat\n    | 0 => 7\n    | n + 1 => go n\ndef loop.apart : Nat := 1\n"),
+      ("W/Spec.lean", "import W.Loop\ntheorem go_zero : loop.go 0 = loop.go 0 := rfl\n"), ("W/Turn.lean", "partial def turn (n : Nat) : Nat := go n\n  where\n  go (n : Nat) : Nat := if n = 0 then 0 else\n    turn (n - 1)\nstructure Plain where\n  one : Nat\n"), ("W/Caller.lean", "import W.Loop\ndef caller : Nat := loop 3\n"), ("W/Apart.lean", "import W.Loop\ndef far : Nat := loop.apart\n")]
+    discard <| must w.dir "lake" #["build"]
+    let using_ : CheckM (List String) := do
+      return (← (← items (← w.answer 0 ["checks"]) "checks").mapM fun c => return (← texts c "uses") ++ (← texts c "may_use")).flatten.mergeSort
+    w.case "a function after `where` that uses the one around it" do
+      expectEq "turn" ((← items (← w.answer 0 ["uses", "turn", "--use", "lean"]) "itself").length) 1
+      expectEq "Plain" ((← items (← w.answer 0 ["uses", "Plain", "--use", "lean"]) "itself").length) 0
+    w.case "an edit in a function after `where`, which a theorem speaks of" do
+      w.edit "W/Loop.lean" "| 0 => 7" "| 0 => 8"
+      expectEq "uses" (← using_) ["W/Caller.lean", "W/Spec.lean"]
+      discard <| must w.dir "lake" #["build"]
+      expectEq "after a build" (← using_) ["W/Caller.lean", "W/Spec.lean"]
 
 end CliTest.Suite

@@ -39,6 +39,9 @@ const given = new Set(w.unit.fns.flatMap(f => [...f.params, ...f.outs]).map(n =>
 /** The function that a step is in. */
 type Where = { name: Name; out: Name; yields?: Name; async: boolean }
 
+/** Is this a name that gets a value here? TypeScript knows it, and does not export it. */
+const writes = (ts as unknown as { isWriteAccess(n: ts.Node): boolean }).isWriteAccess
+
 class Writer {
   p: Project; u: string; f: ts.SourceFile; c: ts.TypeChecker
   unit: Unit
@@ -100,7 +103,8 @@ class Writer {
     if (!x.text) return none
     const d = this.fresh()
     this.part(d, x, k, lib)
-    if (!lib && "name" in k && !this.p.makes(k.name)) this.dark(d, `.${k.name}, and no code of the project makes such a part`)
+    // A list or a function of the project has this from the language, and no step says what it does. Any other part that no code makes is not there.
+    if (!lib && "name" in k && !this.p.makes(k.name) && this.p.ofLanguage(k.name)) this.dark(d, `.${k.name}, which a value of the language has`)
     if (!lib || "name" in k && this.p.hooks(k.name)) this.accessor(at, "get", x, k, [], d)
     return d
   }
@@ -378,6 +382,22 @@ class Writer {
     })
   }
 
+  /** How many arguments a class without a constructor hands on. A class that is only made in its own file gets as many as stand there, and a library can tell none from one. */
+  handsOn(k: ts.ClassLikeDeclaration): number {
+    const all = 6, s = k.name && this.c.getSymbolAtLocation(k.name)
+    if (!s || !ts.isClassDeclaration(k) || ts.getCombinedModifierFlags(k) & ts.ModifierFlags.Export || !ts.isExternalModule(this.f)) return all
+    let most = 0
+    const go = (n: ts.Node): void => {
+      if (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n)) return
+      if (ts.isIdentifier(n) && n.text === s.name && n !== k.name) {
+        const q = n.parent
+        most = Math.max(most, ts.isNewExpression(q) && q.expression === n && !q.arguments?.some(ts.isSpreadElement) ? q.arguments?.length ?? 0 : all)
+      }
+      ts.forEachChild(n, go)
+    }
+    go(this.f)
+    return Math.min(most, all)
+  }
   class_(k: ts.ClassLikeDeclaration) {
     const ext = k.heritageClauses?.find(h => h.token === K.ExtendsKeyword)?.types[0]?.expression
     const bs = ext && bare(ext)
@@ -438,10 +458,10 @@ class Writer {
     const made_ = this.later_
     // the constructor
     const c = k.members.find((m): m is ts.ConstructorDeclaration => ts.isConstructorDeclaration(m) && !!m.body)
-    const through = !c && ext ? 6 : 0 // what a class without a constructor hands on
+    const through = !c && ext ? this.handsOn(k) : undefined
     this.later.push(() => {
       const f = this.begin(c ?? k, this.ctor(k), made, false)
-      for (let i = 1; i <= through; i++) f.params.push({ ...f.name, text: `${f.name.text}(${i})` })
+      for (let i = 1; i <= (through ?? 0); i++) f.params.push({ ...f.name, text: `${f.name.text}(${i})` })
       const up = (args: Name[], at: ts.Node) => {
         if (base) this.call(at, { is: "known", f: this.ctor(base) }, args)
         else if (from) { const o = this.fresh(); this.call(at, { is: "value", p: from }, args, o); this.copy(made, o); this.copy(this.far("this", "class"), This) }
@@ -449,7 +469,7 @@ class Writer {
       }
       this.up = up
       if (from) { const s = this.fresh(); this.copy(s, from); this.copy(Static, s) }
-      if (through) up(f.params, k)
+      if (through !== undefined) up(f.params, k)
       for (const m of k.members) {
         if (!ts.isPropertyDeclaration(m) || isStatic(m)) continue
         const v = m.initializer ? this.expr(m.initializer) : none
@@ -550,7 +570,7 @@ class Writer {
   bind(d: ts.Node, n: ts.BindingName, v: Name, init?: ts.Expression) {
     if (!init && this.passed(d)) return
     if (init) v = this.both(v, this.expr(init))
-    if (ts.isIdentifier(n)) return this.copy(this.place(d), v)
+    if (ts.isIdentifier(n)) return this.keep(d, n, v)
     if (ts.isObjectBindingPattern(n)) {
       for (const e of n.elements) {
         if (e.dotDotDotToken) { this.accessor(e, "get", v, { numeric: false }, [], none); this.bind(e, e.name, v); continue }
@@ -571,12 +591,64 @@ class Writer {
   nth(v: Name, i: number, each: Name): Name { const d = this.fresh(); this.part(d, v, { index: i }); if (this.p.makes("@@iterator")) this.copy(d, each); return d }
   list(each: Name): Name { const [d, o] = this.object(); this.copy(this.sub(o, "[*]"), each); this.copy(this.sub(o, "[?]"), each); return d }
 
+  /** A variable gets this value. */
+  keep(d: ts.Node, at: ts.Identifier, v: Name) {
+    const p = this.place(d)
+    this.copy(p, v)
+    this.kept.set(d, [...this.kept.get(d) ?? [], { at, v }])
+  }
+  /** What a text can be where it is read, as in `x += e`. Its place has all that it ever gets, this one too, and so nobody would know how often `e` is there. Where no loop comes
+  back to this line, only what the source writes above it can be in it, from the last one that runs each time. */
+  before(x: ts.Node): Name | undefined {
+    const d = ts.isIdentifier(x) && this.p.symbol(x)?.valueDeclaration
+    if (!d || !ts.isIdentifier(x) || !this.plain(this.type(x)) || !(ts.isVariableDeclaration(d) || ts.isParameter(d)) || !ts.isIdentifier(d.name) || d.getSourceFile() !== this.f) return
+    const around = (n: ts.Node): ts.Node => { let p = n.parent; while (!ts.isFunctionLike(p) && !ts.isSourceFile(p) && !ts.isClassLike(p)) p = p.parent; return p }
+    const home = ts.isParameter(d) ? d.parent : around(d), list = ts.isVariableDeclaration(d) && ts.isVariableDeclarationList(d.parent) ? d.parent : undefined
+    if (ts.isSourceFile(home) && !ts.isExternalModule(home) || !ts.isParameter(d) && !list) return
+    if (around(x) !== home) return
+    const scope = list && list.flags & ts.NodeFlags.BlockScoped ? list.parent.parent : home
+    for (let n: ts.Node = x; n !== scope; n = n.parent) if (ts.isIterationStatement(n, false) || ts.isSourceFile(n)) return
+    const up: ts.Node[] = []
+    for (let n: ts.Node = x; n !== scope.parent && n; n = n.parent) up.push(n)
+    let all = this.written.get(d)
+    if (all === undefined) {
+      const found: ts.Identifier[] = []
+      let fine = true
+      const look = (n: ts.Node): void => {
+        if (ts.isIdentifier(n) && n.text === x.text && n !== d.name && writes(n) && this.p.symbol(n)?.valueDeclaration === d) {
+          let t: ts.Node = n
+          while (bare(t.parent) === n) t = t.parent
+          const b = t.parent
+          if (around(n) !== home || !ts.isBinaryExpression(b) || b.left !== t || b.operatorToken.kind !== K.EqualsToken && b.operatorToken.kind !== K.PlusEqualsToken) fine = false
+          found.push(n)
+        }
+        ts.forEachChild(n, look)
+      }
+      look(home)
+      this.written.set(d, all = fine && found)
+    }
+    const kept = this.kept.get(d) ?? []
+    if (!all || all.some(n => n.pos < x.pos && !kept.some(k => k.at === n)) || (ts.isParameter(d) || d.initializer) && !kept.some(k => k.at === d.name)) return
+    const from: Name[] = []
+    for (const k of kept.filter(k => k.at.pos < x.pos).sort((a, b) => b.at.pos - a.at.pos)) {
+      from.push(k.v)
+      let n: ts.Node = k.at
+      while (!ts.isStatement(n) && !ts.isFunctionLike(n)) n = n.parent
+      // It stands by itself in a list of statements that this one is in too.
+      if (up.includes(n.parent) && (ts.isBlock(n.parent) || ts.isSourceFile(n.parent) || ts.isCaseOrDefaultClause(n.parent)) && (ts.isVariableStatement(n) || ts.isExpressionStatement(n) && ts.isBinaryExpression(n.expression) && bare(n.expression.left) === k.at)) break
+    }
+    if (from.length > 6) return
+    return this.both(...from)
+  }
+  kept = new Map<ts.Node, { at: ts.Identifier; v: Name }[]>()
+  written = new Map<ts.Node, ts.Identifier[] | false>() // each place that writes to it, if all are plain ones in its own function
+
   /** `target = v`, where the target can be a pattern. */
   assign(target: ts.Node, v: Name): void {
     const t = bare(target)
     if (ts.isIdentifier(t)) {
       const s = this.p.symbol(t), d = s?.valueDeclaration
-      if (d && (ts.isVariableDeclaration(d) || ts.isParameter(d) || ts.isBindingElement(d)) && this.p.isCode(d) && !this.ambient(d)) this.copy(this.place(d), v)
+      if (d && (ts.isVariableDeclaration(d) || ts.isParameter(d) || ts.isBindingElement(d)) && this.p.isCode(d) && !this.ambient(d)) this.keep(d, t, v)
       else { this.copy(this.far(`.${t.text}`, t.text), v); if (s && this.isLibrary(s)) this.call(t, { is: "known", f: { ...this.outer(s, t.text), text: `set ${t.text}` } }, [none, v]) }
     } else if (ts.isPropertyAccessExpression(t)) {
       if (this.exports(t)) return this.copy(this.exports(t)!, v)
@@ -930,7 +1002,7 @@ class Writer {
       return this.list({ ...n, text: `${n.text}(${real(f).length + 1})` })
     }
     const s = this.p.symbol(e)
-    if (s?.declarations?.length) return this.of(s, e)
+    if (s?.declarations?.length) return this.p.said.of(this.u).sets.has(e.text) && this.before(e) || this.of(s, e)
     const u = this.unknownLibrary(e)
     if (u) { const d = this.value({ is: "func", func: u }); this.dark(d, `${e.text} of a package without types`); return d }
     return this.both(this.far(`.${e.text}`, e.text), this.any(`${e.text}, and nothing declares it`))
@@ -996,7 +1068,7 @@ class Writer {
       case K.BarBarToken: case K.AmpersandAmpersandToken: case K.QuestionQuestionToken: return this.both(this.expr(e.left), this.expr(e.right))
       case K.BarBarEqualsToken: case K.AmpersandAmpersandEqualsToken: case K.QuestionQuestionEqualsToken: { const v = this.both(this.expr(e.left), this.expr(e.right)); this.assign(e.left, v); return v }
       case K.PlusToken: case K.PlusEqualsToken: {
-        const a = this.text(e.left), b = this.text(e.right)
+        const a = k === K.PlusEqualsToken && this.before(bare(e.left)) || this.text(e.left), b = this.text(e.right)
         const t = this.type(e).flags & (T.NumberLike | T.BigIntLike) ? none : this.join(a, b)
         if (k === K.PlusEqualsToken) this.assign(e.left, t)
         return t

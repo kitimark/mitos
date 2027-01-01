@@ -1,0 +1,10 @@
+== a.c
+#include "head.h"
+#include <unistd.h>
+void start(void) {
+  int p[2]; void (*f)(void) = target, (*g)(void);
+  pipe(p); write(p[1], &f, sizeof f); read(p[0], &g, sizeof g); g();
+}
+== case
+form: a pointer that goes through a pipe
+true: yes
