@@ -83,12 +83,22 @@ def sendsHttp (name : String) : Bool :=
 
 #guard sendsHttp "net/http.Get" && sendsHttp "net/http.Client.Do" && !sendsHttp "net/http.NewRequest" && !sendsHttp "js.fetch"
 
+/-- Libraries for clients. Whoever uses a function of one can send a request. -/
+def clients : List String := ["github.com/go-resty/resty", "resty.dev", "github.com/hashicorp/go-retryablehttp", "golang.org/x/net/context/ctxhttp", "github.com/imroc/req", "github.com/dghubble/sling",
+  "github.com/parnurzeal/gorequest", "github.com/levigross/grequests", "github.com/carlmjohnson/requests", "github.com/gojek/heimdall", "github.com/gorilla/websocket.Dialer",
+  "github.com/coder/websocket.Dial", "nhooyr.io/websocket.Dial", "github.com/valyala/fasthttp.Client", "github.com/valyala/fasthttp.HostClient", "github.com/valyala/fasthttp.Do",
+  "github.com/valyala/fasthttp.DoTimeout", "github.com/valyala/fasthttp.Get", "github.com/valyala/fasthttp.GetTimeout", "github.com/valyala/fasthttp.Post"]
+
+/-- What tells a browser to send the next request. -/
+def redirects : List String := ["net/http.Redirect", "net/http.RedirectHandler", "github.com/gin-gonic/gin.Context.Redirect", "github.com/labstack/echo/v4.Context.Redirect"]
+
 /-- The same, and what only makes a request: another function can send it, or a test hands it to a server itself. No reader for Go says which operation it is, so each one is a doubt. -/
 def asksHttp (name : String) : Bool :=
   -- Few names of a project are of this library.
-  name.startsWith "net/http" && (sendsHttp name || ["net/http.NewRequest", "net/http.NewRequestWithContext", "net/http/httptest.NewRequest", "net/http/httptest.NewRequestWithContext"].contains name)
+  name.startsWith "net/http" && (sendsHttp name || ["net/http.NewRequest", "net/http.NewRequestWithContext", "net/http/httptest.NewRequest", "net/http/httptest.NewRequestWithContext", "net/http.ReadRequest"].contains name) ||
+    redirects.contains name || clients.any fun c => (name.dropPrefix? c).any fun rest => rest.isEmpty || rest.startsWith "." || rest.startsWith "/"
 
-#guard asksHttp "net/http.Get" && asksHttp "net/http/httptest.NewRequest" && asksHttp "net/http/httputil.ReverseProxy.ServeHTTP" && !asksHttp "net/http.HandleFunc"
+#guard asksHttp "net/http.Get" && asksHttp "net/http/httptest.NewRequest" && asksHttp "net/http/httputil.ReverseProxy.ServeHTTP" && !asksHttp "net/http.HandleFunc" && asksHttp "github.com/go-resty/resty/v2.Request.Get" && asksHttp "net/http.Redirect" && asksHttp "github.com/valyala/fasthttp.Do" && !asksHttp "github.com/valyala/fasthttp.Server.Serve"
 
 /-! The rules of holes. A reader gives a reason in words and no rule yet, so `signs` are the words by which a reason is known. The first that fits counts. -/
 

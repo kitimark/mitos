@@ -4,6 +4,7 @@ meta import Mitos.Walk
 meta import Cli.Found.Basic
 public import Cli.Commands.Options
 public import Cli.Unread
+public import Cli.Strays
 public import Cli.Lead
 public import Cli.Spelled
 public import Cli.Ask
@@ -112,6 +113,15 @@ def withoutItsFile (all : List Mitos.State) : List Mitos.State :=
 
 #guard (withoutItsFile [⟨"code", "web/useRules"⟩, ⟨"code", "web/useRules.useRules"⟩, ⟨"code", "web/b.useRules"⟩]).map (·.name) == ["web/useRules.useRules", "web/b.useRules"]
 
+/-- The same facts, and each file that nobody read and that can send a request which they know. -/
+private def Asking.strays (a : Asking) (w : Wired) : IO Wired := do
+  let ops := w.httpNames
+  if ops.isEmpty then return w
+  -- A reader says of some files itself that they can send one.
+  let told := Std.HashSet.ofList (w.openWire.map fun h => (h.why.splitOn " ").headD "")
+  let files := (w.files.filter fun f => a.scope.hasFile f && meant a.tests f && !noCode f && !aside f && !told.contains f).filterMap fun f => (a.reading.why f).map (f, ·)
+  return w.astray (Cli.strays ops (← files.filterMapM fun (f, why) => return (← textOf s!"{a.root}/{f}").map (f, why, ·)))
+
 /-- What a name means here. It comes back as `mitos` writes it, since a `*` in `(*T).M` is no pattern. -/
 private def Asking.find (a : Asking) (n : String) (several : Bool) : IO (String × List Mitos.State) := do
   -- A test has names of its own, and few questions are about them.
@@ -180,6 +190,7 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
     pure (w.blind (missedIn a.tests o.back a.reading.why w.files a.scope.folders (word s.name) fun f =>
       has.contains f && !told.contains f && !(a.reading.skipped.get.contains f && sameKind s.point f)))
   if o.back then refuseFile w s
+  let w ← if o.back then a.strays w else pure w
   let full := w
   let w := if overHttp s.name then w else w.butHttp
   if o.direct then
