@@ -349,7 +349,7 @@ def valsOf (S : Only.Ans) (p : Name) : List Val := ((S.place[p]?).map fun i => (
 said to send one that is not known, of those with this word. -/
 def unknownClients (shown : String → String) (S : Only.Ans) (us : List Unit) : List Cli.Fact :=
   let asked := us.flatMap fun u => u.steps.filterMap fun
-    | .load d p f => if f.startsWith "." && f.length > 1 && !(f.drop 1).contains '.' && (valsOf S p).contains .any then some (d.text, (f.drop 1).copy) else none
+    | .load d p f => if f.startsWith "." && f.length > 1 && !(f.drop 1).contains '.' && (valsOf S p).any (fun | .any => true | .obj o _ => o.text == "a value without a type" | _ => false) then some (d.text, (f.drop 1).copy) else none
     | _ => none
   if asked.isEmpty then [] else
   let copies := group (·.1) (us.flatMap fun u => u.steps.filterMap fun | .copy d s => some (s.text, d.text) | _ => none)
@@ -689,6 +689,10 @@ def solved (alone : Bool) (mine : String → Bool) (spells : String → String �
       let folder := ("/".intercalate (((g.at'.splitOn ":").headD "").splitOn "/").dropLast)
       let names := s!"names in {folder}/"
       .group { name := names, under := some (if folder == "" then [""] else [folder ++ "/", folder ++ "."]) } :: rels.map fun rel => Told.hole u.name rel (.group names) .any (saysGap g)
+  -- Two such files can be in one folder, and a group is described once.
+  let unread := (unread.foldl (init := ((∅ : HashSet String), #[])) fun (seen, fs) f => match f with
+    | .group g => if seen.contains g.name then (seen, fs) else (seen.insert g.name, fs.push f)
+    | f => (seen, fs.push f)).2.toList
   let facts := facts ++ unread
   -- What is not known here is no name that only another language has. An operation can be one, so those stay as they are.
   let facts := if alone then facts else facts.map fun

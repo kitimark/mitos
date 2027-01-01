@@ -27,7 +27,7 @@ c-uses/variable	reached	reached
 c-uses/variable-shadowed	apart	apart
 c/alias	reached	reached
 c/asm	reached	reached
-c/asm-name	open	open
+c/asm-name	reached	reached
 c/atexit	reached	reached
 c/bsearch	reached	reached
 c/by-offset	reached	reached
@@ -46,7 +46,7 @@ c/copy-struct	reached	reached
 c/copy-wrapper	reached	reached
 c/direct	reached	reached
 c/dl-iterate-phdr	reached	reached
-c/dlsym	open	open
+c/dlsym	reached	reached
 c/epoll-data	reached	reached
 c/extern-inline-header	apart	apart
 c/extern-table	reached	reached
@@ -84,7 +84,7 @@ c/returned	reached	reached
 c/same-prefix	reached	reached
 c/same-static	reached	reached
 c/same-static-other	apart	apart
-c/section	open	open
+c/section	reached	reached
 c/set-by-offset	reached	reached
 c/setjmp	reached	reached
 c/setter	reached	reached
@@ -189,7 +189,7 @@ cpp/function-type-other	too-wide	too-wide
 cpp/hash	reached	reached
 cpp/initializer-list	reached	reached
 cpp/inline-variable	reached	reached
-cpp/iostream-no	open	open
+cpp/iostream-no	apart	apart
 cpp/iterator	reached	reached
 cpp/lambda	reached	reached
 cpp/lambda-capture	reached	reached
@@ -239,7 +239,7 @@ cpp/template-other	too-wide	too-wide
 cpp/template-special	reached	reached
 cpp/template-value	reached	reached
 cpp/template-variadic	reached	reached
-cpp/thread	open	open
+cpp/thread	reached	reached
 cpp/thread-local-object	reached	reached
 cpp/tree-erase	reached	reached
 cpp/tree-walk	reached	reached

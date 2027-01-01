@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+async function f() { throw { m: target } }
+export function start() { f().catch((e: any) => e.m()) }
+start()
+== case
+form: `.catch` of a promise gets what an async function throws, and it never went to a library
+true: yes
