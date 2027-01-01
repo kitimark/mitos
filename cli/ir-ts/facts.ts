@@ -6,8 +6,9 @@ import { type Files } from "./files.ts"
 const K = ts.SyntaxKind
 /** A part by a text, `=run`, or by a name that stands for a text somewhere, `?KEY`. */
 type Key = `=${string}` | `?${string}` | undefined
-/** `free`: a name that the file uses and does not declare. `shared`: a part that it gives to the prototype of a library. */
-type Kind = "makes" | "hooks" | "writes" | "apart" | "free" | "shared"
+/** `free`: a name that the file uses and does not declare. `shared`: a part that it gives to the prototype of a library. `names`: what has a name
+ * that somebody can ask for. */
+type Kind = "makes" | "hooks" | "writes" | "apart" | "free" | "shared" | "names"
 /** What is exported as `name`: a thing with this word, the same export of another file, or that file as a whole. */
 type Export = { name: string; word: string; from?: string; whole?: boolean }
 export type Facts = {
@@ -34,6 +35,10 @@ export function bare(e: ts.Node): ts.Node {
   while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isNonNullExpression(e) || ts.isTypeAssertionExpression(e) || ts.isExpressionWithTypeArguments(e)) e = e.expression
   return e
 }
+/** What `require("x")` or `import("x")` loads. */
+export const loads = (e: ts.Node): ts.Expression | undefined => ts.isCallExpression(e) && (e.expression.kind === K.ImportKeyword || ts.isIdentifier(e.expression) && e.expression.text === "require") ? e.arguments[0] : undefined
+/** What `require("x")` loads. */
+export const required = (e: ts.Node): ts.StringLiteralLike | undefined => { const s = loads(e); return s && ts.isStringLiteralLike(s) && (e as ts.CallExpression).expression.kind !== K.ImportKeyword ? s : undefined }
 /** Does this bring the parts of another object? */
 export const inherits = (p: ts.Node) => ts.isSpreadAssignment(p) || ts.isPropertyAssignment(p) && !ts.isComputedPropertyName(p.name) && p.name.getText().includes("__proto__")
 /** What a file has of steps that others have to know. The first word is the one of `Ir/Mean.lean`, storeWord. */
@@ -65,7 +70,7 @@ export class Said {
   private *saysOf(u: string): Iterable<string> {
     const f = this.of(u)
     yield* f.ways
-    for (const kind of ["makes", "hooks", "writes", "apart", "free", "shared"] as const) for (const k of f.says[kind]) for (const t of this.texts(k)) yield `${kind} ${t}`
+    for (const kind of ["makes", "hooks", "writes", "apart", "free", "shared", "names"] as const) for (const k of f.says[kind]) for (const t of this.texts(k)) yield `${kind} ${t}`
   }
   /** Each text that this can be, also through other names. */
   private texts(k: Key): Iterable<string> {
@@ -148,7 +153,7 @@ export class Said {
 function read(files: Files, u: string, id: (w: string) => number): Facts {
   const c = files.code(u)
   const ws = new Set<number>(), see = (w: string) => { ws.add(id(w)) }
-  const out: Facts = { words: new Uint32Array(), says: { makes: new Set(), hooks: new Set(), writes: new Set(), apart: new Set(), free: new Set(), shared: new Set() }, ways: new Set(), exports: [], stars: [], imports: [], specs: new Set(), consts: [], sets: new Set(), ambient: false, rest: c?.rest ?? "" }
+  const out: Facts = { words: new Uint32Array(), says: { makes: new Set(), hooks: new Set(), writes: new Set(), apart: new Set(), free: new Set(), shared: new Set(), names: new Set() }, ways: new Set(), exports: [], stars: [], imports: [], specs: new Set(), consts: [], sets: new Set(), ambient: false, rest: c?.rest ?? "" }
   if (!c) { for (const w of files.read(u).match(word) ?? []) see(w); out.words = Uint32Array.from(ws); return out }
   for (const t of [c.text, c.rest]) for (const w of t.match(word) ?? []) see(w)
   for (const [w] of c.rest.matchAll(/[a-zA-Z]\w*(-\w+)+/g)) { const camel = w.replace(/-(\w)/g, (_, x: string) => x.toUpperCase()); see(camel); see(camel[0]!.toUpperCase() + camel.slice(1)) }
@@ -183,6 +188,9 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
   const bound = (n: ts.BindingName): string[] => ts.isIdentifier(n) ? [n.text] : n.elements.flatMap(e => ts.isOmittedExpression(e) ? [] : bound(e.name))
   const go = (n: ts.Node): void => {
     if (ts.isIdentifier(n)) { const q = n.parent; if ((q as ts.NamedDeclaration).name === n && !ts.isPropertyAccessExpression(q) && !ts.isShorthandPropertyAssignment(q)) { if (!ts.isObjectLiteralElementLike(q) && !ts.isClassElement(q) && !ts.isTypeElement(q) && !ts.isInterfaceDeclaration(q) && !ts.isTypeAliasDeclaration(q)) declared.add(n.text) } else if (!(ts.isPropertyAccessExpression(q) && q.name === n) && !ts.isTypeReferenceNode(q) && !ts.isQualifiedName(q)) used.add(n.text); return }
+    if ((ts.isFunctionDeclaration(n) || ts.isClassLike(n) || ts.isEnumDeclaration(n) || ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n) || ts.isModuleDeclaration(n)) && n.name && ts.isIdentifier(n.name)) says.names.add(`=${n.name.text}`)
+    else if ((ts.isTypeElement(n) || ts.isEnumMember(n)) && n.name) says.names.add(key(n.name))
+    else if (ts.isVariableStatement(n) && (n.parent === f || ts.isModuleBlock(n.parent))) for (const d of n.declarationList.declarations) for (const w of bound(d.name)) says.names.add(`=${w}`)
     if (ts.isVariableStatement(n) && (has(n, K.DeclareKeyword) || ts.findAncestor(n, x => ts.isModuleDeclaration(x) && (has(x, K.DeclareKeyword) || !!(x.flags & ts.NodeFlags.GlobalAugmentation))))) for (const d of n.declarationList.declarations) for (const w of bound(d.name)) says.free.add(`=${w}`)
     if ((ts.isClassElement(n) || ts.isObjectLiteralElementLike(n)) && n.name) { const k = key(n.name); name(k); if (ts.isAccessor(n) || has(n, K.AccessorKeyword)) says.hooks.add(k) }
     if (ts.isFunctionLike(n) && "asteriskToken" in n && n.asteriskToken) for (const m of ["next", "return", "throw", "@@iterator", "@@asyncIterator"]) name(`=${m}`)

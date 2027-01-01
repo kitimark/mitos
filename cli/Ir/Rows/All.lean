@@ -83,6 +83,10 @@ def methods (find : Name → Option Row) (us : List Unit) : List Unit :=
 def grown (us : List Unit) (own : String → Bool) : List Unit :=
   let names (s : Step) : List Name := match s with | .call c => (Callee.name c.callee).toList | .is _ (.func f) => [f] | _ => []
   let beside := us.any fun u => u.steps.any fun s => (names s).any fun n => n.unit == "library" && besideWords.contains (n.text.splitOn "." |>.getLast!) || n.unit == "" && (scripts.ask n).isSome
+  -- A read of a part runs nothing if no unit has a getter of this name and nobody keeps something beside an object. Most calls of a program in JavaScript are such ones.
+  let hooks : Std.HashSet String := us.foldl (fun h u => u.impls.foldl (fun h i => h.insert i.word) h) ∅
+  let idle (s : Step) : Bool := match s with | .call c => (match c.callee with | .method _ m => m.unit == "" && isPart m.text && !hooks.contains m.word | _ => false) | _ => false
+  let us := if beside then us else us.map fun u => { u with steps := u.steps.filter (!idle ·) }
   let rows := find own beside
   let f := rows.ask
   methods f (us.map (·.withRows f))
