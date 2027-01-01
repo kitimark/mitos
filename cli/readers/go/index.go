@@ -235,9 +235,11 @@ func (r *reader) index(through []string) ([]string, error) {
 		m := r.module(d, false, nil)
 		err := load(m, "./...")
 		if err != nil {
-			if again, e := m.repaired(); e == nil && load(again, "./...") == nil {
+			if again, e := m.repaired(); e == nil {
 				r.temporary = append(r.temporary, again)
-				continue
+				if load(again, "./...") == nil {
+					continue
+				}
 			}
 			mod := r.rel(filepath.Join(d, "go.mod"))
 			why, _, _ := strings.Cut(err.Error(), "; to add:\n") // what Go says next is a command, and often not the right one
@@ -353,6 +355,9 @@ func (r *reader) packages(m *module, ps []*packages.Package, through, dirs []str
 		}
 		if p.Module != nil {
 			u.module = []string{p.Module.GoMod}
+			if p.Module.Main && m.flags != nil { // its go.mod is the copy, which goes with this reader
+				u.module = []string{filepath.Join(m.dir, "go.mod")}
+			}
 		}
 	})
 	return
