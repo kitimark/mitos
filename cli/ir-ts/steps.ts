@@ -410,7 +410,7 @@ class Writer {
         for (const x of now) own.add(x)
       }
     }
-    if (k.members.some(m => isStatic(m) && ts.isAccessor(m))) this.is(Static, { is: "inst", type: `${type} static` })
+    if (k.members.some(m => isStatic(m) && ts.isAccessor(m))) { this.is(Static, { is: "inst", type: `${type} static` }) ; this.copy(this.sub(O, ".constructor"), Static) }
     if (base) { this.copy(this.self(base, false), This); this.copy(this.self(base, true), Static) }
     for (const m of k.members) if (isFn(m) && !ts.isConstructorDeclaration(m)) this.define(m, k)
     // what runs where the class stands
@@ -898,6 +898,8 @@ class Writer {
     for (const p of e.properties) {
       if (p.name && ts.isComputedPropertyName(p.name)) this.text(p.name.expression)
       const k: Key = p.name ? this.p.keyOfName(p.name) : { numeric: false }
+      // Who looks for a part wants to know if it is surely there, and not only what can be there.
+      if ("name" in k && (!(ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) || this.sure(ts.isPropertyAssignment(p) ? p.initializer : p.name))) this.is(this.sub(o, " has"), { is: "text", text: k.name })
       switch (p.kind) {
         case K.PropertyAssignment: {
           const v = this.expr(p.initializer)
@@ -918,6 +920,11 @@ class Writer {
     }
     if (inst) this.is(d, { is: "inst", type: o.text })
     return d
+  }
+  /** Is this never undefined? */
+  sure(e: ts.Expression): boolean {
+    const t = this.type(e)
+    return (t.isUnion() ? t.types : [t]).every(x => !(x.flags & (T.Undefined | T.Void | T.Any | T.Unknown)))
   }
   arrayLiteral(e: ts.ArrayLiteralExpression): Name {
     const o = this.literal(e), d = { ...o, text: `${o.text} value` }

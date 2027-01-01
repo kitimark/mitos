@@ -102,7 +102,7 @@ def lists : List Row :=
 
 /-- A context stands for the one that it is made from too. The functions that wait for its end run when somebody ends it. -/
 def context : List Row :=
-  let under : List Do := [.put out (a 0), .make out "context", to out " parent" (a 0)]
+  let under : List Do := ["Value", "Done", "Err", "Deadline"].map (fun m => .method (a 0) m [a 0, no] []) ++ [.put out (a 0), .make out "context", to out " parent" (a 0)]
   let ends : Made := { name := "cancel", params := 1, outs := 0, body := [at' (l "f") out " after", run (v "f")] }
   let withEnd := ["WithCancel", "WithTimeout", "WithDeadline", "WithCancelCause", "WithTimeoutCause", "WithDeadlineCause"]
   withEnd.map (fun f => row s!"context.{f}" (under ++ [.give (out 1) "cancel"]) [ends] 2) ++
