@@ -1,0 +1,10 @@
+== A.lean
+def f (n : Nat) : Nat := n
+theorem target (n : Nat) : f n = n := rfl
+theorem start : f 3 = 3 := by decide
+attribute [local simp] target
+== case
+form: a local simp theorem below the proof
+true: no
+truth: hand
+note: the attribute comes after start, and start compiles without target

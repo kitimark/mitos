@@ -121,6 +121,23 @@ def Registry.called (r : Registry) (p : Project) (i : Nat) (kinds : List Name) (
 /-- Tactics that try each theorem, also one that nothing registered. -/
 def searching : List String := ["exact?", "apply?", "rw?", "rewrites?", "try?", "hint", "suggestions", "+suggestions", "observe?", "rw_search", "propose"]
 
+/-- Whether a program behind this command looks through all declarations, as `#lint` and `#print prefix` do. Lean's own code is no part of the search, but for what gives them all. -/
+def Source.looksThrough (m : Source) (kind : Name) : Bool := Id.run do
+  let start := (Elab.Command.commandElabAttribute.getEntries m.env kind).map (·.declName) ++ (Elab.macroAttribute.getEntries m.env kind).map (·.declName)
+  let mut seen : Std.HashSet Name := .ofList start
+  let mut todo := start
+  while !todo.isEmpty do
+    let n :: rest := todo | break
+    todo := rest
+    let some c := m.find? n | continue
+    for x in constantsOf c do
+      if goesThrough x then return true
+      let home := (m.env.getModuleIdxFor? x).map fun i => m.env.header.moduleNames.getD i .anonymous
+      unless seen.contains x || home.any isOfLean do
+        seen := seen.insert x
+        todo := x :: todo
+  return false
+
 /-- All names that a file can use. -/
 def Project.near (p : Project) (i : Nat) : List Name := p.known.toList.filterMap fun (n, _) => if p.can i n then some n else none
 

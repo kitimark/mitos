@@ -105,7 +105,13 @@ theorem Wired.others_listed {w : Wired} {homes : Homes} {mods : List (String × 
     rcases hl with rfl | rfl | rfl | rfl | rfl | rfl
     · obtain ⟨x, -, hx⟩ := List.mem_flatMap.1 (mem_unique.1 hs)
       obtain ⟨f, -, hf⟩ := List.mem_flatMap.1 hx
-      exact w.look_listed (List.mem_filter.1 hf).1
+      obtain ⟨l, hl, hs⟩ := mem_firstOf hf
+      have here {p : State → Bool} {q : State → Bool} (h : s ∈ ((w.spots.map fun (p, n) => (⟨p, n⟩ : State)).filter p).filter q) : (s.point, s.name) ∈ w.spots := by
+        obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (List.mem_filter.1 (List.mem_filter.1 h).1).1; exact hy
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
+      rcases hl with rfl | rfl
+      · exact here (List.mem_filter.1 hs).1
+      · exact here hs
     all_goals exact look hs
 
 /-- info: 'Cli.Wired.others_listed' depends on axioms: [propext, Classical.choice, Quot.sound] -/

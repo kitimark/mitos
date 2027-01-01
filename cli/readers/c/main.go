@@ -285,6 +285,20 @@ func (r *reader) classesOf() {
 				}
 			}
 		}
+		m.index()
+		for _, t := range m.info { // a method without code: who asks for it means those that stand behind it
+			if t.kind != "structure_type" || t.id == "" || !own(r.path(m, t.file)) {
+				continue
+			}
+			for _, e := range m.info[t.base].list {
+				if f := m.info[e]; r.codeless(f) {
+					if r.slots[t.id] == nil {
+						r.slots[t.id] = map[int]bool{}
+					}
+					r.slots[t.id][8*f.virtual] = true
+				}
+			}
+		}
 		for _, f := range m.funcs {
 			for i := range f.code {
 				for _, a := range f.code[i].args {
@@ -308,6 +322,11 @@ func (r *reader) classesOf() {
 			}
 		}
 	}
+}
+
+// codeless says that this is a virtual method that has no code in the project.
+func (r *reader) codeless(f note) bool {
+	return f.kind == "subprogram" && f.virtual >= 0 && f.link != "" && len(r.defs[f.link]) == 0
 }
 
 func (r *reader) fileOf(c command) string {

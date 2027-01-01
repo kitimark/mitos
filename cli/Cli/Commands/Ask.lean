@@ -371,7 +371,8 @@ def named (root n : String) : IO String := do
   let f := (← (fromRoot root f).toBaseIO).toOption.getD f
   unless a == b && showers.any (·.reads f) && (← System.FilePath.pathExists s!"{root}/{f}") do return n
   match Decl.around (← declsOf root [f]).decls a with
-  | some d => return if d.kind == .named then d.name else n
+  -- With its file, since another one can have the same name.
+  | some d => return if d.kind == .named then s!"{f}:{d.name}" else n
   | none => return n
 
 /-- `mitos uses` is `mitos ask --back --direct`. -/

@@ -1,0 +1,38 @@
+== go.mod
+module v
+
+go 1.27
+== a.go
+package main
+
+import "sync"
+
+type T struct{}
+
+func (T) Run() { target() }
+
+func target() { println("HIT") }
+
+var held sync.Map
+
+func other() {
+	type I interface {
+		Run()
+		Stop()
+	}
+	v, _ := held.Load("b")
+	if x, ok := v.(I); ok {
+		x.Run()
+	}
+}
+
+func start() {
+	type I interface{ Run() }
+	held.Store("a", T{})
+	v, _ := held.Load("a")
+	v.(I).Run()
+}
+func main() { start(); other() }
+== case
+form: a value that a library gives back, at one of two local interfaces that have one name
+true: yes

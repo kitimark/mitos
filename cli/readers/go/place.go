@@ -138,7 +138,11 @@ func (w *writer) field(f *types.Var, of, how string) Name {
 	n := ofType(Name{u, f.Name(), how + " " + of + "." + f.Name()}, f.Type())
 	if how == "any" {
 		if f.Pkg() != nil && !w.own(f.Pkg()) {
-			w.lib(n, f.Type()) // the library writes its own fields
+			if carries(f.Type()) { // the library writes its own fields: with what it made, or with what it got, which the object itself has
+				w.is(n, ownVal)
+			} else {
+				w.lib(n, f.Type())
+			}
 		}
 		w.copy(n, w.field(f, of, "far"))
 		if arrayOf(f.Type()) != nil {
@@ -220,6 +224,9 @@ func (w *writer) read(d Name, addr ssa.Value) {
 		w.meet(c)
 	case c.field != nil:
 		w.copy(d, w.field(c.field, c.of, "any").sub(c.sub))
+		if a, ok := addr.(*ssa.FieldAddr); ok && carries(t) && c.field.Pkg() != nil && !w.own(c.field.Pkg()) {
+			w.load(d, w.val(a.X), " its "+c.field.Name()) // what a library's object has in it came from who gave it to that library
+		}
 	default:
 		w.each(d, w.val(addr), t)
 	}
