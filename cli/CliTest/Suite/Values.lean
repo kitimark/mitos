@@ -324,15 +324,14 @@ func casts() { cast(unsafe.Pointer(&Held{held})).Run() }
 func onlyCalled() {}
 func calls() { onlyCalled() }
 func keepsItself(chan bool) { Reflected(keepsItself) }"])
-      let reflects := "hole.go:8 calls (reflect.Value).Call, which can put anything anywhere"
-      openFor (← p.answer 3 (ask "Reflected")) reflects
-      openFor (← p.answer 3 (ask "Pointed")) "hole.go:9 calls "
-      reaches (← p.answer 3 (ask "Cast.Run")) "code:v.held"
-      openFor (← p.answer 3 (ask "field" true)) reflects
-      openFor (← p.answer 3 (ask "T.Value" true)) reflects
-      openFor (← p.answer 3 (ask "keepsItself" true)) reflects
+      openFor (← p.answer 3 (ask "Reflected")) "hole.go:8 calls (reflect.Value).Call"
+      openFor (← p.answer 3 (ask "Pointed")) "hole.go:9 calls a function that"
+      openFor (← p.answer 3 (ask "Cast.Run")) "hole.go:12 calls a function that"
+      openFor (← p.answer 3 (ask "field" true)) "calls (reflect.Value).Call"
+      openFor (← p.answer 3 (ask "T.Value" true)) "calls (reflect.Value).Call"
+      openFor (← p.answer 3 (ask "keepsItself" true)) "calls (reflect.Value).Call"
       reaches (← p.answer 0 (ask "onlyCalled" true)) "code:v.calls"
       -- Reflection can change what each field has.
-      let j ← p.answer 3 (ask "B.Run"); reaches j "code:v.field"; openFor j reflects
+      let j ← p.answer 3 (ask "B.Run"); reaches j "code:v.field"; openFor j "calls (reflect.Value).Call"
 
 end CliTest.Suite
