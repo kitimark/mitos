@@ -127,12 +127,9 @@ def goesOn (l next : String) : Bool :=
 
 #guard goesOn "  return api" "    .load()" && goesOn "f(" "x)" && goesOn "const a =" "  b" && !goesOn "func a() { f() }" "func b() { g() }"
 
-/-- Whether the code writes the name that a link leads to, at one of the places of the link. A call can go on in the next line, and what a library gets stands in the brackets. Only Go and TypeScript are looked at,
+/-- Whether the code writes the name that a link leads to, at one of the places of the link. A call can go on in the next line. Only Go and TypeScript are looked at,
 with the relation of their readers: Lean says itself that a term has a name, also if a tactic put it there. A file that cannot be shown counts as one that does. -/
 def Code.writes (c : Code) (l : Link) : Bool :=
-  if l.rel == "gives" then l.place.line == 0 || unwritable l.dst || match c.files[l.place.path]? with
-    | none => true
-    | some ls => (Place.all l.at_).any fun p => (statement (ls.extract (p.line - 1) (p.line + 40)).toList).any (mentions p.path [word l.dst]) else
   l.rel != "uses" || l.place.line == 0 || l.place.path.endsWith ".lean" || unwritable l.dst || match c.files[l.place.path]? with
     | none => true
     | some ls => (Place.all l.at_).any fun p => mentions p.path [word l.dst] ((ls[p.line - 1]?).getD "") ||

@@ -51,8 +51,8 @@ What each caller leads to was compared with what Go runs.
 | Where `Run` also keeps what it gets, `A` leads to what `B` gave | `A` leads to its own only | What `B` gave can run later, and not because of `A` |
 | Where `Run` only keeps it, `A` leads to both | To none | Nothing runs |
 | Who makes an iterator leads to the bodies of its loops | Only who loops over it | To make one runs no body |
-| Two callers of one interface are told apart | The function of the other one is there as `fits` | Code outside can have a type behind the interface, and it can keep one function and run it when somebody else calls. The same for `errgroup` |
-| The parameter `Run(f)` is a step of a way | It is none | A person sees `Run` and then `y` |
+| Two callers of one interface are told apart | The function of the other one is there as `fits`, or in the line about what only a library leads to | Code outside can have a type behind the interface, and it can keep one function and run it when somebody else calls. The same for `errgroup` |
+| The parameter `Run(f)` is a step of a way | It is none, and `uses` still has it | A person sees `Run` and then `y` |
 | Who stores a function leads to it | It does not | To store it runs nothing |
 
 ## Hidden
