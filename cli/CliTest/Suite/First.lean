@@ -248,7 +248,7 @@ private def help (c : Context) : CheckM Unit := do
   let run (args : List String) := do
     let r ← exec c.tmp (c.cli / ".lake/build/bin/mitos").toString args.toArray
     return { r with command := s!"mitos {" ".intercalate args}" }
-  let names := ["checks", "run", "setup", "doctor", "uses", "ask", "rules", "trial"]
+  let names := ["show", "outline", "at", "uses", "ask", "checks", "run", "rules", "setup", "doctor", "trial"]
   let all ← run ["--help"]; all.code? 0
   for n in names do group s!"{n} --help" do
     let r ← run [n, "--help"]; r.code? 0
@@ -257,7 +257,7 @@ private def help (c : Context) : CheckM Unit := do
     for m in names do if m != n then r.silent s!"  mitos {m}"
     expectEq "-h, also after other words" ((← run [n, "x", "-h"]).out) r.out
   group "one line for a slip of the pen" do
-    for (args, want) in [(["user", "x"], "unknown command user. Did you mean uses?"), (["callers", "x"], "There are checks, run,"), (["uses", "x", "--dierct"], "unknown option --dierct. `mitos uses` has --signature"),
+    for (args, want) in [(["user", "x"], "unknown command user. Did you mean uses?"), (["callers", "x"], "There are show, outline, at, uses,"), (["uses", "x", "--dierct"], "unknown option --dierct. `mitos uses` has --signature"),
         (["ask", "x", "--bakc"], "Did you mean --back?"), (["checks", "--jsn"], "Did you mean --json?"), (["checks", "--base"], "--base needs a value"), (["doctor", "--all"], "`mitos doctor` has none"),
         (["trial", "check", "x", "--rnu"], "Did you mean --run?")] do
       let r ← run args; r.code? 1 s!"{args}"; r.says [want]
