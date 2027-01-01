@@ -67,12 +67,16 @@ def outline_ : Suite where
       p.write "app/dead.go" "package app\n\ntype kind struct{}\n\nfunc dead(k kind) { deader() }\n\nfunc deader() {}\n\ntype held struct{}\n\nfunc Keep(h held) {}\n"
       let r ← p.run ["unused", "app"]; r.code? 0
       r.says ["3 of ", "  app.kind  app/dead.go:3", "  app.dead  app/dead.go:5", "  app.deader  app/dead.go:7", "Not seen: a use by a name that only a run knows"]
+      p.write "app/sort.go" "package app\n\nimport \"sort\"\n\ntype list []int\n\nfunc (l list) Len() int { return 0 }\n\nfunc (l list) Less(i, j int) bool { return false }\n\nfunc (l list) Swap(i, j int) {}\n\nfunc Sorted() { sort.Sort(list{}) }\n\ntype alone int\n\nfunc (alone) Size() {}\n"
+      let s ← p.run ["unused", "app"]; s.code? 0 "methods"; s.says ["4 of ", "  app.alone  app/sort.go:15", "3 more names that only an interface or a value can come to", "  app.list.Len  app/sort.go:7"]; s.silent "app.alone.Size"
+      p.remove "app/sort.go"; p.write "many/m.go" ("package many\n\n" ++ String.join ((List.range 45).map fun i => s!"func f{i}() \{}\n"))
+      let s ← p.run ["unused", "."]; s.says ["  45 in many: f0 m.go:3, f1 m.go:4, f2 m.go:5, …", "Each name: --all, or ask about one folder."]; p.remove "many/m.go"
       for n in ["app.held", "app.load", "app.Keep", "helper"] do r.silent s!"  {n}"
       let r ← p.run ["unused", "app", "--from", "app.load"]; r.code? 0 "from one name"; r.says ["  app.Keep  app/dead.go:11"]; r.silent "  app.load "
-      let r ← p.run ["unused", "web"]; r.code? 0 "TypeScript"; r.says ["4 of 4 names", "  web/page.both  web/page.ts:6", "  web/page.draw  web/page.ts:5"]
+      let r ← p.run ["unused", "web"]; r.code? 0 "TypeScript"; r.says ["3 of 4 names", "  web/page.both  web/page.ts:6", "  web/page.draw  web/page.ts:5"]
       -- Who imports one of them uses it, and all that it uses.
       p.write "web/main.ts" "import { both } from \"./page\";\nboth();\n"
-      let r ← p.run ["unused", "web"]; r.code? 0 "with a start"; r.says ["2 of ", "  web/page.Page  "]; r.silent "  web/page.draw "
+      let r ← p.run ["unused", "web"]; r.code? 0 "with a start"; r.says ["1 of ", "  web/page.Page  "]; r.silent "  web/page.draw "
       let r ← p.run ["unused", "gone"]; r.code? 1
     p.case "JSON has the place of each name, and the large parts only on request" do
       let r ← p.run ["ask", "app.Server.Get", "--json"]; r.says ["\"at\": \"app/app.go:21\"", "\"left_out\"", "hops: "]; r.silent "\"hops\":"
