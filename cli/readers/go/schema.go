@@ -841,6 +841,7 @@ type Unit struct {
 	Rests   []string
 	Imports []string
 	Test    bool
+	Alone   bool
 }
 
 func (p *pen) Unit(x Unit) {
@@ -890,6 +891,7 @@ func (p *pen) Unit(x Unit) {
 		p.text(y)
 	}
 	p.bool(x.Test)
+	p.bool(x.Alone)
 }
 
 func (r *eye) Unit() (x Unit) {
@@ -950,6 +952,7 @@ func (r *eye) Unit() (x Unit) {
 		x.Imports = append(x.Imports, y)
 	}
 	x.Test = r.bool()
+	x.Alone = r.bool()
 	return
 }
 

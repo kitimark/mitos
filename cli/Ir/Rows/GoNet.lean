@@ -186,12 +186,13 @@ def serve : Made :=
   let G := ".google.golang.org/grpc."
   let D (i : Nat) (kind : String) (h : At → List Do) : List Do := [at' (l s!"{kind} {i}") (v kind) s!"[{i}]{G}{if kind == "Methods" then "MethodDesc" else "StreamDesc"}.Handler"] ++ h (v s!"{kind} {i}")
   { name := "serve", params := 0, outs := 0
-    body := [.foreign (l "lib"), .give (l "dec") "dec", .give (l "intercept") "intercept", at' (l "around") (a 0) " stream", at' (l "Methods") (a 1) s!"{G}ServiceDesc.Methods", at' (l "Streams") (a 1) s!"{G}ServiceDesc.Streams"] ++
-      (List.range methodsAtMost).flatMap fun i => D i "Methods" (fun h => [run h [a 2, v "lib", v "dec", v "intercept"]]) ++ D i "Streams" fun h => [run h [a 2, v "lib"], run (v "around") [a 2, v "lib", v "lib", h]] }
-/-- The one that a generated handler gets: all of this server, one in the other. -/
-def intercept : Made :=
-  { name := "intercept", params := 4, outs := 2
-    body := [at' (l "f") (a 0) " unary", run (v "f") [p "intercept" 0, p "intercept" 1, p "intercept" 2, p "intercept" 3] [.res "intercept" 0, .res "intercept" 1], run (p "intercept" 3) [p "intercept" 0, p "intercept" 1] [.res "intercept" 0, .res "intercept" 1]] }
+    body := [.foreign (l "lib"), .give (l "dec") "dec", at' (l "around") (a 0) " stream", at' (l "Methods") (a 1) s!"{G}ServiceDesc.Methods", at' (l "Streams") (a 1) s!"{G}ServiceDesc.Streams"] ++
+      (List.range methodsAtMost).flatMap fun i => D i "Methods" (fun h => [.give (l s!"intercept {i}") s!"intercept {i}", run h [a 2, v "lib", v "dec", v s!"intercept {i}"]]) ++ D i "Streams" fun h => [run h [a 2, v "lib"], run (v "around") [a 2, v "lib", v "lib", h]] }
+/-- The one that a generated handler gets: all of this server, one in the other. Each handler has its own, so what goes on from it is this operation. -/
+def intercept (i : Nat) : Made :=
+  let n := s!"intercept {i}"
+  { name := n, params := 4, outs := 2
+    body := [at' (l "f") (a 0) " unary", run (v "f") [p n 0, p n 1, p n 2, p n 3] [.res n 0, .res n 1], run (p n 3) [p n 0, p n 1] [.res n 0, .res n 1]] }
 
 def grpc : List Row :=
   let G := "google.golang.org/grpc."
@@ -217,7 +218,7 @@ def grpc : List Row :=
   -- What generated code writes into these is only read there, and the rows above say what the server does with it.
   ["ServiceDesc", "MethodDesc", "StreamDesc", "UnaryServerInfo", "StreamServerInfo"].map (fun t => { callee := s!"set {G}{t}", word := "", body := [] }) ++
   ["Serve", "Stop", "GracefulStop", "GetServiceInfo", "ServeHTTP"].map (fun m => row s!"(*{G}Server).{m}" []) ++ ["Close", "Connect", "GetState", "Target"].map (fun m => row s!"(*{G}ClientConn).{m}" []) ++
-  [(s!"({G}ServiceRegistrar).RegisterService", true), (s!"(*{G}Server).RegisterService", false)].map fun (c, more) => { row c ([.tell "serves gRPC" [a 0, a 1, a 2], .give (l "serve") "serve"]) [serve, intercept, { name := "dec", params := 1, body := [] }] with more }
+  [(s!"({G}ServiceRegistrar).RegisterService", true), (s!"(*{G}Server).RegisterService", false)].map fun (c, more) => { row c ([.tell "serves gRPC" [a 0, a 1, a 2], .give (l "serve") "serve"]) (serve :: (List.range methodsAtMost).map intercept ++ [{ name := "dec", params := 1, body := [] }]) with more }
 
 /-- Connect, version 1. A client is made for one operation, with its address. -/
 def connect : List Row :=

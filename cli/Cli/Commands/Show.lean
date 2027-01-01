@@ -97,6 +97,8 @@ private def called (w : Where) (asked : String) : IO (List Decl × List String) 
   let notes := all.unread.map ("? " ++ ·)
   -- A name can have several declarations: one for each system in Go, a type and a value in TypeScript.
   if kinds.length == 1 && found.length ≤ 4 then return (found, notes)
+  -- To ask again costs more than to read one that was not meant.
+  if !found.isEmpty && kinds.length ≤ 3 && found.length ≤ 4 then return (found, s!"{kinds.length} things are named {asked}, and here is each: {", ".intercalate kinds}" :: notes)
   if !found.isEmpty then throw (.userError ("\n".intercalate (s!"{found.length} declarations are named {asked}. Which one? Give more of its name, or its line." :: list found ++ notes)))
   -- A constructor of Lean or a function behind `where` has no place of its own here. It is in what it belongs to.
   if owner != "" then

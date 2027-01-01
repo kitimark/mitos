@@ -37,7 +37,10 @@ def spelled : Suite where
       means p "api/v1.List" (at_ := " (api/v1/a.go:3)") ["x.dev/shop/api/v2/v1.List"]
       let r ← p.run ["ask", "(*Server).Get", "--to", "x.dev/shop/app.Load", "--use", "go"]; r.code? 0 "both ends"; r.says ["Does code app.Server.Get lead to code app.Load? yes"]
       let r ← p.run ["uses", "app/server.go:Load", "--use", "go"]; r.code? 0 "uses"; r.says ["app.Load (app/server.go:7), who uses it: 1 user", "Server.Get"]
-    p.case "a form that fits two things" do asks p "Get()" ["2 things are named Get(). Which one?", "code:app.Server.Get", "code:web.Page.Get"]
+    p.case "a form that fits two things" do
+      let r ← p.run ["ask", "Get()", "--use", "go"]; r.code? 0; r.says ["2 things are named Get(), and here is the answer for each: ", "code app.Server.Get (", "code web.Page.Get ("]
+    p.case "a question with two ends needs one of each" do
+      let r ← p.run ["ask", "Get()", "--to", "app.Load", "--use", "go"]; r.code? 1; r.says ["2 things are named Get(). Which one?", "code:app.Server.Get", "code:web.Page.Get"]
     p.case "nothing fits" do
       asks p "app.get" ["nothing is named app.get", "Named alike:", "code:app.Server.Get"]
       asks p "app/server.go:5" ["nothing is named", "A line is no name"]

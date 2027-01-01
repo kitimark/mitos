@@ -55,6 +55,7 @@ type fun struct {
 	ptypes []*typ
 	body   bool
 	local  bool
+	hidden bool // only code that is linked with it can name it
 	weak   bool
 	odr    bool // each file that has it has the same one
 	fresh  bool // what it gives is a new object that nobody else has
@@ -592,7 +593,9 @@ func typeWord(w string) bool {
 func (m *module) head(c *cursor) *fun {
 	f := &fun{body: c.word() == "define"}
 	var out bool
+	from := c.i
 	f.local, f.weak, f.odr, out = linkage(c)
+	f.hidden = slices.Contains(strings.Fields(c.s[from:c.i]), "hidden")
 	// attributes, and then the type
 	for {
 		w := c.seeWord()
