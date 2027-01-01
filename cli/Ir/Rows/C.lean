@@ -66,7 +66,7 @@ def streams : List Row :=
   [{ row "std::stream" (.foreign (l "lib") :: (List.range 12).map fun i => .method (.there ⟨"", s!"vptr {T}", s!"vptr {T}"⟩) s!"{T}+{16 + 8 * i}" [v "lib", v "lib", v "lib"] []) with more := true }]
 
 /-- It finds a function by a name that only the run knows. -/
-def byName : List Row := ["dlsym", "dlvsym"].map fun f => row f [.dark out "a function by its name"]
+def byName : List Row := ["dlsym", "dlvsym"].map fun f => row f [.dark out byItsName]
 
 def all : List Row := calls ++ quiet ++ streams ++ byName ++ (["dlopen", "dlerror", "dlclose"].map fun f => row f [])
 

@@ -179,7 +179,7 @@ def built (r : Reader) (root version : String) (onDisk : List String) : IO Syste
       IO.eprintln s!"mitos: building the reader {r.name}, once"
       -- Inside of `lake`, this variable names the Lean of another project.
       let chosen ← IO.getEnv "GOTOOLCHAIN"
-      let env := ("ELAN_TOOLCHAIN", none) :: if r.name == "go" then goFor version chosen else []
+      let env := ("ELAN_TOOLCHAIN", none) :: if r.build.1 == "go" then goFor version chosen else []
       discard <| sh r.build.1 r.build.2.toArray own.toString env.toArray
       IO.FS.rename (own / "reader") exe
     finally IO.FS.removeDirAll own
@@ -243,6 +243,7 @@ def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (di
   try
     let facts ← keptFacts root s!"{if names then "names" else "walk"}{if direct then "T" else ""}{if calls.isEmpty then "" else s!"-{hash calls}"}" (kept.flatMap (·.keys)) do
       let us := (← kept.mapM (·.load)).flatten
+      let read := us
       -- A walk from a program must not come to a test.
       let us := if direct then us else us.filter (!·.test)
       let typed := Std.HashMap.ofList (us.flatMap fun u => u.decls.map fun d => (d.name.text, d.shown))
@@ -252,14 +253,21 @@ def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (di
         | _ => t
       if names then
         -- What JavaScript gets to by a name that only a run knows, no checker says.
+        -- A method that an interface only asks for is named if somebody has or calls it.
+        let used := us.foldl (init := (∅ : Std.HashSet String)) fun m u => (m.insertMany (u.fns.map (·.name.text))).insertMany (u.refs.flatMap fun r => [r.src.text, r.dst.text])
+        let us := us.map fun u => { u with decls := u.decls.filter fun d => d.kind != "method" || used.contains d.name.text }
         let by_ := if rs.any (·.name == "ts") then some "TypeScript" else none
-        return Ir.named shown rels name directRefs by_ us ++ Ir.callsFor calls shown (fun _ => []) us
+        return Ir.forTests shown read ++ Ir.named shown rels name directRefs by_ us ++ Ir.callsFor calls shown (fun _ => []) us
+      -- Nothing runs in a type, a field or a constant, so a walk has none. In Lean each declaration is one.
+      let us := us.map fun u =>
+        let runs := Std.HashSet.ofList (u.fns.map (·.name.text))
+        { u with decls := u.decls.filter fun d => !["type", "field", "const", "var"].contains d.kind || runs.contains d.name.text || d.file.endsWith ".lean" }
       let s ← Ir.solved shown (rels ++ Ir.Program.libraryRels) name walkRefs us
       unless s.ok do throw (.userError "the check refuses the answer")
       -- What `It.At(of int)` can be, `It.At` can be too.
       -- A name of another language can begin in the same way.
       let programs := if rs.length == 1 then Ir.programs shown (["uses", "can-be", "takes"] ++ Ir.Program.libraryRels) us else []
-      return s.facts ++ programs ++ Ir.callsFor calls shown s.vals us ++ s.facts.filterMap fun
+      return s.facts ++ Ir.forTests shown read ++ programs ++ Ir.callsFor calls shown s.vals us ++ s.facts.filterMap fun
         | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
         | .hole u h => if h.rel == "takes" then (h.src.name?.bind genericOf).map fun g => .hole u { h with src := .name g } else none
         | _ => none

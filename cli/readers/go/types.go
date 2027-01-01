@@ -256,6 +256,9 @@ func (w *writer) parts(all Name, t types.Type, at cell) {
 					w.load(all, w.object(x, int(min(arrayOf(f.Type()).Len(), indexed)), f.Type()), "[*]")
 				} else {
 					w.copy(all, x)
+					if carries(f.Type()) {
+						w.fieldAddress(all, f, of, at, x)
+					}
 				}
 			}
 			part(f.Type(), hidden)
@@ -272,6 +275,18 @@ func (w *writer) parts(all Name, t types.Type, at cell) {
 		part(u.Key(), false)
 		part(u.Elem(), false)
 	}
+}
+
+// fieldAddress says that reflection can give the address of this field, and what somebody stores there is in the field.
+func (w *writer) fieldAddress(all Name, f *types.Var, of string, at cell, x Name) {
+	o := x
+	if !at.known {
+		o = w.field(f, of, "far")
+	}
+	a := Name{all.Unit, "", o.Text + " by its address"}
+	w.is(a, Val{IsVal: ValObj, Obj: Obj{o, 0}})
+	w.copy(all, a)
+	w.load(o, a, "")
 }
 
 // ownMethod says if a value of this type has a method of the project, or one of an interface that is embedded. All others are code of a library.

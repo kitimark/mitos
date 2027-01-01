@@ -73,6 +73,8 @@ structure Told where
   not : List String := []
   /-- The functions that gave the handler, as in `HandleFunc("/a", newHandler(s))`. -/
   makers : List String := []
+  /-- The methods that an operation without a name can have. Empty: each one. -/
+  methods : List String := []
   deriving Inhabited, BEq
 
 def Project.calls (P : Project) : List Call := P.units.flatMap fun u => u.steps.filterMap fun | .call c => if P.idle c then none else some c | _ => none
@@ -87,12 +89,12 @@ def handlersOf (P : Project) (vs : List Val) : List String := vs.flatMap fun
 def Project.ways (P : Project) : Ways := Ways.of P.units P.words
 
 /-- Each way to send by this call: a helper that gets the address sends what each of its callers asks for. -/
-def sentBy (D : Ways) (c : Call) (ops : (Name → List Val) → List (Option String)) (http : Bool) : List Told :=
+def sentBy (D : Ways) (c : Call) (ops : (Name → List Val) → List (Option String)) (http : Bool) (methods : (Name → List Val) → List String := fun _ => []) : List Told :=
   (D.split c c.args).flatMap fun (w, V) =>
     let level := w.frames.length
     let who := w.fn c.site.word level
     let at' := match w.frames.getLast? with | some k => D.line k {} | none => D.line c {}
-    (ops V).map fun o => { op := o, who, at', http, through := ((List.range level).map (w.fn c.site.word)).filter (· != who) }
+    (ops V).map fun o => { op := o, who, at', http, through := ((List.range level).map (w.fn c.site.word)).filter (· != who), methods := if o.isNone then methods V else [] }
 
 /-- Does this text say where something is? `["", "/a"]` does, and `a/b` is as well the name of a package or a type of media. -/
 def isAddress : Val → Bool
@@ -130,7 +132,9 @@ def Project.sent (P : Project) (D : Ways) : List Told :=
   -- The address in `app.get("/a", f)` is one that it serves.
   let servers : HashSet (String × String) := .ofList (P.calls.filterMap fun c => if c.callee.static.any fun f => (Script.unreadServer f).isSome then some (c.site.word, c.site.text) else none)
   P.calls.flatMap fun c =>
-  if told c "sends HTTP" then sentBy D c (fun V => (Web.sends V c).map (·.map Web.name)) true
+  if told c "sends HTTP" then sentBy D c (fun V => (Web.sends V c).map (·.map Web.name)) true fun V => match c.args with
+    | [m, _, _, options] => let ms := Web.methods V m options; if ms.all (·.isSome) then (ms.filterMap id).eraseDups else []
+    | _ => []
   else if told c "sends gRPC" then
     let ops (V : Name → List Val) := let vs := (c.args[1]?.map V).getD []
       (if vs.isEmpty then [none] else vs.map fun | .text s => grpcName s | .mix ps => ps.getLast?.bind grpcName | _ => none).eraseDups

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"strings"
 )
 
 // How a value is written: numbers with seven bits in a byte, and each text once. Cli/Codec.lean has the same, with the proof that it reads back.
@@ -23,6 +24,7 @@ func (p *pen) bool(b bool) {
 	}
 }
 func (p *pen) text(s string) {
+	s = strings.ToValidUTF8(s, "\uFFFD") // a text of Lean has nothing else, and Go has such names of files and such constants
 	i, ok := p.ids[s]
 	if !ok {
 		i = len(p.texts)

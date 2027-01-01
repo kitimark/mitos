@@ -122,6 +122,9 @@ structure Found where
   /-- Why it read nothing at all. -/
   failed : Option String := none
 
+/-- Why code that a test has, or that only tests import, is told apart. -/
+def onlyTests := "code that nothing but a test of this repository imports"
+
 /-- The end of a name, as a source writes it. -/
 def lastPart (name : String) : String := (((name.splitOn "/").getLastD "").splitOn ".").getLastD ""
 

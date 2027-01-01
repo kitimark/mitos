@@ -1,0 +1,21 @@
+== a.go
+package main
+import ("bytes"; "encoding/gob")
+type C interface{ Run() }
+type A struct{ N int }
+func (*A) Run() { target() }
+type Conf struct { One C }
+var one C
+func start() { one.Run() }
+func target() { println("HIT") }
+func main() {
+	gob.Register(&A{})
+	var b bytes.Buffer
+	var e C = &A{1}; gob.NewEncoder(&b).Encode(&e)
+	
+	gob.NewDecoder(&b).Decode(&one)
+	start()
+}
+== case
+form: a library puts into a variable what it got in an earlier call
+true: yes
