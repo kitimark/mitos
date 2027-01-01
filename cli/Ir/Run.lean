@@ -394,6 +394,8 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   -- The first answer is about the project alone. The reader for Go has a step for what other packages do with the exported types.
   let (S, _) ← solve L (us.map fun u => { u with steps := u.steps.filter fun | .call { callee := .known f, .. } => f.text != importer | _ => true })
   let out ← timed "outer" (fun o => s!"{o.size}") fun _ => outer mine S (us.filter (own.contains ·.name))
+  -- The first answer has no calls from outside yet, so what is outside there was given away by the project.
+  let gave := HashSet.ofList ((valsOf S Only.outside).filterMap fun | .func f => some f.text | _ => none)
   let L := { L with api := fun F => L.api F || out.contains F.name.text }
   -- Who calls it from outside can give it each of these functions, and an object of each type of the project. The reader for Go says itself which types it can make.
   let named : Name := ⟨"", "", "what code outside of the project names"⟩
@@ -419,8 +421,8 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   let methods := group (·.type) (us.flatMap (·.impls))
   let given := if all || shared.any (fun d => !(S.place.contains d.name || d.file.endsWith ".go")) then none else
     some (open'.toList ++ (Only.outside :: shared.map (·.name)).flatMap fun p => (vals p).flatMap fun
-      -- Nobody calls it, so it is there as one that can be called, and not as one that somebody gave away.
-      | .func f => if out.contains f.text then [] else [f.text]
+      -- Nobody calls it, and nobody gave it away. So it is there only as one that can be called.
+      | .func f => if out.contains f.text && !gave.contains f.text then [] else [f.text]
       | .inst t => (methods.getD t []).map (·.fn.text)
       | .obj o _ => if o == Only.outside then [] else (vals (o.sub "{*}")).filterMap fun | .func f => some f.text | _ => none
       | _ => [])
