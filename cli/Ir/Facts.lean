@@ -43,7 +43,8 @@ variable (P : Program)
 
 /-- Something that is not known. -/
 @[expose] def dark : String := "?"
-@[expose] def isBox (t : String) : Bool := t != dark && t.endsWith " box"
+/-- What only the core has a name for: what a library got, and a function that a row of a library makes. -/
+@[expose] def isBox (t : String) : Bool := t != dark && (t.endsWith " box" || t.startsWith "‹")
 
 abbrev Way := String × String
 

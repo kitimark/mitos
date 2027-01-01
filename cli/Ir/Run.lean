@@ -3,6 +3,7 @@ module
 public import Ir.Facts
 public import Ir.Solved
 public import Ir.Symbol
+public import Ir.Rows.All
 
 public section
 
@@ -106,7 +107,9 @@ structure Solved where
   ok : Bool
 
 def solved (L : Only.Rules) (wild : String → Bool) (shown : String → String) (rels : List String) (who : String) (refs : String → Option String) (us : List Unit) : Solved :=
+  let own := HashSet.ofList (us.map (·.name))
   let sym := bySymbol us
+  let us := Rows.grown us own.contains
   let us := if sym.fns.isEmpty then us else us ++ [{ sym with asked := (us.filter fun u => !u.symbols.isEmpty || !u.needs.isEmpty).flatMap (·.asked) }]
   let us := us.map (·.quiet)
   let K := Only.Code.of us

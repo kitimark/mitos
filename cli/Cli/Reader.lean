@@ -268,7 +268,7 @@ def readCore (rs : List (Reader × String)) (root : String) (onDisk : List Strin
     -- Without the rows of a protocol nobody knows what is sent or served.
     let s := Ir.solved Ir.Trial.goRules Ir.Trial.goWild shown (rels.filter fun r => !["sends", "serves", "forwards"].contains r) name (fun how => if direct || how != "uses" then some how else none) us
     unless s.ok do throw (.userError "the check refuses the answer")
-    return (rels, ← IO.ofExcept (Found.ofFacts (grounded s.facts)))
+    return (rels, ← IO.ofExcept (Found.ofFacts (grounded (s.facts ++ Ir.Trial.protocols shown us))))
   catch e => return (rels, .fail "reader" name rels (((toString e).take 600).copy))
 
 end Cli
