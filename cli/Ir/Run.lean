@@ -456,6 +456,10 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
 /-- The facts for a question about who names a thing. Nothing runs in it, so nothing is solved. `by_` resolved the names, if nobody can know more than that. -/
 def named (shown : String → String) (rels : List String) (who : String → String) (refs : String → Option String) (by_ : Option String) (us : List Unit) : List Cli.Fact :=
   let P : Program := { rules := {}, units := Fits.join us, ans := default, shown, rels, who, refs }
-  P.facts ++ (by_.map Cli.Fact.resolves).toList
+  -- A place that can name anything can name only what has the language of its reader.
+  let facts := if by_.isNone then P.facts else .group { name := ours, own := true } :: P.facts.map fun
+    | .hole u h => if h.dst == .any then .hole u { h with dst := .group ours } else .hole u h
+    | f => f
+  facts ++ (by_.map Cli.Fact.resolves).toList
 
 end Ir

@@ -22,6 +22,10 @@ export type Facts = {
   imports: { from: string; name?: string; as?: string }[]
   specs: Set<string>
   consts: [string, Key][]
+  /** What a member holds that the file declares or imports at its top under another name: `f` and `target` for `{ f: target }`. */
+  also: [string, string][]
+  /** The same for a variable at the top. */
+  holds: [string, string][]
   /** Variables that get another value later. */
   sets: Set<string>
   /** Others see what it declares without an import. */
@@ -46,7 +50,7 @@ const tag = /^[ \t/*]*(@\w+(?:[ \t]+\w+)*:?)[ \t]+([\w$]+(?:[./][\w$]+)+)[ \t]*(
 /** Does this bring the parts of another object? */
 export const inherits = (p: ts.Node) => ts.isSpreadAssignment(p) || ts.isPropertyAssignment(p) && !ts.isComputedPropertyName(p.name) && p.name.getText().includes("__proto__")
 /** What a file has of steps that others have to know. The first word is the one of `Ir/Mean.lean`, storeWord. */
-export const ways = { part: "a store", key: "a part by its key =", tag: "a tag with a name" }
+export const ways = { part: "a store", key: "a part by its key =", tag: "a tag with a name", accessor: "an accessor" }
 
 export class Said {
   private all = new Map<string, Facts>()
@@ -89,6 +93,31 @@ export class Said {
   }
   private known = new Map<Key, Set<string>>()
 
+  private others?: Map<string, Map<string, Set<string>>>
+  /** What the members and the exports of a file hold, if that has another name of its own. An import is followed to what it is. */
+  private othersOf(u: string): Map<string, Set<string>> {
+    const f = this.of(u), out = new Map<string, Set<string>>()
+    const handed = (from: string, name: string) => { const t = this.target(u, from), ws = new Set([name]); if (t) this.exported(t, name, ws, new Set()); return ws }
+    const means = (w: string) => {
+      const ws = new Set([w])
+      for (const x of ws) { for (const [a, b] of f.holds) if (a === x) ws.add(b); for (const i of f.imports) if (i.as === x && i.name !== undefined) for (const y of handed(i.from, i.name)) ws.add(y) }
+      return ws
+    }
+    const put = (a: string, ws: Iterable<string>) => { for (const b of ws) if (a !== b && b !== "default") { const s = out.get(a); if (s) s.add(b); else out.set(a, new Set([b])) } }
+    for (const [a, b] of f.also) put(a, means(b))
+    for (const e of f.exports) if (!e.whole) put(e.name, e.from === undefined ? means(e.word) : handed(e.from, e.word))
+    return out
+  }
+  /** One word for all that a name holds in a file, so it is another word if that changes. */
+  private static also(w: string, to: Set<string>) { return `also ${w} = ${[...to].sort().join()}` }
+  /** The names of what a member or an export with this name can hold, and the words that this rests on. */
+  also(w: string, rests: Set<string>): Set<string> {
+    if (!this.others) { this.others = new Map(); for (const u of this.files.own) for (const [a, to] of this.othersOf(u)) { const m = this.others.get(a); if (m) m.set(u, to); else this.others.set(a, new Map([[u, to]])) } }
+    const out = new Set([w])
+    rests.add(`also ${w}`)
+    for (const to of this.others.get(w)?.values() ?? []) { rests.add(Said.also(w, to)); for (const y of to) out.add(y) }
+    return out
+  }
   target(u: string, spec: string): string | undefined {
     const at = this.files.resolve(spec, u)
     if (!at?.startsWith(this.files.root + "/")) return
@@ -123,6 +152,7 @@ export class Said {
     const f = this.of(u), ws = new Set(this.saysOf(u)), all = [ws]
     const take = (from: string, name?: string) => { const t = this.target(u, from); if (t) { if (name === undefined) all.push(this.whole(t)); else this.exported(t, name, ws, new Set()) } }
     for (const t of this.targets(u)) { ws.add(`module ${t}`); if (this.isOutside(u)) ws.add(`outside ${t}`) }
+    for (const [a, to] of this.othersOf(u)) { ws.add(`also ${a}`); ws.add(Said.also(a, to)) }
     for (const i of f.imports) take(i.from, i.name)
     for (const e of f.exports) { ws.add(e.word); if (e.from !== undefined) take(e.from, e.whole ? undefined : e.word) }
     for (const s of f.stars) take(s)
@@ -169,7 +199,7 @@ export class Said {
 function read(files: Files, u: string, id: (w: string) => number): Facts {
   const c = files.code(u)
   const ws = new Set<number>(), see = (w: string) => { ws.add(id(w)) }
-  const out: Facts = { words: new Uint32Array(), says: { makes: new Set(), hooks: new Set(), writes: new Set(), apart: new Set(), free: new Set(), shared: new Set(), names: new Set() }, ways: new Set(), exports: [], stars: [], imports: [], specs: new Set(), consts: [], sets: new Set(), ambient: false, rest: c?.rest ?? "" }
+  const out: Facts = { words: new Uint32Array(), says: { makes: new Set(), hooks: new Set(), writes: new Set(), apart: new Set(), free: new Set(), shared: new Set(), names: new Set() }, ways: new Set(), exports: [], stars: [], imports: [], specs: new Set(), consts: [], also: [], holds: [], sets: new Set(), ambient: false, rest: c?.rest ?? "" }
   if (!c) { for (const w of files.read(u).match(word) ?? []) see(w); out.words = Uint32Array.from(ws); return out }
   for (const t of [c.text, c.rest]) for (const w of t.match(word) ?? []) see(w)
   for (const [w] of c.rest.matchAll(/[a-zA-Z]\w*(-\w+)+/g)) { const camel = w.replace(/-(\w)/g, (_, x: string) => x.toUpperCase()); see(camel); see(camel[0]!.toUpperCase() + camel.slice(1)) }
@@ -202,13 +232,35 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
   const own = (n: ts.Node): string => { const d = (n as ts.NamedDeclaration).name; return d && ts.isIdentifier(d) ? d.text : `default ${u}` }
   const spec = (e: ts.Node | undefined): string | undefined => { if (!e || !ts.isStringLiteralLike(e)) return; out.specs.add(e.text); return e.text }
   const bound = (n: ts.BindingName): string[] => ts.isIdentifier(n) ? [n.text] : n.elements.flatMap(e => ts.isOmittedExpression(e) ? [] : bound(e.name))
+  const tops = new Set<string>()
+  for (const x of f.statements) {
+    if (ts.isVariableStatement(x)) for (const d of x.declarationList.declarations) for (const w of bound(d.name)) tops.add(w)
+    if ((ts.isFunctionDeclaration(x) || ts.isClassDeclaration(x) || ts.isEnumDeclaration(x)) && x.name) tops.add(x.name.text)
+    if (ts.isImportDeclaration(x) && x.importClause) { const { name, namedBindings: b } = x.importClause; if (name) tops.add(name.text); if (b && ts.isNamespaceImport(b)) tops.add(b.name.text); else if (b) for (const e of b.elements) tops.add(e.name.text) }
+  }
+  const also = (to: [string, string][], k: ts.Node, v: ts.Node | undefined): void => {
+    if (!v) return
+    v = bare(v)
+    if (ts.isConditionalExpression(v)) { also(to, k, v.whenTrue); also(to, k, v.whenFalse) }
+    else if (ts.isBinaryExpression(v)) { also(to, k, v.left); also(to, k, v.right) }
+    else {
+      const a = ts.isIdentifier(k) || ts.isStringLiteralLike(k) ? k.text : ts.isPropertyAccessExpression(k) ? k.name.text : undefined
+      // Of `o.run` this knows something only if `o` is a thing of the file.
+      const o = ts.isPropertyAccessExpression(v) ? bare(v.expression) : v
+      const b = ts.isIdentifier(o) && tops.has(o.text) || o.kind === K.ThisKeyword && o !== v ? ts.isPropertyAccessExpression(v) ? v.name.text : (v as ts.Identifier).text : undefined
+      if (a !== undefined && b !== undefined && a !== b) to.push([a, b])
+    }
+  }
   const go = (n: ts.Node): void => {
+    if (ts.isPropertyAssignment(n) || ts.isPropertyDeclaration(n)) also(out.also, n.name, n.initializer)
+    else if (ts.isVariableDeclaration(n) && n.parent.parent.parent === f) also(out.holds, n.name, n.initializer)
+    else if (ts.isBinaryExpression(n) && n.operatorToken.kind === K.EqualsToken && ts.isPropertyAccessExpression(n.left)) also(out.also, n.left, n.right)
     if (ts.isIdentifier(n)) { const q = n.parent; if ((q as ts.NamedDeclaration).name === n && !ts.isPropertyAccessExpression(q) && !ts.isShorthandPropertyAssignment(q)) { if (!ts.isObjectLiteralElementLike(q) && !ts.isClassElement(q) && !ts.isTypeElement(q) && !ts.isInterfaceDeclaration(q) && !ts.isTypeAliasDeclaration(q)) declared.add(n.text) } else if (!(ts.isPropertyAccessExpression(q) && q.name === n) && !ts.isTypeReferenceNode(q) && !ts.isQualifiedName(q)) used.add(n.text); return }
     if ((ts.isFunctionDeclaration(n) || ts.isClassLike(n) || ts.isEnumDeclaration(n) || ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n) || ts.isModuleDeclaration(n)) && n.name && ts.isIdentifier(n.name)) says.names.add(`=${n.name.text}`)
     else if ((ts.isTypeElement(n) || ts.isEnumMember(n)) && n.name) says.names.add(key(n.name))
     else if (ts.isVariableStatement(n) && (n.parent === f || ts.isModuleBlock(n.parent))) for (const d of n.declarationList.declarations) for (const w of bound(d.name)) says.names.add(`=${w}`)
     if (ts.isVariableStatement(n) && (has(n, K.DeclareKeyword) || ts.findAncestor(n, x => ts.isModuleDeclaration(x) && (has(x, K.DeclareKeyword) || !!(x.flags & ts.NodeFlags.GlobalAugmentation))))) for (const d of n.declarationList.declarations) for (const w of bound(d.name)) says.free.add(`=${w}`)
-    if ((ts.isClassElement(n) || ts.isObjectLiteralElementLike(n)) && n.name) { const k = key(n.name); name(k); if (ts.isAccessor(n) || has(n, K.AccessorKeyword)) says.hooks.add(k) }
+    if ((ts.isClassElement(n) || ts.isObjectLiteralElementLike(n)) && n.name) { const k = key(n.name); name(k); if (ts.isAccessor(n) || has(n, K.AccessorKeyword)) { says.hooks.add(k); out.ways.add(ways.accessor) } }
     if (ts.isFunctionLike(n) && "asteriskToken" in n && n.asteriskToken) for (const m of ["next", "return", "throw", "@@iterator", "@@asyncIterator"]) name(`=${m}`)
     if (ts.isBinaryExpression(n) && isAssign(n.operatorToken.kind)) put(n.left)
     else if ((ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) && (n.operator === K.PlusPlusToken || n.operator === K.MinusMinusToken)) put(n.operand)

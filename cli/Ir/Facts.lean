@@ -159,9 +159,9 @@ method with this word. -/
 @[expose] def gap (u : Unit) (g : Gap) : List Cli.Fact :=
   P.rels.flatMap fun rel => (if g.dst = [] then [Mitos.Region.any] else g.dst.map P.end').map fun dst => hole u.name rel (P.src' u g.src) dst s!"{g.at'} {g.why}"
 
-/-- A name that the compiler does not resolve is a hole to all that have this word, in a question that is about names. -/
+/-- A name that the compiler does not resolve is a hole to all that have this word, and to anything without a word, in a question that is about names. -/
 @[expose] def ref (u : Unit) (r : Ref) : List Cli.Fact :=
-  if r.dst.text = "" then (P.refs r.how).toList.map fun rel => hole u.name rel (P.src' u r.src) (P.end' r.dst) s!"{r.at'} has the name {r.dst.word}, and the compiler does not say of what"
+  if r.dst.text = "" then (P.refs r.how).toList.map fun rel => hole u.name rel (P.src' u r.src) (P.end' r.dst) s!"{r.at'} {if r.dst.word = "" then "gets to parts of an object without their names" else s!"can mean {r.dst.word}, and the compiler does not say so"}"
   else (P.refs r.how).toList.map fun rel => link u.name rel (P.shown r.src.text) (P.shown r.dst.text) r.at'
 
 @[expose] def loose (u : Unit) : Step → List Cli.Fact
