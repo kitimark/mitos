@@ -137,8 +137,8 @@ def end' {R} (B : Tables R) (S : Sol) (cs : List (Ir.Unit × Call)) : Nat → Li
                        else end' B S cs n (targets B S c)
       | none => [f]).eraseDups
 
-/-- All places that can be reached from what is in `x`, through lists, through the objects of a reader that puts each part also at `{*}`, and through what a function there gives back. -/
-def deep (S : Sol) (outs : Name → List Name) (x : Name) : List Name := Id.run do
+/-- All places that can be reached from what is in `x`, through lists, through the objects of a reader that puts each part also at `{*}`, and through what a function or a method there gives back. -/
+def deep (S : Sol) (outs : Name → List Name) (x : Name) (methods : String → List Name := fun _ => []) : List Name := Id.run do
   let mut seen : HashSet Name := {x}
   let mut out := [x]
   let mut new := [x]
@@ -148,6 +148,7 @@ def deep (S : Sol) (outs : Name → List Name) (x : Name) : List Name := Id.run 
       let to := match v with
         | .obj o n => if o == outside then [] else ("{*}" :: parts "[*]" n).map (o.sub ·)
         | .func f => outs f
+        | .inst t => (methods t).flatMap outs
         | _ => []
       for q in to do unless seen.contains q do seen := seen.insert q; out := q :: out; next := q :: next
     new := next
@@ -187,17 +188,17 @@ def linksExact (s : State) (S : Sol) (own : HashSet Name) (outsOf : Name → Lis
     | .value p => for v in S.vals p do match v with
       | .func f => if own.contains f then ts := (f.text, "") :: ts else ran := true
       | .any => hs := s!"{c.site.text} calls something that is not known" :: hs
-      | .obj o _ => if o == outside then hs := s!"{c.site.text} calls a function that the library gives" :: hs else ran := true
+      | .obj o _ => if o == outside then hs := s!"{c.site.text} calls a function that the library gives" :: hs else if o.text.endsWith " box" then ran := true
       | _ => pure ()
     | .method p m =>
       ts := [(m.text, "")]
       for v in S.vals p do match v with
       | .inst t => for i in fns.getD t [] do if i.word == m.word then if own.contains i.fn then ts := (i.fn.text, "") :: ts else ran := true
       | .any => hs := s!"{c.site.text} calls something that is not known" :: hs
-      | .obj o _ => if o == outside then ts := ((outs.getD m.word []).map fun i => (i.fn.text, "a value of a library has it")) ++ ts else ran := true
+      | .obj o _ => if o == outside then ts := ((outs.getD m.word []).map fun i => (i.fn.text, "a value of a library has it")) ++ ts else if o.text.endsWith " box" then ran := true
       | _ => pure ()
     if ran then
-      for p in deep S outsOf ((box c).sub "[*]") do for v in S.vals p do match v with
+      for p in deep S outsOf ((box c).sub "[*]") (fun t => (fns.getD t []).map (·.fn)) do for v in S.vals p do match v with
         | .func f => ts := (f.text, "a library gets it") :: ts
         | .inst t => for i in fns.getD t [] do ts := (i.fn.text, "a library gets it") :: ts
         | .any => hs := s!"{c.site.text} gives a library something that is not known" :: hs

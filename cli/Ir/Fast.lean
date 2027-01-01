@@ -122,7 +122,9 @@ def whole (rules : Rules) (exact : Bool) (units : Array Unit) : Sol × Nat × Ne
       for q in F.params.take 1 do put (← idOf q) v
       for q in F.params.drop 1 do put (← idOf q) (← valId lib)
       for o in F.outs do link (← idOf o) (← idOf outside)
-    | .out, .obj o n => if o != outside then for x in parts "[*]" n do link (← idOf (o.sub x)) (← idOf outside)
+    | .out, .obj o n => if o != outside then
+      unless o.text.endsWith " box" do put (← idOf o) (← valId lib) -- the library can write a variable whose address it has
+      for x in parts "[*]" n do link (← idOf (o.sub x)) (← idOf outside)
     | .out, _ => pure ()
     | .ran b, .func f => for F in fns.getD f [] do for o in F.outs do link (← idOf o) b
     | .ran _, _ => pure ()
@@ -142,8 +144,9 @@ def whole (rules : Rules) (exact : Bool) (units : Array Unit) : Sol × Nat × Ne
           link e d
           unless (← get).opened.contains b do
             modify fun s => { s with opened := s.opened.insert b }
-            on b (.load e "") act any
-            on b (.load e "[*]") act any
+            for x in [b, e] do -- and a part of a part
+              on x (.load e "") act any
+              on x (.load e "[*]") act any
     | .load .., _ => pure ()
     | .join d b first, x =>
       unless (← get).has[d]!.contains any do
@@ -153,7 +156,7 @@ def whole (rules : Rules) (exact : Bool) (units : Array Unit) : Sol × Nat × Ne
           if (← get).has[d]!.size > 40 || z.pieces.length > 12 || z.pieces.any (·.length > 2000) then put d any else put d (← valId z)
     | .call c, .any => if exact then ext act c none any
                        for o in c.outs do put (← idOf o) any
-    | .call c, .obj o _ => if exact then
+    | .call c, .obj o _ => if exact && (o == outside || o.text.endsWith " box") then
         ext act c none any
         if o == outside then for o in c.outs do put (← idOf o) v
     | .call c, .func f => if c.callee matches .value _ then back act c f any
