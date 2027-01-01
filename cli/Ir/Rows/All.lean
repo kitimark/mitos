@@ -34,8 +34,12 @@ def find (own : String → Bool) (kept : Script.Kept := {}) : Once Name (Option 
   let script := scripts (Script.fitted kept)
   let go := table (Go.all ++ Go.net) (fun n => Go.canon n.text) own
   let c := table C.all (·.text) own
+  -- What a router of the project does is in its code. Which operation that is, only the rows of this package say, so they stand next to the code.
+  let pack (r : Row) : String := match ((r.callee.dropWhile fun c => c == '(' || c == '*').copy.splitOn "/").reverse with | n :: path => "/".intercalate ((n.splitOn ".").headD "" :: path).reverse | [] => ""
+  let telling : Std.HashSet String := .ofList (Go.net.filterMap fun r => if r.dos.any fun | .tell .. => true | _ => false then some (pack r) else none)
+  let served := table (Go.net.filter (telling.contains <| pack ·)) (fun n => Go.canon n.text) fun _ => false
   let ask (n : Name) : Option Row :=
-    if own n.unit then none
+    if own n.unit then if n.text.endsWith "ServeHTTP" then none else (served.ask n).map ({ · with more := true })
     else if n.unit == "library" then match script.ask n with
       | some r => some r
       | none => match (n.text.splitOn ".").reverse with
@@ -120,13 +124,13 @@ def host (find : Name → Option Row) (nr : Nat) (f : Name) : List Step × List 
     let x := r.at' { h with args := ps, outs := os } (hosted f).text
     (unsaid ⟨find, fun _ => none, fun _ => false⟩ r ⟨h.its "it", .known f, ps, os⟩ ++ x.1, ⟨hosted f, "", true, ps, os⟩ :: x.2)
 
-def methods (find : Name → Option Row) (us : List Unit) : List Unit :=
+def methods (own : String → Bool) (find : Name → Option Row) (us : List Unit) : List Unit :=
   let words := Std.HashSet.ofList (all.filterMap fun r => if r.more && r.callee.startsWith "(" && !r.callee.startsWith "(*" then some r.word else none)
   let fns := (us.flatMap fun u => u.impls.filterMap fun i => if (find i.fn).isSome then some i.fn else none).eraseDups
   let made := fns.zipIdx.map fun (f, k) => host find k f
   let unit := facts all
   us.map (fun u => { u with
-    impls := u.impls.flatMap fun i => if (find i.fn).isSome then [{ i with fn := hosted i.fn }] else if words.contains i.word then [i, { i with word := ofProject i.word }] else [i]
+    impls := u.impls.flatMap fun i => if (find i.fn).isSome then { i with fn := hosted i.fn } :: (if own i.fn.unit then [i] else []) else if words.contains i.word then [i, { i with word := ofProject i.word }] else [i]
     steps := u.steps.map fun
       | .call c => match c.callee with
         | .method p m => if words.contains m.word && (find m).any (·.more) then .call { c with callee := .method p { m with word := ofProject m.word } } else .call c
@@ -175,6 +179,6 @@ def grown (us : List Unit) (own : String → Bool) : List Unit :=
   let us := us.map fun u => { u with steps := u.steps.map holds }
   let us := withMembers (Format.withFills Go.canon (Format.withUnset <| Format.withUrls (us.map (Format.withTags <| Format.withFormats Go.canon ·))))
   let f := rows.ask
-  methods f (us.map (·.withRows f))
+  methods own f (us.map (·.withRows f))
 
 end Ir.Rows

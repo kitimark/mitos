@@ -122,6 +122,9 @@ structure Rules where
   /-- A value whose method is this function can stand where this method of an interface is called. Otherwise only the word of the method is compared, and a value that came back
   from outside is anything that got there, where many have a word such as `Close`. -/
   stands : Name → Name → Bool := fun _ _ => true
+  /-- A part with this name only says how a row made an object of this program, such as what a prototype gave it. A value from outside gives itself for each name that is read, and has
+  no such part. A promise of the rows: a part that code outside can fill, such as the entries of a map, is no such one. -/
+  slot : String → Bool := fun _ => false
   /-- This function of a library finds methods by their name or number, with reflection, in what it gets. -/
   finds : Name → Bool := fun _ => false
   /-- And can find this one. -/
@@ -249,7 +252,7 @@ variable (L : Rules) (K : Code)
 @[expose] def react (w : Act) (v : Val) : List Clause :=
   match w, v with
   | .load d _, .any => [.put d .any]
-  | .load d f, .obj o n => if o = outside ∨ Name.isBox o = true then [.put d v] else if Name.closed o f = true then [] else ((parts f n).filter (K.live o)).flatMap fun x => .link (o.sub x) d :: if K.paths.contains x then [.link (somewhere x) d, .on (gone o) (.look d x)] else []
+  | .load d f, .obj o n => if o = outside ∨ Name.isBox o = true then (if L.slot f = true then [] else [.put d v]) else if Name.closed o f = true then [] else ((parts f n).filter (K.live o)).flatMap fun x => .link (o.sub x) d :: if K.paths.contains x then [.link (somewhere x) d, .on (gone o) (.look d x)] else []
   | .load .., _ => []
   | .store s f, .any => [.link s outside, .link s (somewhere f), .link s (all someBox)] ++ asBox someBox -- the place is not known, and what gets there is
   | .store s f, .obj o _ =>

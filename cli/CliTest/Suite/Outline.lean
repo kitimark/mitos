@@ -93,10 +93,10 @@ def outline_ : Suite where
       p.write "web/late.ts" "import { Page } from \"./page\";\nexport const late = (p: Page) => p.open(\"a\");\n"; p.write "web/late.test.ts" "import { late } from \"./late\";\nimport { Page } from \"./page\";\nlate(new Page());\nnew Page().open(\"b\");\n"
       let r ← p.run ["uses", "Page.open"]; r.code? 0; r.says ["  written\n    web/late.late  web/late.ts:2", "  in tests\n    web/late.test  web/late.test.ts:4"]
     p.case "a route of a server that nobody reads" do
-      p.write "package.json" "{\"name\": \"shop\", \"type\": \"module\"}\n"; p.write "node_modules/hono/package.json" "{\"name\": \"hono\", \"version\": \"4.0.0\", \"types\": \"index.d.ts\"}\n"
-      p.write "node_modules/hono/index.d.ts" "export declare class Hono { get(path: string, f: (c: unknown) => unknown): this }\n"; p.write ".gitignore" "node_modules/\n"
-      p.write "web/serve.ts" "import { Hono } from \"hono\";\nconst show = (c: unknown) => c;\nconst app = new Hono();\napp.get(\"/stream\", show);\nexport default app;\n"
-      let r ← p.run ["ask", "GET /stream"]; r.code? 1; r.says ["it is not known if anything is named GET /stream", "web/serve.ts:3 has hono, and what it serves is not read"]
+      p.write "package.json" "{\"name\": \"shop\", \"type\": \"module\"}\n"; p.write "node_modules/elysia/package.json" "{\"name\": \"elysia\", \"version\": \"4.0.0\", \"types\": \"index.d.ts\"}\n"
+      p.write "node_modules/elysia/index.d.ts" "export declare class Elysia { get(path: string, f: (c: unknown) => unknown): this }\n"; p.write ".gitignore" "node_modules/\n"
+      p.write "web/serve.ts" "import { Elysia } from \"elysia\";\nconst show = (c: unknown) => c;\nconst app = new Elysia();\napp.get(\"/stream\", show);\nexport default app;\n"
+      let r ← p.run ["ask", "GET /stream"]; r.code? 1; r.says ["it is not known if anything is named GET /stream", "web/serve.ts:3 has elysia, and what it serves is not read"]
     p.case "JSON has the place of each name, and the large parts only on request" do
       let r ← p.run ["ask", "app.Server.Get", "--json"]; r.says ["\"at\": \"app/app.go:21\"", "\"left_out\"", "hops: "]; r.silent "\"hops\":"
       let r ← p.run ["ask", "app.Server.Get", "--json", "--all"]; r.says ["\"hops\":"]; r.silent "left_out"

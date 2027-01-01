@@ -164,7 +164,7 @@ def fewer (S : Only.Ans) : Fewer := Id.run do
   let mut ids : HashMap String Nat := ∅
   let mut names : Array String := #[]
   let mut next : Array (Array Nat) := #[]
-  for (a, b, _) in S.goes do if Program.isBox a && Program.isBox b && a != b then
+  for (a, b, _) in S.goes do if Program.isLib a && Program.isLib b && a != b then
     for x in [a, b] do unless ids.contains x do ids := ids.insert x names.size; names := names.push x; next := next.push #[]
     next := next.modify ids[a]! (·.push ids[b]!)
   let n := names.size
@@ -243,7 +243,7 @@ def operations (out : HashSet String) (shown : String → String) (S : Only.Ans)
   let (sent, served) := (P.sent D, P.served D)
   if sent.isEmpty && served.isEmpty then ([], [], []) else
   let ways := less.few ++ (S.goes.fold (init := (∅ : HashSet (String × String))) fun m (a, b, _) =>
-    if Program.isBox a != Program.isBox b && b != Program.dark then m.insert (less.rep a, less.rep b) else m).toList
+    if (Program.isBox a || Program.isBox b) && !(Program.isLib a && Program.isLib b) && b != Program.dark then m.insert (less.rep a, less.rep b) else m).toList
   let on := (group (·.1) ways).map fun _ xs => xs.map (·.2)
   let to := (group (·.2) ways).map fun _ xs => xs.map (·.1)
   let home := HashMap.ofList (us.flatMap fun u => u.fns.map fun F => (F.name.text, u.name))
