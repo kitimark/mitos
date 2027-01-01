@@ -142,7 +142,7 @@ def operations (shown : String → String) (S : Only.Ans) (us : List Unit) : Lis
     | some op => Told.link (home.getD a top) rel (shown a) op t.at'
     | none => Told.hole (home.getD a top) rel (.name (shown a)) (if t.http then .group httpGroup else .any) s!"{t.at'} {verb} an operation that is not known"
   let who (t : Rows.Told) := beyond to (·.1) [t.who] ∅ []
-  let run (t : Rows.Told) := (beyond on (·.2.1) [t.who] ∅ []).filter (· != Program.dark)
+  let run (t : Rows.Told) := (beyond on (·.2.1) [t.who] ∅ []).filter fun f => f != Program.dark && !f.endsWith (Rows.ofProject "")
   let group : Cli.Fact := .group { name := httpGroup, under := some ["GET ", "HEAD ", "POST ", "PUT ", "PATCH ", "DELETE ", "OPTIONS ", "CONNECT ", "TRACE ", "QUERY ", "* "] }
   group :: (sent.flatMap (fun t => fact "sends" "sends" (who t) t) ++ served.flatMap fun t =>
     if t.who == "" then [Told.hole top "serves" .any (if t.http then .group httpGroup else .any) s!"{t.at'} serves operations that are not known"] else fact "serves" "serves" (run t) t).eraseDups
