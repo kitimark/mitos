@@ -1,0 +1,17 @@
+== a.go
+package main
+import ("container/list"; "sync")
+var pool sync.Pool
+func give() {
+	l := list.New()
+	l.PushBack(target)
+	c := make(chan func(), 1)
+	c <- l.Front().Value.(func())
+	pool.New = func() any { return <-c }
+}
+func start() { pool.Get().(func())() }
+func target() { println("HIT") }
+func main() { give(); start() }
+== case
+form: a function out of a field of an object that a library gave, through a channel and a pool
+true: yes

@@ -186,7 +186,7 @@ def Report.body (r : Report) (all : Bool) : List String :=
     | none => []
   let doubt := if r.lacks.any (fun l => l.word != .canBe && !l.free) && (match r.asks with | .leads _ => true | _ => false) then [] else (r.lacks.map (missingLine · r.over)).toList
   let groups := r.groups.flatMap fun g =>
-    s!"  {g.word}{if g.through == "" then "" else s!", {g.through}"}" :: g.lines.map ("  " ++ ·)
+    (if g.grade == .given then s!"  {g.through}" else s!"  {g.word}{if g.through == "" then "" else s!", {g.through}"}") :: g.lines.map ("  " ++ ·)
   -- It comes first: "none" is about the names that the walk can come to.
   let ends := if r.ends.isEmpty then [] else
     let line := fun ((n, l) : String × String) => s!"{n}  {l}"

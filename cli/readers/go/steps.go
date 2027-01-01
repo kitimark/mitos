@@ -385,6 +385,12 @@ func (w *writer) value(i ssa.Instruction, v ssa.Value, to Name, live []bool) {
 		w.typeTo(to, i.X.Type())
 		w.has(i.X.Type(), new(w.val(i.X)))
 		w.boxed(to, i.X)
+		if p, ok := under(i.X.Type()).(*types.Pointer); ok && structOf(p.Elem()) != nil && under(i.Type()).(*types.Interface).Empty() {
+			if c := w.cell(i.X); c.known { // `errors.As(err, &e)`: who gets the address as `any` can put another struct of this type there
+				t := p.Elem()
+				w.copyStruct(&c.at, structOf(t), typeName(t), src{s: structOf(t), of: typeName(t)}, 0)
+			}
+		}
 	case *ssa.Convert:
 		w.convert(to, i.X, i.Type())
 	case *ssa.MultiConvert:

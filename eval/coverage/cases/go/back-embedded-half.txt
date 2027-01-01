@@ -1,0 +1,30 @@
+== go.mod
+module v
+
+go 1.27
+== a.go
+package main
+
+import (
+	"io"
+	"strings"
+	"sync"
+)
+
+type half struct{ io.Reader }
+
+func (half) Write(b []byte) (int, error) { target(); return len(b), nil }
+
+func target() { println("HIT") }
+
+var held sync.Map
+
+func start() {
+	held.Store("a", half{strings.NewReader("")})
+	v, _ := held.Load("a")
+	v.(io.ReadWriter).Write(nil)
+}
+func main() { start() }
+== case
+form: a value that a library gives back, at an interface, and half of its methods are of a field
+true: yes

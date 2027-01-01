@@ -90,6 +90,8 @@ structure Registry where
   taken : NameSet := {}
   /-- Syntaxes of the project whose program looks through all declarations, and those whose program runs code that it found, such as an instance. -/
   searching : Std.HashSet Name := {}
+  /-- Declarations of the project whose code gets to all declarations. -/
+  looking : Std.HashSet Name := {}
   evaluating : Std.HashSet Name := {}
   /-- Instances, and whether each is a coercion. -/
   instances : Std.HashMap Name Bool := {}
@@ -97,6 +99,10 @@ structure Registry where
   classOf : Std.HashMap Name Name := {}
   /-- The classes that an instance asks for and that its value does not have. Nothing is left of what was taken for them. -/
   spare : Std.HashMap Name (List Name) := {}
+  /-- Theorems that hold by `rfl`, also those that `simp` only takes so with an option. -/
+  byRfl : NameSet := {}
+  /-- By the name of an attribute of the project, what registers it. Lean has each name once. -/
+  attributes : Std.HashMap Name (List Name) := {}
   /-- See `Project.defaults`. -/
   defaults : Thunk NameSet := .pure {}
   /-- Syntaxes of the project for which an elaborator can run, which can do anything, and those that can come to a tactic. A macro only writes other syntax. -/
@@ -282,6 +288,7 @@ structure Share where
   spare : List (Name × List Name) := []
   searches : List Name := []
   evaluates : List Name := []
+  attributes : List (Name × List Name) := []
   auto : List Name := []
   parts : List (Name × Name) := []
 
@@ -325,6 +332,9 @@ def Project.share (p : Project) (m : Source) (rfls weak : NameSet) (useWeak : Bo
       -- A quote has each name as a text too.
       let named := (texts.map (·.toName)).filter fun x => p.own x && !x.isAnonymous && x != n && !data.contains x
       unless named.isEmpty do s := { s with texts := (n, named) :: s.texts }
+    -- `initialize registerBuiltinAttribute { name := `mine, … }`, and `registerTagAttribute` and the like.
+    if uses.any fun x => (`Lean).isPrefixOf x && (let l := lastOf x; l.startsWith "register" && (l.endsWith "Attribute" || l.endsWith "Attr" || l.endsWith "AttributeImpl")) then
+      s := { s with attributes := (data.map (·.eraseMacroScopes)).eraseDups.map (·, [p.owner n]) ++ s.attributes }
     if uses.contains derivesBy then
       -- It acts for each type that derives one of the classes that it names.
       s := { s with entries := s.entries.push { name := n, file := m.i, needs := ((data.filter p.own).map fun x => [p.owner x]), kinds := [], silent := true, ext := derivesBy
@@ -353,7 +363,7 @@ def Project.registry (p : Project) (useWeak : Nat → Bool) : Registry := Id.run
   let gather (f : Share → List (Name × List Name)) : Std.HashMap Name (List Name) :=
     shares.foldl (init := ∅) fun h s => (f s).foldl (fun h (n, ns) => h.alter n fun l => some (match l with | none => ns | some l => ns ++ l)) h
   let has := gather (·.has)
-  let mut r : Registry := { quotes := gather (·.quotes), texts := gather (·.texts), taken := p.taken }
+  let mut r : Registry := { attributes := gather (·.attributes), quotes := gather (·.quotes), texts := gather (·.texts), taken := p.taken }
   let mut needs : Std.HashMap Name (Std.HashSet (List Name)) := ∅
   for (s, i) in shares.zipIdx do
     r := { r with entries := r.entries ++ s.entries, byFile := r.byFile.insert i s.entries }
@@ -395,10 +405,21 @@ def Project.registry (p : Project) (useWeak : Nat → Bool) : Registry := Id.run
       todo := rest
       for y in has.getD x [] do unless seen.contains y do (seen, todo) := (seen.insert y, y :: todo)
     return false
+  -- Who has one of these in it, and who has that one.
+  let looking := Id.run do
+    let mut out := Std.HashSet.ofList (shares.toList.flatMap (·.searches))
+    if out.isEmpty then return out
+    let back := has.fold (init := (∅ : Std.HashMap Name (List Name))) fun m n ns => ns.foldl (fun m x => m.alter x fun l => some (n :: l.getD [])) m
+    let mut todo := out.toList
+    while !todo.isEmpty do
+      let x :: rest := todo | break
+      todo := rest
+      for y in back.getD x [] do unless out.contains y do (out, todo) := (out.insert y, y :: todo)
+    return out
   let leading (f : Share → List Name) : Std.HashSet Name :=
     let goals := Std.HashSet.ofList (shares.toList.flatMap f)
     if goals.isEmpty then ∅ else fix fun _ es => es.any fun e => reaches goals e.name
   let acts : Acts := { needs := needs.map fun _ ns => if ns.contains [] then [[]] else ns.toList, has, runs := .ofList (shares.toList.flatMap (·.runs)), quotes := quotes.map fun _ (ns : List Name) => ns.filter p.own }
   let acts := acts.index
   let before : Thunk (Derive.State Fact) := .mk fun _ => acts.before (fun _ => true) fun _ => true
-  return { r with acts, before, defaults := .mk fun _ => p.defaults, always := .mk fun _ => actsIn before.get.known, searching := leading (·.searches), evaluating := leading (·.evaluates), computing, proving, auto := .ofList (shares.toList.flatMap (·.auto)), spare := .ofList (shares.toList.flatMap (·.spare)) }
+  return { r with acts, before, byRfl := sets.foldl (fun s (a, b) => b.foldl (·.insert ·) (a.foldl (·.insert ·) s)) {}, defaults := .mk fun _ => p.defaults, always := .mk fun _ => actsIn before.get.known, looking, searching := leading (·.searches), evaluating := leading (·.evaluates), computing, proving, auto := .ofList (shares.toList.flatMap (·.auto)), spare := .ofList (shares.toList.flatMap (·.spare)) }

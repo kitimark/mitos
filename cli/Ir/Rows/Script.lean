@@ -59,6 +59,10 @@ def texted (x : At) : List Do := ["@@toPrimitive", "toString", "valueOf", "join"
 /-- The same for each of these rows, in the arguments from `i` on. -/
 def texting (i : Nat) (rs : List Row) : List Row := rs.map fun r => { r with body := r.body ++ texted (.from i) }
 def unknownText (d : Own) : Do := .words d ["", ""]
+/-- What is made of a text: texts, numbers, and lists and objects of these. No function is in it, so a call of a part of it runs nothing of the project. -/
+def data (d : Own) : List Do :=
+  let o := l s!"data {repr d}"; let t := l s!"text {repr d}"
+  [.make o "data", unknownText t, to (.own o) "{?}" (.own o), to (.own o) "{?}" (.own t), to (.own o) "[*]" (.own o), to (.own o) "[*]" (.own t), .put d (.own o), .put d (.own t)]
 /-- What the methods of a `RegExp` do with one of the project: they ask for its flags and call its `exec`. -/
 def matched (x text : At) : List Do := runs "match" x "exec" [text] [l "match"] ++ ["flags", "global", "unicode", "lastIndex"].map (fun m => .method x s!"get {m}" [x] []) ++ ["index", "0", "groups"].map fun m => .method (v "match") s!"get {m}" [v "match"] []
 /-- A text that a function makes of `x`, as `trim` does. What it is nobody says, but ` trail` keeps of what it was made, so an address is still one. -/
@@ -143,8 +147,12 @@ def tables : List Row :=
 
 /-! ### Promises -/
 
+/-- This is thrown, and each `catch` can get it. -/
+def fails (x : At) : List Do := [.shared (l "thrown") "thrown", to (v "thrown") ".it" x]
+/-- What a `catch` can get: what the project throws (the reader writes that place), what a promise fails with, and what a library throws. -/
+def whatFailed (d : Own) : List Do := [.foreign d, .put d (.there ⟨"", "throw", "far thrown"⟩), .shared (l "thrown") "thrown", at' d (v "thrown") ".it"]
 def taker (name : String) (p : At) (into : String := "<await>") : Made :=
-  { name, params := 2, outs := 0, body := [to p into (.own (.par name 1))] ++ if into == "<await>" then [at' (l s!"{name} in") (.own (.par name 1)) "<await>", to p into (v s!"{name} in")] else [] }
+  { name, params := 2, outs := 0, body := [to p into (.own (.par name 1))] ++ if into == "<await>" then [at' (l s!"{name} in") (.own (.par name 1)) "<await>", to p into (v s!"{name} in")] else fails (.own (.par name 1)) }
 /-- The promise `p` comes to `x`, or to what the promise `x` comes to. -/
 def settle (p x : At) : List Do :=
   [to p "<await>" x, at' (l "in") x "<await>", to p "<await>" (v "in"), .give (l "take") "take"] ++ runs "its" x "then" [v "take", v "take"] []
@@ -162,19 +170,19 @@ def promises : List Row :=
   let box := [taker "take" (v "box")]
   [row "Promise" (born "promise" ++ [.give (l "resolve") "take", .give (l "reject") "fail", .call (a 1) [no, v "resolve", v "reject"] []]) [taker "take" self, taker "fail" self "<fail>"],
    S "resolve" (promise out ++ settle out (a 1)) take,
-   S "reject" (promise out ++ [to out "<fail>" (a 1)]) [],
+   S "reject" (promise out ++ [to out "<fail>" (a 1)] ++ fails (a 1)) [],
    S "all" ([.make (l "box") "box"] ++ walk "e" (a 1) ++ settle (v "box") (v "e") ++ [at' (l "x") (v "box") "<await>"] ++ list (l "list") [v "x"] ++ promise out ++ [to out "<await>" (v "list")]) box,
    S "allSettled" ([.make (l "box") "box"] ++ walk "e" (a 1) ++ settle (v "box") (v "e") ++ [at' (l "x") (v "box") "<await>", .make (l "one") "one", to (v "one") ".value" (v "x"),
-     at' (l "w") (v "e") "<fail>", to (v "one") ".reason" (v "w")] ++ list (l "list") [v "one"] ++ promise out ++ [to out "<await>" (v "list")]) box,
+     at' (l "w") (v "e") "<fail>"] ++ whatFailed (l "w") ++ [to (v "one") ".reason" (v "w")] ++ list (l "list") [v "one"] ++ promise out ++ [to out "<await>" (v "list")]) box,
    S "race" (promise out ++ walk "e" (a 1) ++ settle out (v "e")) take, S "any" (promise out ++ walk "e" (a 1) ++ settle out (v "e")) take,
    S "try" ([.call (a 1) [no, .from 2] [l "r"]] ++ promise out ++ settle out (v "r")) take,
    S "withResolvers" (promise (l "p") ++ [.make out "all", to out ".promise" (v "p"), .give (l "resolve") "take", to out ".resolve" (v "resolve"), .give (l "reject") "fail", to out ".reject" (v "reject")])
      [taker "take" (v "p"), taker "fail" (v "p") "<fail>"],
    row "PromiseWithResolvers.resolve" [at' (l "f") (a 0) ".resolve", .call (v "f") [no, a 1] []], row "PromiseWithResolvers.reject" [at' (l "f") (a 0) ".reject", .call (v "f") [no, a 1] []]] ++
   -- An async function of the project gives its value, and not the promise around it.
-  P ["then"] (.give (l "start") "start" :: like ++ [at' (l "x") (a 0) "<await>", .put (l "x") (a 0), .call (a 1) [no, v "x"] [l "r"], .without 1 (l "r") (v "x"), .dark (l "why") "what was thrown", at' (l "why") (a 0) "<fail>", .call (a 2) [no, v "why"] [l "r"]] ++
+  P ["then"] (.give (l "start") "start" :: like ++ [at' (l "x") (a 0) "<await>", .put (l "x") (a 0), .call (a 1) [no, v "x"] [l "r"], .without 1 (l "r") (v "x")] ++ whatFailed (l "why") ++ [at' (l "why") (a 0) "<fail>", .call (a 2) [no, v "why"] [l "r"]] ++
     promise out ++ settle out (v "r")) (started :: take) ++
-  P ["catch"] (.give (l "start") "start" :: like ++ [at' (l "x") (a 0) "<await>", .put (l "r") (v "x"), .put (l "r") (a 0), .dark (l "why") "what was thrown", at' (l "why") (a 0) "<fail>", .call (a 1) [no, v "why"] [l "r"]] ++ promise out ++ settle out (v "r")) (started :: take) ++
+  P ["catch"] (.give (l "start") "start" :: like ++ [at' (l "x") (a 0) "<await>", .put (l "r") (v "x"), .put (l "r") (a 0)] ++ whatFailed (l "why") ++ [at' (l "why") (a 0) "<fail>", .call (a 1) [no, v "why"] [l "r"]] ++ promise out ++ settle out (v "r")) (started :: take) ++
   P ["finally"] (.give (l "start") "start" :: like ++ [at' (l "x") (a 0) "<await>", .put (l "x") (a 0), .call (a 1) [no] []] ++ promise out ++ settle out (v "x")) (started :: take)
 
 /-! ### Objects, and what can happen if a part of one is read
@@ -319,7 +327,7 @@ def functions : List Row :=
 def on (k : At) : Part := .key " on" k
 /-- An emitter of Node. Its methods are parts of it too, since a program without types finds them there. -/
 def emitter : List Row :=
-  let put (self k f : At) : List Do := [.store self (on k) f]
+  let put (self k f : At) : List Do := [.store self (on k) f, to self "{*}" f] -- the second: `readable.push(x)` and other code of a library runs who listens
   let run (self k : At) (args : List At) : List Do := [.load (l "f") self (on k), .call (v "f") (self :: args) []]
   let adds := ["on", "addListener", "once", "prependListener", "prependOnceListener"]
   let p (m : String) (i : Nat) : At := .own (.par m i)
@@ -345,11 +353,11 @@ def called (r : Row) : Row :=
 def targets : List Row :=
   let run (self ev : At) : List Do := [at' (l "f") self " on*", .call (v "f") [self, ev] [], at' (l "h") (v "f") ".handleEvent", .call (v "h") [v "f", ev] []]
   (["EventTarget", "AbortSignal"].flatMap fun T =>
-    [row s!"{T}.addEventListener" [.store (a 0) (on (a 1)) (a 2)], row s!"{T}.removeEventListener" [], row s!"{T}.dispatchEvent" ([to (a 1) ".target" (a 0), to (a 1) ".currentTarget" (a 0)] ++ run (a 0) (a 1))]) ++
+    [row s!"{T}.addEventListener" [.store (a 0) (on (a 1)) (a 2), to (a 0) "{*}" (a 2)], row s!"{T}.removeEventListener" [], row s!"{T}.dispatchEvent" ([to (a 1) ".target" (a 0), to (a 1) ".currentTarget" (a 0)] ++ run (a 0) (a 1))]) ++
   [row "EventTarget" [.make out "target"], row "EventTarget.constructor" [], row "Event" [.make out "event"],
    row "CustomEvent" [.make out "event", at' (l "x") (a 2) ".detail", to out ".detail" (v "x")],
    row "AbortController" [.make out "controller", .make (l "signal") "signal", to out ".signal" (v "signal")],
-   { row "AbortSignal.onabort" [to (a 0) " on*" (a 1)] with callee := "js set AbortSignal.onabort" },
+   { row "AbortSignal.onabort" [to (a 0) " on*" (a 1), to (a 0) "{*}" (a 1)] with callee := "js set AbortSignal.onabort" },
    row "AbortController.abort" ([at' (l "signal") (a 0) ".signal", .make (l "event") "event", to (v "event") ".target" (v "signal"), to (v "signal") ".reason" (a 1)] ++ run (v "signal") (v "event"))]
 
 /-- It calls what it got when it ends. -/
@@ -378,7 +386,7 @@ def errors : List Row :=
 def texts : List Row :=
   let S (n sym : String) (b : List Do := []) := row s!"String.{n}" (runs "by" (a 1) s!"@@{sym}" [a 0, a 2] [out] ++ matched (a 1) (a 0) ++ texted (a 1) ++ b ++ textOf out (a 0))
   let m : At := v "m"
-  let by' : List Do := [.dark (l "m") "a part of a text", .call (a 2) [no, m, m, m, m, m, m] [l "r"]] ++ texted (v "r") ++ texted (a 2)
+  let by' : List Do := [unknownText (l "m"), .call (a 2) [no, m, m, m, m, m, m] [l "r"]] ++ texted (v "r") ++ texted (a 2)
   [S "replace" "replace" by', S "replaceAll" "replace" by', S "search" "search", S "split" "split" (species (a 1) [] ++ texted (a 2)), S "match" "match", S "matchAll" "matchAll" (species (a 1) [])].map (fun r =>
     -- Their result is a list of texts.
     if ["match", "matchAll", "split"].contains r.word then { r with body := r.body ++ list out [v "made"] } else r) ++
@@ -392,7 +400,7 @@ def texts : List Row :=
    row "String" ([.text (l "none") "", .join out (a 1) (v "none"), at' out (a 1) " text"] ++ texted (a 1)), row "encodeURIComponent" (texted (a 1) ++ textOf out (a 1)), row "encodeURI" (texted (a 1) ++ textOf out (a 1)),
    row "JSON.stringify" ([.put (l "x") (a 1), at' (l "x") (v "x") "{*}", at' (l "x") (v "x") "[*]", .method (v "x") "get *" [v "x"] [l "x"]] ++ runs "json" (v "x") "toJSON" [] [l "x"] ++
      runs "json" (v "x") "toISOString" [] [] ++ [.call (a 2) [v "x", no, v "x"] [l "x"], unknownText out] ++ trap (v "x") "ownKeys" [] []),
-   row "JSON.parse" (texted (a 1) ++ [.dark out "what JSON.parse gives", .call (a 2) [no, no, .own out] [out]])]
+   row "JSON.parse" (texted (a 1) ++ data out ++ [.call (a 2) [no, no, .own out] [out]])]
 
 /-- What prints a value asks it for its own form, and what is in it too. -/
 def console : List Row :=

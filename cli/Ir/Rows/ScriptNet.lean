@@ -25,7 +25,7 @@ def option (d : Own) (o : At) (name : String) : List Do := [at' d o s!".{name}",
 def send (method url base options : At) : Do := .tell "sends HTTP" [method, url, base, options]
 
 def fetches : List Row :=
-  let body (url options : Nat) : List Do := address (l "url") (a url) ++ option (l "method") (a options) "method" ++ [at' (l "method") (a url) " method", send (v "method") (v "url") no (a options)]
+  let body (url options : Nat) : List Do := address (l "url") (a url) ++ option (l "method") (a options) "method" ++ [at' (l "method") (a url) " method", send (v "method") (v "url") no (a options), .make out "response"]
   ["fetch", "undici.fetch", "undici-types.fetch", "node-fetch.default", "node-fetch.fetch", "cross-fetch.default", "cross-fetch.fetch", "isomorphic-fetch.default", "@microsoft/fetch-event-source.fetchEventSource"].map (row · (body 1 2)) ++
   [row "EventSource" (address (l "url") (a 1) ++ [send no (v "url") no no]), row "eventsource.EventSource" (address (l "url") (a 1) ++ [send no (v "url") no no]),
    -- A socket begins with a request of HTTP that no route of a page has, so nobody knows what it comes to.
@@ -42,6 +42,16 @@ def fetches : List Row :=
   ["host", "hostname", "hash", "search", "port", "protocol", "origin", "username", "password"].map (fun p => { row s!"URL.{p}" [unknownText out] with callee := s!"js get URL.{p}" }) ++
   ["hash", "search", "username", "password"].map (fun p => { row s!"URL.{p}" (texted (a 1)) with callee := s!"js set URL.{p}" }) ++
   rows "URLSearchParams" ["get", "toString"] [unknownText out] ++ nothing "URLSearchParams" ["has", "delete", "sort"] ++ rows "URLSearchParams" ["append", "set"] (texted (a 1) ++ texted (a 2))
+
+/-- What `fetch` gives. Its parts are data. -/
+def answers : List Row :=
+  let T (types : List String) (names : List String) (b : List Do) : List Row := ["", "undici.", "undici-types."].flatMap fun p => types.flatMap fun t => rows (p ++ t) names b
+  let R := ["Body", "Response", "Request", "BodyReadable", "Dispatcher.ResponseData", "BodyMixin"]
+  T R ["json", "text", "formData"] (data out) ++ T R ["blob", "arrayBuffer", "bytes"] [.make out "bytes"] ++ T ["Response", "Request"] ["clone"] [ret (a 0)] ++
+  T ["Headers"] ["get", "getSetCookie"] [unknownText out] ++ T ["Headers"] ["has", "delete"] [] ++ T ["Headers"] ["set", "append"] (texted (a 1) ++ texted (a 2)) ++
+  -- A message of a project can be in it: `new Response(JSON.stringify(x))`.
+  T ["Response", "Headers"] [] [] ++ rows "ResponseConstructor" ["json", "error", "redirect"] [.make out "response"] ++
+  (["ok", "status", "statusText", "type", "redirected"].map fun n => { row s!"Response.{n}" [unknownText out] with callee := s!"js get Response.{n}" })
 
 /-- `http.request(url, options)`, where the address can be in the options too, in parts. -/
 def node : List Row := ["http.request", "https.request", "http.get", "https.get"].map fun n =>
@@ -93,15 +103,17 @@ def given : List Row :=
 
 /-! ### gRPC -/
 
-/-- protobuf-ts. A generated client hands the description of a method on, and that one knows its service. -/
+/-- protobuf-ts. A generated client hands the description of a method on, and that one knows its service. Who calls a member of a client sends too, by the comment of that member:
+of a client that is only declared there is no more. An object that fits the type of a client is a double, and sends nothing. -/
 def protobufTs : List Row :=
   let R (n : String) := "@protobuf-ts/runtime-rpc." ++ n
   let op (m : At) : List Do := [at' (l "service") m ".service", at' (l "type") (v "service") ".typeName", at' (l "name") m ".name", .text (l "slash") "/", .join (l "front") (v "type") (v "slash"), .join (l "op") (v "front") (v "name")]
-  [row (R "ServiceType") (born "service" ++ [to self ".typeName" (a 1), to self ".methods" (a 2), at' (l "method") (a 2) "[*]", to (v "method") ".service" self]),
+  [row "doc @generated from protobuf rpc:" [.text (l "mark") dotted, .join (l "op") (v "mark") (a 1), .tell "sends gRPC" [a 0, v "op"]], row "doc given @generated from protobuf rpc:" [],
+   row (R "ServiceType") (born "service" ++ [to self ".typeName" (a 1), to self ".methods" (a 2), at' (l "method") (a 2) "[*]", to (v "method") ".service" self]),
    row (R "stackIntercept") (op (a 3) ++ [.tell "sends gRPC" [a 2, v "op"], at' (l "ones") (a 4) ".interceptors", at' (l "one") (v "ones") "[*]", .foreign (l "next")] ++
      ["interceptUnary", "interceptServerStreaming", "interceptClientStreaming", "interceptDuplex"].flatMap fun n => [at' (l "f") (v "one") s!".{n}", .call (v "f") [v "one", v "next", a 3, a 5, a 4] []])] ++
   ["typeName", "methods"].map (fun n => { row (R s!"*.{n}") [at' out (a 0) s!".{n}"] with callee := s!"js get @protobuf-ts/runtime-rpc.*.{n}" }) ++
-  ["unary", "serverStreaming", "clientStreaming", "duplex"].map fun n => row s!"@protobuf-ts/runtime-rpc.*.{n}" (op (a 1) ++ [.tell "sends gRPC" [a 0, v "op"]])
+  ["runtime-rpc", "grpc-transport", "grpcweb-transport", "grpc-backend", "twirp-transport"].flatMap fun p => ["unary", "serverStreaming", "clientStreaming", "duplex"].map fun n => row s!"@protobuf-ts/{p}.*.{n}" (op (a 1) ++ [.tell "sends gRPC" [a 0, v "op"]])
 
 /-- Connect for JavaScript. The types of a service come from its description, and there the code that was generated says at each method which operation it is. The reader gives
 what a comment says with `@generated from rpc`: at a call of such a member, and at an object that has one. -/
@@ -123,8 +135,12 @@ def connectEs : List Row :=
 /-- A router, as in Go. -/
 def router (d : Own) (root := false) : List Do := .make d "router" :: if root then [.text (l "root") "", to d " root" (v "root")] else []
 def below (c r : At) (path : At) : List Do := [to c " up" r, to c " at" path]
-def route (self method path : At) (runs : List Do) : List Do × List Made :=
-  ([.text (l "dialect") "colon", .give (l "route") "route", .tell "serves HTTP" [v "dialect", method, path, v "route", self], .call (v "route") [] []], [{ name := "route", params := 0, outs := 0, body := .foreign (l "w") :: runs }])
+def route (self method path : At) (runs : List Do) (dialect := "colon") (fact := "serves HTTP") (who : List At := []) : List Do × List Made :=
+  ([.text (l "dialect") dialect, .give (l "route") "route", .give (l "next") "next", .tell fact ([v "dialect", method, path, v "route", self] ++ who), .call (v "route") [] []],
+   -- A route runs each of its handlers, so `next()` says nothing more.
+   [{ name := "route", params := 0, outs := 0, body := .foreign (l "w") :: runs }, { name := "next", params := 1, outs := 0, body := [] }])
+/-- This one runs for each route of the router, so nothing that is said of it for one path leaves it out. -/
+def everywhere (h : At) : Do := .tell "can serve HTTP" [no, no, no, no, a 0, h]
 /-- Runs the handlers, and what this router and those above run around each one. -/
 def handlers (self : At) (hs : List At) (args : List At) : List Do :=
   [.put (l "line") self, at' (l "line") (v "line") " up", at' (l "h") (v "line") " around"] ++ hs.flatMap (fun h => [.put (l "h") h, at' (l "h") h "[*]"]) ++ [at' (l "h") (v "h") "[*]", .call (v "h") (no :: args) []]
@@ -137,23 +153,58 @@ def express : List Row :=
   let verb (n : String) : List Row :=
     let method : List Do := if n == "all" then [] else [.text (l "method") n.toUpper]
     let m := if n == "all" then no else v "method"
-    let (b, r) := route (a 0) m (a 1) (handlers (a 0) [.from 2] [w, w, no])
-    let (b', r') := route (a 0) m (v "here") (handlers (a 0) [.from 1] [w, w, no])
+    let (b, r) := route (a 0) m (a 1) (handlers (a 0) [.from 2] [w, w, v "next"]) (who := [.from 2])
+    let (b', r') := route (a 0) m (v "here") (handlers (a 0) [.from 1] [w, w, v "next"]) (who := [.from 1])
     E n (method ++ b) r ++ I n (method ++ [.text (l "here") "", ret (a 0)] ++ b') r'
   (verbs ++ ["all"]).flatMap verb ++
-  -- `use(path, router)`, `use(router)` and `use(handler)`
-  E "use" ([.text (l "here") "", .without 2 (l "alone") (a 1), .given 2 (l "path") (a 1)] ++ below (.from 2) (a 0) (v "path") ++ below (v "alone") (a 0) (v "here") ++ [to (a 0) " around" (.from 1), ret (a 0)]) [] ++
+  -- `use(path, router)`, `use(router)` and `use(handler)`. With a path the handler can answer by itself, there and below.
+  let (b, r) := route (a 0) no (a 1) (handlers (a 0) [.from 1] [w, w, v "next"]) (dialect := "below") (fact := "can serve HTTP") (who := [.from 1])
+  E "use" (b ++ [.text (l "here") "", .without 2 (l "alone") (a 1), .given 2 (l "path") (a 1)] ++ below (.from 2) (a 0) (v "path") ++ below (v "alone") (a 0) (v "here") ++ [to (a 0) " around" (.from 1), ret (a 0)]) r ++
   E "route" (router out ++ below out (a 0) (a 1)) [] ++ E "listen" [] [] ++
   ["express.e", "express.default", "express.express"].map (fun n => row n (router out true)) ++ ["express.Router", "express.e.Router", "express-serve-static-core.Router"].map fun n => row n (router out)
 
 def fastify : List Row :=
   let F (n : String) (b : List Do) (m : List Made := []) := row s!"fastify.FastifyInstance.{n}" b m
-  let run := handlers (a 0) [a 2, a 3, v "own"] [v "w", v "w", no]
-  (verbs.map fun n => let (b, r) := route (a 0) (v "method") (a 1) run; F n ([.text (l "method") n.toUpper, at' (l "own") (a 2) ".handler"] ++ b) r) ++
-  [let (b, r) := route (a 0) no (a 1) run; F "all" b r,
-   let (b, r) := route (a 0) (v "method") (v "url") run; F "route" (option (l "method") (a 1) "method" ++ [at' (l "method") (v "method") "[*]"] ++ option (l "url") (a 1) "url" ++ option (l "own") (a 1) "handler" ++ b) r,
+  let run := handlers (a 0) [a 2, a 3, v "own"] [v "w", v "w", v "next"]
+  (verbs.map fun n => let (b, r) := route (a 0) (v "method") (a 1) run (who := [a 2, a 3, v "own"]); F n ([.text (l "method") n.toUpper, at' (l "own") (a 2) ".handler"] ++ b) r) ++
+  [let (b, r) := route (a 0) no (a 1) run (who := [a 2, a 3, v "own"]); F "all" b r,
+   let (b, r) := route (a 0) (v "method") (v "url") run (who := [a 2, a 3, v "own"]); F "route" (option (l "method") (a 1) "method" ++ [at' (l "method") (v "method") "[*]"] ++ option (l "url") (a 1) "url" ++ option (l "own") (a 1) "handler" ++ b) r,
    F "register" (router (l "child") ++ option (l "prefix") (a 2) "prefix" ++ [.text (l "here") "", .without 2 (l "prefix") (v "here")] ++ below (v "child") (a 0) (v "prefix") ++ [.call (a 1) [no, v "child", a 2, no] []]),
-   F "addHook" [to (a 0) " around" (a 2)], F "listen" [], row "fastify.default" (router out true), row "fastify.fastify" (router out true)]
+   F "addHook" [to (a 0) " around" (a 2), everywhere (a 2)], F "listen" [], row "fastify.default" (router out true), row "fastify.fastify" (router out true)]
+
+/-- Hono. An application is a router, also below another one. `get(path, …handlers)` gives the application back, and `get(…handlers)` is for the path that it had last. -/
+def hono : List Row :=
+  let route (self method path : At) (runs : List Do) (fact := "serves HTTP") (who : List At := []) := Script.route self method path runs "hono" fact who
+  let H (n : String) (b : List Do) (m : List Made := []) := row s!"hono.*.{n}" b m
+  let w := v "w"
+  let run := handlers (a 0) [.from 2] [w, v "next"]
+  -- Nobody has to put it anywhere: what it is given to, such as `serve`, is not followed.
+  -- ` top` is the application that `basePath` was first asked of. All of them have their routes together, so who puts one below another application puts all there.
+  let app (d : Own) : List Do := router d ++ [.text (l "empty") "", to d " alone" (v "empty"), to d " top" (.own d)]
+  let verb (n : String) : Row :=
+    let method : List Do := if n == "all" then [] else [.text (l "method") n.toUpper]
+    let (b, r) := route (a 0) (if n == "all" then no else v "method") (v "path") (handlers (a 0) [.from 1] [w, v "next"]) (who := [.from 1])
+    H n (method ++ [.given 2 (l "path") (a 1), to (a 0) " last" (v "path"), at' (l "last") (a 0) " last", .without 2 (l "path") (v "last"), ret (a 0)] ++ b) r
+  (verbs ++ ["query", "all"]).map verb ++
+  -- `use(path, …handlers)` and `use(…handlers)`. Such a handler can answer by itself, so the path is a route too.
+  let (b, r) := route (a 0) no (a 1) (handlers (a 0) [.from 1] [w, v "next"]) "can serve HTTP" [.from 1]
+  [H "use" ([to (a 0) " around" (.from 1), ret (a 0)] ++ b) r,
+   H "on" ([.put (l "method") (a 1), at' (l "method") (a 1) "[*]", .put (l "path") (a 2), at' (l "path") (a 2) "[*]"] ++ (route (a 0) (v "method") (v "path") (handlers (a 0) [.from 3] [w, v "next"]) (who := [.from 3])).1 ++ [ret (a 0)])
+     (route (a 0) no no (handlers (a 0) [.from 3] [w, v "next"])).2,
+   H "route" ([at' (l "top") (a 2) " top", .make (l "place") "place"] ++ below (v "place") (a 0) (a 1) ++ [to (v "top") " up" (v "place"), ret (a 0)]), H "basePath" (router out ++ below out (a 0) (a 1) ++ [at' (l "top") (a 0) " top", to out " top" (v "top")]),
+   H "mount" ([.text (l "rest") "/*", .join (l "path") (a 1) (v "rest"), ret (a 0)] ++ (route (a 0) no (v "path") run (who := [.from 2])).1) (route (a 0) no no run).2,
+   -- A route comes to them if it throws or says so.
+   H "notFound" [to (a 0) " around" (a 1), everywhere (a 1), ret (a 0)], H "onError" [to (a 0) " around" (a 1), everywhere (a 1), ret (a 0)],
+   H "fetch" [.foreign out],
+   -- A test asks the application itself, and a client of another program knows the operations by their types.
+   H "request" (address (l "url") (a 1) ++ option (l "method") (a 2) "method" ++ [send (v "method") (v "url") no no, .foreign out]),
+   row "hono/client.hc" [.make out "client", .dark (l "url") "the address of a client of Hono", send no (v "url") no no],
+   row "hono/factory.createMiddleware" [ret (a 1)], H "createMiddleware" [ret (a 1)], H "createHandlers" [.make out "list", to out "[*]" (.from 1)], H "createApp" (app out),
+   row "@hono/node-server.serve" [] ] ++
+  -- What a handler gets. `get` and `set` have no row: a value that one handler puts there comes to another one.
+  nothing "hono.Context" ["text", "json", "html", "body", "newResponse", "redirect", "header", "status", "notFound"] ++ rows "hono.HonoRequest" ["param", "query", "header"] [unknownText out] ++
+  rows "hono.HonoRequest" ["queries", "json", "text", "arrayBuffer", "blob", "formData", "parseBody"] [.foreign out] ++
+  ["hono.Hono", "hono/tiny.Hono", "hono/quick.Hono"].map fun n => row n (app out)
 
 /-- A server of Node without a router takes each path. -/
 def nodeServer : List Row :=
@@ -163,12 +214,17 @@ def nodeServer : List Row :=
 
 /-- Packages that serve, and have no rows here. Who uses one serves something that nobody reads. -/
 def unreadServers : List String := ["koa", "koa-router", "@koa/router", "hono", "@hono/", "hapi", "@hapi/hapi", "restify", "polka", "h3", "itty-router", "elysia", "@nestjs/common", "@nestjs/core", "@trpc/server", "next/server"]
+/-- What belongs to one of them and serves nothing: what a handler gets, and middleware. -/
+def servesNothing : List String := ["hono.Context.", "hono.HonoRequest.", "@hono/zod-validator.", "@hono/standard-validator.", "@hono/valibot-validator.", "@hono/typebox-validator."] ++
+  ["accepts", "adapter", "basic-auth", "bearer-auth", "body-limit", "cache", "combine", "compress", "context-storage", "cookie", "cors", "css", "csrf", "etag", "html", "http-exception", "ip-restriction", "jsx",
+    "jwk", "jwt", "language", "logger", "method-override", "powered-by", "pretty-json", "request-id", "secure-headers", "streaming", "timeout", "timing", "trailing-slash", "validator"].map ("hono/" ++ · ++ ".")
 /-- The one of them that has this function. -/
 def unreadServer (f : String) : Option String :=
   if !f.startsWith "library " then none else
   let f := (f.drop 8).copy
+  if servesNothing.any (fun p => f.startsWith p) then none else
   (unreadServers.find? fun p => f.startsWith (p ++ ".") || f.startsWith (p ++ "/") || p.endsWith "/" && f.startsWith p).map fun p => (p.dropEndWhile (· == '/')).copy
-#guard unreadServer "library koa.default.use" == some "koa" && unreadServer "library @hono/node-server.serve" == some "@hono" && unreadServer "library koalas.x" == none
+#guard unreadServer "library koa.default.use" == some "koa" && unreadServer "library @hono/zod-openapi.OpenAPIHono" == some "@hono" && unreadServer "library hono.Context.text" == none && unreadServer "library koalas.x" == none
 
 /-- Options are plain objects: who writes a part of one runs nothing, and the part is in the step beside it. -/
 def options : List Row :=
@@ -177,6 +233,6 @@ def options : List Row :=
   ["axios.AxiosRequestConfig", "axios.InternalAxiosRequestConfig", "axios.RawAxiosRequestConfig", "axios.AxiosDefaults"].flatMap fun t =>
     T t (["url", "method", "headers", "params", "data", "timeout", "responseType", "withCredentials", "auth", "proxy", "signal", "validateStatus", "maxRedirects"] ++ if t == "axios.AxiosDefaults" then [] else ["baseURL"])
 
-def net : List Row := options ++ fetches ++ node ++ axios ++ superagent ++ keyed ++ given ++ protobufTs ++ connectEs ++ express ++ fastify ++ nodeServer
+def net : List Row := options ++ fetches ++ answers ++ node ++ axios ++ superagent ++ keyed ++ given ++ protobufTs ++ connectEs ++ express ++ fastify ++ hono ++ nodeServer
 
 end Ir.Rows.Script

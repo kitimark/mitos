@@ -216,7 +216,7 @@ def Reader.says (r : Reader) (version : String) (tests : Bool) : String :=
   let words := (version.trimAscii.copy.splitOn "\n").headD "" |>.splitOn " "
   match r.name with
   | "go" => s!"Go's type checker ({", ".intercalate (words.drop 2)}, with{if tests then "" else "out"} tests)"
-  | "ts" => "TypeScript's type checker"
+  | "ts" => s!"TypeScript's type checker (with{if tests then "" else "out"} tests)"
   | "c" => s!"Clang ({" ".intercalate words})"
   | n => n
 
@@ -292,7 +292,21 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
         let by_ := if rs.any (·.name == "ts") then some "TypeScript" else none
         return Ir.forTests shown others read ++ Ir.placed us (Ir.named shown rels who directRefs by_ us) ++ Ir.callsFor calls shown (fun _ => []) (fun _ => []) (fun _ => []) us
       let disk := Std.HashSet.ofList onDisk
-      let s ← Ir.solved alone disk.contains shown (rels ++ Ir.Program.libraryRels) who walkRefs us
+      -- The text of what could not be read, by the folders of its files.
+      let folder (f : String) : String := "/".intercalate (f.splitOn "/").dropLast
+      let blind ← (us.filter fun u => u.gaps.any (·.src.text == "")).mapM fun u => do
+        let files := unique (u.decls.map (·.file) ++ u.gaps.map fun g => ((g.at'.splitOn ":").headD "")) |>.filter disk.contains
+        let folders := unique (files.map folder)
+        let texts ← (onDisk.filter fun f => folders.contains (folder f)).mapM fun f => try IO.FS.readFile s!"{root}/{f}" catch _ => pure ""
+        -- Of a module whose go.mod cannot be read nobody knows the folders, and where the text of an import does not end nobody knows what comes in.
+        let modules := files.filter fun f => f.endsWith "go.mod" || f.endsWith "go.work"
+        let paths := (← modules.mapM fun f => try IO.FS.readFile s!"{root}/{f}" catch _ => pure "").flatMap fun t => (t.splitOn "\n").filterMap fun l => (l.dropPrefix? "module ").map fun r => r.trimAscii.copy
+        let cut := texts.any fun t => (((t.splitOn "\nfunc ").headD "").splitOn "\"").length % 2 == 0
+        return (u.name, (if files.isEmpty || !modules.isEmpty || cut then none else some ("\n".intercalate texts)), paths)
+      let paths := blind.flatMap (·.2.2)
+      let blind := Std.HashMap.ofList (blind.map fun (u, t, _) => (u, t))
+      let spells (u w : String) : Bool := match blind[u]? with | some (some text) => text.contains w | _ => true
+      let s ← Ir.solved alone disk.contains spells (fun u => paths.any fun p => u == p || u.startsWith (p ++ "/")) shown (rels ++ Ir.Program.libraryRels) who walkRefs us
       unless s.ok do throw (.userError "the check refuses the answer")
       -- What `It.At(of int)` can be, `It.At` can be too.
       -- A name of another language can begin in the same way.
@@ -305,7 +319,12 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
         | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
         | .hole u h => if h.rel == "takes" then (h.src.name?.bind genericOf).map fun g => .hole u { h with src := .name g } else none
         | _ => none
-    return (rels, ← IO.ofExcept (Found.ofFacts (grounded facts)))
+    -- It is no word about a unit, so it is not kept with the facts.
+    let moved := kept.flatMap (·.moved)
+    let holes : List Fact := if moved.isEmpty then [] else
+      let why := s!"{", ".intercalate (moved.take 3)}{if moved.length > 3 then s!" and {moved.length - 3} more" else ""} changed each time while it was read, so this can be of two states. Ask again"
+      rels.map fun rel => .hole name ⟨rel, .any, .any, why⟩
+    return (rels, ← IO.ofExcept (Found.ofFacts (grounded facts ++ holes)))
   catch e => return (rels, .fail "reader" name rels (((toString e).take 600).copy))
 
 /-- What all of these found. In a question about names nothing runs, so each language stands for itself. -/

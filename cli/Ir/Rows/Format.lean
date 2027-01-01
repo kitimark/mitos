@@ -199,7 +199,7 @@ def withTags (u : Unit) : Unit :=
     | _ => none
   if said.isEmpty then u else
   { u with steps := u.steps.filter fun
-    | .dark _ why => !said.any fun (at_, m) => why.startsWith (at_ ++ " has .") && plain (((why.drop (at_.length + 6)).copy.splitOn ",").headD "") == m
+    | .copy _ s => !said.any fun (at_, m) => s.text.startsWith (at_ ++ " has .") && plain (s.text.drop (at_.length + 6)).copy == m
     | _ => true }
 
 end Ir.Rows.Format

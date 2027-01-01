@@ -70,8 +70,10 @@ def outline_ : Suite where
       p.write "app/dead.go" "package app\n\ntype kind struct{}\n\nfunc dead(k kind) { deader() }\n\nfunc deader() {}\n\ntype held struct{}\n\nfunc Keep(h held) {}\n"
       let r ← p.run ["unused", "app"]; r.code? 0
       r.says ["3 of ", "  app.kind  app/dead.go:3", "  app.dead  app/dead.go:5", "  app.deader  app/dead.go:7", "Not seen: a use by a name that only a run knows"]
-      p.write "app/sort.go" "package app\n\nimport \"sort\"\n\ntype list []int\n\nfunc (l list) Len() int { return 0 }\n\nfunc (l list) Less(i, j int) bool { return false }\n\nfunc (l list) Swap(i, j int) {}\n\nfunc Sorted() { sort.Sort(list{}) }\n\ntype alone int\n\nfunc (alone) Size() {}\n"
-      let s ← p.run ["unused", "app"]; s.code? 0 "methods"; s.says ["4 of ", "  app.alone  app/sort.go:15", "3 more names that only an interface or a value can come to", "  app.list.Len  app/sort.go:7"]; s.silent "app.alone.Size"
+      p.write "app/sort.go" "package app\n\nimport \"sort\"\n\ntype list []int\n\nfunc (l list) Len() int { return 0 }\n\nfunc (l list) Less(i, j int) bool { return false }\n\nfunc (l list) Swap(i, j int) {}\n\nfunc Sorted() { sort.Sort(list{}) }\n\ntype alone int\n\nfunc (alone) Size() {}\n\ntype shower interface{ show() }\n\ntype row struct{}\n\nfunc (row) show() {}\n\nfunc Row() shower { return row{} }\n"
+      let s ← p.run ["unused", "app"]; s.code? 0 "methods"; s.says ["4 of ", "  app.alone  app/sort.go:15", "1 more name that only an interface or a value can come to", "  app.row.show  app/sort.go:23"]; s.silent "app.alone.Size"
+      -- `sort` calls them, so who gives it the list uses them.
+      for n in ["Len", "Less", "Swap"] do s.silent s!"app.list.{n}"
       p.remove "app/sort.go"; p.write "many/m.go" ("package many\n\n" ++ String.join ((List.range 45).map fun i => s!"func f{i}() \{}\n"))
       let s ← p.run ["unused", "."]; s.says ["  45 in many: f0 m.go:3, f1 m.go:4, f2 m.go:5, …", "Each name: --all, or ask about one folder."]; p.remove "many/m.go"
       for n in ["app.held", "app.load", "app.Keep", "helper"] do r.silent s!"  {n}"
@@ -93,10 +95,10 @@ def outline_ : Suite where
       p.write "web/late.ts" "import { Page } from \"./page\";\nexport const late = (p: Page) => p.open(\"a\");\n"; p.write "web/late.test.ts" "import { late } from \"./late\";\nimport { Page } from \"./page\";\nlate(new Page());\nnew Page().open(\"b\");\n"
       let r ← p.run ["uses", "Page.open"]; r.code? 0; r.says ["  written\n    web/late.late  web/late.ts:2", "  in tests\n    web/late.test  web/late.test.ts:4"]
     p.case "a route of a server that nobody reads" do
-      p.write "package.json" "{\"name\": \"shop\", \"type\": \"module\"}\n"; p.write "node_modules/hono/package.json" "{\"name\": \"hono\", \"version\": \"4.0.0\", \"types\": \"index.d.ts\"}\n"
-      p.write "node_modules/hono/index.d.ts" "export declare class Hono { get(path: string, f: (c: unknown) => unknown): this }\n"; p.write ".gitignore" "node_modules/\n"
-      p.write "web/serve.ts" "import { Hono } from \"hono\";\nconst show = (c: unknown) => c;\nconst app = new Hono();\napp.get(\"/stream\", show);\nexport default app;\n"
-      let r ← p.run ["ask", "GET /stream"]; r.code? 1; r.says ["it is not known if anything is named GET /stream", "web/serve.ts:3 has hono, and what it serves is not read"]
+      p.write "package.json" "{\"name\": \"shop\", \"type\": \"module\"}\n"; p.write "node_modules/elysia/package.json" "{\"name\": \"elysia\", \"version\": \"4.0.0\", \"types\": \"index.d.ts\"}\n"
+      p.write "node_modules/elysia/index.d.ts" "export declare class Elysia { get(path: string, f: (c: unknown) => unknown): this }\n"; p.write ".gitignore" "node_modules/\n"
+      p.write "web/serve.ts" "import { Elysia } from \"elysia\";\nconst show = (c: unknown) => c;\nconst app = new Elysia();\napp.get(\"/stream\", show);\nexport default app;\n"
+      let r ← p.run ["ask", "GET /stream"]; r.code? 1; r.says ["it is not known if anything is named GET /stream", "web/serve.ts:3 has elysia, and what it serves is not read"]
     p.case "JSON has the place of each name, and the large parts only on request" do
       let r ← p.run ["ask", "app.Server.Get", "--json"]; r.says ["\"at\": \"app/app.go:21\"", "\"left_out\"", "hops: "]; r.silent "\"hops\":"
       let r ← p.run ["ask", "app.Server.Get", "--json", "--all"]; r.says ["\"hops\":"]; r.silent "left_out"

@@ -59,8 +59,8 @@ def programs : Suite where
     with_ "a missing import" [("far/far.go", "package far\n\nimport \"x/lib\"\n\ntype T struct{}\n\nfunc (T) Run() { only_far() }\n\nfunc only_far() {}\n"),
         prog "r" "\t_ \"x/nowhere\"\n"] fun p => do
       let r ← p.run ["ask", "r.main", "--to", "only_far", "--use", "grpc"]; r.opens; r.says ["? not known"]
-      -- The other program has no such import.
-      let r ← p.run ["ask", "p.main", "--to", "only_far", "--use", "grpc"]; r.says ["? no, unless the code hands it on as data"]
+      -- The import opens each answer of the module.
+      let r ← p.run ["ask", "p.main", "--to", "only_far", "--use", "grpc"]; r.opens; r.says ["? not known", "could not import x/nowhere"]
     -- An error of types takes no import away.
     with_ "an error of types" [("r/more.go", "package main\n\nvar x int = \"\"\n"), prog "r"] fun p => do
       let r ← p.run ["ask", "r.main", "--to", "only_q", "--use", "grpc"]; r.silent "? yes"

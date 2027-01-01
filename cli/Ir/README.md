@@ -9,8 +9,8 @@ mapping is made once, for all languages, and a theorem covers it.
 | Reader: asks the compiler of the language, writes units | `cli/readers/<language>` | cases and real runs |
 | Contract: units in bytes | `Ir/Basic.lean`, and the code made from its schema | `say_back` |
 | Rows: libraries, gRPC, HTTP, links by a symbol | `Ir/Rows/`, `Ir/Symbol.lean` | a person, and one program that runs |
-| Solver: which value gets where | `Ir/Solve.lean`, `Ir/Fast.lean` | not trusted |
-| Check: no value was lost | `Ir/Check.lean`, `Ir/Found.lean` | theorem `found` |
+| Solver: which value gets where | `Ir/Solved.lean` | not trusted |
+| Check: no value was lost | `closed` in `Ir/Only.lean` | theorems `only_found` and `really_found` |
 | Bridge: links, holes and names for the commands | `Ir/Facts.lean` | its own theorem: a hole in the core is a hole in the answer |
 | Commands | `Cli/` | the theorems that are there |
 
@@ -42,9 +42,11 @@ A new step is added to the core only if no mix of the others can say it. The cor
 
 ## The exact rule
 
-`Ir/Only.lean` has a second meaning, for a project that was read as a whole: code outside can run only what gets there. Its one table, `react`, says what
-follows if a value gets to a place. A result of a library is `obj (box c)`, what it got at this call, and not `any`. `solved` makes an answer, `closed` checks it,
+`Ir/Only.lean` says what the steps mean. All units that were read are the project, and everything that was not read is "outside": it can run only what gets there. Its one table,
+`react`, says what follows if a value gets to a place. A result of a library is `obj (box c)`, what it got at this call, and not `any`. `solved` makes an answer, `closed` checks it,
 and `only_found` says that nothing is missing in an answer that `closed` accepts. Texts are not in it.
 
-A store through a place that is not known: here the part of this name is open in each object of the project. In `Holds` such a store says nothing, and the check
-opens each needed place with this path.
+`really_found` says the same where the reader knows more of the code outside: if that asks for no other method than the reader says, finds none with reflection where the reader says so,
+and if nothing else stands behind a method of an interface than `L.stands` says.
+
+A store through a place that is not known: the part of this name is open in each object of the project.

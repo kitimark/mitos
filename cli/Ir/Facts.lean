@@ -62,6 +62,9 @@ variable (P : Program)
 /-- What only the core has a name for: what a library got, a function that a row of a library makes, and the code of other packages, which has none. -/
 @[expose] def isBox (t : String) : Bool := t != dark && (t == "" || t.endsWith " box" || t.startsWith "‹")
 
+/-- A box of which nobody knows what it does with what it has. What a row says of a function of a library is known, so that is as sure as code of the project. -/
+@[expose] def isLib (t : String) : Bool := isBox t && !(t.startsWith "‹" && !t.endsWith " box")
+
 /-- A box is a thing of its own kind for a walk, so the relation says which ends are one. `Cli.libraryWires` follows these. -/
 @[expose] def rel (a b : String) : String := match isBox a, isBox b with
   | false, false => "uses" | false, true => "gives" | true, true => "keeps" | true, false => "runs it"
@@ -72,18 +75,21 @@ variable (P : Program)
 @[expose] def how (rels : List String) (a b w : String) : String := if w = lent && rels.contains "can-be" && !isBox a && !isBox b then "can-be" else rel a b
 
 /-- The relations of `rel`. -/
-@[expose] def libraryRels : List String := ["gives", "keeps", "runs it", "runs first"]
+@[expose] def libraryRels : List String := ["gives", "keeps", "runs it", "runs first", "can run first", "gives first", "goes through"]
 
 /-- How the name of a box begins. -/
-@[expose] def boxHead : String := "what a library got: "
-@[expose] def boxName (t : String) : String := boxHead ++ (if t.endsWith " box" then (t.dropEnd 4).copy else t)
+@[expose] def boxHead : String := Cli.libraryHead
+@[expose] def boxName (t : String) : String := boxHead ++ (if t.endsWith " box" then (if t.startsWith "‹" then "of " else "") ++ (t.dropEnd 4).copy else t)
 /-- The name of an end. -/
-@[expose] def name (t : String) : String := if isBox t then boxName (P.rep t) else P.shown t
+@[expose] def name (t : String) : String := if isBox t then boxName (if isLib t then P.rep t else t) else P.shown t
 
 /-! A library keeps what it gets, and one box has the others in it, so nearly each box leads to each other one. A few ways say the same. -/
 
-/-- The ways between two boxes. -/
-@[expose] def boxed : List (String × String) := P.ans.goes.toList.filterMap fun x => if isBox x.1 && isBox x.2.1 then some (P.rep x.1, P.rep x.2.1) else none
+/-- The ways between two boxes that are not known. -/
+@[expose] def boxed : List (String × String) := P.ans.goes.toList.filterMap fun x => if isLib x.1 && isLib x.2.1 then some (P.rep x.1, P.rep x.2.1) else none
+/-- The other ways between boxes: what a row makes is at one end. Each stays as it is, since a walk that stops at a library goes on through a row. -/
+@[expose] def mixed : List (String × String) :=
+  (HashSet.ofList (P.ans.goes.toList.filterMap fun x => if isBox x.1 && isBox x.2.1 && !(isLib x.1 && isLib x.2.1) then some (P.name x.1, P.name x.2.1) else none)).toList
 
 /-- Each way between two boxes is one of the few, or one of them and then a way from further down. -/
 @[expose] def thin : Bool :=
@@ -240,7 +246,7 @@ method with this word. -/
   let less := P.thin
   -- In C++ the word of a method is its place in the table of a class, and its function has the word of its symbol.
   let fits : HashSet (String × String) := .ofList (P.units.flatMap fun u => u.impls.map fun i => (i.word, i.fn.text))
-  P.groups ++ P.units.flatMap P.ofUnit ++ ((if less then P.few.map fun (a, b) => link P.home "keeps" (boxName a) (boxName b) "" else []) ++ P.ans.goes.toList.flatMap fun (a, b, w) =>
+  P.groups ++ P.units.flatMap P.ofUnit ++ ((if less then P.few.map fun (a, b) => link P.home "keeps" (boxName a) (boxName b) "" else []) ++ (if less then P.mixed.map fun (a, b) => link P.home "keeps" a b "" else []) ++ P.ans.goes.toList.flatMap fun (a, b, w) =>
     if less && isBox a && isBox b then [] else if P.through a b w then P.handed (P.unitOf H a) a b else P.ofWay N T (P.unitOf H a) a b w ++ P.ofAsk T (fun m b => (H[b]?).any (·.2 == m) || fits.contains (m, b)) (P.unitOf H a) a b w) ++
   ((P.own.toList.flatMap fun ((a, b), at') => if P.name a = P.name b then [] else [link (P.unitOf H a) (rel a b) (P.name a) (P.name b) at']) ++
   P.starts.flatMap fun (a, b, at') => if isBox a || P.name a = P.name b then [] else [link (P.unitOf H a) "takes" (P.name a) (P.name b) at'])

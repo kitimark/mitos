@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+const p = () => new Promise<void>((_, no) => no({ m: target } as any))
+export async function start() { try { await p() } catch (e: any) { e.m() } }
+start()
+== case
+form: a promise is rejected with an object, and a `catch` around `await` calls its method
+true: yes
