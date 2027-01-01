@@ -55,6 +55,11 @@ def fieldOf (p : Name) : Option (String × String) :=
 /-- `shop.t3` of `shop.t3.shop.row.p`, if it is this field of this type. -/
 def structOf (t f : String) (a : Name) : Option String := (a.text.dropSuffix? ("." ++ t ++ f)).map (·.copy)
 
+/-- `b.c` and `c` of `a`, `b`, `c`. -/
+def ends : List String → List String
+  | [] | [_] => []
+  | _ :: t => ".".intercalate t :: ends t
+
 /-- The options that a row makes in a call. Each call makes new ones, so what one puts there no other one finds. -/
 def eachCall (o : Name) : Bool := o.text.startsWith "‹" && o.text.endsWith "› config"
 
@@ -101,7 +106,8 @@ def Ways.of (units : List Unit) (W : Words) : Ways := Id.run do
     match (d.text.splitOn ".").reverse with
     | _ :: rest =>
       let front := ".".intercalate rest.reverse
-      for t in types do if front.endsWith ("." ++ t) then
+      -- Each end of the name that is a type.
+      for t in ends rest.reverse do if types.contains t then
         let x := (front.dropEnd (t.length + 1)).copy
         unless (rows.getD t []).contains x do rows := rows.insert t (x :: rows.getD t [])
     | [] => pure ()

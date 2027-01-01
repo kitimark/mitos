@@ -230,17 +230,20 @@ def Project.looks (P : Project) : List String :=
 def Project.compares (P : Project) : HashMap String (List String) :=
   group (·.1) (P.units.flatMap fun u => u.steps.filterMap fun | .is d (.text s) => (d.text.dropSuffix? " compares").map fun f => (f.copy, s) | _ => none) |>.map fun _ xs => (xs.map (·.2)).eraseDups
 
+/-- What each function leads to in one step. Many links are there for more than one reason, and once is enough. -/
+def steps (goes : HashSet (String × String × String)) : HashMap String (List String) :=
+  (goes.fold (init := (∅ : HashMap String (HashSet String))) fun m (a, b, _) => if b == "?" then m else m.alter a fun o => some ((o.getD ∅).insert b)).map fun _ xs => xs.toList
+
 /-- All that these functions lead to, without them. -/
-def leadsTo (to' : HashMap String (List (String × String × String))) (fs : List String) (through : String → Bool := fun _ => true) : HashSet String := Id.run do
-  let next (f : String) := ((to'.getD f []).map (·.2.1)).filter fun g => g != "?" && through g
+def leadsTo (to' : HashMap String (List String)) (fs : List String) (through : String → Bool := fun _ => true) : HashSet String := Id.run do
   let mut seen : HashSet String := ∅
-  let mut todo := fs.flatMap next
+  let mut todo := fs.flatMap fun f => (to'.getD f []).filter through
   repeat
     let f :: more := todo | break
     todo := more
     unless seen.contains f do
       seen := seen.insert f
-      todo := next f ++ todo
+      for g in to'.getD f [] do if !seen.contains g && through g then todo := g :: todo
   return seen
 
 /-- Does this function of a row run only what code outside gives? -/
@@ -264,18 +267,21 @@ def Project.servedWhole (P : Project) (D : Ways) (routes : List String) : List T
   let unused := P.unusedServers
   let looks := P.looks.filter fun f => !unused.contains ((f.splitOn "$").headD "")
   let paths := P.compares
-  let to' := group (·.1) P.ans.goes.toList
+  let to' := steps P.ans.goes
   let own : HashSet String := .ofList (P.units.flatMap fun u => u.fns.map (·.name.text))
-  let all := P.calls.flatMap fun c => if !told c "serves each HTTP" then [] else
+  let handlers := P.calls.flatMap fun c => if !told c "serves each HTTP" then [] else
     let byHand := match c.args with | [_, q] => (P.words.others q).any (fun | .obj o _ => !(P.words.vals (o.sub " root")).isEmpty | _ => false) | _ => true
-    if !byHand then [] else ((handlersOf P ((c.args[0]?.map P.words.vals).getD [])).eraseDups.filter fun f => own.contains f && !f.startsWith "‹").flatMap fun f =>
-      let on := leadsTo to' [f]
-      let hands := on.toList.any fun g => g.endsWith "› route" || g.endsWith ".ServeHTTP"
-      if hands && !looks.any (fun g => g == f || on.contains g) then [] else
-        -- A path that it compares with is one that it serves. It can take others too, such as all with the same start.
-        -- What another handler compares is its own affair.
-        let near := leadsTo to' [f] fun g => !g.endsWith "› route" && !g.endsWith "ServeHTTP" && !g.startsWith "what "
-        ("/{**}" :: ((looks.filter fun g => g == f || near.contains g).flatMap (paths.getD · [])).eraseDups.filter fun p => !p.contains '{' && (Cli.Route.Op.of? ("* " ++ p)).isSome).map fun p => { op := some ("* " ++ p), who := f, at' := D.line c {}, http := true, not := [""] }
+    if !byHand then [] else ((handlersOf P ((c.args[0]?.map P.words.vals).getD [])).eraseDups.filter fun f => own.contains f && !f.startsWith "‹").map (c, ·)
+  -- Many calls have the same handler, such as each one of an interface.
+  let paths := HashMap.ofList ((HashSet.ofList (handlers.map (·.2))).toList.map fun f =>
+    let on := leadsTo to' [f]
+    let hands := on.toList.any fun g => g.endsWith "› route" || g.endsWith ".ServeHTTP"
+    (f, if hands && !looks.any (fun g => g == f || on.contains g) then [] else
+      -- A path that it compares with is one that it serves. It can take others too, such as all with the same start.
+      -- What another handler compares is its own affair.
+      let near := leadsTo to' [f] fun g => !g.endsWith "› route" && !g.endsWith "ServeHTTP" && !g.startsWith "what "
+      "/{**}" :: ((looks.filter fun g => g == f || near.contains g).flatMap (paths.getD · [])).eraseDups.filter fun p => !p.contains '{' && (Cli.Route.Op.of? ("* " ++ p)).isSome))
+  let all := handlers.flatMap fun (c, f) => (paths.getD f []).map fun p => { op := some ("* " ++ p), who := f, at' := D.line c {}, http := true, not := [""] }
   let known := leadsTo to' (routes ++ all.map (·.who))
   all ++ (looks.filter fun f => !known.contains f && !all.any (·.who == f)).map fun f => { op := none, who := f, at' := "", http := true, not := [""], why := s!"{f} looks at the path of a request by itself" }
 
@@ -292,7 +298,8 @@ def made (V : Name → List Val) (p : Name) : List Val :=
 
 /-- For the handlers behind middleware. -/
 def Project.inside (P : Project) (D : Ways) : Inside :=
-  Inside.of D P.units fun t => P.units.flatMap fun u => u.impls.filterMap fun i => if i.type == t && i.word == "ServeHTTP" && !i.fn.text.startsWith "‹" then some i.fn.text else none
+  let serve := group (·.1) (P.units.flatMap fun u => u.impls.filterMap fun i => if i.word == "ServeHTTP" && !i.fn.text.startsWith "‹" then some (i.type, i.fn.text) else none)
+  Inside.of D P.units fun t => (serve.getD t []).map (·.2)
 
 def Project.served (P : Project) (D : Ways) : List Told :=
   let routes := servedRoutes P D
