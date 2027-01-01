@@ -114,6 +114,8 @@ private structure Asking where
   apart : Bool := false
   /-- The same code for a question about who names what. Only an operation needs it. -/
   byName : IO Wired := pure w
+  /-- And for one about what runs. Only a new signature needs it beside the names. -/
+  byValue : IO Wired := pure w
 
 /-- The files that nobody read and that have the word of this name, each with the reason. To look into a file costs time, so `only` says which ones are asked for. -/
 private def Asking.missed (a : Asking) (name : String) (only : String → Bool := fun _ => true) : IO (List (String × String)) := do
@@ -270,6 +272,15 @@ private def Asking.throughMade (a : Asking) (w : Wired) (d : Direct) : IO Direct
   let made := Std.HashSet.ofList (made.map (·.name))
   return d.withStandIns parts (made.contains ·.name)
 
+/-- With a new signature each call has to change, also one of a value that can be this function. -/
+private def Asking.throughValues (a : Asking) (d : Direct) : IO Direct := do
+  if !d.back || !d.signature || !["code", "declaration"].contains d.start.point then return d
+  let w ← a.byValue
+  -- What needs the same signature is called in the same way. Of a long list the names have to be enough.
+  let group := d.start :: (d.same.map (·.1)).take 50
+  let parts ← (group.filter fun s => !(w.look s.name).isEmpty).mapM fun s => w.direct a.root s true false a.scope
+  return d.withCallers parts
+
 /-- The answer about one name, for people and for programs. -/
 private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json) := do
   let (o, w, root) := (a.o, a.w, a.root)
@@ -324,7 +335,7 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
   let full := w
   let w := if overHttp s.name then w else w.butHttp
   if o.direct then
-    let d ← a.throughMade w (← w.direct root s o.back o.signature a.scope)
+    let d ← a.throughValues (← a.throughMade w (← w.direct root s o.back o.signature a.scope))
     -- A library in TypeScript has code that only its tests import, since a page of `package.json` exports it. So there a test is what stands in a file of tests.
     let fileOf := Std.HashMap.ofList (w.spans.map fun s => (s.name, s.file))
     let d := { d with inTest := fun s => match fileOf[s.name]? with | some f => if codeFor "ts" f then inTest f else d.inTest s | none => d.inTest s }
@@ -557,7 +568,7 @@ partial def askNamed (command : String) (args : List String) : IO UInt32 := do
   let folders := folders.map fun f => { at_ := f, isFile := w.files.contains f : Area }
   for f in folders do unless w.files.any f.hasFile do throw (.userError s!"no file of this repository is in {f.at_}")
   let scope := Scope.of folders
-  let asking : Asking := { o, w, root, scope, homes := w.homes root, unsaid := took.isSome, reading := w.reading, found, tests := o.direct && o.back || inTests, apart := !only.isEmpty, byName := wired root use (direct := true) (names := true) (only := only) }
+  let asking : Asking := { o, w, root, scope, homes := w.homes root, unsaid := took.isSome, reading := w.reading, found, tests := o.direct && o.back || inTests, apart := !only.isEmpty, byName := wired root use (direct := true) (names := true) (only := only), byValue := wired root use (direct := true) (names := false) (only := only) }
   -- A variable or a type is no step of a run, so a walk does not have it. Who uses it is what was asked for.
   if !uses && o.back && !o.direct && o.to.isNone && !took.any (!·.rest.isEmpty) then if let [n] := o.names then
     if (w.hidden n).isEmpty && (← asking.named n).1.isEmpty && (inside (w.part (withDots (tidy n))).2 w.spots).isEmpty then
