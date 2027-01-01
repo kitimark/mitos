@@ -51,12 +51,12 @@ structure Model where
 
 /-- The place that a step writes. -/
 @[expose] def Step.into : Step → List Name
-  | .is d _ | .copy d _ | .load d _ _ | .join d _ _ => [d]
-  | .call _ => []
+  | .is d _ | .copy d _ | .load d _ _ | .join d _ _ | .dark d _ => [d]
+  | .call _ | .store .. => []
 
 /-- A new step writes only where the call could write, calls nothing, and names no function and no type. -/
 theorem Model.only {m : Model} {c : Call} {s} (h : s ∈ m.steps c) : (∃ d ∈ c.outs, ∀ x ∈ s.into, x.unit = d.unit ∧ x.word = d.word) ∧
-    (∀ c', s ≠ .call c') ∧ (∀ d f, s ≠ .is d (.func f)) ∧ ∀ d t, s ≠ .is d (.inst t) := by
+    (∀ c', s ≠ .call c') ∧ (∀ d f, s ≠ .is d (.func f)) ∧ (∀ d t, s ≠ .is d (.inst t)) ∧ ∀ p f x, s ≠ .store p f x := by
   unfold Model.steps at h
   split at h
   · simp at h
@@ -64,14 +64,14 @@ theorem Model.only {m : Model} {c : Call} {s} (h : s ∈ m.steps c) : (∃ d ∈
     have hd := List.mem_of_getElem? e
     simp only [List.mem_cons, List.mem_flatMap] at h
     rcases h with rfl | ⟨⟨f, r⟩, -, h⟩
-    · exact ⟨⟨d, hd, by simp [Step.into]⟩, by simp, by simp, by simp⟩
+    · exact ⟨⟨d, hd, by simp [Step.into]⟩, by simp, by simp, by simp, by simp⟩
     · cases r <;> simp only [List.mem_map, List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false] at h
-      · obtain ⟨a, -, rfl⟩ := h; exact ⟨⟨d, hd, by simp [Step.into, Name.sub]⟩, by simp, by simp, by simp⟩
-      · obtain ⟨a, -, rfl⟩ := h; exact ⟨⟨d, hd, by simp [Step.into, Name.sub]⟩, by simp, by simp, by simp⟩
-      · obtain ⟨a, -, rfl | rfl⟩ := h <;> exact ⟨⟨d, hd, by simp [Step.into, Name.sub]⟩, by simp, by simp, by simp⟩
-      · obtain ⟨a, -, rfl⟩ := h; exact ⟨⟨d, hd, by simp [Step.into, Name.sub]⟩, by simp, by simp, by simp⟩
-      · subst h; exact ⟨⟨d, hd, by simp [Step.into, Name.sub]⟩, by simp, by simp, by simp⟩
-      · obtain ⟨a, -, b, -, rfl | rfl⟩ := h <;> exact ⟨⟨d, hd, by simp [Step.into, Name.sub]⟩, by simp, by simp, by simp⟩
+      · obtain ⟨a, -, rfl⟩ := h; exact ⟨⟨d, hd, by simp [Step.into, Name.sub]⟩, by simp, by simp, by simp, by simp⟩
+      · obtain ⟨a, -, rfl⟩ := h; exact ⟨⟨d, hd, by simp [Step.into, Name.sub]⟩, by simp, by simp, by simp, by simp⟩
+      · obtain ⟨a, -, rfl | rfl⟩ := h <;> exact ⟨⟨d, hd, by simp [Step.into, Name.sub]⟩, by simp, by simp, by simp, by simp⟩
+      · obtain ⟨a, -, rfl⟩ := h; exact ⟨⟨d, hd, by simp [Step.into, Name.sub]⟩, by simp, by simp, by simp, by simp⟩
+      · subst h; exact ⟨⟨d, hd, by simp [Step.into, Name.sub]⟩, by simp, by simp, by simp, by simp⟩
+      · obtain ⟨a, -, b, -, rfl | rfl⟩ := h <;> exact ⟨⟨d, hd, by simp [Step.into, Name.sub]⟩, by simp, by simp, by simp, by simp⟩
 
 /-- A step of a program with models was there before, or stands in place of a call. -/
 theorem Unit.grown {ms} {u : Unit} {s} (h : s ∈ (u.grow ms).steps) : s ∈ u.steps ∨ ∃ (c : Call) (m : Model), .call c ∈ u.steps ∧ s ∈ m.steps c := by
@@ -99,7 +99,7 @@ theorem Promise.grow {T W} (ms : List Model) (pr : Promise T W)
     obtain ⟨u, hu, h⟩ := h; obtain ⟨v, hv, rfl⟩ := un hu; exact ⟨v, hv, h⟩
   have meth {i} (h : (W.grow ms).Meth i) : W.Meth i := by
     obtain ⟨u, hu, h⟩ := h; obtain ⟨v, hv, rfl⟩ := un hu; exact ⟨v, hv, h⟩
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, kept⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, kept⟩
   · intro u hu d x h; obtain ⟨v, hv, rfl⟩ := un hu
     rcases Unit.grown h with h | ⟨c, m, hc, h⟩
     · exact pr.is v hv d x h
@@ -116,6 +116,14 @@ theorem Promise.grow {T W} (ms : List Model) (pr : Promise T W)
     rcases Unit.grown h with h | ⟨c, m, hc, h⟩
     · exact pr.join v hv d x f h
     · exact may hv hc h (by simp [Step.into])
+  · intro u hu d w h; obtain ⟨v, hv, rfl⟩ := un hu
+    rcases Unit.grown h with h | ⟨c, m, hc, h⟩
+    · exact pr.dark v hv d w h
+    · exact may hv hc h (by simp [Step.into])
+  · intro u hu p f x h; obtain ⟨v, hv, rfl⟩ := un hu
+    rcases Unit.grown h with h | ⟨c, m, hc, h⟩
+    · exact pr.store v hv p f x h
+    · exact absurd rfl ((Model.only h).2.2.2.2 _ _ _)
   · intro u hu c h o ho; obtain ⟨v, hv, rfl⟩ := un hu
     rcases Unit.grown h with h | ⟨_, m, hc, h⟩
     · exact pr.outs v hv c h o ho
@@ -131,7 +139,7 @@ theorem Promise.grow {T W} (ms : List Model) (pr : Promise T W)
   · intro u hu d t h i hi e; obtain ⟨v, hv, rfl⟩ := un hu
     rcases Unit.grown h with h | ⟨_, m, hc, h⟩
     · exact pr.impls v hv d t h i (meth hi) e
-    · exact absurd rfl ((Model.only h).2.2.2 _ _)
+    · exact absurd rfl ((Model.only h).2.2.2.1 _ _)
   · intro u hu F h; obtain ⟨v, hv, rfl⟩ := un hu; exact pr.fn v hv F h
   · exact fun F h => pr.params F (fns h)
   · exact fun i hi F h => pr.method i (meth hi) F (fns h)

@@ -54,6 +54,13 @@ def pass (T : Protocol) (units : Array Unit) (fns : HashMap Name (List Fn)) (imp
           let k := if kept T d && !(← get).loose then 1 else 0
           for F in fns.getD f [] do for q in F.params.drop k do if ← needed q then add q .any
       | .copy d s => if ← needed d then flow s d
+      | .dark d _ => if ← needed d then add d .any
+      | .store p f x =>
+        want p
+        for v in ← has p do match v with
+          | .any => for q in (← get).need.toList do if Hit f q then add q .any
+          | .obj o _ => if ← needed (o.sub f) then flow x (o.sub f)
+          | _ => pure ()
       | .load d p f => if ← needed d then
         want p
         for v in ← has p do match v with
@@ -140,6 +147,8 @@ def readUnits (E : Ends) (us : List String) : M Bool := do
 
 /-- Reads until nothing that is needed can come from a unit that was not read. `more` names the places that a question needs, from what is known so far. -/
 partial def solve (T : Protocol) (E : Ends) (more : M _root_.Unit) : M _root_.Unit := do
+  askWords E [storeWord]
+  discard <| readUnits E ((← get).having.getD storeWord [])
   let s ← get
   let fns := group (·.name) (s.units.toList.flatMap (·.fns))
   let impls := group (fun i : Impl => (i.type, i.word)) (s.units.toList.flatMap (·.impls))

@@ -433,6 +433,41 @@ func (r *eye) Join() (x Join) {
 	return
 }
 
+type Store struct {
+	P    Name
+	Path string
+	S    Name
+}
+
+func (p *pen) Store(x Store) {
+	p.Name(x.P)
+	p.text(x.Path)
+	p.Name(x.S)
+}
+
+func (r *eye) Store() (x Store) {
+	x.P = r.Name()
+	x.Path = r.text()
+	x.S = r.Name()
+	return
+}
+
+type Dark struct {
+	D   Name
+	Why string
+}
+
+func (p *pen) Dark(x Dark) {
+	p.Name(x.D)
+	p.text(x.Why)
+}
+
+func (r *eye) Dark() (x Dark) {
+	x.D = r.Name()
+	x.Why = r.text()
+	return
+}
+
 type Step struct {
 	IsStep int
 	Copy   Copy
@@ -440,14 +475,18 @@ type Step struct {
 	Call   Call
 	Load   Load
 	Join   Join
+	Store  Store
+	Dark   Dark
 }
 
 const (
-	StepCopy = 0
-	StepIs   = 1
-	StepCall = 2
-	StepLoad = 3
-	StepJoin = 4
+	StepCopy  = 0
+	StepIs    = 1
+	StepCall  = 2
+	StepLoad  = 3
+	StepJoin  = 4
+	StepStore = 5
+	StepDark  = 6
 )
 
 func (p *pen) Step(x Step) {
@@ -475,12 +514,29 @@ func (p *pen) Step(x Step) {
 		p.out = append(p.out, 1)
 		p.out = append(p.out, 1)
 		p.out = append(p.out, 1)
+		p.out = append(p.out, 0)
 		p.Join(x.Join)
+	case 5:
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 0)
+		p.Store(x.Store)
+	case 6:
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.Dark(x.Dark)
 	}
 }
 
 func (r *eye) Step() (x Step) {
-	x.IsStep = r.which(5)
+	x.IsStep = r.which(7)
 	switch x.IsStep {
 	case 0:
 		x.Copy = r.Copy()
@@ -492,15 +548,253 @@ func (r *eye) Step() (x Step) {
 		x.Load = r.Load()
 	case 4:
 		x.Join = r.Join()
+	case 5:
+		x.Store = r.Store()
+	case 6:
+		x.Dark = r.Dark()
 	}
 	return
 }
 
+type Decl struct {
+	Name       Name
+	Shown      string
+	File       string
+	First      int
+	Last       int
+	Kind       string
+	Test       bool
+	Registered bool
+	Note       string
+}
+
+func (p *pen) Decl(x Decl) {
+	p.Name(x.Name)
+	p.text(x.Shown)
+	p.text(x.File)
+	p.nat(x.First)
+	p.nat(x.Last)
+	p.text(x.Kind)
+	p.bool(x.Test)
+	p.bool(x.Registered)
+	p.text(x.Note)
+}
+
+func (r *eye) Decl() (x Decl) {
+	x.Name = r.Name()
+	x.Shown = r.text()
+	x.File = r.text()
+	x.First = r.nat()
+	x.Last = r.nat()
+	x.Kind = r.text()
+	x.Test = r.bool()
+	x.Registered = r.bool()
+	x.Note = r.text()
+	return
+}
+
+type Ref struct {
+	Src Name
+	Dst Name
+	How string
+	At  string
+}
+
+func (p *pen) Ref(x Ref) {
+	p.Name(x.Src)
+	p.Name(x.Dst)
+	p.text(x.How)
+	p.text(x.At)
+}
+
+func (r *eye) Ref() (x Ref) {
+	x.Src = r.Name()
+	x.Dst = r.Name()
+	x.How = r.text()
+	x.At = r.text()
+	return
+}
+
+type Gap struct {
+	Src Name
+	Why string
+	At  string
+}
+
+func (p *pen) Gap(x Gap) {
+	p.Name(x.Src)
+	p.text(x.Why)
+	p.text(x.At)
+}
+
+func (r *eye) Gap() (x Gap) {
+	x.Src = r.Name()
+	x.Why = r.text()
+	x.At = r.text()
+	return
+}
+
+type Folder struct {
+	Path string
+	Ends []string
+}
+
+func (p *pen) Folder(x Folder) {
+	p.text(x.Path)
+	p.nat(len(x.Ends))
+	for _, y := range x.Ends {
+		p.text(y)
+	}
+}
+
+func (r *eye) Folder() (x Folder) {
+	x.Path = r.text()
+	for n := r.nat(); n > 0 && r.err == nil; n-- {
+		var y string
+		y = r.text()
+		x.Ends = append(x.Ends, y)
+	}
+	return
+}
+
+type Command struct {
+	Run []string
+	Dir string
+}
+
+func (p *pen) Command(x Command) {
+	p.nat(len(x.Run))
+	for _, y := range x.Run {
+		p.text(y)
+	}
+	p.text(x.Dir)
+}
+
+func (r *eye) Command() (x Command) {
+	for n := r.nat(); n > 0 && r.err == nil; n-- {
+		var y string
+		y = r.text()
+		x.Run = append(x.Run, y)
+	}
+	x.Dir = r.text()
+	return
+}
+
+type Question struct {
+	IsQuestion int
+	File       string
+	There      string
+	Folder     Folder
+	Beside     string
+	Real       string
+	Variable   string
+	Command    Command
+}
+
+const (
+	QuestionFile     = 0
+	QuestionThere    = 1
+	QuestionFolder   = 2
+	QuestionBeside   = 3
+	QuestionReal     = 4
+	QuestionVariable = 5
+	QuestionCommand  = 6
+)
+
+func (p *pen) Question(x Question) {
+	switch x.IsQuestion {
+	case 0:
+		p.out = append(p.out, 0)
+		p.text(x.File)
+	case 1:
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 0)
+		p.text(x.There)
+	case 2:
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 0)
+		p.Folder(x.Folder)
+	case 3:
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 0)
+		p.text(x.Beside)
+	case 4:
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 0)
+		p.text(x.Real)
+	case 5:
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 0)
+		p.text(x.Variable)
+	case 6:
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.Command(x.Command)
+	}
+}
+
+func (r *eye) Question() (x Question) {
+	x.IsQuestion = r.which(7)
+	switch x.IsQuestion {
+	case 0:
+		x.File = r.text()
+	case 1:
+		x.There = r.text()
+	case 2:
+		x.Folder = r.Folder()
+	case 3:
+		x.Beside = r.text()
+	case 4:
+		x.Real = r.text()
+	case 5:
+		x.Variable = r.text()
+	case 6:
+		x.Command = r.Command()
+	}
+	return
+}
+
+type Symbol struct {
+	Is string
+	Fn Name
+}
+
+func (p *pen) Symbol(x Symbol) {
+	p.text(x.Is)
+	p.Name(x.Fn)
+}
+
+func (r *eye) Symbol() (x Symbol) {
+	x.Is = r.text()
+	x.Fn = r.Name()
+	return
+}
+
 type Unit struct {
-	Name  string
-	Fns   []Fn
-	Impls []Impl
-	Steps []Step
+	Name    string
+	Fns     []Fn
+	Impls   []Impl
+	Steps   []Step
+	Decls   []Decl
+	Refs    []Ref
+	Gaps    []Gap
+	Asked   []Question
+	Symbols []Symbol
+	Needs   []string
 }
 
 func (p *pen) Unit(x Unit) {
@@ -516,6 +810,30 @@ func (p *pen) Unit(x Unit) {
 	p.nat(len(x.Steps))
 	for _, y := range x.Steps {
 		p.Step(y)
+	}
+	p.nat(len(x.Decls))
+	for _, y := range x.Decls {
+		p.Decl(y)
+	}
+	p.nat(len(x.Refs))
+	for _, y := range x.Refs {
+		p.Ref(y)
+	}
+	p.nat(len(x.Gaps))
+	for _, y := range x.Gaps {
+		p.Gap(y)
+	}
+	p.nat(len(x.Asked))
+	for _, y := range x.Asked {
+		p.Question(y)
+	}
+	p.nat(len(x.Symbols))
+	for _, y := range x.Symbols {
+		p.Symbol(y)
+	}
+	p.nat(len(x.Needs))
+	for _, y := range x.Needs {
+		p.text(y)
 	}
 }
 
@@ -535,6 +853,36 @@ func (r *eye) Unit() (x Unit) {
 		var y Step
 		y = r.Step()
 		x.Steps = append(x.Steps, y)
+	}
+	for n := r.nat(); n > 0 && r.err == nil; n-- {
+		var y Decl
+		y = r.Decl()
+		x.Decls = append(x.Decls, y)
+	}
+	for n := r.nat(); n > 0 && r.err == nil; n-- {
+		var y Ref
+		y = r.Ref()
+		x.Refs = append(x.Refs, y)
+	}
+	for n := r.nat(); n > 0 && r.err == nil; n-- {
+		var y Gap
+		y = r.Gap()
+		x.Gaps = append(x.Gaps, y)
+	}
+	for n := r.nat(); n > 0 && r.err == nil; n-- {
+		var y Question
+		y = r.Question()
+		x.Asked = append(x.Asked, y)
+	}
+	for n := r.nat(); n > 0 && r.err == nil; n-- {
+		var y Symbol
+		y = r.Symbol()
+		x.Symbols = append(x.Symbols, y)
+	}
+	for n := r.nat(); n > 0 && r.err == nil; n-- {
+		var y string
+		y = r.text()
+		x.Needs = append(x.Needs, y)
 	}
 	return
 }

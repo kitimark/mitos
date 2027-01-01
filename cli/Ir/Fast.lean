@@ -15,6 +15,7 @@ def lib : Val := .obj outside 0
 
 inductive When where
   | load (d : Nat) (path : String)
+  | store (s : Nat) (path : String)
   | join (d other : Nat) (first : Bool)
   | call (c : Call)
   /-- What gets outside. -/
@@ -127,6 +128,9 @@ def whole (rules : Rules) (exact : Bool) (units : Array Unit) : Sol × Nat × Ne
     | .ran _, _ => pure ()
     | .fill r, .obj o _ => if o != outside then for a in r do link a (← idOf (o.sub "[*]"))
     | .fill _, _ => pure ()
+    | .store s f, .obj o _ => link s (← idOf (if exact && o == outside then o else o.sub f))
+    | .store s _, .any => if exact then link s (← idOf outside)
+    | .store .., _ => pure ()
     | .load d _, .any => put d any
     | .load d f, .obj o n =>
       if exact && o == outside then put d v else
@@ -167,6 +171,8 @@ def whole (rules : Rules) (exact : Bool) (units : Array Unit) : Sol × Nat × Ne
           put (← idOf d) (← valId v)
           if let .func f := v then if !exact then for F in fns.getD f [] do for q in F.params do put (← idOf q) any
         | .copy d s => link (← idOf s) (← idOf d)
+        | .dark d _ => put (← idOf d) any
+        | .store p f s => on (← idOf p) (.store (← idOf s) f) act any
         | .load d p f => on (← idOf p) (.load (← idOf d) f) act any
         | .join d a b => on (← idOf a) (.join (← idOf d) (← idOf b) true) act any; on (← idOf b) (.join (← idOf d) (← idOf a) false) act any
         | .call c => match c.callee with

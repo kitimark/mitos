@@ -1,6 +1,7 @@
 module
 
 public import Cli.Codec
+public import Cli.Asked
 
 public section
 
@@ -48,6 +49,8 @@ inductive Step where
   | call (c : Call)
   | load (d p : Name) (path : String)    -- d gets what is at this part of the objects in p. `[*]` is each element
   | join (d a b : Name)                  -- d gets the text in a, and then the text in b
+  | store (p : Name) (path : String) (s : Name)   -- this part of the objects in p gets what is in s. Only this part: `[*]` is not `[0]`
+  | dark (d : Name) (why : String)       -- the reader does not know what d gets
   deriving DecidableEq, Repr, Inhabited
 
 structure Fn where
@@ -65,11 +68,48 @@ structure Impl where
   fn : Name
   deriving DecidableEq, Repr, Inhabited
 
+/-- Something that the source declares. -/
+structure Decl where
+  name : Name
+  shown : String                         -- what a person types: `server/app.Server.Get`
+  file : String
+  first : Nat
+  last : Nat
+  kind : String                          -- func, method, type, field, const, theorem
+  test : Bool
+  registered : Bool
+  note : String
+  deriving DecidableEq, Repr, Inhabited
+
+/-- One declaration names another. It is no step of a run. -/
+structure Ref where
+  src : Name
+  dst : Name
+  how : String                           -- uses, states, computes, proves, runs, type
+  at' : String                           -- file:line
+  deriving DecidableEq, Repr, Inhabited
+
+/-- What the reader could not say. With no text in `src` it can be anywhere in this unit. -/
+structure Gap where
+  src : Name
+  why : String
+  at' : String
+  deriving DecidableEq, Repr, Inhabited
+
 structure Unit where
   name : String
   fns : List Fn
   impls : List Impl
   steps : List Step
+  decls : List Decl := []
+  refs : List Ref := []
+  gaps : List Gap := []
+  /-- What the reader asked the disk for this unit. -/
+  asked : List Question := []
+  /-- What a linker calls a function of this unit. -/
+  symbols : List (String × Name) := []
+  /-- The symbols that this unit calls and that nobody may give. Then their code is not known. -/
+  needs : List String := []
   deriving Repr, Inhabited
 
 inductive Ask where
@@ -121,10 +161,15 @@ namespace Sch
   (either (label "Obj" (named "Obj" (label "At" name ** label "Size" nat))) (either (label "Inst" text) (label "Mix" (list text)))))))
 @[expose] def callee := named "Callee" (either (label "Known" name) (either (label "Value" name) (label "Method" (named "Method" (label "On" name ** label "M" name)))))
 @[expose] def call := named "Call" (label "Site" name ** label "Callee" callee ** label "Args" (list name) ** label "Outs" (list name))
-@[expose] def step := named "Step" (either (label "Copy" (named "Copy" (label "D" name ** label "S" name))) (either (label "Is" (named "Is" (label "D" name ** label "V" val))) (either (label "Call" call) (either (label "Load" (named "Load" (label "D" name ** label "P" name ** label "Path" text))) (label "Join" (named "Join" (label "D" name ** label "A" name ** label "B" name)))))))
+@[expose] def step := named "Step" (either (label "Copy" (named "Copy" (label "D" name ** label "S" name))) (either (label "Is" (named "Is" (label "D" name ** label "V" val))) (either (label "Call" call) (either (label "Load" (named "Load" (label "D" name ** label "P" name ** label "Path" text))) (either (label "Join" (named "Join" (label "D" name ** label "A" name ** label "B" name))) (either (label "Store" (named "Store" (label "P" name ** label "Path" text ** label "S" name))) (label "Dark" (named "Dark" (label "D" name ** label "Why" text)))))))))
 @[expose] def fn := named "Fn" (label "Name" name ** label "Line" text ** label "Method" bool ** label "Params" (list name) ** label "Outs" (list name))
 @[expose] def impl := named "Impl" (label "Type" text ** label "Word" text ** label "Fn" name)
-@[expose] def unit' := named "Unit" (label "Name" text ** label "Fns" (list fn) ** label "Impls" (list impl) ** label "Steps" (list step))
+@[expose] def decl := named "Decl" (label "Name" name ** label "Shown" text ** label "File" text ** label "First" nat ** label "Last" nat ** label "Kind" text ** label "Test" bool ** label "Registered" bool ** label "Note" text)
+@[expose] def ref := named "Ref" (label "Src" name ** label "Dst" name ** label "How" text ** label "At" text)
+@[expose] def gap := named "Gap" (label "Src" name ** label "Why" text ** label "At" text)
+@[expose] def question := named "Question" (either (label "File" text) (either (label "There" text) (either (label "Folder" (named "Folder" (label "Path" text ** label "Ends" (list text)))) (either (label "Beside" text) (either (label "Real" text) (either (label "Variable" text) (label "Command" (named "Command" (label "Run" (list text) ** label "Dir" text)))))))))
+@[expose] def symbol := named "Symbol" (label "Is" text ** label "Fn" name)
+@[expose] def unit' := named "Unit" (label "Name" text ** label "Fns" (list fn) ** label "Impls" (list impl) ** label "Steps" (list step) ** label "Decls" (list decl) ** label "Refs" (list ref) ** label "Gaps" (list gap) ** label "Asked" (list question) ** label "Symbols" (list symbol) ** label "Needs" (list text))
 @[expose] def row := named "Row" (label "Unit" text ** label "Words" (list text))
 @[expose] def ask := named "Ask" (either (label "Index" (list text)) (either (label "Having" (list text)) (either (label "Read" (list text)) (label "Stop" unit))))
 @[expose] def say := named "Say" (either (label "Units" (list text)) (either (label "Having" (list row)) (either (label "Read" (list unit')) (label "Failed" text))))
@@ -142,14 +187,21 @@ end Sch
   (fun | .inl f => .known f | .inr (.inl p) => .value p | .inr (.inr (p, m)) => .method p m) (by intro v; cases v <;> rfl)
 @[expose] def call : Codec Call := (pair name (pair callee (pair (list name) (list name)))).of
   (fun c => (c.site, c.callee, c.args, c.outs)) (fun (s, c, a, o) => ⟨s, c, a, o⟩) fun _ => rfl
-@[expose] def step : Codec Step := (either (pair name name) (either (pair name val) (either call (either (pair name (pair name text)) (pair name (pair name name)))))).of
-  (fun | .copy d s => .inl (d, s) | .is d v => .inr (.inl (d, v)) | .call c => .inr (.inr (.inl c)) | .load d p f => .inr (.inr (.inr (.inl (d, p, f)))) | .join d a b => .inr (.inr (.inr (.inr (d, a, b)))))
-  (fun | .inl (d, s) => .copy d s | .inr (.inl (d, v)) => .is d v | .inr (.inr (.inl c)) => .call c | .inr (.inr (.inr (.inl (d, p, f)))) => .load d p f | .inr (.inr (.inr (.inr (d, a, b)))) => .join d a b) (by intro v; cases v <;> rfl)
+@[expose] def step : Codec Step := (either (pair name name) (either (pair name val) (either call (either (pair name (pair name text)) (either (pair name (pair name name)) (either (pair name (pair text name)) (pair name text))))))).of
+  (fun | .copy d s => .inl (d, s) | .is d v => .inr (.inl (d, v)) | .call c => .inr (.inr (.inl (c))) | .load d p f => .inr (.inr (.inr (.inl (d, p, f)))) | .join d a b => .inr (.inr (.inr (.inr (.inl (d, a, b))))) | .store p f s => .inr (.inr (.inr (.inr (.inr (.inl (p, f, s)))))) | .dark d w => .inr (.inr (.inr (.inr (.inr (.inr ((d, w))))))))
+  (fun | .inl (d, s) => .copy d s | .inr (.inl (d, v)) => .is d v | .inr (.inr (.inl (c))) => .call c | .inr (.inr (.inr (.inl (d, p, f)))) => .load d p f | .inr (.inr (.inr (.inr (.inl (d, a, b))))) => .join d a b | .inr (.inr (.inr (.inr (.inr (.inl (p, f, s)))))) => .store p f s | .inr (.inr (.inr (.inr (.inr (.inr ((d, w))))))) => .dark d w) (by intro v; cases v <;> rfl)
 @[expose] def fn : Codec Fn := (pair name (pair text (pair bool (pair (list name) (list name))))).of
   (fun f => (f.name, f.line, f.method, f.params, f.outs)) (fun (n, l, m, p, o) => ⟨n, l, m, p, o⟩) fun _ => rfl
 @[expose] def impl : Codec Impl := (pair text (pair text name)).of (fun i => (i.type, i.word, i.fn)) (fun (t, w, f) => ⟨t, w, f⟩) fun _ => rfl
-@[expose] def unitc : Codec Unit := (pair text (pair (list fn) (pair (list impl) (list step)))).of
-  (fun u => (u.name, u.fns, u.impls, u.steps)) (fun (n, f, i, s) => ⟨n, f, i, s⟩) fun _ => rfl
+@[expose] def decl : Codec Decl := (pair name (pair text (pair text (pair nat (pair nat (pair text (pair bool (pair bool text)))))))).of
+  (fun d => (d.name, d.shown, d.file, d.first, d.last, d.kind, d.test, d.registered, d.note)) (fun (n, s, f, a, b, k, t, r, o) => ⟨n, s, f, a, b, k, t, r, o⟩) fun _ => rfl
+@[expose] def ref : Codec Ref := (pair name (pair name (pair text text))).of (fun r => (r.src, r.dst, r.how, r.at')) (fun (s, d, h, a) => ⟨s, d, h, a⟩) fun _ => rfl
+@[expose] def gap : Codec Gap := (pair name (pair text text)).of (fun g => (g.src, g.why, g.at')) (fun (s, w, a) => ⟨s, w, a⟩) fun _ => rfl
+@[expose] def question : Codec Question := (either text (either text (either (pair text (list text)) (either text (either text (either text (pair (list text) text))))))).of
+  (fun | .file p => .inl (p) | .there p => .inr (.inl (p)) | .folder p e => .inr (.inr (.inl (p, e))) | .beside p => .inr (.inr (.inr (.inl (p)))) | .real p => .inr (.inr (.inr (.inr (.inl (p))))) | .variable p => .inr (.inr (.inr (.inr (.inr (.inl (p)))))) | .command r d => .inr (.inr (.inr (.inr (.inr (.inr ((r, d))))))))
+  (fun | .inl (p) => .file p | .inr (.inl (p)) => .there p | .inr (.inr (.inl (p, e))) => .folder p e | .inr (.inr (.inr (.inl (p)))) => .beside p | .inr (.inr (.inr (.inr (.inl (p))))) => .real p | .inr (.inr (.inr (.inr (.inr (.inl (p)))))) => .variable p | .inr (.inr (.inr (.inr (.inr (.inr ((r, d))))))) => .command r d) (by intro v; cases v <;> rfl)
+@[expose] def unitc : Codec Unit := (pair text (pair (list fn) (pair (list impl) (pair (list step) (pair (list decl) (pair (list ref) (pair (list gap) (pair (list question) (pair (list (pair text name)) (list text)))))))))).of
+  (fun u => (u.name, u.fns, u.impls, u.steps, u.decls, u.refs, u.gaps, u.asked, u.symbols, u.needs)) (fun (n, f, i, s, d, r, g, a, y, e) => ⟨n, f, i, s, d, r, g, a, y, e⟩) fun _ => rfl
 @[expose] def ask : Codec Ask := (either (list text) (either (list text) (either (list text) unit))).of
   (fun | .index p => .inl p | .having w => .inr (.inl w) | .read u => .inr (.inr (.inl u)) | .stop => .inr (.inr (.inr ())))
   (fun | .inl p => .index p | .inr (.inl w) => .having w | .inr (.inr (.inl u)) => .read u | .inr (.inr (.inr _)) => .stop) (by intro v; cases v <;> rfl)

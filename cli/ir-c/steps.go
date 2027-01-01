@@ -587,7 +587,7 @@ func (w *writer) function(f *fun) {
 	}
 	w.unit.Fns = append(w.unit.Fns, d)
 	if !f.local && w.name.Text[len(w.name.Text)-1] != ')' {
-		w.unit.Impls = append(w.unit.Impls, Impl{"symbol", f.name, w.name})
+		w.unit.Symbols = append(w.unit.Symbols, Symbol{f.name, w.name})
 	}
 	for i := range f.code {
 		if x := &f.code[i]; x.out != "" {

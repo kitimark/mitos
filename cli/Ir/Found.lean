@@ -26,6 +26,7 @@ theorem origin {T W x} (h : Holds T W x) : match x with | .can _ v => (v = .any 
   | arg _ _ _ _ _ _ ih => exact ih
   | ret _ _ _ _ _ _ ih => exact ih
   | pass _ _ _ _ _ _ _ ih => exact ih
+  | store _ _ _ _ ih => exact ih
   | join _ _ _ _ _ => exact .inl (.inr (Val.words_join _ _))
   | _ => first | trivial | exact .inl (.inl rfl)
 
@@ -93,7 +94,9 @@ theorem loaded {u} (hu : u ∈ W.units) (h : B.loaded u.name = true) : u ∈ R.u
 
 /-- A unit that can write a place that the question needs was read, or the place is open anyway. -/
 theorem near {u p} (hu : u ∈ W.units) (hp : S.need p = true) (m : May W u p) : Open S p ∨ u ∈ R.units := by
-  refine (k.ready p (all p hp)).imp_right fun r => loaded fit pr k all hu ?_
+  rcases k.ready with r | r
+  · exact .inr (loaded fit pr k all hu (r _ (fit.names _ hu)))
+  refine (r p (all p hp)).imp_right fun r => loaded fit pr k all hu ?_
   rcases m with e | ⟨n, w⟩
   · rw [e]; exact r.1 ((B.known_ok _).2 (e ▸ fit.names _ hu))
   · exact r.2 n _ (fit.having _ hu _ w)
@@ -125,6 +128,8 @@ theorem loose {d F q} (h : W.Has (.is d (.func F.name))) (hF : W.Fun F) (hq : q 
   have := (k.steps u hu _ hs).2
   simp only at this
   split at this <;> rename_i c <;> simp only [c] at hq <;> exact this F hB q (by simpa using hq) n
+
+theorem hit {o : Name} {f : String} : Hit f (o.sub f) = true := by simp [Hit, Name.sub]
 
 /-- **What can happen in the whole program is in the answer.** Most of the program may be unread. -/
 theorem found {x} (h : Holds T W x) : Given T B S x := by
@@ -169,6 +174,19 @@ theorem found {x} (h : Holds T W x) : Given T B S x := by
     exact .inr ⟨_, h x hx y hy, .inr ⟨Val.words_join _ _, Val.words_join _ _, fun s l => by
       obtain ⟨p, q, hp, hq, e⟩ := Val.lang_join.1 l
       exact Val.lang_join.2 ⟨p, q, lx p hp, ly q hq, e⟩⟩⟩
+  | @unknown d w h =>
+    intro m
+    obtain ⟨u, hu, hs⟩ := h
+    exact .inl ((near fit pr k all hu m (pr.dark _ hu _ _ hs)).elim id fun hl => k.steps u hl _ hs m)
+  | @store p f s o n v h _ _ i1 i2 =>
+    intro m
+    obtain ⟨u, hu, hs⟩ := h
+    rcases k.storing with h | h
+    · exact absurd (h ▸ all _ m) (by simp)
+    · have hl := h _ (fit.having _ hu _ (pr.store _ hu _ _ _ hs))
+      rcases k.stores u (loaded fit pr k all hu hl) _ hs with ⟨⟨np, op⟩, h⟩ | h
+      · exact (h (o, n) (mem_objs.2 ((itself (i1 np) rfl).resolve_left op)) m).cov i2
+      · exact .inl (h _ (all _ m) (hit fit pr k all))
   | known _ e => intro _; simp [targets, e]
   | @value c p f _ e _ ih =>
     intro cl

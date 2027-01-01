@@ -193,6 +193,9 @@ inductive Holds (T : Protocol) (W : World) : Fact → Prop
   | load {d p f o n x v} : W.Has (.load d p f) → Holds T W (.can p (.obj o n)) → x ∈ parts f n → Holds T W (.can (o.sub x) v) → Holds T W (.can d v)
   | dark {d p f} : W.Has (.load d p f) → Holds T W (.can p .any) → Holds T W (.can d .any)
   | join {d a b v w} : W.Has (.join d a b) → Holds T W (.can a v) → Holds T W (.can b w) → Holds T W (.can d (v.join w))
+  | unknown {d w} : W.Has (.dark d w) → Holds T W (.can d .any)
+  /-- Only for objects that are known. A store through a place that is not known says nothing here: what code can do with such an object is not in this meaning. -/
+  | store {p f s o n v} : W.Has (.store p f s) → Holds T W (.can p (.obj o n)) → Holds T W (.can s v) → Holds T W (.can (o.sub f) v)
   | known {c f} : W.Has (.call c) → c.callee = .known f → Holds T W (.goes c f)
   | value {c p f} : W.Has (.call c) → c.callee = .value p → Holds T W (.can p (.func f)) → Holds T W (.goes c f)
   | method {c p m t i} : W.Has (.call c) → c.callee = .method p m → Holds T W (.can p (.inst t)) → W.Meth i → i.type = t → i.word = m.word →
@@ -224,11 +227,16 @@ inductive Holds (T : Protocol) (W : World) : Fact → Prop
 /-- `p` can be written only in its own unit, and in those that have its word. -/
 @[expose] def May (W : World) (u : Unit) (p : Name) : Prop := u.name = p.unit ∨ (p.word ≠ "" ∧ W.words u.name p.word)
 
+/-- Each unit with a store has this word, also if its source does not. So the units that can write a part of an object are known before they are read. -/
+@[expose] def storeWord : String := "a store"
+
 structure Promise (T : Protocol) (W : World) : Prop where
   is : ∀ u ∈ W.units, ∀ d v, .is d v ∈ u.steps → May W u d
   copy : ∀ u ∈ W.units, ∀ d s, .copy d s ∈ u.steps → May W u d
   load : ∀ u ∈ W.units, ∀ d p f, .load d p f ∈ u.steps → May W u d
   join : ∀ u ∈ W.units, ∀ d a b, .join d a b ∈ u.steps → May W u d
+  dark : ∀ u ∈ W.units, ∀ d w, .dark d w ∈ u.steps → May W u d
+  store : ∀ u ∈ W.units, ∀ p f s, .store p f s ∈ u.steps → W.words u.name storeWord
   outs : ∀ u ∈ W.units, ∀ c, .call c ∈ u.steps → ∀ o ∈ c.outs, May W u o
   /-- Who calls a function by its name, or uses it as a value, writes its word. -/
   known : ∀ u ∈ W.units, ∀ c f, .call c ∈ u.steps → c.callee = .known f → May W u f

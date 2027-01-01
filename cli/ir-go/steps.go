@@ -422,7 +422,7 @@ func (w *writer) function(f *ssa.Function) {
 func (w *writer) symbol(f *ssa.Function, d Fn) {
 	if s, ok := strings.CutPrefix(f.Name(), "_Cfunc_"); ok {
 		w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: Call{Site: Name{w.unit.Name, w.name.Text, d.Line}, Callee: Callee{Known: Name{"", s, s}}, Args: d.Params, Outs: d.Outs}})
-		w.unit.Impls = append(w.unit.Impls, Impl{"symbol needed", s, nameOf(f)})
+		w.unit.Needs = append(w.unit.Needs, s)
 		for _, b := range f.Blocks { // and through the function that the tool makes: only that sees what is in the Go file
 			for _, i := range b.Instrs {
 				if u, ok := i.(*ssa.UnOp); ok {
@@ -438,7 +438,7 @@ func (w *writer) symbol(f *ssa.Function, d Fn) {
 		for _, b := range f.Blocks {
 			for _, i := range b.Instrs {
 				if c, ok := i.(ssa.CallInstruction); ok && c.Common().StaticCallee() != nil {
-					w.unit.Impls = append(w.unit.Impls, Impl{"symbol", s, nameOf(c.Common().StaticCallee())})
+					w.unit.Symbols = append(w.unit.Symbols, Symbol{s, nameOf(c.Common().StaticCallee())})
 				}
 			}
 		}

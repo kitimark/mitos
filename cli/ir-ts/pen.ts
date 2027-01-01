@@ -3,10 +3,14 @@ export type Name = { unit: string; word: string; text: string }
 export type Val = { is: "any" } | { is: "text"; text: string } | { is: "func"; func: Name } | { is: "obj"; at: Name; size: number } | { is: "inst"; type: string } | { is: "mix"; pieces: string[] }
 export type Callee = { is: "known"; f: Name } | { is: "value"; p: Name } | { is: "method"; p: Name; m: Name }
 export type Call = { site: Name; callee: Callee; args: Name[]; outs: Name[] }
-export type Step = { is: "copy"; d: Name; s: Name } | { is: "is"; d: Name; v: Val } | { is: "call"; c: Call } | { is: "load"; d: Name; p: Name; path: string } | { is: "join"; d: Name; a: Name; b: Name }
+export type Step = { is: "copy"; d: Name; s: Name } | { is: "is"; d: Name; v: Val } | { is: "call"; c: Call } | { is: "load"; d: Name; p: Name; path: string } | { is: "join"; d: Name; a: Name; b: Name } | { is: "store"; p: Name; path: string; s: Name } | { is: "dark"; d: Name; why: string }
 export type Fn = { name: Name; line: string; method: boolean; params: Name[]; outs: Name[] }
 export type Impl = { type: string; word: string; fn: Name }
-export type Unit = { name: string; fns: Fn[]; impls: Impl[]; steps: Step[] }
+export type Decl = { name: Name; shown: string; file: string; first: number; last: number; kind: string; test: boolean; registered: boolean; note: string }
+export type Ref = { src: Name; dst: Name; how: string; at: string }
+export type Gap = { src: Name; why: string; at: string }
+export type Question = { is: "file" | "there" | "beside" | "real" | "variable"; path: string } | { is: "folder"; path: string; ends: string[] } | { is: "command"; run: string[]; dir: string }
+export type Unit = { name: string; fns: Fn[]; impls: Impl[]; steps: Step[]; decls: Decl[]; refs: Ref[]; gaps: Gap[]; asked: Question[]; symbols: { is: string; fn: Name }[]; needs: string[] }
 export type Ask = { is: "index" | "having" | "read"; list: string[] } | { is: "stop" }
 export type Say = { is: "units"; units: string[] } | { is: "having"; rows: [string, string[]][] } | { is: "read"; units: Unit[] } | { is: "failed"; why: string }
 
@@ -18,6 +22,7 @@ class Pen {
   texts_(xs: string[]) { this.list(xs, x => this.text(x)) }
   /** case i of n: a 1 for each that it is not */
   which(i: number, n: number) { for (let k = 0; k < i; k++) this.out.push(1); if (i < n - 1) this.out.push(0) }
+  bool(b: boolean) { this.out.push(b ? 1 : 0) }
   name(x: Name) { this.text(x.unit); this.text(x.word); this.text(x.text) }
   names(xs: Name[]) { this.list(xs, x => this.name(x)) }
   val(v: Val) {
@@ -32,12 +37,14 @@ class Pen {
     }
   }
   step(s: Step) {
-    this.which(["copy", "is", "call", "load", "join"].indexOf(s.is), 5)
+    this.which(["copy", "is", "call", "load", "join", "store", "dark"].indexOf(s.is), 7)
     switch (s.is) {
       case "copy": this.name(s.d); this.name(s.s); break
       case "is": this.name(s.d); this.val(s.v); break
       case "load": this.name(s.d); this.name(s.p); this.text(s.path); break
       case "join": this.name(s.d); this.name(s.a); this.name(s.b); break
+      case "store": this.name(s.p); this.text(s.path); this.name(s.s); break
+      case "dark": this.name(s.d); this.text(s.why); break
       case "call": {
         const c = s.c.callee
         this.name(s.c.site); this.which(["known", "value", "method"].indexOf(c.is), 3)
@@ -51,6 +58,15 @@ class Pen {
     this.list(u.fns, f => { this.name(f.name); this.text(f.line); this.out.push(f.method ? 1 : 0); this.names(f.params); this.names(f.outs) })
     this.list(u.impls, i => { this.text(i.type); this.text(i.word); this.name(i.fn) })
     this.list(u.steps, s => this.step(s))
+    this.list(u.decls, d => { this.name(d.name); this.text(d.shown); this.text(d.file); this.nat(d.first); this.nat(d.last); this.text(d.kind); this.bool(d.test); this.bool(d.registered); this.text(d.note) })
+    this.list(u.refs, r => { this.name(r.src); this.name(r.dst); this.text(r.how); this.text(r.at) })
+    this.list(u.gaps, g => { this.name(g.src); this.text(g.why); this.text(g.at) })
+    this.list(u.asked, q => {
+      this.which(["file", "there", "folder", "beside", "real", "variable", "command"].indexOf(q.is), 7)
+      if (q.is === "command") { this.texts_(q.run); this.text(q.dir) } else { this.text(q.path); if (q.is === "folder") this.texts_(q.ends) }
+    })
+    this.list(u.symbols, s => { this.text(s.is); this.name(s.fn) })
+    this.texts_(u.needs)
   }
 }
 

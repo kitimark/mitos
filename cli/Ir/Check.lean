@@ -180,7 +180,23 @@ instance (d p : Name) (f : String) : Decidable (LoadOk S d p f) := by unfold Loa
 @[expose] def JoinOk (d a b : Name) : Prop := S.need d = true → Open S d ∨ ((S.need a = true ∧ S.need b = true) ∧ ∀ v ∈ S.vals a, ∀ w ∈ S.vals b, v.join w ∈ S.vals d)
 instance (d a b : Name) : Decidable (JoinOk S d a b) := by unfold JoinOk; infer_instance
 
+/-- A store with this path can write this place. -/
+@[expose] def Hit (f : String) (q : Name) : Bool := f.toList.isSuffixOf q.text.toList
+
+/-- All that a store can write is open, as it is not known where it goes. -/
+@[expose] def AllOpen (needs : List Name) (f : String) : Prop := ∀ q ∈ needs, Hit f q = true → Open S q
+instance (needs : List Name) (f : String) : Decidable (AllOpen S needs f) := by unfold AllOpen; infer_instance
+
+@[expose] def StoreOk (needs : List Name) : Step → Prop
+  | .store p f s => ((S.need p = true ∧ ¬ Open S p) ∧ ∀ o ∈ objs S p, S.need (o.1.sub f) = true → Into S s (o.1.sub f)) ∨ AllOpen S needs f
+  | _ => True
+instance (needs : List Name) : (s : Step) → Decidable (StoreOk S needs s)
+  | .store .. => by unfold StoreOk; infer_instance
+  | .is .. | .copy .. | .call .. | .load .. | .join .. | .dark .. => .isTrue trivial
+
 @[expose] def StepOk : Step → Prop
+  | .store .. => True
+  | .dark d _ => S.need d = true → Open S d
   | .join d a b => JoinOk S d a b
   | .load d p f => LoadOk S d p f
   | .is d v => (S.need d = true → Open S d ∨ v ∈ S.vals d) ∧
@@ -192,24 +208,30 @@ instance (d a b : Name) : Decidable (JoinOk S d a b) := by unfold JoinOk; infer_
 instance : (s : Step) → Decidable (StepOk T B S s)
   | .load d p f => by unfold StepOk; infer_instance
   | .join d a b => by unfold StepOk; infer_instance
+  | .store .. => .isTrue trivial
+  | .dark d _ => by unfold StepOk; infer_instance
   | .is d v => by unfold StepOk; cases v <;> infer_instance
   | .copy d s => by unfold StepOk; infer_instance
   | .call c => by unfold StepOk; infer_instance
 
 /-- `needs` lists the places that the question needs. -/
 structure Checked (needs : List Name) : Prop where
-  ready : ∀ p ∈ needs, Open S p ∨ Ready B p
+  ready : (∀ n ∈ R.names, B.loaded n = true) ∨ ∀ p ∈ needs, Open S p ∨ Ready B p
   words : ∀ r ∈ T.words, ∀ n ∈ R.having r.2, B.loaded n = true
   steps : ∀ u ∈ R.units, ∀ s ∈ u.steps, StepOk T B S s
+  stores : ∀ u ∈ R.units, ∀ s ∈ u.steps, StoreOk S needs s
+  /-- Each unit that stores was read, or nothing is needed. -/
+  storing : needs = [] ∨ ∀ n ∈ R.having storeWord, B.loaded n = true
   method : ∀ u ∈ R.units, ∀ F ∈ u.fns, F.method = true → ∀ q ∈ F.params, S.need q = true → Open S q
 
 @[expose] def check (needs : List Name) : Bool :=
-  decide (∀ p ∈ needs, Open S p ∨ Ready B p) && decide (∀ r ∈ T.words, ∀ n ∈ R.having r.2, B.loaded n = true) &&
-  decide (∀ u ∈ R.units, ∀ s ∈ u.steps, StepOk T B S s) &&
+  decide ((∀ n ∈ R.names, B.loaded n = true) ∨ ∀ p ∈ needs, Open S p ∨ Ready B p) && decide (∀ r ∈ T.words, ∀ n ∈ R.having r.2, B.loaded n = true) &&
+  decide (∀ u ∈ R.units, ∀ s ∈ u.steps, StepOk T B S s) && decide (∀ u ∈ R.units, ∀ s ∈ u.steps, StoreOk S needs s) &&
+  decide (needs = [] ∨ ∀ n ∈ R.having storeWord, B.loaded n = true) &&
   decide (∀ u ∈ R.units, ∀ F ∈ u.fns, F.method = true → ∀ q ∈ F.params, S.need q = true → Open S q)
 
 theorem Checked.of {needs} (h : check T B S needs = true) : Checked T B S needs := by
   simp only [check, Bool.and_eq_true, decide_eq_true_eq] at h
-  exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
+  exact ⟨h.1.1.1.1.1, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩
 
 end Ir
