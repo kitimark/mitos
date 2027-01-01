@@ -273,6 +273,11 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
     else if (ts.isVariableStatement(n) && (n.parent === f || ts.isModuleBlock(n.parent))) for (const d of n.declarationList.declarations) for (const w of bound(d.name)) says.names.add(`=${w}`)
     if (ts.isVariableStatement(n) && (has(n, K.DeclareKeyword) || ts.findAncestor(n, x => ts.isModuleDeclaration(x) && (has(x, K.DeclareKeyword) || !!(x.flags & ts.NodeFlags.GlobalAugmentation))))) for (const d of n.declarationList.declarations) for (const w of bound(d.name)) says.free.add(`=${w}`)
     if ((ts.isClassElement(n) || ts.isObjectLiteralElementLike(n)) && n.name) { const k = key(n.name); name(k); if (ts.isAccessor(n) || has(n, K.AccessorKeyword)) { says.hooks.add(k); out.ways.add(ways.accessor) } }
+    // A field of a constructor, a property of an element and what stands in it, and a member of an enum are parts too.
+    if (ts.isParameter(n) && ts.isIdentifier(n.name) && ts.isParameterPropertyDeclaration(n, n.parent)) name(`=${n.name.text}`)
+    if (ts.isJsxAttribute(n)) name(`=${n.name.getText(f)}`)
+    if (ts.isJsxElement(n) || ts.isJsxFragment(n)) name("=children")
+    if (ts.isEnumMember(n)) name(key(n.name))
     if (ts.isFunctionLike(n) && "asteriskToken" in n && n.asteriskToken) for (const m of ["next", "return", "throw", "@@iterator", "@@asyncIterator"]) name(`=${m}`)
     if (ts.isBinaryExpression(n) && isAssign(n.operatorToken.kind)) put(n.left)
     else if ((ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) && (n.operator === K.PlusPlusToken || n.operator === K.MinusMinusToken)) put(n.operand)
@@ -313,6 +318,7 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
     ts.forEachChild(n, go)
   }
   go(f)
+  for (const e of out.exports) name(`=${e.name}`)
   for (const [all, m = ""] of c.text.matchAll(/["'`]([^\s"'`]+\.(?:test|spec))(?:\.[cm]?[jt]sx?)?["'`]/g)) if (!m.includes("://") && (all[0] !== "`" || m.includes("/"))) out.tests.push(m) // no address, and no name in a comment
   if (c.text.includes("@") && tags(c.text).length) out.ways.add(ways.tag)
   for (const w of used) if (!declared.has(w)) says.free.add(`=${w}`)

@@ -49,9 +49,9 @@ function cancel() { return {}; }
 export function routes(r: ConnectRouter) { r.service(Orders, orders); }
 export function unknown(r: ConnectRouter, o: ServiceImpl<typeof Orders>) { return r; }\n"
       step (← p.answer 0 ["ask", "Orders/Get"]) "web/src/server.orders.get" "web/src/server.ts:3"
-      step (← p.answer 0 ["ask", "Orders/Cancel"]) "web/src/server.cancel" "web/src/server.ts:4"
+      step (← p.answer 0 ["ask", "Orders/Cancel"]) "web/src/server.cancel" "web/src/server.ts:3"
       p.edit "web/src/server.ts" "{ return r; }" "{ r.service(Orders, o); }"
-      openFor (← p.answer 3 ["ask", "Orders/Get"]) "web/src/server.ts:5 serves an operation that is not known"
+      openFor (← p.answer 3 ["ask", "Orders/Get"]) "web/src/server.ts:6 serves operations that are not known"
     p.case "a client behind an interface" do
       p.write "web/src/api.ts" "import { ordersClient } from \"./client\";
 export interface Api { get(r: { id: string }): Promise<{ title: string }> }
@@ -126,7 +126,7 @@ exports.drop = (transport, id) => createClient(Orders, transport).cancel({ id })
 exports.routes = (/** @type {import('@connectrpc/connect').ConnectRouter} */ r) => r.service(Orders, { get });
 function get() { return {}; }\n"
       step (← p.answer 0 ["ask", "Orders/Cancel", "--back"]) "web/old.drop" "web/old.js:3"
-      step (← p.answer 0 ["ask", "Orders/Get"]) "web/old.get" "web/old.js:5"
+      step (← p.answer 0 ["ask", "Orders/Get"]) "web/old.get" "web/old.js:4"
       -- Without the type, only the name of the member tells.
       p.edit "web/old.js" "/** @type {import('@connectrpc/connect').ConnectRouter} */ " ""
       openFor (← p.answer 3 ["ask", "Orders/Get"]) "web/old.js:4 calls service of a value whose type is any, and that can register a service"
@@ -161,23 +161,24 @@ export const table = [loose];\n"
         reaches (← p.run ["ask", s!"value.{f}", "--back", "--json"] >>= fun r => IO.ofExcept (Lean.Json.parse r.out)) s!"code:web/src/{if caller == "Disk.flush" then "value." else ""}{caller}"
       -- What stands in a list has the type of the list.
       reaches (← p.answer 0 ["ask", "value.loop"]) "code:web/src/value.listed"
-      reaches (← p.answer 3 ["ask", "value.listed", "--back"]) "code:web/src/value.loop"
-      openFor (← p.answer 3 ["ask", "value.loose"]) "web/src/value.ts:17 has the parameter f, and nobody knows all that its function gets"
+      reaches (← p.answer 0 ["ask", "value.listed", "--back"]) "code:web/src/value.loop"
+      -- Nothing here calls it, so who does can give it each function.
+      let j ← p.answer 0 ["ask", "value.loose"]; for f in ["sync", "listed"] do reaches j s!"code:web/src/value.{f}"
       discard <| p.answer 0 ["ask", "OrderPage.heading", "--back"]
     p.case "the calls that an extension asks for" do
       p.write "web/src/track.ts" "export function send(topic: string, by: unknown, more?: unknown) {}\n"
       p.edit page "\nexport class" "import * as track from \"./track\";\nconst topic = \"seen\";\nexport function look() { track.send(topic, look, 1 + 1); }\n\nexport class"
-      let some r := Cli.readers.find? (·.name == "ts") | throw (.userError "no reader for TypeScript")
-      let ran ← exec p.dir ((← Cli.home) / "mitos" / s!"ts-{hash r.source}" / "reader").toString #[p.dir.toString, "track.send"]
-      let calls := (ran.out.splitOn "\n").filter (has · "\"call\":true")
+      let rs := Cli.readers.filter (·.name == "ts")
+      let found ← Cli.readCore rs p.dir.toString (← Cli.files p.dir.toString) ["track.send"] false false
+      let calls := (found.flatMap (·.2.calls)).map (·.compress)
       -- The same form as from Go. The last argument is known only when the program runs.
-      expectEq "one call, with what its arguments are" calls ["{\"unit\":\"TypeScript project web\",\"call\":true,\"from\":\"web/src/page.look\"," ++
-        "\"to\":\"web/src/track.send\",\"path\":\"web/src/page.ts\",\"line\":5,\"args\":[{\"text\":\"seen\"},{\"name\":\"web/src/page.look\"},{}]}"]
+      expectEq "one call, with what its arguments are" calls [(← IO.ofExcept (Lean.Json.parse ("{\"unit\":\"web/src/page.ts\",\"call\":true,\"from\":\"web/src/page.look\"," ++
+        "\"to\":\"web/src/track.send\",\"path\":\"web/src/page.ts\",\"line\":5,\"args\":[{\"text\":\"seen\"},{\"name\":\"web/src/page.look\"},{}]}"))).compress]
     p.case "doctor and setup" do
       p.write "web/old.js" "export function old() {}\n"
-      p.edit page returned "return (title as any).heading();"
+      p.edit page returned "return eval(title);"
       let r ← p.run ["doctor"]; r.code? 0
-      r.says ["3 files of TypeScript and 1 file of JavaScript, ", "This TypeScript and JavaScript code could not be read", "web/src/page.ts:18 calls heading of a value whose type is any"]
+      r.says ["3 files of TypeScript and 1 file of JavaScript, ", "This TypeScript and JavaScript code could not be read", "web/src/page.ts:18 runs a text with eval"]
       let q ← c.project "plain" [("package.json", "{}\n"), ("lib/a.js", "exports.f = () => g();\nfunction g() {}\n")]
       let r ← q.run ["setup"]; r.code? 0; r.says ["1 file of JavaScript, ", "All of the TypeScript and JavaScript code could be read"]
       let r ← q.run ["ask", "a.g", "--back"]; r.code? 0 "a question without --use"; r.says ["lib/a.f"]
@@ -199,7 +200,7 @@ export const meta = { component: Story };
 export function run() { return show(() => Story({ tshd: { getApp: () => 3 } })) }\n")]
       let users (n : String) (more : List String := []) (code : UInt32 := 0) : CheckM (List String) := do return (← (← items (← q.answer code (["uses", n] ++ more)) "uses").mapM (text · "name")).eraseDups.mergeSort
       -- `{ getApp: () => 3 }` where an `IClient` is asked for is a place.
-      expectEq "who uses it" (← users "Client.getApp" (code := 3)) ["client.realCaller", "story.Story", "story.run"]
+      expectEq "who uses it" (← users "Client.getApp") ["client.realCaller", "story.Story", "story.run"]
       expectEq "who uses a function that is put next to one without a name" (← users "ui.Button") ["ui.Other", "ui.Page", "ui.show"]
       expectEq "and what needs its signature" (← users "ui.Button" ["--signature"]) ["story.run", "ui.Other", "ui.Page", "ui.show"]
       let r ← q.run ["uses", "Client.getApp", "--signature"]
@@ -225,8 +226,8 @@ export interface I { m(f: () => void): void }
 export class C implements I { m(f: () => void) { f(); } }
 export function b() {}
 export function byInterface(i: I) { i.m(b); }\n")]
-      openFor (← q.answer 3 ["ask", "v.run"]) "v.ts:1 has the parameter f, and nobody knows all that its function gets"
-      reaches (← q.answer 3 ["ask", "v.one"]) "code:v.a"
+      reaches (← q.answer 0 ["ask", "v.run"]) "code:v.a"
+      reaches (← q.answer 0 ["ask", "v.one"]) "code:v.a"
       -- What the interface gets, the code behind it gets.
       reaches (← q.answer 0 ["ask", "C.m"]) "code:v.b"
       reaches (← q.answer 0 ["ask", "v.byInterface"]) "code:v.b"
@@ -306,8 +307,8 @@ export const two = () => <Plain>{() => b()}</Plain>;\n")]
       reaches (← q.answer 0 ["ask", "v.View"]) "code:v.a"; reaches (← q.answer 0 ["ask", "v.Plain"]) "code:v.b"
       let q ← c.project "call" [("mitos.toml", "use = [\"grpc\"]\n"), ("tsconfig.json", tsconfig),
         ("v.ts", "let g = () => {};\nfunction f(a: () => void) { g = a }\nexport function to() {}\nexport function set() { f.call(null, to) }\nexport function call() { g() }\n")]
-      reaches (← q.answer 3 ["ask", "v.call"]) "code:v.to"
-      -- What only runs under a computed name or behind `unknown` is a hole.
+      reaches (← q.answer 0 ["ask", "v.call"]) "code:v.to"
+      -- What only runs under a computed name or behind `unknown` can be each function that somebody outside can give it.
       let q ← c.project "open" [("mitos.toml", "use = [\"grpc\"]\n"), ("tsconfig.json", tsconfig),
         ("v.ts", "export interface Named { name: string }
 export function key(o: Named, k: string) { return o[k]() }
@@ -432,7 +433,7 @@ export function callN() { s.i.n(); }\n")]
           "export function one(x: any) { return x[\"KEY\"](); }\nexport function two(y: any, k: \"get\" | \"put\") { return y[k](); }\n")]
       for key in ["get put", "get or put"] do
         q.edit "a.ts" "KEY" key
-        for n in ["Store.get", "Store.put"] do openFor (← q.answer 3 ["ask", n, "--back"]) "a.ts:3 calls a function that the library gives"
+        for n in ["Store.get", "Store.put"] do reaches (← q.answer 0 ["ask", n, "--back"]) "code:a.two"
         discard <| q.answer 0 ["ask", "Store.rest", "--back"]
         q.edit "a.ts" key "KEY"
 
