@@ -274,7 +274,7 @@ type putter struct{}
 func (*putter) Put() {}
 func giveStore() { stores(&struct { getter; *putter }{}) }
 func stores(s Store) { s.Get(); s.Put() }" },
-  { says := "a method of a constraint that names types", caller := "measure", called := ["Meters.Size", "Feet.Size"], never := ["Text.Size"], code := "
+  { says := "a method of a constraint, for the types that somebody puts there", caller := "measure", called := ["Meters.Size"], never := ["Feet.Size", "Text.Size"], code := "
 type Meters int
 func (Meters) Size() {}
 type Feet int
@@ -309,7 +309,7 @@ def values : Suite where
         for f in k.called do reaches (← p.answer 0 (ask f true)) s!"code:v.{k.caller}"
     p.case "a rule" do
       p.write "mitos.toml" "use = [\"grpc\"]\n\n[[rule]]\nsays = \"it never runs that\"\nfrom = \"B.Run\"\nnever = [\"v.field\"]\n"
-      let r ← p.run ["rules"]; r.code? 1; r.says ["[BROKEN] it never runs that", "v.field"]
+      let r ← p.run ["rules"]; r.code? 1; r.says ["[BROKEN] it never runs that", "v.B.Run", "v.field"]
     -- Such a hole is about functions that are kept somewhere. `onlyCalled` is not, so nothing can lead to it unseen.
     p.case "what cannot be followed" do
       p.write "hole.go" (goFile ["reflect", "unsafe"] ["
@@ -318,16 +318,21 @@ func Pointed(p unsafe.Pointer) { (*(*func())(p))() }
 type Cast struct{ f func() }
 func cast(p unsafe.Pointer) *Cast { return (*Cast)(p) }
 func (c *Cast) Run() { c.f() }
+type Held struct{ g func() }
+func held() {}
+func casts() { cast(unsafe.Pointer(&Held{held})).Run() }
 func onlyCalled() {}
 func calls() { onlyCalled() }
 func keepsItself(chan bool) { Reflected(keepsItself) }"])
-      openFor (← p.answer 3 (ask "Reflected")) "hole.go:8 calls (reflect.Value).Call"
-      openFor (← p.answer 3 (ask "Pointed")) "hole.go:9 calls a function that"
-      openFor (← p.answer 3 (ask "Cast.Run")) "hole.go:12 calls a function that"
-      openFor (← p.answer 3 (ask "field" true)) "calls (reflect.Value).Call"
-      openFor (← p.answer 3 (ask "T.Value" true)) "calls (reflect.Value).Call"
-      openFor (← p.answer 3 (ask "keepsItself" true)) "calls (reflect.Value).Call"
+      let reflects := "hole.go:8 calls (reflect.Value).Call, which can put anything anywhere"
+      openFor (← p.answer 3 (ask "Reflected")) reflects
+      openFor (← p.answer 3 (ask "Pointed")) "hole.go:9 calls "
+      reaches (← p.answer 3 (ask "Cast.Run")) "code:v.held"
+      openFor (← p.answer 3 (ask "field" true)) reflects
+      openFor (← p.answer 3 (ask "T.Value" true)) reflects
+      openFor (← p.answer 3 (ask "keepsItself" true)) reflects
       reaches (← p.answer 0 (ask "onlyCalled" true)) "code:v.calls"
-      reaches (← p.answer 0 (ask "B.Run")) "code:v.field"
+      -- Reflection can change what each field has.
+      let j ← p.answer 3 (ask "B.Run"); reaches j "code:v.field"; openFor j reflects
 
 end CliTest.Suite
