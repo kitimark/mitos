@@ -6,7 +6,7 @@ case "$NODE_OPTIONS" in
   *) heap=--max-old-space-size=$(node -p 'Math.floor(Math.min(os.totalmem(), process.constrainedMemory?.() || Infinity) * 0.75 / 2 ** 20)') ;;
 esac
 # Most of what the type checker makes is soon gone. With more room for new objects Node looks through the old ones less often.
-node --max-semi-space-size=128 $heap "$(dirname "$0")/APP/js/main.js" "$@"
+node --no-warnings --max-semi-space-size=128 $heap "$(dirname "$0")/APP/start.ts" "$@"
 code=$?
 if [ $code -eq 134 ]; then
   echo "Node ran out of memory while it read the TypeScript. NODE_OPTIONS=--max-old-space-size=<MB> gives it more, if this machine has it." >&2

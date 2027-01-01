@@ -66,38 +66,30 @@ def readers : List Reader := [
     core := true
     build := ("go", ["build", "-o", "reader", "."]) },
   -- Only the Lean that made a compiled file can read it, so the reader is built with the Lean of the project.
-  { name := "lean", file := "lean-toolchain", rels := ["states", "computes", "proves", "names", "runs"], fits := true
+  { name := "lean", file := "lean-toolchain", rels := ["states", "computes", "proves", "names", "runs", "uses", "takes"], fits := true
     tool := some ("lean", "--version")
     source := [("Cli/Registered/Derive.lean", include_str "Registered" / "Derive.lean"),
       ("Cli/Registered/Needs.lean", include_str "Registered" / "Needs.lean"),
-      ("Cli/Registered/Quiet.lean", include_str "Registered" / "Quiet.lean"),
       ("Cli/Registered/Runs.lean", include_str "Registered" / "Runs.lean"),
-      ("Asks.lean", include_str ".." / "readers" / "lean" / "Asks.lean"),
-      ("Text.lean", include_str ".." / "readers" / "lean" / "Text.lean"),
-      ("Commands.lean", include_str ".." / "readers" / "lean" / "Commands.lean"),
-      ("Entries.lean", include_str ".." / "readers" / "lean" / "Entries.lean"),
-      ("Built.lean", include_str ".." / "readers" / "lean" / "Built.lean"),
-      ("Packages.lean", include_str ".." / "readers" / "lean" / "Packages.lean"),
-      ("Imports.lean", include_str ".." / "readers" / "lean" / "Imports.lean"),
+      ("peek.c", include_str ".." / "readers" / "lean" / "peek.c"),
+      ("Say.lean", include_str ".." / "readers" / "lean" / "Say.lean"),
+      ("Lex.lean", include_str ".." / "readers" / "lean" / "Lex.lean"),
+      ("Disk.lean", include_str ".." / "readers" / "lean" / "Disk.lean"),
+      ("Peek.lean", include_str ".." / "readers" / "lean" / "Peek.lean"),
+      ("Parse.lean", include_str ".." / "readers" / "lean" / "Parse.lean"),
+      ("World.lean", include_str ".." / "readers" / "lean" / "World.lean"),
       ("Project.lean", include_str ".." / "readers" / "lean" / "Project.lean"),
-      ("Patterns.lean", include_str ".." / "readers" / "lean" / "Patterns.lean"),
-      ("Acts.lean", include_str ".." / "readers" / "lean" / "Acts.lean"),
-      ("Acting.lean", include_str ".." / "readers" / "lean" / "Acting.lean"),
-      ("Unfolds.lean", include_str ".." / "readers" / "lean" / "Unfolds.lean"),
-      ("Names.lean", include_str ".." / "readers" / "lean" / "Names.lean"),
-      ("Usages.lean", include_str ".." / "readers" / "lean" / "Usages.lean"),
-      ("Links.lean", include_str ".." / "readers" / "lean" / "Links.lean"),
-      ("Quiet.lean", include_str ".." / "readers" / "lean" / "Quiet.lean"),
-      ("Runs.lean", include_str ".." / "readers" / "lean" / "Runs.lean"),
-      ("Settings.lean", include_str ".." / "readers" / "lean" / "Settings.lean"),
-      ("Copies.lean", include_str ".." / "readers" / "lean" / "Copies.lean"),
-      ("Unfolded.lean", include_str ".." / "readers" / "lean" / "Unfolded.lean"),
-      ("Ran.lean", include_str ".." / "readers" / "lean" / "Ran.lean"),
-      ("Outside.lean", include_str ".." / "readers" / "lean" / "Outside.lean"),
+      ("Registry.lean", include_str ".." / "readers" / "lean" / "Registry.lean"),
+      ("Gaps.lean", include_str ".." / "readers" / "lean" / "Gaps.lean"),
+      ("Said.lean", include_str ".." / "readers" / "lean" / "Said.lean"),
+      ("Run.lean", include_str ".." / "readers" / "lean" / "Run.lean"),
+      ("Steps.lean", include_str ".." / "readers" / "lean" / "Steps.lean"),
+      ("Lines.lean", include_str ".." / "readers" / "lean" / "Lines.lean"),
       ("Main.lean", include_str ".." / "readers" / "lean" / "Main.lean")]
-    -- Each file after the ones that it imports.
-    build := ("sh", ["-ec", "for m in Cli/Registered/Derive Cli/Registered/Needs Cli/Registered/Quiet Cli/Registered/Runs Asks Text Commands Entries Built Packages Imports Project Patterns Acts " ++
-      "Acting Unfolds Names Usages Links Quiet Runs Settings Copies Unfolded Ran Outside Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; leanc -O3 -o reader *.c Cli/Registered/*.c; rm -r *.c *.olean Cli"]) },
+    core := true
+    -- Each file after the ones that it imports, and the C that comes of them beside each other. The parser of Lean looks for its own functions in the program, so they stay in it.
+    build := ("sh", ["-ec", "mv peek.c native.c; for m in Cli/Registered/Derive Cli/Registered/Needs Cli/Registered/Runs Say Lex Disk Peek Parse World Project Registry Gaps Said Run Steps Lines Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; " ++
+      "ls *.c Cli/Registered/*.c | xargs -P4 -I{} leanc -c -O3 -DNDEBUG -o {}.o {}; leanc -rdynamic -o reader *.o Cli/Registered/*.o; rm -r *.c *.o *.olean Cli"]) },
   -- The reader brings TypeScript 6. Version 7 is not faster here (`readers/README.md`).
   { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "takes", "sends", "serves"]
     tool := some ("node", "--version"), compiled := false
@@ -105,20 +97,21 @@ def readers : List Reader := [
     -- `readers/ts/clients.ts` has the same words, for clients and for servers.
     web := some ("\\bfetch\\b|\\bfetchEventSource\\b|\\bEventSource\\b|XMLHttpRequest|WebSocket|sendBeacon|new Request\\b|superagent|axios|[\"'](ky|got|undici|node-fetch|cross-fetch|isomorphic-fetch|" ++
       "ofetch|openapi-fetch|wretch|needle|request|phin|bent|tus-js-client|express|fastify|koa|koa-router|@koa/router|hono(/[^\"']*)?|@hono/[^\"']*|@?hapi(/hapi)?|restify|polka|h3|itty-router|elysia|next|@nestjs/(common|core)|@trpc/server(/[^\"']*)?)[\"']|[\"'](node:)?https?2?[\"']|(\\$|jQuery)\\.(ajax|get|post|getJSON)\\b")
-    source := [("facts.ts", include_str ".." / "ir-ts" / "facts.ts"),
-      ("files.ts", include_str ".." / "ir-ts" / "files.ts"),
-      ("less.ts", include_str ".." / "ir-ts" / "less.ts"),
-      ("main.ts", include_str ".." / "ir-ts" / "main.ts"),
-      ("names.ts", include_str ".." / "ir-ts" / "names.ts"),
-      ("package-lock.json", include_str ".." / "ir-ts" / "package-lock.json"),
-      ("package.json", include_str ".." / "ir-ts" / "package.json"),
-      ("pen.ts", include_str ".." / "ir-ts" / "pen.ts"),
-      ("project.ts", include_str ".." / "ir-ts" / "project.ts"),
-      ("refs.ts", include_str ".." / "ir-ts" / "refs.ts"),
-      ("start.sh", include_str ".." / "ir-ts" / "start.sh"),
-      ("start.ts", include_str ".." / "ir-ts" / "start.ts"),
-      ("steps.ts", include_str ".." / "ir-ts" / "steps.ts"),
-      ("tsconfig.json", include_str ".." / "ir-ts" / "tsconfig.json")]
+    source := [(".gitignore", include_str ".." / "readers" / "ts" / ".gitignore"),
+      ("facts.ts", include_str ".." / "readers" / "ts" / "facts.ts"),
+      ("files.ts", include_str ".." / "readers" / "ts" / "files.ts"),
+      ("less.ts", include_str ".." / "readers" / "ts" / "less.ts"),
+      ("main.ts", include_str ".." / "readers" / "ts" / "main.ts"),
+      ("names.ts", include_str ".." / "readers" / "ts" / "names.ts"),
+      ("package-lock.json", include_str ".." / "readers" / "ts" / "package-lock.json"),
+      ("package.json", include_str ".." / "readers" / "ts" / "package.json"),
+      ("pen.ts", include_str ".." / "readers" / "ts" / "pen.ts"),
+      ("project.ts", include_str ".." / "readers" / "ts" / "project.ts"),
+      ("refs.ts", include_str ".." / "readers" / "ts" / "refs.ts"),
+      ("start.sh", include_str ".." / "readers" / "ts" / "start.sh"),
+      ("start.ts", include_str ".." / "readers" / "ts" / "start.ts"),
+      ("steps.ts", include_str ".." / "readers" / "ts" / "steps.ts"),
+      ("tsconfig.json", include_str ".." / "readers" / "ts" / "tsconfig.json")]
     core := true
     -- Node runs TypeScript as it is, so nothing is compiled.
     build := ("sh", ["-ec", "npm ci --ignore-scripts --no-audit --no-fund >&2; a=app-$$; mkdir ../$a; mv *.ts package.json node_modules ../$a/; sed \"s/APP/$a/\" start.sh > reader; chmod +x reader"]) }]
@@ -255,5 +248,11 @@ def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (di
         | _ => none
     return (rels, ← IO.ofExcept (Found.ofFacts (grounded facts))) :: failed
   catch e => return (rels, .fail "reader" name rels (((toString e).take 600).copy)) :: failed
+
+/-- What one reader finds for a walk, by itself. -/
+def Reader.found (r : Reader) (root : String) (onDisk : List String) : IO Found := do
+  if !r.core then return ← r.read root onDisk []
+  let some (_, f) := (← readCore [r] root onDisk [] false false).head? | return .fail "reader" r.name r.rels "it gave nothing"
+  return f
 
 end Cli

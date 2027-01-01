@@ -90,6 +90,7 @@ func (r *reader) write(m *module) *Unit {
 	}
 	if !r.first {
 		w.join(m)
+		w.gaps()
 	}
 	return w.unit
 }
@@ -637,6 +638,12 @@ func (w *writer) outside(v value, n Name) Name {
 	return d
 }
 
+// anyone says that code which is not here can call this function. In a program with a start that is so for what C++ gives the name of C: it is there for
+// other languages.
+func (w *writer) anyone(f *fun) bool {
+	return f.name == "main" || !f.local && (!w.r.main || w.m.cpp && !f.weak && !strings.HasPrefix(f.name, "_Z"))
+}
+
 func (w *writer) function(f *fun) {
 	w.f, w.regs, w.vals, w.n, w.list = f, map[string]*instr{}, map[string]Name{}, 0, false
 	for _, n := range w.symbol(f.name) {
@@ -649,7 +656,7 @@ func (w *writer) function(f *fun) {
 	}
 	file, line, _ := strings.Cut(w.m.lines[f.dbg], ":")
 	w.from = w.m.lines[file]
-	d := Fn{Name: w.name, Line: w.from + ":" + line, Method: f.name == "main" || !w.r.main && !f.local}
+	d := Fn{Name: w.name, Line: w.from + ":" + line, Method: w.anyone(f)}
 	for i, p := range f.params {
 		q := w.nowhere()
 		if f.ptypes[i].lay().pointers() {

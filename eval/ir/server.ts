@@ -1,7 +1,7 @@
 import { createServer } from "node:net"
 import { appendFileSync, rmSync } from "node:fs"
-const { reader } = await import(process.cwd() + "/cli/ir-ts/main.ts")
-const { decode, encode, natAt } = await import(process.cwd() + "/cli/ir-ts/pen.ts")
+const { reader } = await import(process.cwd() + "/cli/readers/ts/main.ts")
+const { decode, encode, natAt } = await import(process.cwd() + "/cli/readers/ts/pen.ts")
 const sock = process.argv[2]!
 rmSync(sock, { force: true })
 // Does what was read keep the promise of who writes to a place?

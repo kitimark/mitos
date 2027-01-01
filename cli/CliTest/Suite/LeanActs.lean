@@ -176,8 +176,12 @@ private def still : List String := ["Acts.instBEqFoo", "Acts.Foo.two", "Acts.Foo
   "Acts.slow_fast", "Acts.gauge_low", "Acts.self", "Acts.held", "Acts.big_four", "near"]
 
 /-- Names that could act in each file, as far as the reader can tell. -/
-private def always : List String := ["Acts.min_seven", "Acts.midText", "Acts.natMid", "Acts.addOdd", "Acts.hiddenOne", "Acts.noted", "Acts.marked", "Acts.inner", "Acts.close", "Acts.later", "Acts.nested", "Acts.keptOne", "Acts.turned_eq", "Acts.turned_both", "Acts.hidA", "Acts.hidB", "Acts.pad3", "Acts.documented", "Acts.Inside.markedInside",
-  "Acts.Inside.markedBehind", "Acts.real"]
+private def always : List String := ["Acts.min_seven", "Acts.midText", "Acts.natMid", "Acts.addOdd"]
+
+/-- Names that no file here can use without writing something that it does not have: an attribute that keeps nothing in the compiled file, a syntax that the file does not have,
+and a theorem for `grind` about a function that the file does not get to. -/
+private def never : List String := ["Acts.hiddenOne", "Acts.noted", "Acts.marked", "Acts.inner", "Acts.close", "Acts.later", "Acts.nested", "Acts.keptOne", "Acts.turned_eq",
+  "Acts.turned_both", "Acts.hidA", "Acts.hidB", "Acts.pad3", "Acts.documented", "Acts.Inside.markedInside", "Acts.Inside.markedBehind", "Acts.real"]
 
 def leanActs : Suite where
   name := "LeanActs"
@@ -214,6 +218,10 @@ def leanActs : Suite where
       for n in always do
         let why ← opens n
         for f in ["Acts/Plain.lean has an example or a command", "notes/None.lean is not built"] do expect s!"{n}: {f}" (why.any (·.startsWith f))
+    p.case "a name that nothing in the file leads to" do
+      for n in never do
+        let why ← opens n
+        for f in ["Acts/Plain.lean has an example or a command", "notes/None.lean is not built"] do expect s!"{n}: {f}" (!why.any (·.startsWith f))
     p.case "a file that is not built also has what another one writes that it imports" do
       -- Only `First` has `made`, and only `Second` has `big`. The theorem needs both.
       let why ← opens "Acts.big_made"

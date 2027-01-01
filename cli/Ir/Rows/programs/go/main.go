@@ -4,7 +4,9 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"iter"
 	"maps"
 	"net"
@@ -16,6 +18,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/hashicorp/go-hclog"
 )
 
 var hits int
@@ -309,6 +313,70 @@ func http_Timeout() {
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
 }
 
+type shown struct{ f F }
+
+func (s shown) String() string { s.f(); return "" }
+
+type failed struct{ f F }
+
+func (s failed) Error() string { s.f(); return "" }
+
+type writes struct{}
+
+func (writes) Write(b []byte) (int, error) { hit(); return len(b), nil }
+
+type logs struct{ hclog.Logger }
+
+func (logs) Info(string, ...any) { hit() }
+
+type locks struct{ *sync.Mutex }
+
+func (l locks) Lock() { hit(); l.Mutex.Lock() }
+
+func hclog_value() { hclog.New(&hclog.LoggerOptions{Output: io.Discard}).Info("a", "b", shown{hit}) }
+func hclog_value_no() {
+	hclog.New(&hclog.LoggerOptions{Output: io.Discard}).Info("a", "b", shown{other})
+}
+func hclog_With() {
+	hclog.New(&hclog.LoggerOptions{Output: io.Discard}).With("b", failed{hit}).Named("c").Error("a")
+}
+func hclog_Output() { hclog.New(&hclog.LoggerOptions{Output: writes{}}).Warn("a") }
+func hclog_Exclude() {
+	hclog.New(&hclog.LoggerOptions{Output: io.Discard, Exclude: func(hclog.Level, string, ...any) bool { hit(); return false }}).Log(hclog.Error, "a")
+}
+func hclog_own() { var l hclog.Logger = logs{hclog.NewNullLogger()}; l.Info("a") }
+func context_plain_no() {
+	c := context.Background()
+	c.Err()
+	c.Done()
+	context.TODO().Deadline()
+	errors.New("a").Error()
+}
+func cond_Wait_no() {
+	var m sync.Mutex
+	c := sync.NewCond(&m)
+	m.Lock()
+	go func() { m.Lock(); c.Broadcast(); m.Unlock() }()
+	c.Wait()
+	c.Signal()
+	m.Unlock()
+}
+func cond_L() {
+	c := sync.NewCond(locks{new(sync.Mutex)})
+	c.L.Lock()
+	go func() { c.L.Lock(); c.Signal(); c.L.Unlock() }()
+	c.Wait()
+	c.L.Unlock()
+}
+func slices_plain_no() {
+	s := []string{"b", "a"}
+	slices.Contains(s, "a")
+	slices.Equal(s, s)
+	slices.Reverse(s)
+	slices.Index(s, "a")
+	_ = F(hit)
+}
+
 func main() {
 	for _, t := range []struct {
 		name string
@@ -406,6 +474,16 @@ func main() {
 		{"timer_Stop_no", timer_Stop_no},
 		{"timer_Reset", timer_Reset},
 		{"sort_Search_no", sort_Search_no},
+		{"hclog_value", hclog_value},
+		{"hclog_value_no", hclog_value_no},
+		{"hclog_With", hclog_With},
+		{"hclog_Output", hclog_Output},
+		{"hclog_Exclude", hclog_Exclude},
+		{"hclog_own", hclog_own},
+		{"context_plain_no", context_plain_no},
+		{"cond_Wait_no", cond_Wait_no},
+		{"cond_L", cond_L},
+		{"slices_plain_no", slices_plain_no},
 		{"http_Serve", http_Serve},
 		{"http_Timeout", http_Timeout},
 		{"http_Server", http_Server},
