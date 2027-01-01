@@ -91,9 +91,36 @@ type namer struct {
 }
 
 func (x *namer) ref(from, to Name, how, at string) {
+	if x.w.r.first {
+		x.w.r.tell(from, to, at)
+		return
+	}
 	if r := (Ref{from, to, how, at}); from.Text != "" && to.Text != "" && from != to && !x.done[r] {
 		x.done[r] = true
 		x.w.unit.Refs = append(x.w.unit.Refs, r)
+	}
+}
+
+// tell keeps that the compiler explains a word at a line of a function.
+func (r *reader) tell(from, to Name, at string) {
+	w := to.Text
+	if t, ok := strings.CutPrefix(w, "type "); ok {
+		t, field, _ := strings.Cut(t, "@")
+		_, field, _ = strings.Cut(field[strings.LastIndexByte(field, ':')+1:], ".")
+		if w = lastPart(t); field != "" {
+			w = lastPart(field)
+		}
+	} else {
+		w = lastName(w[strings.LastIndexByte(w, '/')+1:])
+	}
+	i := strings.LastIndexByte(at, ':')
+	line, _ := strconv.Atoi(at[i+1:])
+	if r.told == nil {
+		r.told = map[string][]int{}
+	}
+	k := from.Text + " " + w
+	if !slices.Contains(r.told[k], line) {
+		r.told[k] = append(r.told[k], line)
 	}
 }
 
@@ -275,16 +302,19 @@ func (w *writer) decl(f *fun) {
 		return
 	}
 	w.unit.Decls = append(w.unit.Decls, d)
-	x, here := w.names, place(file, n.line)
+	x, here, from := w.names, place(file, n.line), w.name
+	if o := m.around(f); o != "" { // what a lambda names is named by the function that it is in
+		from = w.symbol(o)[0]
+	}
 	for _, t := range m.info[m.info[n.base].base].list {
 		if t, _ := r.type_(m, t); t.Text != "" {
-			x.ref(w.name, t, "type", here)
+			x.ref(from, t, "type", here)
 		}
 	}
 	for _, v := range f.slots {
 		if l := m.info[v]; l.line > 0 {
 			if t, _ := r.type_(m, l.base); t.Text != "" {
-				x.ref(w.name, t, "type", place(file, l.line))
+				x.ref(from, t, "type", place(file, l.line))
 			}
 		}
 	}
@@ -299,13 +329,13 @@ func (w *writer) decl(f *fun) {
 			if v.kind == 'g' && !strings.HasPrefix(v.name, "llvm.") {
 				s := w.symbol(v.name)[0]
 				if w.isFun(v.name) {
-					x.ref(w.name, s, "uses", at)
+					x.ref(from, s, "uses", at)
 					if s.Unit == "" && x.out[s.Text] == false {
 						x.out[s.Text] = true
 						w.unit.Decls = append(w.unit.Decls, Decl{Name: s, Shown: readable(s.Text), Kind: "func"})
 					}
 				} else if g := m.globals[v.name]; g != nil && g.dbg != "" || s.Unit != "" && s.Unit != m.name {
-					x.ref(w.name, s, "uses", at)
+					x.ref(from, s, "uses", at)
 				}
 			}
 			for _, s := range v.sub {
@@ -323,7 +353,7 @@ func (w *writer) decl(f *fun) {
 						x.out[v.slot] = true
 						w.unit.Decls = append(w.unit.Decls, Decl{Name: Name{"", v.slot, v.slot}, Shown: readable(s), Kind: "method"})
 					}
-					x.ref(w.name, w.symbol(s)[0], "uses", at)
+					x.ref(from, w.symbol(s)[0], "uses", at)
 				}
 			}
 		}
@@ -334,16 +364,39 @@ func (w *writer) decl(f *fun) {
 				o, _ := strconv.Atoi(a.key[i+1:])
 				if ids := m.structs[strings.ReplaceAll(a.key[:i], "> >", ">>")]; len(ids) > 0 {
 					for _, t := range w.way(ids[0], o) {
-						x.ref(w.name, t, "uses", at)
+						x.ref(from, t, "uses", at)
 					}
 				}
 			} else if a.root != nil && a.root.note != "" && !a.whole {
 				for _, t := range w.way(a.root.note, a.off) {
-					x.ref(w.name, t, "uses", at)
+					x.ref(from, t, "uses", at)
 				}
 			}
 		}
 	}
+}
+
+// around gives the function that a lambda is written in, and nothing for another function.
+func (m *module) around(f *fun) string {
+	n := m.info[f.dbg]
+	if n.name != "operator()" || m.info[n.scope].name != "" || m.info[n.scope].kind != "structure_type" {
+		return ""
+	}
+	if m.coded == nil {
+		m.coded = map[string]string{}
+		for s, g := range m.funcs {
+			m.coded[g.dbg] = s
+		}
+	}
+	for k, deep := m.info[n.scope].scope, 0; k != "" && deep < 20; k, deep = m.info[k].scope, deep+1 {
+		if s := m.coded[k]; s != "" {
+			if o := m.around(m.funcs[s]); o != "" {
+				return o
+			}
+			return s
+		}
+	}
+	return ""
 }
 
 // declared gives the method that a class declares at a place of its table.

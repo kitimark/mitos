@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -18,6 +19,7 @@ type typ struct {
 	fields []*typ
 	packed bool
 	name   string
+	home   string // the file that a lambda is in
 	size   int
 	align  int
 	offs   []int
@@ -102,6 +104,7 @@ type module struct {
 	asm     bool
 	version string
 	methods map[string]string // the method of a class at each place of its table
+	coded   map[string]string // the function of a note, for the ones with code
 	vars    map[string]string // the variable of each note
 	deps    []string          // the files of the project that it includes
 	cpp     bool
@@ -487,6 +490,9 @@ func parse(name string, r io.Reader) (m *module, err error) {
 				}
 				*o = *t
 				o.name, o.done = n, t.kind == 'o'
+				if strings.HasPrefix(n, "class.anon") {
+					o.home = name + " "
+				}
 			case s[0] == '@':
 				m.global(c)
 			case strings.HasPrefix(s, "define "), strings.HasPrefix(s, "declare "):
@@ -502,7 +508,12 @@ func parse(name string, r io.Reader) (m *module, err error) {
 					m.makes[k] = true
 				}
 			case strings.HasPrefix(s, "module asm"):
-				m.asm = true
+				c.i = len("module asm")
+				// `.globl name` and the like only say something of a symbol. `<iostream>` has one.
+				for _, l := range strings.FieldsFunc(c.quoted(), func(r rune) bool { return r == '\n' || r == ';' }) {
+					w, _, _ := strings.Cut(strings.TrimSpace(l), " ")
+					m.asm = m.asm || w != "" && !slices.Contains([]string{".globl", ".global", ".weak", ".hidden", ".protected", ".local", ".symver", ".type", ".size", ".ident", ".file"}, strings.Fields(w)[0])
+				}
 			}
 		}
 		if e == io.EOF {

@@ -42,8 +42,9 @@ type reader struct {
 	after   func()            // takes away what was made for this
 	owner   map[string]string // which unit says something of a header that more than one unit has
 	text    map[string][]token
-	macros  map[string][]Name
-	enums   map[string][]Name
+	known   map[string][]thing // what each word of the project can stand for
+	told    map[string][]int   // at which lines the compiler says what a word is, by the function
+	extra   []Decl             // what only the text has
 	spans   map[string][]span
 	failed  []*module // the files that do not compile
 	first   bool

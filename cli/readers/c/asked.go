@@ -69,8 +69,9 @@ func (r *reader) around() string {
 		each(h, m.name, m.words)
 	}
 	r.texts()
-	each(h, "macro", r.macros)
-	each(h, "enum", r.enums)
+	each(h, "known", r.known)
+	each(h, "told", r.told)
+	each(h, "span", r.spans)
 	r.place_()
 	each(h, "place", r.places)
 	r.word = rests + hex.EncodeToString(h.Sum(nil))
