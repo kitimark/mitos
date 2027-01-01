@@ -349,7 +349,7 @@ def valsOf (S : Only.Ans) (p : Name) : List Val := ((S.place[p]?).map fun i => (
 said to send one that is not known, of those with this word. -/
 def unknownClients (shown : String → String) (S : Only.Ans) (us : List Unit) : List Cli.Fact :=
   let asked := us.flatMap fun u => u.steps.filterMap fun
-    | .load d p f => if f.startsWith "." && f.length > 1 && !(f.drop 1).contains '.' && (valsOf S p).contains .any then some (d.text, (f.drop 1).copy) else none
+    | .load d p f => if f.startsWith "." && f.length > 1 && !(f.drop 1).contains '.' && (valsOf S p).any (fun | .any => true | .obj o _ => o.text == "a value without a type" | _ => false) then some (d.text, (f.drop 1).copy) else none
     | _ => none
   if asked.isEmpty then [] else
   let copies := group (·.1) (us.flatMap fun u => u.steps.filterMap fun | .copy d s => some (s.text, d.text) | _ => none)

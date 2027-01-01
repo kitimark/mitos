@@ -10,6 +10,9 @@ import { type FnNode, type Key, type Project, isFn } from "./project.ts"
 const K = ts.SyntaxKind, F = ts.SymbolFlags, T = ts.TypeFlags
 const none: Name = { unit: "", word: "", text: "" }
 const any: Val = { is: "any" }
+const untyped: Name = { unit: "library", word: "", text: "a value without a type" }
+/** A value of code that is not here. It can be all that got to code outside, and nothing else of the project. */
+const outside: Val = { is: "obj", at: { unit: "", word: "", text: "outside" }, size: 0 }
 
 const isStatic = (n: ts.Node) => ts.canHaveModifiers(n) && !!ts.getModifiers(n)?.some(m => m.kind === K.StaticKeyword)
 const isAsync = (n: ts.Node) => ts.canHaveModifiers(n) && !!ts.getModifiers(n)?.some(m => m.kind === K.AsyncKeyword)
@@ -54,7 +57,7 @@ class Writer {
     this.p = p; this.u = u; this.f = f; this.c = p.checker
     this.unit = { name: u, fns: [], impls: [], steps: [], decls: [], refs: [], gaps: [], asked: [], symbols: [], needs: [], rests: [], imports: [], test: false, alone: false, sets: [] }
     this.library = this.local(" a value of a library")
-    for (const x of ["{*}", "{?}", "[*]", "[?]", "<await>"]) this.is(this.sub(this.library, x), any)
+    for (const x of ["{*}", "{?}", "[*]", "[?]", "<await>"]) this.is(this.sub(this.library, x), outside)
   }
 
   // ---- what is written
@@ -70,6 +73,13 @@ class Writer {
     this.add({ is: "call", c: { site, callee, args, outs: [out] } })
     return out
   }
+  other(): Name { return this.value(outside) }
+  /** The same, and no type says what it is. A method of it can send an operation, and only its name tells which one, so the bridge looks for this object. */
+  strange(d = this.fresh()): Name {
+    this.is(d, outside); this.is(d, { is: "obj", at: untyped, size: 0 })
+    if (!this.seen.has(untyped.text)) { this.seen.add(untyped.text); for (const x of ["{?}", "{*}", "[?]", "[*]", "<await>"]) { this.is(this.sub(untyped, x), outside); this.is(this.sub(untyped, x), { is: "obj", at: untyped, size: 0 }) } }
+    return d
+  }
   any(why: string): Name { const d = this.fresh(); this.dark(d, why); return d }
   dark(d: Name, why: string) { this.add({ is: "dark", d, why: `${this.line(this.here)} has ${why}` }) }
   here!: ts.Node
@@ -83,12 +93,13 @@ class Writer {
   // ---- parts of objects
   set(o: Name, k: Key, v: Name) {
     this.copy(this.sub(o, path(k)), v)
+    if ("name" in k && k.hidden) return
     this.copy(this.sub(o, "name" in k || "numeric" in k && !k.numeric ? "{*}" : "[*]"), v)
     if ("numeric" in k && !k.numeric) { this.copy(this.sub(o, "{?}"), v); this.copy(this.sub(o, "[*]"), v) }
   }
   /** What is at this part, without what runs when it is read. */
   part(d: Name, x: Name, k: Key, known = false) {
-    if ("name" in k) { this.load(d, x, path(k)); if (!known) this.load(d, x, "{?}"); if (this.p.any("shared", k.name)) this.copy(d, this.far(`.${k.name}`, k.name)) }
+    if ("name" in k) { this.load(d, x, path(k)); if (!known && !k.hidden) this.load(d, x, "{?}"); if (this.p.any("shared", k.name)) this.copy(d, this.far(`.${k.name}`, k.name)) }
     else if ("index" in k) { this.load(d, x, path(k)); this.load(d, x, "[?]") }
     else { this.load(d, x, "[*]"); if (!k.numeric) this.load(d, x, "{*}") }
   }
@@ -104,14 +115,17 @@ class Writer {
     const d = this.fresh()
     this.part(d, x, k, lib)
     // A list or a function of the project has this from the language, and no step says what it does. Any other part that no code makes is not there.
-    if (!lib && "name" in k && !this.p.makes(k.name) && this.p.ofLanguage(k.name)) this.dark(d, `.${k.name}, which a value of the language has`)
+    if (!lib && "name" in k && !this.p.makes(k.name) && this.p.ofLanguage(k.name)) {
+      const part: Name = { unit: this.u, word: "", text: `${this.line(this.here)} has .${k.name}` } // the rows look for this name, see `withTags`
+      this.is(part, outside); this.copy(d, part)
+    }
     if (!lib || "name" in k && this.p.hooks(k.name)) this.accessor(at, "get", x, k, [], d)
     return d
   }
   store(at: ts.Node, target: ts.PropertyAccessExpression | ts.ElementAccessExpression, x: Name, k: Key, v: Name) {
     const o = this.exact(target.expression)
     if (o) this.set(o, k, v)
-    else for (const q of "name" in k ? [path(k), "{*}"] : "index" in k || k.numeric ? [path(k), "[*]"] : ["{?}", "{*}", "[?]", "[*]"]) if (v.text) this.add({ is: "store", p: x, path: q, s: v })
+    else for (const q of "name" in k ? k.hidden ? [path(k)] : [path(k), "{*}"] : "index" in k || k.numeric ? [path(k), "[*]"] : ["{?}", "{*}", "[?]", "[*]"]) if (v.text) this.add({ is: "store", p: x, path: q, s: v })
     if ("name" in k && this.p.any("free", k.name)) this.copy(this.far(`.${k.name}`, k.name), v) // it can be a part of the global object
     const lib = this.libraryPart(target)
     if (lib) this.call(at, { is: "known", f: { unit: lib.unit, word: lib.word, text: `set ${lib.text}` } }, [x, v])
@@ -178,17 +192,17 @@ class Writer {
     const k = this.classOf(s)
     if (k) return this.classValue(k)
     const d = s?.valueDeclaration ?? s?.declarations?.[0]
-    if (!s || !d) return this.any(`${at.getText().slice(0, 40)}, and nothing declares it`)
+    if (!s || !d) return this.strange()
     if (ts.isClassLike(d) && this.p.isCode(d)) return this.sub(this.obj(d, true), " decorated")
     if (this.isLibrary(s)) return this.fromLibrary(s, at)
-    if (d.getSourceFile().isDeclarationFile) return this.any(`${s.name}, which is described and has no code here`)
+    if (d.getSourceFile().isDeclarationFile) return this.strange()
     if (ts.isVariableDeclaration(d) || ts.isParameter(d) || ts.isBindingElement(d)) {
       const q = this.passed(d)
       if (q) return q
       const x = this.place(d)
       if (!this.ambient(d)) return x
       const r = this.both(x, this.far(`.${s.name}`, s.name)) // `declare var x`: another program gives it, or a part of the global object
-      this.dark(r, `${s.name}, which is only declared`)
+      if (this.type(at).flags & (T.Any | T.Unknown)) this.strange(r); else this.is(r, outside)
       return r
     }
     if (ts.isSourceFile(d)) return this.module(d)
@@ -219,7 +233,7 @@ class Writer {
   /** What a library has once, for all files. */
   single(o: Name, d = this.fresh()): Name {
     this.is(d, { is: "obj", at: o, size: 0 })
-    if (!this.seen.has(o.text)) { this.seen.add(o.text); for (const x of ["{?}", "[?]", "<await>"]) this.is(this.sub(o, x), any) }
+    if (!this.seen.has(o.text)) { this.seen.add(o.text); for (const x of ["{?}", "[?]", "<await>"]) this.is(this.sub(o, x), outside) }
     return d
   }
   classValue(k: ts.ClassLikeDeclaration): Name {
@@ -258,7 +272,8 @@ class Writer {
   /** What a library gives. */
   given(t: ts.Type): Name {
     if (this.plain(t) && !(t.flags & T.StringLike) && !t.isUnion()) return none
-    return this.value(this.typeOfLibrary(t) ? { is: "obj", at: this.library, size: 0 } : any)
+    if (t.flags & (T.Any | T.Unknown)) return this.strange()
+    return this.value(this.typeOfLibrary(t) ? { is: "obj", at: this.library, size: 0 } : outside)
   }
   type(e: ts.Node) { return this.c.getTypeAtLocation(e) }
 
@@ -276,7 +291,7 @@ class Writer {
   partOf(e: ts.PropertyAccessExpression | ts.ElementAccessExpression): ts.Symbol | undefined {
     const s = ts.isPropertyAccessExpression(e) ? this.p.symbol(e.name) : undefined
     if (s) return s
-    const k = ts.isPropertyAccessExpression(e) ? { name: e.name.text } : this.p.key(e.argumentExpression), t = this.type(bare(e.expression))
+    const k = ts.isPropertyAccessExpression(e) ? this.p.keyOfName(e.name) : this.p.key(e.argumentExpression), t = this.type(bare(e.expression))
     if (!("name" in k) || t.flags & T.Any) return
     const q = this.p.meant(this.c.getPropertyOfType(this.c.getApparentType(this.c.getNonNullableType(t)), k.name))
     return q && this.isLibrary(q) ? q : undefined
@@ -522,7 +537,7 @@ class Writer {
       this.unit.fns.push({ name, line: this.line(m), method: false, params: [q(0), q(1)], outs: [none] })
       this.copy(all, q(1))
       this.set(c, { name: "addInitializer" }, this.value({ is: "func", func: name }))
-      this.set(c, { name: "access" }, this.any("access in the context of a decorator"))
+      this.set(c, { name: "access" }, this.other())
       const shared = this.value({ is: "obj", at: this.sub(S, " metadata"), size: 0 })
       this.set(c, { name: "metadata" }, shared); this.set(S, { name: "@@metadata" }, shared)
       if (once) this.call(m, { is: "value", p: all }, [self]); else this.later_.push(at => { this.call(at, { is: "value", p: all }, [self]) })
@@ -694,7 +709,7 @@ class Writer {
       if (this.exports(t)) return this.copy(this.exports(t)!, v)
       const x = this.expr(t.expression)
       if (t.expression.kind === K.SuperKeyword) this.above(t, this.p.symbol(t.name), x, none, v)
-      this.store(t, t, x, { name: t.name.text }, v)
+      this.store(t, t, x, this.p.keyOfName(t.name), v)
     } else if (ts.isElementAccessExpression(t)) {
       const x = this.expr(t.expression)
       this.text(t.argumentExpression)
@@ -741,7 +756,7 @@ class Writer {
     this.load(d, v, "<await>")
     if (this.p.makes("then")) { // its value comes through a function that it gets, and no step says so
       this.own(at, v, "then", [this.value({ is: "func", func: { unit: "library", word: "", text: "library resolve" } })])
-      this.dark(d, "await of a value with a function then")
+      this.is(d, outside)
     }
     return d
   }
@@ -792,7 +807,7 @@ class Writer {
       if (l) return [{ is: "known", f: l }, [none, ...args]]
     } else if (isFn(b)) { this.expr(b as ts.ArrowFunction); return known(b, none) }
     else if (ts.isPropertyAccessExpression(b) || ts.isElementAccessExpression(b)) {
-      const s = this.partOf(b), g = this.fnOf(s), k: Key = ts.isPropertyAccessExpression(b) ? { name: b.name.text } : this.p.key(b.argumentExpression), word = "name" in k ? k.name : ""
+      const s = this.partOf(b), g = this.fnOf(s), k: Key = ts.isPropertyAccessExpression(b) ? this.p.keyOfName(b.name) : this.p.key(b.argumentExpression), word = "name" in k ? k.name : ""
       if (b.expression.kind === K.SuperKeyword) {
         const self = this.this_(b)
         if (inProject(g)) return known(g, self)
@@ -810,7 +825,7 @@ class Writer {
       }
       const f = this.read(b, x, k)
       // A value without a type can be a list or a map, also if something of the project has a method with this name.
-      if (x.text && "name" in k && this.type(b.expression).flags & (T.Any | T.Unknown) && this.p.ofLanguage(k.name)) return [{ is: "value", p: this.both(f, this.any("a method of a value without a type")) }, [x, ...args]]
+      if (x.text && "name" in k && this.type(b.expression).flags & (T.Any | T.Unknown) && this.p.ofLanguage(k.name)) return [{ is: "value", p: this.both(f, this.other()) }, [x, ...args]]
       return [{ is: "value", p: f }, [x, ...args]]
     }
     return [{ is: "value", p: this.expr(e) }, [none, ...args]]
@@ -870,10 +885,10 @@ class Writer {
       const m = a && this.p.moduleOf(a, this.f)
       if (b.kind !== K.ImportKeyword && !m) {
         const x = required(e)
-        if (x && !/^[./]/.test(x.text) && !this.c.getSymbolAtLocation(x)) { const v = this.value({ is: "func", func: { unit: "library", word: "", text: `library ${x.text.replace(/^node:/, "")}.default` } }); this.dark(v, `${x.text}, a package without types`); return v }
+        if (x && !/^[./]/.test(x.text) && !this.c.getSymbolAtLocation(x)) { const v = this.value({ is: "func", func: { unit: "library", word: "", text: `library ${x.text.replace(/^node:/, "")}.default` } }); this.strange(v); return v }
       } else {
         if (m) { this.runs(e, m); const v = this.module(m); return b.kind === K.ImportKeyword ? this.both(v, this.wait(e, v)) : v }
-        if (a && ts.isStringLiteralLike(a) && !a.text.startsWith(".")) return this.any(`import of ${a.text}, and its code is not here`)
+        if (a && ts.isStringLiteralLike(a) && !a.text.startsWith(".")) return this.strange()
         if (a) this.text(a)
         this.call(e, { is: "value", p: this.any("import of a text that is not known") }, [], out)
         return this.both(out, this.any("import of a text that is not known"))
@@ -884,8 +899,19 @@ class Writer {
     const [c, xs] = this.callee(e.expression, as, s)
     return this.ran(e, c, xs, out)
   }
+  /** Does this begin at something that nothing here declares, as `client` in `client.of(x).list`? */
+  fromNowhere(e: ts.Expression, deep = 0): boolean {
+    const b = bare(e) as ts.Expression
+    if (ts.isCallExpression(b) || ts.isNewExpression(b)) return ts.isIdentifier(b.expression) && b.expression.text === "require" ? !this.p.moduleOf(b.arguments?.[0] as ts.Expression, b.getSourceFile()) : this.fromNowhere(b.expression, deep)
+    if (ts.isPropertyAccessExpression(b) || ts.isElementAccessExpression(b) || ts.isAwaitExpression(b)) return this.fromNowhere(b.expression, deep)
+    if (!ts.isIdentifier(b)) return false
+    const s = this.p.symbol(b), d = s?.valueDeclaration ?? s?.declarations?.[0]
+    if (!d || d.getSourceFile().isDeclarationFile) return true
+    return deep < 5 && ts.isVariableDeclaration(d) && !!d.initializer && this.fromNowhere(d.initializer, deep + 1)
+  }
   /** The call, and what it gives. Of a library only the type is known here, and that stands beside the result. */
   ran(e: ts.Expression, c: Callee, args: Name[], out: Name): Name {
+    if (c.is === "value" && out.text && this.type(e).flags & T.Any && this.fromNowhere(e)) this.strange(out)
     if (c.is !== "known" || this.p.files.has.has(c.f.unit)) return this.call(e, c, args, out)
     const v = this.given(this.type(e))
     if (!v.text) return this.call(e, c, args)
@@ -954,11 +980,11 @@ class Writer {
         if (this.exports(a)) return this.exports(a)!
         const s = this.partOf(a)
         if (a.expression.kind !== K.ThisKeyword && s && (s.flags & (F.Function | F.Class | F.Enum | F.ValueModule | F.EnumMember) || s.valueDeclaration && ts.isVariableDeclaration(s.valueDeclaration)) && !this.isLibrary(s)) {
-          if (this.namesModule(a.expression)) return this.p.writes(a.name.text) ? this.both(this.of(s, a), this.read(a, this.expr(a.expression), { name: a.name.text })) : this.of(s, a)
+          if (this.namesModule(a.expression)) return this.p.writes(a.name.text) ? this.both(this.of(s, a), this.read(a, this.expr(a.expression), this.p.keyOfName(a.name))) : this.of(s, a)
         }
         const x = this.expr(a.expression)
         const part = this.libraryPart(a), told = part ? none : this.toldValue(a, s, x)
-        const r = this.read(a, x, { name: a.name.text }, !!part), d = told.text ? this.both(r, told) : r
+        const r = this.read(a, x, this.p.keyOfName(a.name), !!part), d = told.text ? this.both(r, told) : r
         if (a.expression.kind === K.SuperKeyword) {
           this.above(a, s, x, d)
           const c = this.thisOf(a), base = c && "cls" in c ? this.baseOf(c.cls) : undefined
@@ -1014,7 +1040,7 @@ class Writer {
         return none
       }
       case K.SpreadElement: return this.iterate(e, this.expr((e as ts.SpreadElement).expression), false)
-      case K.MetaProperty: return this.w && (e as ts.MetaProperty).keywordToken === K.NewKeyword ? this.newTarget(e) : this.any("import.meta")
+      case K.MetaProperty: return this.w && (e as ts.MetaProperty).keywordToken === K.NewKeyword ? this.newTarget(e) : this.other()
       case K.JsxElement: case K.JsxSelfClosingElement: case K.JsxFragment: return this.jsx(e as ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment)
       case K.JsxExpression: { const j = e as ts.JsxExpression; return j.expression ? this.expr(j.expression) : none }
       case K.JsxText: case K.JsxTextAllWhiteSpaces: return none
@@ -1052,8 +1078,8 @@ class Writer {
     const s = this.p.symbol(e)
     if (s?.declarations?.length) return this.p.said.of(this.u).sets.has(e.text) && this.before(e) || this.of(s, e)
     const u = this.unknownLibrary(e)
-    if (u) { const d = this.value({ is: "func", func: u }); this.dark(d, `${e.text} of a package without types`); return d }
-    return this.both(this.far(`.${e.text}`, e.text), this.any(`${e.text}, and nothing declares it`))
+    if (u) return this.strange(this.value({ is: "func", func: u }))
+    return this.both(this.far(`.${e.text}`, e.text), this.strange())
   }
 
   objectLiteral(e: ts.ObjectLiteralExpression): Name {
@@ -1198,7 +1224,7 @@ class Writer {
         const x = this.expr(f.expression)
         let v: Name
         if (ts.isForOfStatement(f)) v = this.iterate(f, x, !!f.awaitModifier)
-        else { this.accessor(f, "keys", x, { numeric: false }, [], none); v = this.any("a key of for-in") }
+        else { this.accessor(f, "keys", x, { numeric: false }, [], none); v = this.other() }
         if (ts.isVariableDeclarationList(f.initializer)) { for (const d of f.initializer.declarations) { this.bind(d, d.name, v); this.dispose(f.initializer, v) } } else this.assign(f.initializer, v)
         return this.stmt(f.statement)
       }
@@ -1209,7 +1235,7 @@ class Writer {
         this.stmt(t.tryBlock)
         if (t.catchClause) {
           const v = t.catchClause.variableDeclaration
-          if (v) { const x = this.both(this.far("thrown", "throw")); this.dark(x, "catch, and a library can throw anything"); this.bind(v, v.name, x) }
+          if (v) { const x = this.both(this.far("thrown", "throw"), { unit: "", word: "", text: "‹shared› thrown.it" }); /* the second: what a promise fails with, see `fails` of the rows */ this.is(x, outside); this.bind(v, v.name, x) }
           this.stmt(t.catchClause.block)
         }
         if (t.finallyBlock) this.stmt(t.finallyBlock)
@@ -1231,7 +1257,7 @@ class Writer {
       }
       case K.EnumDeclaration: {
         const o = this.place(s)
-        for (const m of (s as ts.EnumDeclaration).members) { const k = this.p.keyOfName(m.name); if (m.initializer) this.expr(m.initializer); this.set(o, k, this.of(this.c.getSymbolAtLocation(m.name), m)); this.copy(this.sub(o, "{?}"), this.value(any)) }
+        for (const m of (s as ts.EnumDeclaration).members) { const k = this.p.keyOfName(m.name); if (m.initializer) this.expr(m.initializer); this.set(o, k, this.of(this.c.getSymbolAtLocation(m.name), m)); if ("name" in k) for (const x of ["[*]", "[?]"]) this.is(this.sub(o, x), { is: "text", text: k.name }) } // `E[0]` is the name
         return
       }
       case K.ModuleDeclaration: {
