@@ -1,0 +1,16 @@
+== a.go
+package main
+import "sort"
+type I interface{ At() int }
+type A struct{ N int }
+func (*A) At() int { target(); return 1 }
+type H []I
+func (h H) Len() int { return len(h) }
+func (h H) Swap(i, j int) { h[i], h[j] = h[j], h[i] }
+func (h H) Less(i, j int) bool { return h[i].At() < h[j].At() }
+func target() { println("HIT") }
+func start(s []I) { sort.Sort(H(s)) }
+func main() { start([]I{&A{1}, &A{2}}) }
+== case
+form: a library calls a method of a list, and the method calls the elements
+true: yes

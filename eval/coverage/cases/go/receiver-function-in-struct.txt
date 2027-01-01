@@ -1,0 +1,12 @@
+== a.go
+package main
+import "fmt"
+type F func()
+func (f F) String() string { f(); return "" }
+func target() { println("HIT") }
+type S struct{ X F }
+func start(s S) { fmt.Println(s) }
+func main() { start(S{target}) }
+== case
+form: a library finds a function with a method in a field
+true: yes
