@@ -45,6 +45,7 @@ inductive Step where
   | is (d : Name) (v : Val)
   | copy (d s : Name)
   | call (c : Call)
+  | load (d p : Name) (path : String)    -- d gets what is at this part of the objects in p. `[*]` is each element
   deriving DecidableEq, Repr, Inhabited
 
 structure Fn where
@@ -118,7 +119,7 @@ namespace Sch
   (either (label "Obj" (named "Obj" (label "At" name ** label "Size" nat))) (label "Inst" text)))))
 @[expose] def callee := named "Callee" (either (label "Known" name) (either (label "Value" name) (label "Method" (named "Method" (label "On" name ** label "M" name)))))
 @[expose] def call := named "Call" (label "Site" name ** label "Callee" callee ** label "Args" (list name) ** label "Outs" (list name))
-@[expose] def step := named "Step" (either (label "Copy" (named "Copy" (label "D" name ** label "S" name))) (either (label "Is" (named "Is" (label "D" name ** label "V" val))) (label "Call" call)))
+@[expose] def step := named "Step" (either (label "Copy" (named "Copy" (label "D" name ** label "S" name))) (either (label "Is" (named "Is" (label "D" name ** label "V" val))) (either (label "Call" call) (label "Load" (named "Load" (label "D" name ** label "P" name ** label "Path" text))))))
 @[expose] def fn := named "Fn" (label "Name" name ** label "Line" text ** label "Method" bool ** label "Params" (list name) ** label "Outs" (list name))
 @[expose] def impl := named "Impl" (label "Type" text ** label "Word" text ** label "Fn" name)
 @[expose] def unit' := named "Unit" (label "Name" text ** label "Fns" (list fn) ** label "Impls" (list impl) ** label "Steps" (list step))
@@ -139,9 +140,9 @@ end Sch
   (fun | .inl f => .known f | .inr (.inl p) => .value p | .inr (.inr (p, m)) => .method p m) (by intro v; cases v <;> rfl)
 @[expose] def call : Codec Call := (pair name (pair callee (pair (list name) (list name)))).of
   (fun c => (c.site, c.callee, c.args, c.outs)) (fun (s, c, a, o) => ⟨s, c, a, o⟩) fun _ => rfl
-@[expose] def step : Codec Step := (either (pair name name) (either (pair name val) call)).of
-  (fun | .copy d s => .inl (d, s) | .is d v => .inr (.inl (d, v)) | .call c => .inr (.inr c))
-  (fun | .inl (d, s) => .copy d s | .inr (.inl (d, v)) => .is d v | .inr (.inr c) => .call c) (by intro v; cases v <;> rfl)
+@[expose] def step : Codec Step := (either (pair name name) (either (pair name val) (either call (pair name (pair name text))))).of
+  (fun | .copy d s => .inl (d, s) | .is d v => .inr (.inl (d, v)) | .call c => .inr (.inr (.inl c)) | .load d p f => .inr (.inr (.inr (d, p, f))))
+  (fun | .inl (d, s) => .copy d s | .inr (.inl (d, v)) => .is d v | .inr (.inr (.inl c)) => .call c | .inr (.inr (.inr (d, p, f))) => .load d p f) (by intro v; cases v <;> rfl)
 @[expose] def fn : Codec Fn := (pair name (pair text (pair bool (pair (list name) (list name))))).of
   (fun f => (f.name, f.line, f.method, f.params, f.outs)) (fun (n, l, m, p, o) => ⟨n, l, m, p, o⟩) fun _ => rfl
 @[expose] def impl : Codec Impl := (pair text (pair text name)).of (fun i => (i.type, i.word, i.fn)) (fun (t, w, f) => ⟨t, w, f⟩) fun _ => rfl

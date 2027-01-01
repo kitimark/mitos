@@ -169,7 +169,12 @@ instance (c : Call) : Decidable (ArgsOk B S c) := by unfold ArgsOk; split <;> in
   ∀ row ∈ rows S r c, ∀ F ∈ B.fns row.2, ∀ q ∈ F.params[0]?.toList, S.need q = true → ∀ a ∈ c.args[r.on]?.toList, Into S a q)
 instance (c : Call) : Decidable (ServesOk T B S c) := by unfold ServesOk; infer_instance
 
+@[expose] def LoadOk (d p : Name) (f : String) : Prop := S.need d = true → Open S d ∨ ((S.need p = true ∧ ¬ Open S p) ∧
+  ∀ o ∈ objs S p, ∀ x ∈ parts f o.2, Into S (o.1.sub x) d)
+instance (d p : Name) (f : String) : Decidable (LoadOk S d p f) := by unfold LoadOk; infer_instance
+
 @[expose] def StepOk : Step → Prop
+  | .load d p f => LoadOk S d p f
   | .is d v => (S.need d = true → Open S d ∨ v ∈ S.vals d) ∧
       match v with
       | .func f => if kept T d && !S.loose then Loose B S f 1 else Loose B S f 0
@@ -177,6 +182,7 @@ instance (c : Call) : Decidable (ServesOk T B S c) := by unfold ServesOk; infer_
   | .copy d s => S.need d = true → Into S s d
   | .call c => OutsOk B S c ∧ ArgsOk B S c ∧ ServesOk T B S c
 instance : (s : Step) → Decidable (StepOk T B S s)
+  | .load d p f => by unfold StepOk; infer_instance
   | .is d v => by unfold StepOk; cases v <;> infer_instance
   | .copy d s => by unfold StepOk; infer_instance
   | .call c => by unfold StepOk; infer_instance

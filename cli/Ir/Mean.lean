@@ -18,6 +18,7 @@ structure Sends where
   callee : String
   word : String
   op : Nat
+  around : List String := []              -- fields of the object in argument 0
 
 /-- A call of this function serves each row of a table. The handler gets what is in argument `on`. -/
 structure Serves where
@@ -29,6 +30,8 @@ structure Serves where
   op : String
   handler : String
   on : Nat
+  /-- Fields of the object in argument `on - 2` with what runs around each operation. The model of the library fills them. -/
+  around : List String := []
 
 /-- A call of this function serves the operation in argument `op` with the function in `handler`. -/
 structure ServesOne where
@@ -64,6 +67,9 @@ end World
 @[expose] def Name.sub (o : Name) (path : String) : Name := { o with text := o.text ++ path }
 @[expose] def elem (i : Nat) (field : String) : String := s!"[{i}].{field}"
 
+/-- The parts of an object of this size that a step reads. What is added to a list has no number and is at `[*]`. -/
+@[expose] def parts (path : String) (n : Nat) : List String := if path = "[*]" then "[*]" :: (List.range n).map fun i => s!"[{i}]" else [path]
+
 @[expose] def Callee.static : Callee → Option String
   | .known f => some f.text
   | .method _ m => some m.text
@@ -81,6 +87,8 @@ inductive Fact where
 inductive Holds (T : Protocol) (W : World) : Fact → Prop
   | is {d v} : W.Has (.is d v) → Holds T W (.can d v)
   | copy {d s v} : W.Has (.copy d s) → Holds T W (.can s v) → Holds T W (.can d v)
+  | load {d p f o n x v} : W.Has (.load d p f) → Holds T W (.can p (.obj o n)) → x ∈ parts f n → Holds T W (.can (o.sub x) v) → Holds T W (.can d v)
+  | dark {d p f} : W.Has (.load d p f) → Holds T W (.can p .any) → Holds T W (.can d .any)
   | known {c f} : W.Has (.call c) → c.callee = .known f → Holds T W (.goes c f)
   | value {c p f} : W.Has (.call c) → c.callee = .value p → Holds T W (.can p (.func f)) → Holds T W (.goes c f)
   | method {c p m t i} : W.Has (.call c) → c.callee = .method p m → Holds T W (.can p (.inst t)) → W.Meth i → i.type = t → i.word = m.word →
@@ -115,6 +123,7 @@ inductive Holds (T : Protocol) (W : World) : Fact → Prop
 structure Promise (T : Protocol) (W : World) : Prop where
   is : ∀ u ∈ W.units, ∀ d v, .is d v ∈ u.steps → May W u d
   copy : ∀ u ∈ W.units, ∀ d s, .copy d s ∈ u.steps → May W u d
+  load : ∀ u ∈ W.units, ∀ d p f, .load d p f ∈ u.steps → May W u d
   outs : ∀ u ∈ W.units, ∀ c, .call c ∈ u.steps → ∀ o ∈ c.outs, May W u o
   /-- Who calls a function by its name, or uses it as a value, writes its word. -/
   known : ∀ u ∈ W.units, ∀ c f, .call c ∈ u.steps → c.callee = .known f → May W u f

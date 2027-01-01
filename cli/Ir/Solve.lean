@@ -54,6 +54,12 @@ def pass (T : Protocol) (units : Array Unit) (fns : HashMap Name (List Fn)) (imp
           let k := if kept T d && !(← get).loose then 1 else 0
           for F in fns.getD f [] do for q in F.params.drop k do if ← needed q then add q .any
       | .copy d s => if ← needed d then flow s d
+      | .load d p f => if ← needed d then
+        want p
+        for v in ← has p do match v with
+          | .any => add d .any
+          | .obj o n => for x in parts f n do flow (o.sub x) d
+          | _ => pure ()
       | .call c =>
         let mut out := false
         for o in c.outs do if ← needed o then out := true

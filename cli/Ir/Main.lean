@@ -1,5 +1,6 @@
 module
 
+import Ir.Library
 import Ir.Solve
 import Ir.Found
 import Ir.Go
@@ -13,15 +14,16 @@ def grpc : Protocol where
   name := "gRPC"
   packages := ["google.golang.org/grpc"]
   sends := [
-    { callee := "(google.golang.org/grpc.ClientConnInterface).Invoke", word := "Invoke", op := 2 },
-    { callee := "(*google.golang.org/grpc.ClientConn).Invoke", word := "Invoke", op := 2 },
-    { callee := "(google.golang.org/grpc.ClientConnInterface).NewStream", word := "NewStream", op := 3 },
-    { callee := "(*google.golang.org/grpc.ClientConn).NewStream", word := "NewStream", op := 3 }]
+    { callee := "(google.golang.org/grpc.ClientConnInterface).Invoke", word := "Invoke", op := 2, around := ["client unary", "client stats"] },
+    { callee := "(*google.golang.org/grpc.ClientConn).Invoke", word := "Invoke", op := 2, around := ["client unary", "client stats"] },
+    { callee := "(google.golang.org/grpc.ClientConnInterface).NewStream", word := "NewStream", op := 3, around := ["client stream", "client stats"] },
+    { callee := "(*google.golang.org/grpc.ClientConn).NewStream", word := "NewStream", op := 3, around := ["client stream", "client stats"] }]
   serves :=
     [("(google.golang.org/grpc.ServiceRegistrar).RegisterService", 1, 2), ("(*google.golang.org/grpc.Server).RegisterService", 1, 2)].flatMap fun (c, t, on) =>
     [("Methods", "MethodDesc.MethodName", "MethodDesc.Handler"), ("Streams", "StreamDesc.StreamName", "StreamDesc.Handler")].map fun (list, op, h) =>
     { callee := c, word := "RegisterService", table := t, on := on, service := ".google.golang.org/grpc.ServiceDesc.ServiceName",
-      list := s!".google.golang.org/grpc.ServiceDesc.{list}", op := s!"google.golang.org/grpc.{op}", handler := s!"google.golang.org/grpc.{h}" }
+      list := s!".google.golang.org/grpc.ServiceDesc.{list}", op := s!"google.golang.org/grpc.{op}", handler := s!"google.golang.org/grpc.{h}",
+      around := [if list == "Methods" then "unary" else "stream", "stats"] }
   only := ["google.golang.org/grpc.MethodDesc.Handler", "google.golang.org/grpc.StreamDesc.Handler"]
 
 /-- The second protocol is a table only: the reader, the meaning, the check and the theorem stay as they are. -/
@@ -30,6 +32,26 @@ def http : Protocol where
   packages := ["net/http"]
   ones := [{ callee := "(*net/http.ServeMux).HandleFunc", word := "HandleFunc", op := 1, handler := 2 },
     { callee := "net/http.HandleFunc", word := "HandleFunc", op := 0, handler := 1 }]
+
+/-- What gRPC does with its options. Each row says what one function of the library puts into the object that it makes. -/
+def grpcModels : List Model :=
+  let g (f : String) := s!"google.golang.org/grpc.{f}"
+  let opts (ks : List String) (i : Nat) := ks.map fun k => (k, Src.of i k)
+  [ { callee := g "UnaryInterceptor", fields := [("unary", .arg 0)] }, { callee := g "ChainUnaryInterceptor", fields := [("unary", .each 0)] },
+    { callee := g "StreamInterceptor", fields := [("stream", .arg 0)] }, { callee := g "ChainStreamInterceptor", fields := [("stream", .each 0)] },
+    { callee := g "StatsHandler", fields := [("stats", .arg 0)] },
+    { callee := g "NewServer", fields := opts ["unary", "stream", "stats"] 0 },
+    { callee := g "WithUnaryInterceptor", fields := [("client unary", .arg 0)] }, { callee := g "WithChainUnaryInterceptor", fields := [("client unary", .each 0)] },
+    { callee := g "WithStreamInterceptor", fields := [("client stream", .arg 0)] }, { callee := g "WithChainStreamInterceptor", fields := [("client stream", .each 0)] },
+    { callee := g "WithStatsHandler", fields := [("client stats", .arg 0)] },
+    { callee := g "NewClient", fields := opts ["client unary", "client stream", "client stats"] 1 },
+    { callee := g "Dial", fields := opts ["client unary", "client stream", "client stats"] 1 },
+    { callee := g "DialContext", fields := opts ["client unary", "client stream", "client stats"] 2 } ] ++
+  -- Options that set nothing of this.
+  ["WithTransportCredentials", "WithInsecure", "WithPerRPCCredentials", "WithDefaultCallOptions", "WithKeepaliveParams", "WithContextDialer", "WithResolvers",
+   "WithDefaultServiceConfig", "WithBlock", "WithUserAgent", "WithAuthority", "WithMaxMsgSize", "WithInitialWindowSize", "WithInitialConnWindowSize", "WithReturnConnectionError",
+   "Creds", "MaxRecvMsgSize", "MaxSendMsgSize", "MaxConcurrentStreams", "KeepaliveParams", "KeepaliveEnforcementPolicy", "ConnectionTimeout", "NumStreamWorkers",
+   "ReadBufferSize", "WriteBufferSize", "InitialWindowSize", "InitialConnWindowSize", "SharedWriteBuffer", "WaitForHandlers"].map fun f => { callee := g f, fields := [] }
 
 structure Pipe where
   send : Ask → IO Say
@@ -89,6 +111,13 @@ def sent (T : Protocol) (s : State) : List Sent :=
     | some a => (texts s.sol a).map (⟨some ·, c.site.word, c⟩) ++ (if Val.any ∈ s.sol.vals a then [⟨none, c.site.word, c⟩] else [])
   else []
 
+/-- The calls that serve or send the operation, with the object that can have something around it. -/
+def around (T : Protocol) (s : State) (word : String) : List (List String × Call × Name) :=
+  let hit (op : String) := (op.splitOn "/").getLast? == some word || op == word
+  (calls s).flatMap fun (_, c) =>
+    (T.serves.flatMap fun r => if c.callee.static == some r.callee && (rows s.sol r c).any (hit ·.1) then c.args[0]?.toList.map ((r.around, c, ·)) else []) ++
+    (T.sends.flatMap fun r => if c.callee.static == some r.callee && (c.args[r.op]?.toList.any fun a => (texts s.sol a).any hit) then c.args[0]?.toList.map ((r.around, c, ·)) else [])
+
 /-- Goes on through functions that only hand the call to a field. -/
 def end' {R} (B : Tables R) (S : Sol) (cs : List (Ir.Unit × Call)) : Nat → List Name → List Name
   | 0, fs => fs
@@ -115,7 +144,7 @@ public def main (args : List String) : IO UInt32 := do
       read := fun us => do
         if flags.contains "--trace" then IO.eprintln s!"T read {" ".intercalate us}"
         match ← pipe.send (.read us) with
-        | .read r => return r
+        | .read r => return r.map (·.grow grpcModels)
         | _ => throw (.userError "no units") }
     -- The implementation of each handler, and who calls the function that sends.
     let hit (op : String) : Bool := (op.splitOn "/").getLast? == some word || op == word
@@ -125,6 +154,9 @@ public def main (args : List String) : IO UInt32 := do
       let ss := HashSet.ofList <| (sent T s).filterMap fun x => if x.op.any hit then some x.fn else none
       let stubs := s.units.toList.flatMap fun u => u.fns.filter fun f => ss.contains f.name.text
       let words := HashSet.ofList (stubs.map (·.name.word))
+      for (ks, c, a) in around T s word do
+        want a
+        for v in ← has a do if let .obj o _ := v then for k in ks do want (o.sub k)
       for (_, c) in calls s do
         if let .method p m := c.callee then
           if m.word == word && c.site.text == "" then want p   -- a struct that hands the call to its field
@@ -195,6 +227,16 @@ public def main (args : List String) : IO UInt32 := do
             | _ => pure ()
           for l in lines.eraseDups.mergeSort do IO.println s!"  sent from  {l}"
           if lines.isEmpty then IO.println s!"  sent from  nowhere, only {short fn} in the generated client does"
+    let mut rs : List String := []
+    for (ks, c, a) in around T s word do
+      if Open S a then holes := s!"{c.site.text}  what runs around it: the {if T.sends.any (c.callee.static == some ·.callee) then "connection" else "server"} is not known" :: holes
+      for (o, _) in objs S a do for k in ks do
+        for v in S.vals (o.sub k) do match v with
+          | .func f => rs := s!"  around     {short f.text}  {(B.fns f).head?.map (·.line) |>.getD "?"}   {k}" :: rs
+          | .inst t => rs := s!"  around     {short t}   {k}" :: rs
+          | .any => holes := s!"{c.site.text}  what runs around it: {k}" :: holes
+          | _ => pure ()
+    for l in rs.eraseDups.mergeSort do IO.println l
     for x in se do if x.op.isNone then holes := s!"{x.call.site.text}  {short x.fn} sends an operation that is not known" :: holes
     if s.loose then holes := "a table of a server is made at run time" :: holes
     if ops.isEmpty && !flags.contains "--http" then IO.println s!"no operation {word} is sent or served"

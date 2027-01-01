@@ -376,17 +376,38 @@ func (r *eye) Call() (x Call) {
 	return
 }
 
+type Load struct {
+	D    Name
+	P    Name
+	Path string
+}
+
+func (p *pen) Load(x Load) {
+	p.Name(x.D)
+	p.Name(x.P)
+	p.text(x.Path)
+}
+
+func (r *eye) Load() (x Load) {
+	x.D = r.Name()
+	x.P = r.Name()
+	x.Path = r.text()
+	return
+}
+
 type Step struct {
 	IsStep int
 	Copy   Copy
 	Is     Is
 	Call   Call
+	Load   Load
 }
 
 const (
 	StepCopy = 0
 	StepIs   = 1
 	StepCall = 2
+	StepLoad = 3
 )
 
 func (p *pen) Step(x Step) {
@@ -401,12 +422,18 @@ func (p *pen) Step(x Step) {
 	case 2:
 		p.out = append(p.out, 1)
 		p.out = append(p.out, 1)
+		p.out = append(p.out, 0)
 		p.Call(x.Call)
+	case 3:
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.out = append(p.out, 1)
+		p.Load(x.Load)
 	}
 }
 
 func (r *eye) Step() (x Step) {
-	x.IsStep = r.which(3)
+	x.IsStep = r.which(4)
 	switch x.IsStep {
 	case 0:
 		x.Copy = r.Copy()
@@ -414,6 +441,8 @@ func (r *eye) Step() (x Step) {
 		x.Is = r.Is()
 	case 2:
 		x.Call = r.Call()
+	case 3:
+		x.Load = r.Load()
 	}
 	return
 }

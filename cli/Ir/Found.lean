@@ -22,6 +22,7 @@ theorem origin {T W x} (h : Holds T W x) : match x with | .can _ v => v = .any �
   induction h with
   | is h => exact .inr ⟨_, h⟩
   | copy _ _ ih => exact ih
+  | load _ _ _ _ _ ih => exact ih
   | arg _ _ _ _ _ _ ih => exact ih
   | ret _ _ _ _ _ _ ih => exact ih
   | pass _ _ _ _ _ _ _ ih => exact ih
@@ -125,6 +126,22 @@ theorem found {x} (h : Holds T W x) : Given T B S x := by
     rcases near fit pr k all hu n (pr.copy _ hu _ _ hs) with h | hl
     · exact .inl h
     · exact (k.steps u hl _ hs n).cov ih
+  | @load d p f o n x v h _ hx _ i1 i2 =>
+    intro m
+    obtain ⟨u, hu, hs⟩ := h
+    rcases near fit pr k all hu m (pr.load _ hu _ _ _ hs) with h | hl
+    · exact .inl h
+    rcases k.steps u hl _ hs m with h | ⟨⟨np, op⟩, h⟩
+    · exact .inl h
+    exact (h (o, n) (mem_objs.2 ((i1 np).resolve_left op)) x hx).cov i2
+  | @dark d p f h _ ih =>
+    intro m
+    obtain ⟨u, hu, hs⟩ := h
+    rcases near fit pr k all hu m (pr.load _ hu _ _ _ hs) with h | hl
+    · exact .inl h
+    rcases k.steps u hl _ hs m with h | ⟨⟨np, op⟩, -⟩
+    · exact .inl h
+    · exact absurd ((ih np).elim id id) op
   | known _ e => intro _; simp [targets, e]
   | @value c p f _ e _ ih =>
     intro cl
