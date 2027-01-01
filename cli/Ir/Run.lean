@@ -529,18 +529,11 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
     some (F, Told.hole u.name "uses" (.name strangers) (.name (shown F.name.text)) (why F)) else none
   -- One that somebody calls here too gets only what these give it. For a question that starts there others can give it more.
   let counts := HashSet.ofList P.counts
-  let near := P.near
-  let byWord : HashMap String (List Impl) := group (·.word) (us.flatMap (·.impls))
   let more := (us.filter (own.contains ·.name)).flatMap fun u => u.fns.flatMap fun F =>
     if open'.contains F.name.text && !out.contains F.name.text then
       (hands.needs.getD F.name.text []).eraseDups.flatMap fun ask =>
-        -- Where only few can be there, they stand in the answer.
-        let (g, few) := match ask with
-          | .run n => if counts.contains n then (Program.away n, near[Program.away n]?) else (Told.byHand, none)
-          | .method m => let fs := (Told.once ((byWord.getD m []).map fun (i : Impl) => i.fn.text)); (Told.byName m, if fs.length ≤ 10 then some fs else none)
-        match few with
-        | some fs => (fs.filter (· != F.name.text)).map fun f => Told.link u.name "takes" (shown F.name.text) (shown f) F.line
-        | none => [Told.hole u.name "takes" (.name (shown F.name.text)) (.group g) s!"{F.line} {Cli.Book.given}"]
+        let g := match ask with | .run n => if counts.contains n then Program.away n else Told.byHand | .method m => Told.byName m
+        [Told.hole u.name "takes" (.name (shown F.name.text)) (.group g) s!"{F.line} {Cli.Book.given}"]
     else []
   let calls := (if calls.isEmpty then [] else [Cli.Fact.unless Cli.Book.strangers (calls.map fun (F, _) => why F) false false]) ++ (match Told.once (theirs.toList.map (·.2.1) ++ more.filterMap fun | .hole _ h => some h.why | _ => none) with | [] => [] | whys => [Cli.Fact.unless Cli.Book.gives whys false false]) ++ more ++ calls.map (·.2)
   -- A question can start at a method of an interface that nobody here calls. What can stand behind it is what the types say.
