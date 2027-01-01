@@ -448,17 +448,17 @@ partial def askNamed (command : String) (args : List String) : IO UInt32 := do
         let fs ← fs.filterM fun f => return (← textOf s!"{root}/{f}").any fun t => !isXml f t && writes f t x
         if let f :: more := fs then said := said ++ [says f s!"has the word {x}" more.length]
     unless said.isEmpty do IO.eprintln s!"mitos: not in this answer: {"; ".intercalate said}"
-  -- A variable or a type is no step of a run, so a walk does not have it. Who uses it is what was asked for.
-  if !uses && o.back && !o.direct && o.to.isNone && !took.any (!·.rest.isEmpty) then if let [n] := o.names then
-    if (w.look n).isEmpty && (w.hidden n).isEmpty && (inside (w.part (withDots (tidy n))).2 w.spots).isEmpty then
-      -- Only of a language that was read it is known that the name is no function.
-      if let some (langs, _) ← declaredIn root w.config.readers folders [n] then if w.failed.isEmpty && langs.all w.config.readers.contains then
-        IO.eprintln s!"mitos: {n} is no function, so nothing runs it. This is who uses it, as `mitos uses {n}`"
-        return ← askNamed "uses" (args.filter (· != "--back"))
   let folders := folders.map fun f => { at_ := f, isFile := w.files.contains f : Area }
   for f in folders do unless w.files.any f.hasFile do throw (.userError s!"no file of this repository is in {f.at_}")
   let scope := Scope.of folders
   let asking : Asking := { o, w, root, scope, homes := w.homes root, unsaid := took.isSome, reading := w.reading, found, tests := o.direct && o.back || inTests, apart := !only.isEmpty }
+  -- A variable or a type is no step of a run, so a walk does not have it. Who uses it is what was asked for.
+  if !uses && o.back && !o.direct && o.to.isNone && !took.any (!·.rest.isEmpty) then if let [n] := o.names then
+    if (w.hidden n).isEmpty && (← asking.named n).1.isEmpty && (inside (w.part (withDots (tidy n))).2 w.spots).isEmpty then
+      -- Only of a language that was read it is known that the name is no function.
+      if let some (langs, _) ← declaredIn root w.config.readers (folders.map (·.at_)) [n] then if w.failed.isEmpty && langs.all w.config.readers.contains then
+        IO.eprintln s!"mitos: {n} is no function, so nothing runs it. This is who uses it, as `mitos uses {n}`"
+        return ← askNamed "uses" (args.filter (· != "--back"))
   -- What an answer always rests on is for `--all`. "missing" stays, and "wrong" if something is unsure.
   let short (r : Report) : Report := let r := if o.all then r else gathered r; let r := { r with groups := r.groups.map fun g => { g with lines := onceEach g.lines } }; if !uses || o.all then r else { r with basis := [], weak := r.weak.filter fun (w, _) => w.fits + w.wide > 0 }
   let mut (means, heads) := ([], [])
