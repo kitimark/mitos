@@ -1,0 +1,102 @@
+module
+
+public import Ir.Rows.Script
+
+public section
+
+/-!
+# HTTP in JavaScript: who sends, and who serves
+
+`GoNet.lean` says what is told. A name with `*` for its type, `axios.*.get`, is for each type of that package, since packages give their types many names.
+
+` text` is the address of a `URL`, ` url` and ` method` are those of a `Request`, and ` base` is the base address of a client.
+-/
+
+namespace Ir.Rows.Script
+open Ir.Rows
+
+/-- Between a base and an address that it is for, as `new URL(address, base)` puts them together. -/
+def onBase : String := "\u0005"
+
+/-- The address in `x`: a text, a `URL` or a `Request`. -/
+def address (d : Own) (x : At) : List Do := [.put d x, at' d x " text", at' d x " url"]
+/-- A part that an object of options has, also if it comes from another object there. -/
+def option (d : Own) (o : At) (name : String) : List Do := [at' d o s!".{name}", at' d o "{?}", at' (l "more") o " parts", at' d (v "more") s!".{name}"]
+def send (method url base options : At) : Do := .tell "sends HTTP" [method, url, base, options]
+
+def fetches : List Row :=
+  let body (url options : Nat) : List Do := address (l "url") (a url) ++ option (l "method") (a options) "method" ++ [at' (l "method") (a url) " method", send (v "method") (v "url") no (a options)]
+  ["fetch", "undici.fetch", "undici-types.fetch", "node-fetch.default", "node-fetch.fetch", "cross-fetch.default", "cross-fetch.fetch", "isomorphic-fetch.default", "@microsoft/fetch-event-source.fetchEventSource"].map (row · (body 1 2)) ++
+  [row "EventSource" (address (l "url") (a 1) ++ [send no (v "url") no no]), row "eventsource.EventSource" (address (l "url") (a 1) ++ [send no (v "url") no no]),
+   row "Request" ([.make out "request"] ++ address (l "url") (a 1) ++ [to out " url" (v "url")] ++ option (l "method") (a 2) "method" ++ [at' (l "method") (a 1) " method", to out " method" (v "method")]),
+   row "URL" ([.make out "url"] ++ address (l "url") (a 1) ++ address (l "base") (a 2) ++ [.without 2 (l "text") (v "url"), .text (l "on") onBase, .join (l "first") (v "base") (v "on"), .join (l "text") (v "first") (v "url"), to out " text" (v "text")]),
+   { row "URL.href" [at' out (a 0) " text"] with callee := "js get URL.href" }, { row "URL.pathname" [at' out (a 0) " text"] with callee := "js get URL.pathname" }, row "URL.toString" [at' out (a 0) " text"]]
+
+/-- `axios.get(url, options)` and `axios({ url, method })`. An instance has the base address that `create` got. What changes the defaults changes all. -/
+def axios : List Row :=
+  let A (n : String) := row s!"axios.*.{n}"
+  let base : List Do := [at' (l "base") (a 0) " base", .shared (l "all") "axios", at' (l "base") (v "all") " base"]
+  let before (config : At) : List Do := [at' (l "use") (v "all") " use", .call (v "use") [no, config] []]
+  let verb (n : String) (options : Nat) : Row :=
+    A n (base ++ [.text (l "method") ((n.replace "Form" "").toUpper)] ++ option (l "own") (a options) "baseURL" ++ [.put (l "base") (v "own"), .make (l "config") "config", to (v "config") ".url" (a 1), send (v "method") (a 1) (v "base") no] ++ before (v "config"))
+  let whole (config : At) : List Do := base ++ option (l "url") config "url" ++ option (l "method") config "method" ++ option (l "base") config "baseURL" ++ [send (v "method") (v "url") (v "base") config] ++ before config
+  ["get", "delete", "head", "options"].map (verb · 2) ++ ["post", "put", "patch", "postForm", "putForm", "patchForm"].map (verb · 3) ++
+  [A "request" (whole (a 1)), row "axios.axios" (whole (a 1)), row "axios.default" (whole (a 1)),
+   { A "create" ([.give out "call", .make (l "client") "client", ret (v "client")] ++ option (l "base") (a 1) "baseURL" ++ [to (v "client") " base" (v "base"), .shared (l "all") "axios"]) with
+     made := [{ name := "call", params := 3, body := let c : At := .own (.par "call" 1); option (l "url") c "url" ++ option (l "method") c "method" ++ [send (v "method") (v "url") (v "base") c] }] },
+   A "use" [.shared (l "all") "axios", to (v "all") " use" (a 1)], { A "baseURL" [.shared (l "all") "axios", to (v "all") " base" (a 1)] with callee := "js set axios.*.baseURL" }]
+
+def superagent : List Row :=
+  ["get", "head", "options", "post", "put", "patch", "delete", "del"].map (fun n => row s!"superagent.*.{n}" [.text (l "method") (if n == "del" then "DELETE" else n.toUpper), send (v "method") (a 1) no no]) ++
+  ["superagent.default", "superagent.agent"].map fun n => row n [send (a 1) (a 2) no no]
+
+/-- They call a function with the key, and nothing if it is empty. -/
+def keyed : List Row :=
+  ["swr.default", "swr.useSWR", "swr/immutable.default", "swr/infinite.default"].map fun n => row n [.put (l "key") (a 1), .call (a 1) [no] [l "key"], .call (a 2) [no, v "key"] [l "data"], to (v "data") " used" (v "key")]
+
+/-! ### Servers -/
+
+/-- A router, as in Go. -/
+def router (d : Own) (root := false) : List Do := .make d "router" :: if root then [.text (l "root") "", to d " root" (v "root")] else []
+def below (c r : At) (path : At) : List Do := [to c " up" r, to c " at" path]
+def route (self method path : At) (runs : List Do) : List Do × List Made :=
+  ([.text (l "dialect") "colon", .give (l "route") "route", .tell "serves HTTP" [v "dialect", method, path, v "route", self]], [{ name := "route", params := 0, outs := 0, body := .foreign (l "w") :: runs }])
+/-- Runs the handlers, and what this router and those above run around each one. -/
+def handlers (self : At) (hs : List At) (args : List At) : List Do :=
+  [.put (l "line") self, at' (l "line") (v "line") " up", at' (l "h") (v "line") " around"] ++ hs.flatMap (fun h => [.put (l "h") h, at' (l "h") h "[*]"]) ++ [at' (l "h") (v "h") "[*]", .call (v "h") (no :: args) []]
+def verbs : List String := ["get", "head", "post", "put", "patch", "delete", "options"]
+
+def express : List Row :=
+  let w := v "w"
+  let E (n : String) (b : List Do) (m : List Made) := ["express", "express-serve-static-core"].map fun p => row s!"{p}.*.{n}" b m
+  let I (n : String) (b : List Do) (m : List Made) := ["express", "express-serve-static-core"].map fun p => row s!"{p}.IRoute.{n}" b m
+  let verb (n : String) : List Row :=
+    let method : List Do := if n == "all" then [] else [.text (l "method") n.toUpper]
+    let m := if n == "all" then no else v "method"
+    let (b, r) := route (a 0) m (a 1) (handlers (a 0) [.from 2] [w, w, no])
+    let (b', r') := route (a 0) m (v "here") (handlers (a 0) [.from 1] [w, w, no])
+    E n (method ++ b) r ++ I n (method ++ [.text (l "here") "", ret (a 0)] ++ b') r'
+  (verbs ++ ["all"]).flatMap verb ++
+  -- `use(path, router)`, `use(router)` and `use(handler)`
+  E "use" ([.text (l "here") "", .without 2 (l "alone") (a 1), .given 2 (l "path") (a 1)] ++ below (.from 2) (a 0) (v "path") ++ below (v "alone") (a 0) (v "here") ++ [to (a 0) " around" (.from 1), ret (a 0)]) [] ++
+  E "route" (router out ++ below out (a 0) (a 1)) [] ++ E "listen" [] [] ++
+  ["express.e", "express.default", "express.express"].map (fun n => row n (router out true)) ++ ["express.Router", "express.e.Router", "express-serve-static-core.Router"].map fun n => row n (router out)
+
+def fastify : List Row :=
+  let F (n : String) (b : List Do) (m : List Made := []) := row s!"fastify.FastifyInstance.{n}" b m
+  let run := handlers (a 0) [a 2, a 3, v "own"] [v "w", v "w", no]
+  (verbs.map fun n => let (b, r) := route (a 0) (v "method") (a 1) run; F n ([.text (l "method") n.toUpper, at' (l "own") (a 2) ".handler"] ++ b) r) ++
+  [let (b, r) := route (a 0) no (a 1) run; F "all" b r,
+   let (b, r) := route (a 0) (v "method") (v "url") run; F "route" (option (l "method") (a 1) "method" ++ [at' (l "method") (v "method") "[*]"] ++ option (l "url") (a 1) "url" ++ option (l "own") (a 1) "handler" ++ b) r,
+   F "register" (router (l "child") ++ option (l "prefix") (a 2) "prefix" ++ [.text (l "here") "", .without 2 (l "prefix") (v "here")] ++ below (v "child") (a 0) (v "prefix") ++ [.call (a 1) [no, v "child", a 2, no] []]),
+   F "addHook" [to (a 0) " around" (a 2)], F "listen" [], row "fastify.default" (router out true), row "fastify.fastify" (router out true)]
+
+/-- A server of Node without a router takes each path. -/
+def nodeServer : List Row :=
+  ["http.createServer", "https.createServer", "http2.createServer"].map fun n =>
+    let (b, r) := route (v "router") no no [.call (a 1) [no, v "w", v "w"] [], .call (a 2) [no, v "w", v "w"] []]
+    row n (router (l "router") true ++ b) r
+
+def net : List Row := fetches ++ axios ++ superagent ++ keyed ++ express ++ fastify ++ nodeServer
+
+end Ir.Rows.Script

@@ -1,7 +1,7 @@
 module
 
-public import Ir.Rows.Script
-public import Ir.Rows.Go
+public import Ir.Rows.ScriptNet
+public import Ir.Rows.GoNet
 
 public section
 
@@ -9,16 +9,27 @@ public section
 
 namespace Ir.Rows
 
-def all : List Row := Script.all ++ Go.all
+def all : List Row := Script.all ++ Script.net ++ Go.all ++ Go.net
 
 /-- A method of a library that has no row can still be one that the project gave this object. Then it runs, next to what the library does. -/
 def ofObject (name : String) : Row :=
   { callee := "", word := "", more := true, body := [.load (.its "f") (.arg 0) (.fix s!".{name}"), .call (.own (.its "f")) [.arg 0, .from 1] [.out 0]] }
 
+/-- `js axios.*.get` is for `js axios.Axios.get`. -/
+def anyType (t : String) : String :=
+  match t.splitOn "." with
+  | p :: r@(_ :: _) => p ++ ".*." ++ r.getLast!
+  | _ => t
+
+def scripts : Name → Option Row :=
+  let exact := table (Script.all ++ Script.net) (fun n => Script.canon n.text) fun _ => false
+  let wide := table (Script.all ++ Script.net) (fun n => anyType (Script.canon n.text)) fun _ => false
+  fun n => exact n <|> wide n
+
 /-- `own`: a unit of the project. `beside`: somebody keeps a description, a prototype or a proxy beside an object. -/
 def find (own : String → Bool) (beside : Bool) : Name → Option Row :=
-  let script := table Script.all (fun n => Script.canon n.text) own
-  let go := table Go.all (fun n => Go.canon n.text) own
+  let script := scripts
+  let go := table (Go.all ++ Go.net) (fun n => Go.canon n.text) own
   fun n =>
     if own n.unit then none
     else if n.unit == "library" then match script n with
@@ -33,11 +44,9 @@ def find (own : String → Bool) (beside : Bool) : Name → Option Row :=
 /-- These words keep something beside an object. -/
 def besideWords : List String := ["defineProperty", "defineProperties", "assign", "create", "setPrototypeOf", "getPrototypeOf", "__defineGetter__", "__defineSetter__", "Proxy", "getOwnPropertyDescriptors"]
 
-def script : Name → Option Row := table Script.all (fun n => Script.canon n.text) fun _ => false
-
 def grown (us : List Unit) (own : String → Bool) : List Unit :=
   let names (s : Step) : List Name := match s with | .call c => (Callee.name c.callee).toList | .is _ (.func f) => [f] | _ => []
-  let beside := us.any fun u => u.steps.any fun s => (names s).any fun n => n.unit == "library" && besideWords.contains (n.text.splitOn "." |>.getLast!) || n.text == "library Proxy" || n.unit == "" && (script n).isSome
-  us.map (·.withRows (find own beside))
+  let beside := us.any fun u => u.steps.any fun s => (names s).any fun n => n.unit == "library" && besideWords.contains (n.text.splitOn "." |>.getLast!) || n.text == "library Proxy" || n.unit == "" && (scripts n).isSome
+  us.map (·.withRows (find own beside)) ++ [facts all]
 
 end Ir.Rows

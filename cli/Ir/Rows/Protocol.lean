@@ -1,0 +1,205 @@
+module
+
+public import Ir.Rows.Http
+public import Ir.Check
+meta import Ir.Basic
+meta import Ir.Rows.Http
+meta import Cli.Route
+
+public section
+
+/-!
+# What the rows tell of a protocol
+
+A row tells a fact by a call of a function that has the name of the fact: `sends HTTP`. So the rules of `Protocol` have no name of a library, and a new client or
+router is only a row. This file says what the arguments of each fact mean, and gives its operations by the values that a solver found.
+
+For HTTP a name can need more than one place: the method, the address, its base, and for a server the routers above. `none` is an operation that is not known.
+-/
+
+namespace Ir.Rows
+open Cli.Route
+
+/-- gRPC, with Connect. The description of a service is the one that the generated code for Go has. -/
+def grpcFacts : Protocol where
+  name := "gRPC"
+  packages := ["google.golang.org/grpc", "connectrpc.com/connect"]
+  sends := [{ callee := "sends gRPC", word := "sends gRPC", op := 1, around := [" client unary", " client stream", " client stats"] }]
+  serves := [("Methods", "MethodDesc.MethodName", "MethodDesc.Handler", " unary"), ("Streams", "StreamDesc.StreamName", "StreamDesc.Handler", " stream")].map fun (list, op, h, around) =>
+    { callee := "serves gRPC", word := "serves gRPC", table := 1, on := 2, service := ".google.golang.org/grpc.ServiceDesc.ServiceName", list := s!".google.golang.org/grpc.ServiceDesc.{list}",
+      op := s!"google.golang.org/grpc.{op}", handler := s!"google.golang.org/grpc.{h}", around := [around, " stats"] }
+  ones := [{ callee := "serves one gRPC", word := "serves one gRPC", op := 0, handler := 1 }]
+  only := ["google.golang.org/grpc.MethodDesc.Handler", "google.golang.org/grpc.StreamDesc.Handler"]
+
+/-- The names of HTTP come from `Web`, so the rules only say who sends and who serves. -/
+def httpFacts : Protocol where
+  name := "HTTP"
+  packages := []
+  sends := [{ callee := "sends HTTP", word := "sends HTTP", op := 1 }]
+  ones := [{ callee := "serves HTTP", word := "serves HTTP", op := 2, handler := 3 }]
+
+/-- `/shop.Orders/Get`, also behind an address. -/
+def grpcName (s : String) : Option String :=
+  match (s.splitOn "/").reverse with
+  | m :: svc :: _ => if m != "" && svc != "" then some s!"{svc}/{m}" else none
+  | _ => none
+
+namespace Web
+open Ir.Rows.Http
+
+/-- Stands between two paths that are put together with one `/`. -/
+def glue : Char := '\u0004'
+def glued (k : Known) : Known := Id.run do
+  let mut out : Known := []                -- from the end to the start
+  let mut after := false                   -- behind the sign: no `/` more
+  for c in k do
+    if c == some glue then
+      while out.head? == some (some '/') do out := out.drop 1
+      out := some '/' :: out; after := true
+    else if after && c == some '/' then pure ()
+    else out := c :: out; after := false
+  return out.reverse
+
+/-- `base \u0005 address`: the address as a page or a request at the base means it. -/
+def onBase : Char := '\u0005'
+def resolved (k : Known) : Option Known :=
+  let base := k.takeWhile (· != some onBase)
+  match k.dropWhile (· != some onBase) with
+  | [] => some k
+  | _ :: url =>
+    if (afterHost url).isSome then resolved' url else
+    let host := match afterHost base with | some p => base.take (base.length - p.length) | none => []
+    let folder := base.drop host.length
+    match url with
+    | some '/' :: _ => resolved' (host ++ url)
+    | none :: _ => none
+    | _ => resolved' (host ++ (folder.reverse.dropWhile (· != some '/')).reverse ++ url)
+where resolved' (k : Known) : Option Known := if k.contains (some onBase) then none else some k
+/-- What is known of the texts at a place. `none`: nothing. -/
+def texts (vals : List Val) : List (Option Known) := vals.filterMap fun
+  | .text s => some (some (known [s]))
+  | .mix ps => some (some (known ps))
+  | .any => some none
+  | _ => none
+def whole (k : Known) : Option String := if k.all (·.isSome) then some (String.ofList (k.filterMap id)) else none
+
+/-! ### The path of a route, as a router writes it -/
+
+def parts (s : String) : List String := Id.run do
+  let mut out := []; let mut now := ""; let mut deep := 0
+  for c in s.toList do
+    if c == '/' && deep == 0 then out := now :: out; now := ""
+    else
+      if c == '{' then deep := deep + 1
+      if c == '}' then deep := deep - 1
+      now := now.push c
+  return (now :: out).reverse
+
+/-- One part of a pattern. `many`: this and all behind it. -/
+inductive Bit where | text (s : String) | any | many | maybe
+def bit (dialect p : String) : Bit :=
+  let has (s : String) := (p.splitOn s).length > 1
+  match dialect with
+  | "go" => if p == "{$}" then .text "" else if p.startsWith "{" then if p.endsWith "...}" then .many else .any else .text (decode p.toList)
+  | "brace" => -- chi and gorilla: a pattern such as `.*` can take a `/`
+    if p.startsWith "*" || has "{" && (has ".*" || has ".+") then .many else if has "{" then .any else .text p
+  | "gateway" => if has "**" then .many else if has "{" || p == "*" then .any else .text p
+  | _ => if has "*" then .many else if has ":" then if p.endsWith "?" then .maybe else .any else .text p
+
+/-- Each path that a pattern stands for. In Go a pattern that ends in `/` takes all below. -/
+def paths (dialect : String) : List String → List Path
+  | [] => [.done]
+  | [""] => if dialect == "go" then [.many] else [.part (.text "") .done]
+  | p :: ps =>
+    let rest := paths dialect ps
+    match bit dialect p with
+    | .text "" => if ps.isEmpty then [.part (.text "") .done] else rest
+    | .text s => rest.map (.part (.text s))
+    | .any => rest.map (.part .any)
+    | .maybe => rest ++ rest.map (.part .any)
+    | .many => [.many]
+
+/-- The method, the host and the path of `GET example.com/a`. Only the router of Go has all in one text. -/
+def apart (dialect s : String) : Option String × String :=
+  let (m, p) := if dialect == "go" then match (s.replace "\t" " ").splitOn " " with | m :: p :: _ => (some m, p) | _ => (none, s) else (none, s)
+  (m, if p.startsWith "/" || p == "" then p else match p.splitOn "/" with | _ :: r@(_ :: _) => if dialect == "go" then "/" ++ "/".intercalate r else "/" ++ p | _ => "/" ++ p)
+
+/-! ### Operations by the values -/
+
+abbrev Vals := Name → List Val
+def objs (V : Vals) (p : Name) : List Name := (V p).filterMap fun | .obj o _ => some o | _ => none
+
+/-- Where a router stands: its path, and whether something that is not known is in front. `none`: the path is not known. -/
+def places (V : Vals) : Nat → Name → List (Bool × Option String)
+  | 0, _ => [(true, some "")]
+  | n + 1, r =>
+    let at' := (texts (V (r.sub " at"))).map fun k => k.bind whole
+    let root := if (V (r.sub " root")).isEmpty then [] else [(false, if at'.isEmpty then some "" else none)]
+    let root := if at'.isEmpty then root else if (V (r.sub " root")).isEmpty then [] else at'.map fun p => (false, p)
+    let above := (objs V (r.sub " up")).flatMap fun u => if u == r then [] else (places V n u).flatMap fun (open', p) =>
+      (if at'.isEmpty then [none] else at').map fun q => (open', do return (← p) ++ "\u0004" ++ (← q))
+    if (root ++ above).isEmpty then (if at'.isEmpty then [(true, some "")] else at'.map ((true, ·))) else root ++ above
+
+def prefixed (o : Op) (front : Bool) : Option Op := if front && o.path.texts.isEmpty then none else some { o with prefixed := front }
+
+/-- What a request for this path and method comes to, by one call of `serves HTTP`. -/
+def serves (V : Vals) (c : Call) : List (Option Op) :=
+  match c.args with
+  | [dialect, method, path, _, router] => Id.run do
+    let some (Val.text d) := (V dialect)[0]? | return [none]
+    let ms : List (Option (Option String)) := match texts (V method) with | [] => [some none] | ms => ms.map fun (k : Option Known) => (k.bind whole).map fun m => if m == "*" then none else some m.toUpper
+    let ps := match texts (V path) with | [] => if d == "gateway" then [none] else [some "/*"] | ps => ps.map fun (k : Option Known) => k.bind whole
+    let at' := match objs V router with | [] => [(true, some "")] | rs => rs.flatMap (places V 12)
+    return (ms.flatMap fun m => ps.flatMap fun p => at'.flatMap fun (front, pre) => match m, p, pre with
+      | some m, some p, some pre =>
+        let (own, p) := apart d p
+        let whole := String.ofList ((glued (known [pre ++ "\u0004" ++ p])).filterMap id)
+        (paths d ((parts whole).drop 1)).map fun q => prefixed { method := m <|> own, path := q } front
+      | _, _, _ => [none]).eraseDups
+  | _ => [none]
+
+/-- The name of a part that an object surely has. A reader writes it for each part of an object that is written out. -/
+def has : String := " has"
+/-- What one call of `sends HTTP` asks for. -/
+def sends (V : Vals) (c : Call) : List (Option Op) :=
+  match c.args with
+  | [method, url, base, options] =>
+    -- Without a method it is GET. An object of options that only perhaps has one gives both.
+    let lacks := (V options).any fun | .obj o _ => !(V (o.sub has)).contains (.text "method") | .any => true | _ => false
+    let ms := (texts (V method)).map fun k => (k.bind whole).map String.toUpper
+    let ms := if ms.isEmpty || lacks then some "GET" :: ms else ms
+    let bases := (texts (V base))
+    let full (k : Known) : List (Option Known) :=
+      let alone := (afterHost k).isSome || k.head? == some none
+      if bases.isEmpty || alone then [some k] else bases.map fun b => b.map fun b => glued (b ++ some glue :: k)
+    let urls := texts (V url)
+    (ms.flatMap fun m => (if urls.isEmpty then [none] else urls).flatMap fun k => match m, k with
+      | some m, some k => (full k).map fun k => (k.bind resolved).bind (client m)
+      | _, _ => [none]).eraseDups
+  | _ => [none]
+
+def name (o : Op) : String :=
+  let rec go : Path → List String | .done => [] | .many => ["{**}"] | .part (.text s) p => s :: go p | .part .any p => "{}" :: go p
+  s!"{o.method.getD "*"} /{"/".intercalate ((if o.prefixed then ["{prefix}"] else []) ++ go o.path)}"
+
+private def V (rows : List (String × List Val)) : Vals := fun n => (rows.lookup n.text).getD []
+private def n (s : String) : Name := ⟨"", "", s⟩
+private def call (as : List String) : Call := ⟨n "", .known (n ""), as.map n, []⟩
+private def server (d : String) (m p : List Val) (more : List (String × List Val) := [("r root", [.text ""])]) : List String :=
+  (serves (V ([("d", [.text d]), ("m", m), ("p", p), ("r", [.obj (n "r") 0])] ++ more)) (call ["d", "m", "p", "h", "r"])).map fun o => (o.map name).getD "?"
+private def asks (m u b o : List Val) (more : List (String × List Val) := []) : List String :=
+  (sends (V ([("m", m), ("u", u), ("b", b), ("o", o)] ++ more)) (call ["m", "u", "b", "o"])).map fun o => (o.map name).getD "?"
+
+#guard server "go" [] [.text "GET /rules/{id}"] == ["GET /rules/{}"] && server "go" [] [.text "/static/"] == ["* /static/{**}"] && server "go" [] [.text "POST example.com/a/{$}"] == ["POST /a/"]
+#guard server "go" [] [.mix ["GET ", "/rules"]] == ["?"] && server "go" [] [.text "/"] == ["* /{**}"] && server "go" [] [.text "GET /a"] [] == ["GET /{prefix}/a"]
+#guard server "brace" [.text "GET"] [.text "/u/{id:[0-9]+}/x"] == ["GET /u/{}/x"] && server "brace" [.text "GET"] [.text "/f/*"] == ["GET /f/{**}"]
+#guard server "colon" [.text "get"] [.text "/u/:id"] [("r at", [.text "/api/"]), ("r up", [.obj (n "s") 0]), ("s root", [.text ""])] == ["GET /api/u/{}"]
+#guard server "colon" [.text "GET"] [.text "/u/:id?"] == ["GET /u", "GET /u/{}"]
+#guard asks [] [.text "/a/b?x=1"] [] [] == ["GET /a/b"] && asks [.text "post"] [.mix ["/u/", ""]] [] [] == ["POST /u/{}"] && asks [] [.any] [] [] == ["?"]
+#guard asks [] [.text "/users"] [.text "/api"] [] == ["GET /api/users"] && asks [] [.text "users"] [.text "https://x.y/api/"] [] == ["GET /{prefix}/api/users"] && asks [] [.mix ["", "/users"]] [] [] == ["GET /{prefix}/users"]
+#guard asks [.text "PUT"] [.text "/a"] [] [.obj (n "o") 0] == ["GET /a", "PUT /a"] && asks [.text "PUT"] [.text "/a"] [] [.obj (n "o") 0] [("o has", [.text "method"])] == ["PUT /a"]
+#guard asks [] [.text "http://h.x/a/\u0005b"] [] [] == ["GET /{prefix}/a/b"] && asks [] [.text "http://h.x/a/\u0005/b"] [] [] == ["GET /{prefix}/b"]
+#guard grpcName "https://h/shop.Orders/Get" == some "shop.Orders/Get"
+
+end Web
+end Ir.Rows

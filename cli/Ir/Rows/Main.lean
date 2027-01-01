@@ -1,0 +1,171 @@
+module
+
+import Ir.Rows.All
+import Ir.Rows.Protocol
+import Ir.Rows.Texts
+import Ir.Symbol
+
+/-!
+# A small program for the rows
+
+  mitos-rows ops <reader>,... <folder>,...            the operations that the project sends and serves
+  mitos-rows ask <reader>,... <folder>,... <a> <b>    does `a` lead to `b`, also through an operation?
+  mitos-rows missing <reader>,... <folder>,...        the functions of libraries without a row that cause most open places
+-/
+
+open Ir Ir.Rows Std
+open Cli.Codec (encode decode writeNat)
+
+def recv (h : IO.FS.Stream) : IO Say := do
+  let rec size (n k : Nat) : Nat → IO Nat
+    | 0 => throw (.userError "the reader sent no size")
+    | f + 1 => do
+      let b ← h.read 1
+      if b.size == 0 then throw (.userError "the reader stopped")
+      let x := b[0]!.toNat
+      if x < 128 then return n + x * k else size (n + (x - 128) * k) (k * 128) f
+  let n ← size 0 1 10
+  let mut b := ByteArray.emptyWithCapacity n
+  while b.size < n do
+    let c ← h.read (n - b.size).toUSize
+    if c.size == 0 then throw (.userError "the reader stopped")
+    b := b ++ c
+  match decode say b with
+  | some (.failed why) => throw (.userError why)
+  | some s => return s
+  | none => throw (.userError "what the reader sent is not of the schema")
+
+/-- All units of a project, as the reader gives them. -/
+def readAll (prog root : String) : IO (List Ir.Unit) := do
+  let c ← IO.Process.spawn { cmd := prog, args := #[root], stdin := .piped, stdout := .piped, stderr := .inherit }
+  let ask (q : Ask) : IO Say := do
+    let b := encode ask q
+    c.stdin.write (writeNat b.size .empty ++ b); c.stdin.flush; recv (.ofHandle c.stdout)
+  let .units ns ← ask (.index (grpcFacts.packages)) | throw (.userError "no index")
+  let .read us ← ask (.read ns) | throw (.userError "no units")
+  let b := encode Ir.ask .stop
+  c.stdin.write (writeNat b.size .empty ++ b); c.stdin.flush
+  discard c.wait
+  return us
+
+structure Project where
+  units : List Ir.Unit
+  ans : Only.Ans
+  words : Words
+
+def rules : Only.Rules where
+  forgets f := ["fmt.", "log.Print", "log.Fatal", "log.Panic", "strings.", "bytes.", "strconv.", "errors.", "os.", "time.", "runtime", "io.", "encoding/binary."].any (f.startsWith ·)
+  dark f := ["reflect.New", "reflect.NewAt", "reflect.Zero", "reflect.MakeFunc", "reflect.Copy"].contains f
+
+def project (progs roots : String) : IO Project := do
+  let us := (← ((progs.splitOn ",").zip (roots.splitOn ",")).mapM fun (p, r) => readAll p r).flatten
+  let own := HashSet.ofList (us.map (·.name))
+  let us := grown us own.contains
+  let us := us ++ [bySymbol us]
+  let quiet := us.map (·.quiet)
+  let (X, _) := Only.solved rules (Only.Code.of quiet) quiet 1000000000
+  return { units := us, ans := X, words := words X us }
+
+def Project.calls (P : Project) : List Call := P.units.flatMap fun u => u.steps.filterMap fun | .call c => some c | _ => none
+def told (c : Call) (what : String) : Bool := c.callee == .known (fact what)
+
+/-- An operation with who sends it, or what serves it. -/
+structure Told where
+  op : Option String
+  who : String
+  at' : String
+  http : Bool
+  deriving Inhabited
+
+def Project.sent (P : Project) : List Told := P.calls.flatMap fun c =>
+  if told c "sends HTTP" then (Web.sends P.words.vals c).map fun o => ⟨o.map Web.name, c.site.word, c.site.text, true⟩
+  else if told c "sends gRPC" then
+    let vs := (c.args[1]?.map P.words.vals).getD []
+    (if vs.isEmpty then [none] else vs.map fun | .text s => grpcName s | .mix ps => ps.getLast?.bind grpcName | _ => none).eraseDups.map fun o => ⟨o, c.site.word, c.site.text, false⟩
+  else []
+
+def Project.served (P : Project) : List Told :=
+  let S : Sol := { vals := P.words.vals, need := fun _ => true, loose := false }
+  P.calls.flatMap fun c =>
+  if told c "serves HTTP" then
+    let fs := ((c.args[3]?.map P.words.vals).getD []).filterMap fun | .func f => some f.text | _ => none
+    (Web.serves P.words.vals c).flatMap fun o => fs.map fun f => ⟨o.map Web.name, f, c.site.text, true⟩
+  else if told c "serves one gRPC" then
+    let fs := ((c.args[1]?.map P.words.vals).getD []).filterMap fun | .func f => some f.text | _ => none
+    ((c.args[0]?.map P.words.vals).getD []).flatMap fun v => fs.map fun f => ⟨match v with | .text s => grpcName s | _ => none, f, c.site.text, false⟩
+  else if told c "serves gRPC" then
+    -- What runs around each operation of this server runs for this one too.
+    let ops := grpcFacts.serves.flatMap fun r => (rows S r c).map fun (o, h) => (r, o, h.text)
+    let around (r : Serves) := r.around.flatMap fun f => ((c.args[0]?.map P.words.vals).getD []).flatMap fun
+      | .obj o _ => (P.words.vals (o.sub f)).flatMap fun | .func f => [f.text] | .inst t => P.units.flatMap fun u => u.impls.filterMap fun i => if i.type == t then some i.fn.text else none | _ => []
+      | _ => []
+    if ops.isEmpty then [⟨none, "", c.site.text, false⟩] else ops.flatMap fun (r, o, h) => (h :: around r).map fun h => ⟨grpcName o, h, c.site.text, false⟩
+  else []
+
+def ops (P : Project) : IO _root_.Unit := do
+  for f in P.sent do IO.println s!"sends\t{f.op.getD "?"}\t{f.who}\t{f.at'}"
+  for f in P.served do IO.println s!"serves\t{f.op.getD "?"}\t{f.who}\t{f.at'}"
+
+/-- The routes that a request of this client can come to. A narrower one takes it from a wider one. -/
+def routesFor (o : String) (served : List Told) : List Told × Bool :=
+  let all := (served.filterMap (·.op)).eraseDups.filterMap Cli.Route.Op.of?
+  match Cli.Route.Op.of? o with
+  | none => (served.filter (·.op == some o), false)
+  | some c =>
+    let hits := served.filter fun f => match f.op.bind Cli.Route.Op.of? with | some s => c.meets s != Cli.Route.Meets.no | none => false
+    let clear := hits.filter fun f => match f.op.bind Cli.Route.Op.of? with | some s => c.clear s all | none => false
+    (if clear.isEmpty then hits else clear, clear.isEmpty && !hits.isEmpty)
+
+/-- Is this the name of an operation? -/
+def isOp (n : String) : Bool := Cli.Route.isHttp n || n.contains '/' && (grpcName n).any (fun s => s == n || "/" ++ s == n) && !n.endsWith ".go"
+
+/-- Where each function, box and operation leads, and what is open there. -/
+def Project.links (P : Project) : HashMap String (List String) × HashMap String (List String) := Id.run do
+  let sent := P.sent
+  let served := P.served
+  let mut next : HashMap String (List String) := ∅
+  let mut holes : HashMap String (List String) := ∅
+  for (x, y, w) in P.ans.goes do
+    if y == "?" then holes := holes.insert x (w :: holes.getD x []) else next := next.insert x (y :: next.getD x [])
+  for f in sent do
+    match f.op with
+    | some o =>
+      next := next.insert f.who (o :: next.getD f.who [])
+      if !next.contains o then
+        next := next.insert o ((routesFor o (served.filter (·.http == f.http))).1.map (·.who))
+        for s in (served.filter fun s => s.http == f.http && s.op.isNone).take 1 do holes := holes.insert o [s!"{s.at'} serves an operation that is not known"]
+    | none => holes := holes.insert f.who (s!"{f.at'} sends an operation that is not known" :: holes.getD f.who [])
+  for s in served do if let some o := s.op then
+    next := next.insert o (s.who :: next.getD o [])
+  return (next, holes)
+
+def askOne (P : Project) (a b : String) : IO UInt32 := do
+  let (next, holes) := P.links
+  let all := P.units.flatMap fun u => u.fns.map (·.name.text)
+  let named (n : String) := if isOp n then [n] else all.filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}"
+  let as := named a; let bs := named b
+  if as.isEmpty || bs.isEmpty then IO.println s!"NAME {a} {as.length} {b} {bs.length}"; return 2
+  let mut seen : HashMap String String := HashMap.ofList (as.map (·, ""))
+  let mut todo := as
+  let mut hs : List String := []
+  for _ in [0:1000000] do
+    match todo with
+    | [] => break
+    | x :: r =>
+      todo := r; hs := holes.getD x [] ++ hs
+      for y in next.getD x [] do unless seen.contains y do seen := seen.insert y x; todo := y :: todo
+  let yes := bs.any seen.contains
+  IO.println s!"{if yes then "YES" else if hs.isEmpty then "NO" else "OPEN"} check true {if yes then "" else (hs.eraseDups.take 2).toString}"
+  if (← IO.getEnv "WAY").isSome then if let some b := bs.find? seen.contains then
+    let mut x := b
+    for _ in [0:60] do
+      IO.println s!"  {x}"
+      x := seen.getD x ""
+      if x == "" then break
+  return 0
+
+public def main (args : List String) : IO UInt32 := do
+  match args with
+  | ["ops", p, r] => ops (← project p r); return 0
+  | ["ask", p, r, a, b] => askOne (← project p r) a b
+  | _ => IO.eprintln "mitos-rows ops|ask|missing <readers> <folders> ..."; return 2
