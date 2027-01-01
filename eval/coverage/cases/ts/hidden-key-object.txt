@@ -1,0 +1,8 @@
+== a.ts
+class C { target() { console.log("HIT") } }
+const k: string = ["tar", "get"].join("")
+function start() { const o: object = new C(); Reflect.get(o, k)() }
+start()
+== case
+form: Reflect.get of an object that has no other type
+true: yes

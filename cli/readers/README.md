@@ -3,7 +3,7 @@
 A reader is a program that turns code into links for `mitos ask`. Mitos runs it with the root of the repository, and
 reads one JSON object per line from its output. The core knows no language: a new language is a new reader.
 
-Every line has `unit`, the thing that was read as one, such as one Go module, except `apart`, `unless`, `program` and `alone`, and a group can leave it out.
+Every line has `unit`, the thing that was read as one, such as one Go module, except `apart`, `unless`, `resolves`, `program` and `alone`, and a group can leave it out.
 
 | Line | Fields | It says |
 |---|---|---|
@@ -14,7 +14,8 @@ Every line has `unit`, the thing that was read as one, such as one Go module, ex
 | Group | `group` (its name), and who is in it, below | a set of names, for holes |
 | Files | `files` | these files were read whole, also if no line comes from them. What is not known of one is a hole |
 | Apart | `apart` (why, in words), and `names` | a way through one of these names says little, because something general leads to all of them. An answer says how many operations have no other way. It lists them all the same |
-| Sentence | `unless` (one line, in words), and `holes` (reasons, as the holes have them) | no link is missing at the holes with these reasons, unless this is true. An answer says "none, unless …" in place of a list of places. It stays open, and nothing else of it changes. Of two sentences for one reason the first counts |
+| Sentence | `unless` (one line, in words), `holes` (reasons, as the holes have them), and if so `"direct": true` and `"only": true` | no link is missing at the holes with these reasons, unless this is true. An answer says "none, unless …" in place of a list of places. It stays open, and nothing else of it changes. Of two sentences for one reason the first counts. With `direct` only a question about who uses a thing directly has it, [below](#what-a-type-checker-does-not-resolve) |
+| Resolver | `resolves` (who) | an answer about who uses a name of this reader says no more than what this resolved, [below](#what-a-type-checker-does-not-resolve) |
 | Program | `program` (a package, as the start of its names), `rels`, and `without` (packages) | no program has code of this package and of one of `without`, and a link of `rels` never leads from one program to another. An answer leaves out what cannot be in one program with its start |
 | Files that run alone | `alone` (files) and `rels` | no program has code of two of these files, such as two files of tests that Vitest gives a process each. An answer for a name of one leaves out the others |
 | Call | `"call": true`, `from`, `to`, `args`, `path`, `line` | an extension asked for the calls of `to`, and this is one |
@@ -224,6 +225,17 @@ it. Today these are:
 The one for Go then reads the tests too, and prints each place of a use, also of a function by itself. It leaves out what a function without
 a name uses, since that is a use of the function around it too. Names in a test are in the list `apart`, the same one that has code which only tests import, so an answer can show
 them after the others. The package `api_test` in the folder `api` has the names `api_test.TestGet`. A call in a test is no call for an extension.
+
+### What a type checker does not resolve
+
+A reader that cannot know all ways to a thing prints one line `{"resolves": "TypeScript"}`. `uses` then never says a plain "none" of a name of it: it lists what is resolved, and the holes that can reach the name.
+None of them opens the answer, so one picture that is not found does not take the rest away. Each reason gets its kind by a sentence with `direct`, and the answer has one line for each kind. The one for TypeScript has them in
+[`lines.ts`](ts/lines.ts).
+
+With `"only": true` the holes with these reasons are for direct uses alone, and `ask` leaves them out. `o[key]()` has one, since `o` can have more than its type says. In a walk nearly each answer would be open for that.
+
+**What the checker resolves has to be printed, always, and with each line.** That is what `uses` promises ([`Wired.direct_resolved`](../Cli/Proofs/Uses.lean)). It is compared with `findReferences` of TypeScript, and with
+[`Suite/Hidden.lean`](../CliTest/Suite/Hidden.lean), where each program hides a use that has to be listed or named as a place.
 
 ## The calls that an extension wants
 

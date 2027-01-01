@@ -149,7 +149,7 @@ export class Implicit {
       const t = this.p.checker.getTypeAtLocation(bare(a));
       this.p.allMembers(from, t, a);
       // Nobody knows what it has. A getter without a line of its own cannot be there unnoticed.
-      if (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) this.p.unknown(from, { kind: "code named", words: [...this.p.accessors, "toJSON"] }, `${this.p.at(a)} reads each member of ${a.getText().slice(0, 40)}, and nobody knows what that is`);
+      if (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) this.p.unknown(from, { kind: "code named", words: [...this.p.accessors, "toJSON"] }, `${this.p.at(a)} reads each member of ${a.getText().slice(0, 40)}, and nobody knows what that is`, "itself");
     }
   }
 
@@ -246,7 +246,7 @@ export class Implicit {
       if (onlyKnown && !(x.flags & ts.TypeFlags.Object)) continue;
       if (x.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive | ts.TypeFlags.TypeParameter) || isEmpty(this.p, x)) {
         const words = members.filter((m) => this.candidates.has(m));
-        if (words.length) this.p.unknown(from, { kind: "code named", words }, `${this.p.at(node)} ${does} ${whole(node).getText().replace(/\\s+/g, " ").slice(0, 40)}, and nobody knows what that is`);
+        if (words.length) this.p.unknown(from, { kind: "code named", words }, `${this.p.at(node)} ${does} ${whole(node).getText().replace(/\\s+/g, " ").slice(0, 40)}, and nobody knows what that is`, "itself");
         continue;
       }
       if (!(x.flags & ts.TypeFlags.Object)) continue;

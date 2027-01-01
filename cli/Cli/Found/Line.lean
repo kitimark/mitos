@@ -40,8 +40,11 @@ inductive Fact where
   | group (g : GroupLine)
   /-- Something general leads to these names. No answer rests on it. -/
   | apart (why : String) (names : List String)
-  /-- What a person has to know so that no link is missing at the holes with these reasons. No answer rests on it. -/
-  | unless (sentence : String) (reasons : List String)
+  /-- What a person has to know so that no link is missing at the holes with these reasons. No answer rests on it. With `direct` it is about who uses a
+  thing directly, and no other question has it. With `only` the holes themselves are for such a question alone. -/
+  | unless (sentence : String) (reasons : List String) (direct only : Bool)
+  /-- What the reader finds is what this resolves, such as a type checker. An answer about who uses a name of it says no more. -/
+  | resolves (by_ : String)
   | files (read : List String)
   /-- No program has code of the first package and of one of the last. -/
   | program (name : String) (rels without : List String)
@@ -60,7 +63,8 @@ def fields : List (String × List String) := [
   ("lost call", ["unit", "call", "hole", "to"]),
   ("group", ["unit", "group", "under", "in", "words", "registered", "names", "loosely", "of"]),
   ("list apart", ["apart", "names"]),
-  ("sentence", ["unless", "holes"]),
+  ("sentence", ["unless", "holes", "direct", "only"]),
+  ("resolver", ["resolves"]),
   ("list of files", ["unit", "files"]),
   ("program", ["program", "rels", "without"]),
   ("list of files that run alone", ["alone", "rels"]),
@@ -134,7 +138,10 @@ def Fact.ofJson (name : String) (rels : List String) (j : Lean.Json) : Except St
     -- An answer writes it after "none, unless".
     if s == "" || s.contains '\n' then throw s!"a sentence has to be one line of text: {j.compress}"
     let .ok reasons := j.getObjValAs? (Array String) "holes" | throw s!"a sentence has no holes: {j.compress}"
-    return .unless s reasons.toList
+    return .unless s reasons.toList (← Line.yes j "direct") (← Line.yes j "only")
+  if let some by_ := Line.get j "resolves" then
+    Line.only j "resolver"
+    return .resolves by_
   if has "files" then
     Line.only j "list of files"
     return .files (← j.getObjValAs? (Array String) "files").toList

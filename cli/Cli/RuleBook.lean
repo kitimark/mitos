@@ -27,7 +27,7 @@ inductive Grade where
   | fits
   /-- One of many that fit, or only something general leads there. -/
   | wide
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Repr, Inhabited, Hashable
 
 def Grade.word : Grade → String | .written => "written" | .fits => "fits" | .wide => "wide"
 
@@ -40,7 +40,7 @@ inductive Effect where
   | finds (g : Grade)
   | unless
   | opens
-  deriving DecidableEq, Repr
+  deriving DecidableEq, Repr, Hashable
 
 structure Rule where
   id : String
@@ -48,7 +48,7 @@ structure Rule where
   effect : Effect
   /-- What to do about it. -/
   next : String := ""
-  deriving Repr
+  deriving DecidableEq, Repr, Hashable
 
 /-- So many targets of one source are a group in which few are meant. In etcd 19 of 1,221 sources have more, with a quarter of all links that only fit. -/
 def many : Nat := 10
@@ -117,18 +117,22 @@ inductive Word where
   /-- The walk met no hole, and no sentence is needed. -/
   | none
   | unless
+  /-- What a type checker resolves is listed, and nobody can know all else. -/
+  | resolved
   | canBe
   deriving DecidableEq
 
-def Word.text : Word → String | .none => "none" | .unless => "unless" | .canBe => "can be"
+def Word.text : Word → String | .none => "none" | .unless => "unless" | .resolved => "resolved" | .canBe => "can be"
 
 /-- What an answer says of names that it lacks. -/
 structure Lacks where
   word : Word
   /-- What opens it. -/
   opens : List Doubt := []
-  /-- The sentences that have to be true. -/
+  /-- The sentences that have to be true. After `resolved` they are the places that were not resolved and can reach the name. -/
   cites : List Doubt := []
+  /-- Who resolved what is listed. -/
+  by_ : List String := []
 
 /-- The same reasons with the ones first that `far` puts near. It is an order and no choice: `Doubt.sorted_mem`. -/
 def Doubt.sorted (far : String → Nat) (d : Doubt) : Doubt :=
@@ -141,7 +145,7 @@ theorem Doubt.sorted_mem {far : String → Nat} {d : Doubt} {r : String} : r ∈
 /-- The rule with the nearest reason comes first. -/
 def Lacks.sorted (far : String → Nat) (l : Lacks) : Lacks :=
   let near (d : Doubt) := (d.reasons.head?.map far).getD 0
-  { l with opens := (l.opens.map (·.sorted far)).mergeSort fun a b => near a ≤ near b }
+  { l with opens := (l.opens.map (·.sorted far)).mergeSort (fun a b => near a ≤ near b), cites := (l.cites.map (·.sorted far)).mergeSort fun a b => near a ≤ near b }
 
 #guard let far (s : String) := if s == "near" then 0 else 1
   let l : Lacks := { word := .canBe, opens := [⟨names, ["a", "b"]⟩, ⟨fits, ["c", "near"]⟩] }
@@ -149,15 +153,22 @@ def Lacks.sorted (far : String → Nat) (l : Lacks) : Lacks :=
 
 /-- After "missing: none" and after "no": the same words, so the two never say different things. -/
 def Lacks.cited (l : Lacks) : String :=
-  let one (d : Doubt) := d.rule.says ++ if d.reasons.length > 1 then s!" ({d.reasons.length} places)" else ""
+  -- One place that can be read says more than a number, and a reason starts with its place.
+  let at_ (d : Doubt) := ((d.reasons.headD "").splitOn " ").headD "" |> fun p => if p.contains ':' then some p else none
+  let one (d : Doubt) := d.rule.says ++ match d.reasons.length, at_ d with
+    | 0, _ | 1, none => ""
+    | 1, some p => s!", as at {p}"
+    | n, none => s!" ({n} places)"
+    | n, some p => s!" ({n} places, such as {p})"
   if l.cites.isEmpty then "" else s!", unless {", or ".intercalate ((l.cites.take 4).map one ++ if l.cites.length > 4 then [s!"{l.cites.length - 4} more sentences do not hold (--json)"] else [])}"
 
 def Lacks.text (l : Lacks) : String := match l.word with
   | .none => "missing: none"
   | .unless => "missing: none" ++ l.cited
+  | .resolved => s!"missing: none that {" or ".intercalate l.by_} resolves" ++ if l.cites.isEmpty then "" else ". Not resolved, and can reach it:"
   | .canBe =>
     let n := (l.opens.map (·.reasons.length)).sum
-    s!"missing: can be, for {if n == 1 then "this reason" else s!"{n} reasons"}{if l.cites.isEmpty then "" else s!". Else none{l.cited}"}"
+    s!"missing: can be, for {if n == 1 then "this reason" else s!"{n} reasons"}{if l.cites.isEmpty || !l.by_.isEmpty then "" else s!". Else none{l.cited}"}"
 
 /-! ### The first line -/
 

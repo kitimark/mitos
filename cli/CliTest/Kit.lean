@@ -75,9 +75,12 @@ def Ran.code? (r : Ran) (want : UInt32) (name : String := "exit code") : CheckM 
 def Ran.says (r : Ran) (parts : List String) : CheckM Unit :=
   for p in parts do expect s!"says {p}" (has (r.out ++ r.err) p) r.show
 
-/-- What `ask` and `uses` say when nothing can be missing, and when something can. Both are answers, so both end with 0. -/
-def Ran.whole (r : Ran) (name : String := "nothing can be missing") : CheckM Unit := do r.code? 0; expect name (!has r.out "missing: can be" && !has r.out "not known.") r.show
-def Ran.opens (r : Ran) (name : String := "something can be missing") : CheckM Unit := do r.code? 0; expect name (has r.out "missing: can be") r.show
+/-- What `ask` and `uses` say when nothing can be missing, and when something can. Both are answers, so both end with 0. "None that TypeScript resolves" counts as nothing if
+no place comes after it, and as something if one does. -/
+def Ran.whole (r : Ran) (name : String := "nothing can be missing") : CheckM Unit := do r.code? 0; expect name (!has r.out "missing: can be" && !has r.out "not known." && !has r.out "Not resolved, and") r.show
+
+def Ran.opens (r : Ran) (name : String := "something can be missing") : CheckM Unit := do
+  r.code? 0; expect name (has r.out "missing: can be" || has r.out "Not resolved, and") r.show
 
 def Ran.silent (r : Ran) (part : String) : CheckM Unit :=
   expect s!"does not say {part}" (!has (r.out ++ r.err) part) r.show
@@ -192,10 +195,18 @@ def Project.answer (p : Project) (code : UInt32) (args : List String) : CheckM J
   r.code? (if asks then 0 else code)
   match Json.parse r.out with
   | .ok j =>
-    expect s!"is {if code == 0 then "complete" else "open"}" ((← flag j "complete") == (code == 0)) r.show
+    let complete ← flag j "complete"
+    -- What a type checker resolves is never called all, so then it counts whether a place was not resolved.
+    let missing := (key j "missing").toBaseIO
+    let resolved ← match ← missing with
+      | .ok m => pure ((m.getObjValAs? String "word").toOption == some "resolved")
+      | .error _ => pure false
+    let places ← if resolved then do pure !(← items (← key j "missing") "unless").isEmpty else pure false
+    expect s!"is {if code == 0 then "complete" else "open"}" (if resolved then !complete && places == (code != 0) else complete == (code == 0)) r.show
     -- The line for people and the field for programs have to say the same.
     if asks then
-      if let .ok w := (← key j "missing").getObjValAs? String "word" then expect "`missing` agrees with `complete`" ((w == "can be") == (code != 0)) r.show
+      if let .ok w := (← key j "missing").getObjValAs? String "word" then
+        expect "`missing` agrees with `complete`" ((w == "can be" || w == "resolved") == !complete) r.show
     return j
   | .error e => throw (.userError s!"no JSON: {e}\n{r.show}")
 

@@ -99,11 +99,16 @@ basis: Go's type checker (go1.27.5, linux/amd64, with tests); walk proved, reade
 | Line | It says | What is proved |
 |---|---|---|
 | `missing: none` | The walk met no place where a link can be missing | Then the code lacks what the answer lacks, if the readers told the truth |
-| `missing: none, unless …` | The same, if this sentence is true. It is about a library or a language, and you check it once | The same, if the sentence belongs to a place that a reader found. See below for the two that do not |
+| `missing: none that TypeScript resolves` | Only `mitos uses`: what the type checker resolves is listed, and the places after `?` were not resolved | Each place that a reader names is in the answer (`lacks_resolved`). See below |
+| `missing: none, unless …` | The same as `none`, if this sentence is true. It is about a library or a language, and you check it once | The same, if the sentence belongs to a place that a reader found. See below for the two that do not |
 | `missing: can be` | A link can be missing at the places after `?`. Those that say the name come first, then those whose line or file has it | What is missing is behind one of them |
 | `wrong: none` | The code writes each name. For Lean: a compiled term has it | A way of such links leads to each |
 | `wrong: can be for …` | Some names need a link that only fits. They are in the group `fits` | They have no way of written links |
 | `wrong: likely for …` | Some need one of more than 10 that fit, an interceptor or code for tests. They are in the group `wide` | They have no better way |
+
+**For TypeScript and JavaScript `mitos uses` never says a plain "none".** It says `missing: none that TypeScript resolves`: each reference that the type checker resolves is listed, with each of its lines.
+Then come the places that were not resolved and can reach the name, one line for each kind, with their number and the nearest one, such as `the path of a module is made there when the code runs (4 places): src/load.ts:9 …`.
+Code that looks a name up by a text, a script in a page and a file outside of the project are not seen, so nobody can say more. In the JSON the word is `resolved` and `complete` is false.
 
 Two sentences belong to no place: "the code hands it on as data" and "Lean takes it by itself". No reader looks for such links, so nothing is proved about them, and
 `complete` can be true next to them. The proofs speak of all other links, and `lacks_also` says that an answer which needs such a sentence has it.

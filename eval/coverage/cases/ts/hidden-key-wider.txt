@@ -1,0 +1,9 @@
+== a.ts
+class B { a() {} }
+class C extends B { target() { console.log("HIT") } }
+const k: string = ["tar", "get"].join("")
+function start(o: B = new C()) { Reflect.get(o, k)() }
+start()
+== case
+form: a member of a class below the type, by a computed key
+true: yes

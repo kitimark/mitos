@@ -218,7 +218,7 @@ def Reader.read (r : Reader) (root : String) (onDisk : List String) (calls : Lis
       -- Without it the reader could only say that a file is not found.
       let version ← match r.tool with | some (c, version) => sh c #[version] root | none => pure ""
       IO.ofExcept (Fact.parse r.name r.rels (← sh (← built r root version onDisk).toString (root :: more ++ calls).toArray root))
-    IO.ofExcept (Found.ofFacts (grounded facts))
+    IO.ofExcept (Found.ofFacts (grounded (if direct then facts else forWalk facts)))
   catch e => r.failed root (((toString e).take 600).copy)
 
 end Cli

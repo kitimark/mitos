@@ -1,0 +1,10 @@
+== b.ts
+export function target() { console.log("HIT") }
+== a.ts
+const k: string = ["tar", "get"].join("")
+const vi = { importActual: async (p: string): Promise<any> => import(p) }
+async function start() { const b = await vi.importActual("./b.ts"); b[k]() }
+start()
+== case
+form: a module that a helper such as vi.importActual loads by its path
+true: yes

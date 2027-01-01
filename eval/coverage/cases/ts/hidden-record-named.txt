@@ -1,0 +1,7 @@
+== a.ts
+class C { target() { console.log("HIT") } }
+function start() { (new C() as unknown as Record<string, () => void>).target!() }
+start()
+== case
+form: a member by its name, of a type that allows each name
+true: yes

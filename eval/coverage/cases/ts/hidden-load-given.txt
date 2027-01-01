@@ -1,0 +1,11 @@
+== b.ts
+export function target() { console.log("HIT") }
+== a.ts
+const k: string = ["tar", "get"].join("")
+const p: string = "./b" + ".ts"
+const load = (x: string) => import(x)
+async function start() { (await load(p))[k]() }
+start()
+== case
+form: a module that a function loads by a computed path and gives back
+true: yes
