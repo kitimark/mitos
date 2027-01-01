@@ -416,12 +416,21 @@ class Writer {
     if (k.members.some(m => isStatic(m) && ts.isAccessor(m))) { this.is(Static, { is: "inst", type: `${type} static` }) ; this.copy(this.sub(O, ".constructor"), Static) }
     if (base) { this.copy(this.self(base, false), This); this.copy(this.self(base, true), Static) }
     for (const m of k.members) if (isFn(m) && !ts.isConstructorDeclaration(m)) this.define(m, k)
-    // what runs where the class stands
+    // what runs where the class stands. For a person it belongs to the class
+    const around = this.w
+    if (k.members.some(m => ts.isClassStaticBlockDeclaration(m) || ts.isPropertyDeclaration(m) && isStatic(m) && m.initializer)) {
+      const own = this.fn(k), name = { ...own, text: `${own.text} static code` }, line = this.f.getLineAndCharacterOfPosition(k.getStart(this.f)).line + 1
+      this.call(k, { is: "known", f: name }, [])
+      this.unit.fns.push({ name, line: this.line(k), method: false, params: [], outs: [] })
+      this.unit.decls.push({ name, shown: this.p.namesOf(this.f)!.at(k)?.shown ?? own.text, file: this.u, first: line, last: line, kind: "inner", test: false, registered: false, note: "" })
+      this.w = { name, out: none, async: false }
+    }
     for (const m of k.members) {
       if (m.name && ts.isComputedPropertyName(m.name)) this.text(m.name.expression)
       if (ts.isClassStaticBlockDeclaration(m)) this.stmt(m.body)
       if (ts.isPropertyDeclaration(m) && isStatic(m) && m.initializer) this.set(S, this.p.keyOfName(m.name), this.expr(m.initializer))
     }
+    this.w = around
     this.later_ = []
     this.decorators(k, O, S)
     const made_ = this.later_
@@ -774,7 +783,10 @@ class Writer {
   expr(e: ts.Expression): Name {
     const v = this.value_(e)
     if (!v.text || !(ts.isPropertyAccessExpression(e) || ts.isIdentifier(e) || ts.isCallExpression(e) || ts.isElementAccessExpression(e) && this.isSure(e.argumentExpression))) return v
+    let up: ts.Node = e
+    while (bare(up.parent) !== up.parent) up = up.parent
     const t = this.type(e)
+    if (up !== e && !this.plain(this.type(up))) return v // a cast says that it is more than that
     return !this.plain(t) || t.flags & T.Never ? v : hasText(t) ? this.join(v, this.value({ is: "text", text: "" })) : none
   }
   /** A key that is cast to one of a type can be any other one. */
