@@ -373,8 +373,8 @@ func (w *writer) decl(f *fun) {
 		kind = "inner"
 	}
 	d := Decl{Name: w.name, Shown: r.shown(m, f.dbg), File: file, First: n.line, Last: last, Kind: kind, Outside: w.anyone(f) && f.name != "main"}
-	if !own(file) { // of a header of a library: a name, and no place
-		d.File, d.First, d.Last = "", 0, 0
+	if !own(file) { // of a header of a library: its file and no lines. A name without a file could be in any group
+		d.First, d.Last = 0, 0
 		w.unit.Decls = append(w.unit.Decls, d)
 		return
 	}

@@ -17,19 +17,19 @@ namespace Cli
 open Mitos Std
 
 /-- The rows that some steps give: a user and a line, without what a declaration does with its own parts. -/
-def Gives (whole : State → State) (start : State) (starts : List State) (steps : List (State × Link × State)) (k : State × String) : Prop :=
-  ∃ s l t, (s, l, t) ∈ steps ∧ ownUse whole start starts s t = false ∧ k = (whole (shownState t), l.at_)
+def Gives (row whole : State → State) (start : State) (starts : List State) (steps : List (State × Link × State)) (k : State × String) : Prop :=
+  ∃ s l t, (s, l, t) ∈ steps ∧ ownUse whole start starts s t = false ∧ k = (row (shownState t), l.at_)
 
 /-- Each row of `users` is one step of the list. -/
-theorem users_from {whole : State → State} {start : State} {starts : List State} {steps : List (State × Link × State)} {u : Hop}
-    (h : u ∈ users whole start starts steps) :
-    ∃ s t, (s, u.link, t) ∈ steps ∧ ownUse whole start starts s t = false ∧ u.before = shownState s ∧ u.after = whole (shownState t) := by
+theorem users_from {row whole : State → State} {start : State} {starts : List State} {steps : List (State × Link × State)} {u : Hop}
+    (h : u ∈ users row whole start starts steps) :
+    ∃ s t, (s, u.link, t) ∈ steps ∧ ownUse whole start starts s t = false ∧ u.before = shownState s ∧ u.after = row (shownState t) := by
   suffices key : ∀ (all : List (State × Link × State)) (r : HashSet (State × String) × Array Hop), (∀ x ∈ steps, x ∈ all) →
-      (∀ u ∈ r.2, ∃ s t, (s, u.link, t) ∈ all ∧ ownUse whole start starts s t = false ∧ u.before = shownState s ∧ u.after = whole (shownState t)) →
+      (∀ u ∈ r.2, ∃ s t, (s, u.link, t) ∈ all ∧ ownUse whole start starts s t = false ∧ u.before = shownState s ∧ u.after = row (shownState t)) →
       ∀ u ∈ (steps.foldl (fun (seen, out) (s, l, t) =>
-        let u := whole (shownState t)
+        let u := row (shownState t)
         if seen.contains (u, l.at_) || ownUse whole start starts s t then (seen, out) else (seen.insert (u, l.at_), out.push (⟨shownState s, l, u⟩ : Hop))) r).2,
-        ∃ s t, (s, u.link, t) ∈ all ∧ ownUse whole start starts s t = false ∧ u.before = shownState s ∧ u.after = whole (shownState t) by
+        ∃ s t, (s, u.link, t) ∈ all ∧ ownUse whole start starts s t = false ∧ u.before = shownState s ∧ u.after = row (shownState t) by
     exact key steps (∅, #[]) (fun _ h => h) (by simp) u (by simpa only [users, Array.mem_toList_iff] using h)
   clear h
   induction steps with
@@ -48,19 +48,19 @@ theorem users_from {whole : State → State} {start : State} {starts : List Stat
       · exact hr u hu
       · exact ⟨s, t, hs _ List.mem_cons_self, hc.2, rfl, rfl⟩
 
-private theorem mem_users_key {whole : State → State} {start : State} {starts : List State} {steps : List (State × Link × State)} {k : State × String} :
-    (∃ u ∈ users whole start starts steps, u.key = k) ↔ Gives whole start starts steps k := by
+private theorem mem_users_key {row whole : State → State} {start : State} {starts : List State} {steps : List (State × Link × State)} {k : State × String} :
+    (∃ u ∈ users row whole start starts steps, u.key = k) ↔ Gives row whole start starts steps k := by
   constructor
   · rintro ⟨u, hu, rfl⟩
     obtain ⟨s, t, h, ho, -, ha⟩ := users_from hu
     exact ⟨s, u.link, t, h, ho, by simp [Hop.key, ha]⟩
   · rintro ⟨s, l, t, h, ho, rfl⟩
-    rcases users_all (whole := whole) (start := start) (starts := starts) h with h | ⟨u, hu, h1, h2⟩
+    rcases users_all (row := row) (whole := whole) (start := start) (starts := starts) h with h | ⟨u, hu, h1, h2⟩
     · rw [ho] at h; cases h
     · exact ⟨u, hu, by simp [Hop.key, h1, h2]⟩
 
-private theorem users_congr {whole : State → State} {start : State} {starts : List State} {xs ys : List (State × Link × State)} {k : State × String}
-    (h : ∀ x, x ∈ xs ↔ x ∈ ys) : (∃ u ∈ users whole start starts xs, u.key = k) ↔ ∃ u ∈ users whole start starts ys, u.key = k := by
+private theorem users_congr {row whole : State → State} {start : State} {starts : List State} {xs ys : List (State × Link × State)} {k : State × String}
+    (h : ∀ x, x ∈ xs ↔ x ∈ ys) : (∃ u ∈ users row whole start starts xs, u.key = k) ↔ ∃ u ∈ users row whole start starts ys, u.key = k := by
   simp only [mem_users_key, Gives, h]
 
 /-- Which rows `oneLine` keeps is a matter of the user and the line alone. -/
@@ -77,11 +77,11 @@ private theorem mem_oneLine_key {hops : List Hop} {k : State × String} :
     exact ⟨u, ⟨hu, fun ⟨n, h1, h2⟩ => hn n h1 h2⟩, rfl⟩
 
 /-- **Lists of the same steps have the same rows**, in whatever order the steps come. -/
-theorem Wired.listed_congr {w : Wired} {start : State} {starts : List State} {xs ys : List (State × Link × State)} (h : ∀ x, x ∈ xs ↔ x ∈ ys) (k : State × String) :
-    (∃ u ∈ w.listed start starts xs, u.key = k) ↔ ∃ u ∈ w.listed start starts ys, u.key = k := by
+theorem Wired.listed_congr {w : Wired} {back : Bool} {start : State} {starts : List State} {xs ys : List (State × Link × State)} (h : ∀ x, x ∈ xs ↔ x ∈ ys) (k : State × String) :
+    (∃ u ∈ w.listed back start starts xs, u.key = k) ↔ ∃ u ∈ w.listed back start starts ys, u.key = k := by
   have part (zs : List (State × Link × State)) (x) : x ∈ (zs.partition fun (s, _, _) => shownState s == start).1 ++ (zs.partition fun (s, _, _) => shownState s == start).2 ↔ x ∈ zs := by
     rw [List.mem_append]; exact (List.mem_partition ..).symm
-  have rows (k) := users_congr (whole := fun s => { s with name := w.written.whole s.name }) (start := start) (starts := starts) (k := k)
+  have rows (k) := users_congr (row := fun s => { s with name := w.rowName back s.name }) (whole := fun s => { s with name := w.written.whole s.name }) (start := start) (starts := starts) (k := k)
     fun x => (part xs x).trans ((h x).trans (part ys x).symm)
   have name {us vs : List Hop} (h : ∀ k, (∃ u ∈ us, u.key = k) ↔ ∃ u ∈ vs, u.key = k) (n : String) (p : String) :
       (∃ u ∈ us, u.after.name = n ∧ u.link.at_ = p) → ∃ u ∈ vs, u.after.name = n ∧ u.link.at_ = p := by
@@ -128,7 +128,7 @@ theorem Wired.apart_all {w : Wired} {homes : Homes} {texts texts' : List (String
   simp only [mem_parts, w.listed_congr same, mem_others]
   constructor
   · intro ⟨h, hh, he⟩
-    by_cases hk : ∃ u ∈ w.listed start (w.starts start back) (a.steps (w.step homes start back) (homes.region scope)), u.key = k
+    by_cases hk : ∃ u ∈ w.listed back start (w.starts start back) (a.steps (w.step homes start back) (homes.region scope)), u.key = k
     · exact .inl hk
     · exact .inr ⟨h, ⟨hh, he ▸ hk⟩, he⟩
   · rintro ⟨h, ⟨h1, h2⟩, rfl⟩; exact ⟨⟨h, h1, rfl⟩, h2⟩

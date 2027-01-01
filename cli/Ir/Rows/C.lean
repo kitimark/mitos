@@ -25,10 +25,16 @@ def run (f : At) (args : List At := []) (outs : List Own := []) : Do := .call f 
 def keep (name : String) (f : At) : List Do := [.shared (l "kept") name, .store (v "kept") (.fix " f") f]
 def later (name : String) (args : List At) : List Do := [.shared (l "kept") name, .load (l "f") (v "kept") (.fix " f"), run (v "f") args]
 
+/-- What a thread gave, at the address in this argument. The reader writes `@0` for the first place of an object. -/
+def result (i : Nat) : List Do := [.shared (l "done") "threads", .load (l "r") (v "done") (.fix " result"), .store (a i) (.fix "@0") (v "r")]
+
+/-- The library has it. What comes out of a place that the library wrote can be it: the address of a field has no object here, so no row can store there. -/
+def hand (x : At) : List Do := [.foreign (l "library"), .store (v "library") (.fix "") x]
+
 def calls : List Row :=
   [row "qsort" [run (a 3) [a 0, a 0]], row "qsort_r" [run (a 3) [a 0, a 0, a 4]], row "bsearch" [run (a 4) [a 0, a 1], .put out (a 1)], row "lfind" [run (a 4) [a 0, a 1], .put out (a 1)], row "lsearch" [run (a 4) [a 0, a 1], .put out (a 1), .put out (a 0)],
    -- A thread gives its result to who waits for it.
-   row "pthread_create" [run (a 2) [a 3] [l "r"], .shared (l "done") "threads", .store (v "done") (.fix " result") (v "r")], row "thrd_create" [run (a 1) [a 2]],
+   row "pthread_create" ([run (a 2) [a 3] [l "r"], .shared (l "done") "threads", .store (v "done") (.fix " result") (v "r")] ++ hand (v "r")), row "pthread_join" (result 1), row "pthread_exit" ([.shared (l "done") "threads", .store (v "done") (.fix " result") (a 0)] ++ hand (a 0)), row "thrd_create" [run (a 1) [a 2]],
    row "pthread_once" [run (a 1)], row "call_once" [run (a 1)], row "pthread_atfork" [run (a 0), run (a 1), run (a 2)],
    -- At the end of a thread or of the program, or when a signal comes. Nobody knows when, so it is here.
    row "pthread_key_create" [.shared (l "key") "thread keys", .load (l "x") (v "key") (.fix " value"), run (a 1) [v "x"]], row "pthread_setspecific" [.shared (l "key") "thread keys", .store (v "key") (.fix " value") (a 1)],
@@ -37,17 +43,41 @@ def calls : List Row :=
    row "atexit" (run (a 0) :: keep "exit" (a 0)), row "at_quick_exit" [run (a 0)], row "on_exit" [run (a 0) [a 1, a 1]], row "__cxa_atexit" [run (a 0) [a 1]], row "exit" (later "exit" []),
    row "ftw" [run (a 1)], row "nftw" [run (a 1)], row "scandir" [run (a 2), run (a 3)], row "twalk" [run (a 1)], row "tdestroy" [run (a 1)]]
 
-/-- They call nothing that they get, and hand it to nobody. -/
+/-- They call nothing and keep nothing: they take only numbers, texts, and structs of the library with no pointer to code in them. -/
+def calm : List String :=
+  ["chdir", "chmod", "fchmod", "chown", "fchown", "lchown", "symlink", "link", "remove", "mkstemp", "mkstemp64", "mkdtemp", "fsync", "fdatasync", "flock", "lockf",
+    "ftruncate64", "lseek64", "fseeko", "ftello", "truncate", "utime", "futimens", "utimensat", "umask", "stat64", "fstat64", "lstat64", "statfs", "statfs64",
+    "fstatfs", "fstatfs64", "statvfs", "pathconf", "sysconf", "__sysconf", "getrusage", "getrlimit", "getrlimit64", "setrlimit", "setrlimit64", "getpriority",
+    "setpriority", "getpagesize", "uname", "sysinfo", "gethostname", "fcntl64", "dup", "dup2", "dup3", "pipe", "pipe2", "socket", "socketpair", "bind", "listen",
+    "accept", "accept4", "connect", "shutdown", "setsockopt", "getsockopt", "getsockname", "getpeername", "if_nametoindex", "if_indextoname", "inotify_init1",
+    "inotify_add_watch", "inotify_rm_watch", "eventfd", "epoll_create", "epoll_create1", "clock_gettime", "clock_getres", "clock", "localtime_r", "gmtime_r", "mktime",
+    "difftime", "kill", "killpg", "fork", "vfork", "setsid", "setuid", "setgid", "setgroups", "getuid", "geteuid", "getgid", "getegid", "getppid", "wait", "waitpid",
+    "wait4", "waitid", "_exit", "_Exit", "mprotect", "madvise", "posix_madvise", "mlock", "munlock", "sched_yield", "sched_getcpu", "sched_getaffinity",
+    "__sched_cpucount", "tcgetattr", "tcsetattr", "cfmakeraw", "ttyname_r", "sigemptyset", "sigfillset", "sigaddset", "sigdelset", "sigismember", "sigprocmask",
+    "pthread_sigmask", "pthread_kill", "pthread_mutex_trylock", "pthread_mutexattr_init", "pthread_mutexattr_settype", "pthread_mutexattr_destroy",
+    "pthread_rwlock_init", "pthread_rwlock_rdlock", "pthread_rwlock_tryrdlock", "pthread_rwlock_wrlock", "pthread_rwlock_trywrlock", "pthread_rwlock_unlock",
+    "pthread_rwlock_destroy", "pthread_cond_timedwait", "pthread_condattr_init", "pthread_condattr_setclock", "pthread_condattr_destroy", "pthread_attr_init",
+    "pthread_attr_destroy", "pthread_attr_setstacksize", "pthread_attr_setdetachstate", "pthread_barrier_init", "pthread_barrier_wait", "pthread_barrier_destroy",
+    "pthread_equal", "pthread_setname_np", "pthread_getname_np", "pthread_setaffinity_np", "pthread_getaffinity_np", "pthread_setschedparam", "pthread_getschedparam",
+    "sem_init", "sem_wait", "sem_trywait", "sem_timedwait", "sem_post", "sem_destroy", "sem_getvalue", "setenv", "unsetenv", "system", "strcoll", "strtof", "strtold",
+    "strtoimax", "strtoumax", "wcslen", "wcscmp", "isalpha", "isdigit", "isalnum", "isspace", "isupper", "islower", "isxdigit", "ispunct", "isprint", "tolower",
+    "toupper", "htons", "htonl", "ntohs", "ntohl", "random", "srandom", "arc4random", "getentropy", "getrandom", "sqrt", "cbrt", "pow", "exp", "exp2", "expm1", "log",
+    "log2", "log10", "log1p", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "floor", "ceil", "round",
+    "trunc", "fmod", "fmin", "fmax", "fabs", "hypot", "lround", "llround", "lrint", "rint", "nearbyint", "ldexp", "frexp", "modf", "scalbn", "sqrtf", "powf", "expf",
+    "logf", "sinf", "cosf", "tanf", "floorf", "ceilf", "roundf", "truncf", "fmodf", "fabsf", "setbuf", "setvbuf", "clearerr", "fputs_unlocked", "getc_unlocked",
+    "putc_unlocked", "ungetc", "__errno_location", "__ctype_b_loc", "__ctype_tolower_loc", "__ctype_toupper_loc", "__isoc23_strtol", "__isoc23_strtoul",
+    "__isoc23_strtoll", "__isoc23_strtoull", "__isoc23_sscanf", "__isoc23_fscanf", "__printf_chk", "__fprintf_chk", "__sprintf_chk", "__snprintf_chk", "__vfprintf_chk",
+    "__vsnprintf_chk", "__stack_chk_fail"]
+
+/-- They call nothing that they get, and hand it to nobody. `write` and `read` are not here: what one of them gives away can come back by the other one. -/
 def quiet : List Row :=
   (["free", "memset", "memcmp", "strlen", "strnlen", "strcmp", "strncmp", "strcasecmp", "strncasecmp", "strspn", "strcspn", "strtol", "strtoul", "strtoll", "strtoull", "strtod", "strerror", "atoi", "atol", "atof", "getenv",
-    "printf", "fprintf", "sprintf", "snprintf", "vprintf", "vfprintf", "vsprintf", "vsnprintf", "puts", "fputs", "fputc", "putc", "putchar", "perror", "fclose", "fread", "fwrite", "fgetc", "getc", "fseek", "ftell", "rewind", "fflush", "feof", "ferror", "fileno",
-    "sscanf", "fscanf", "__isoc99_sscanf", "__isoc99_fscanf", "open", "close", "read", "write", "pread", "pwrite", "lseek", "stat", "fstat", "lstat", "access", "unlink", "mkdir", "rmdir", "rename", "readlink", "fcntl", "ftruncate", "munmap",
+    "printf", "fprintf", "sprintf", "snprintf", "vprintf", "vfprintf", "vsprintf", "vsnprintf", "puts", "fputs", "fputc", "putc", "putchar", "perror", "fclose", "fgetc", "getc", "fseek", "ftell", "rewind", "fflush", "feof", "ferror", "fileno",
+    "sscanf", "fscanf", "__isoc99_sscanf", "__isoc99_fscanf", "open", "close", "lseek", "stat", "fstat", "lstat", "access", "unlink", "mkdir", "rmdir", "rename", "readlink", "fcntl", "ftruncate", "munmap",
     "gettimeofday", "time", "strftime", "utimes", "abort", "__assert_fail", "pthread_mutex_init", "pthread_mutex_lock", "pthread_mutex_unlock", "pthread_mutex_destroy", "pthread_cond_init", "pthread_cond_wait", "pthread_cond_signal", "pthread_cond_broadcast",
-    "pthread_cond_destroy", "pthread_join", "pthread_detach", "pthread_self", "sleep", "usleep", "nanosleep", "abs", "labs", "rand", "srand", "isatty", "getpid",
-    "stat64", "fstat64", "lstat64", "pread64", "pwrite64", "ftruncate64", "fcntl64", "fchmod", "fchown", "geteuid", "fopen", "fopen64", "__errno_location", "getrusage", "pclose", "sysconf", "clearerr",
-    "pthread_attr_init", "pthread_attr_destroy", "pthread_rwlock_init", "pthread_rwlock_destroy", "pthread_rwlock_rdlock", "pthread_rwlock_wrlock", "pthread_rwlock_tryrdlock", "pthread_rwlock_trywrlock", "pthread_rwlock_unlock",
+    "pthread_cond_destroy", "pthread_detach", "pthread_self", "sleep", "usleep", "nanosleep", "abs", "labs", "rand", "srand", "isatty", "getpid", "fopen", "fopen64", "pclose",
     -- libuv
-    "uv_os_free_group", "uv_os_free_passwd", "uv_freeaddrinfo"].map fun f => row f []) ++
+    "uv_os_free_group", "uv_os_free_passwd", "uv_freeaddrinfo"] ++ calm |>.map fun f => row f []) ++
   -- New memory, and the same memory at another place.
   (["mmap", "mmap64"].map fun f => row f [.make out "memory"]) ++ [row "mremap" [.put out (a 0)]] ++
   -- They give back a place in what they got.

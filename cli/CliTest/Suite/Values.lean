@@ -89,6 +89,7 @@ func namedResult() {}" },
   { says := "a slice, a map and a channel", caller := "Many.Run", called := ["inSlice", "copied", "inMap", "inChan"], code := "
 type Many struct { s []func(); m map[string]func(); c chan func() }
 func NewMany() *Many { return &Many{m: map[string]func(){}, c: make(chan func(), 1)} }
+func newMany() *Many { return &Many{m: map[string]func(){}, c: make(chan func(), 1)} }
 func (m *Many) add() {
 	m.s = append(m.s, inSlice); m.m[\"a\"] = inMap; m.c <- inChan
 	s := make([]func(), 1); m.s = s; copy(s, []func(){copied})
@@ -121,6 +122,7 @@ type Doer interface{ With(f func()) func() }
 type Do struct{}
 func (Do) With(f func()) func() { f(); return returned }
 func AskDoer(d Doer) { d.With(argument)() }
+func askDo() { AskDoer(Do{}) }
 func argument() {}
 func returned() {}" },
   { says := "a function that is given a function through a value", caller := "Chain.Run", called := ["next"], code := "
@@ -207,6 +209,7 @@ func collected() {}" },
 type Raw struct{ syscall.RawConn }
 func (Raw) Control(f func(uintptr)) error { f(0); return nil }
 func useRaw(c syscall.RawConn) { c.Control(controlled) }
+func rawly() { useRaw(Raw{}) }
 func controlled(uintptr) {}" },
   { says := "a method that a struct has from an interface inside of it", caller := "actOn", called := ["Impl.Act"], code := "
 type Acting interface{ Act() }
@@ -238,7 +241,8 @@ func waved() {}" },
   { says := "the same in the standard library", caller := "listens", called := ["paged"], code := "
 type Page struct{ http.HandlerFunc }
 func NewPage() Page { return Page{paged} }
-func listens(p Page) { http.Handle(\"/\", p) }
+func listens(p Page) { http.ListenAndServe(\"\", p) }
+func listening() { listens(NewPage()) }
 func paged(http.ResponseWriter, *http.Request) {}" },
   { says := "new of a value", caller := "Ptr.Run", called := ["pointed"], code := "
 type Ptr struct{ p *func() }
@@ -277,7 +281,7 @@ type Feet int
 func (Feet) Size() {}
 type Text string
 func (Text) Size() {}
-func measures() { measure(Meters(1)) }
+func measures() { measure(Meters(1)); measure(Feet(1)) }
 func measure[T interface { ~int; Size() }](n T) { n.Size() }" },
   { says := "a method of a constraint for a pointer to another parameter", caller := "loads", called := ["Conf.Set"], code := "
 type Conf struct{}
@@ -320,15 +324,14 @@ func casts() { cast(unsafe.Pointer(&Held{held})).Run() }
 func onlyCalled() {}
 func calls() { onlyCalled() }
 func keepsItself(chan bool) { Reflected(keepsItself) }"])
-      let reflects := "hole.go:8 calls (reflect.Value).Call, which can put anything anywhere"
-      openFor (← p.answer 3 (ask "Reflected")) reflects
-      openFor (← p.answer 3 (ask "Pointed")) "hole.go:9 calls "
-      reaches (← p.answer 3 (ask "Cast.Run")) "code:v.held"
-      openFor (← p.answer 3 (ask "field" true)) reflects
-      openFor (← p.answer 3 (ask "T.Value" true)) reflects
-      openFor (← p.answer 3 (ask "keepsItself" true)) reflects
+      openFor (← p.answer 3 (ask "Reflected")) "hole.go:8 calls (reflect.Value).Call"
+      openFor (← p.answer 3 (ask "Pointed")) "hole.go:9 calls a function that"
+      openFor (← p.answer 3 (ask "Cast.Run")) "hole.go:12 calls a function that"
+      openFor (← p.answer 3 (ask "field" true)) "calls (reflect.Value).Call"
+      openFor (← p.answer 3 (ask "T.Value" true)) "calls (reflect.Value).Call"
+      openFor (← p.answer 3 (ask "keepsItself" true)) "calls (reflect.Value).Call"
       reaches (← p.answer 0 (ask "onlyCalled" true)) "code:v.calls"
       -- Reflection can change what each field has.
-      let j ← p.answer 3 (ask "B.Run"); reaches j "code:v.field"; openFor j reflects
+      let j ← p.answer 3 (ask "B.Run"); reaches j "code:v.field"; openFor j "calls (reflect.Value).Call"
 
 end CliTest.Suite

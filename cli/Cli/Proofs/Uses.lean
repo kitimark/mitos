@@ -22,13 +22,13 @@ namespace Cli
 open Mitos Std
 
 /-- One round of `users`. -/
-private abbrev round (whole : State → State) (start : State) (starts : List State) (r : HashSet (State × String) × Array Hop) (x : State × Link × State) :
+private abbrev round (row whole : State → State) (start : State) (starts : List State) (r : HashSet (State × String) × Array Hop) (x : State × Link × State) :
     HashSet (State × String) × Array Hop :=
-  let u := whole (shownState x.2.2)
+  let u := row (shownState x.2.2)
   if r.1.contains (u, x.2.1.at_) || ownUse whole start starts x.1 x.2.2 then r else (r.1.insert (u, x.2.1.at_), r.2.push (⟨shownState x.1, x.2.1, u⟩ : Hop))
 
-private theorem round_keeps {whole start starts} (xs : List (State × Link × State)) : ∀ (r : HashSet (State × String) × Array Hop), ∀ u ∈ r.2,
-    u ∈ (xs.foldl (round whole start starts) r).2 := by
+private theorem round_keeps {row whole start starts} (xs : List (State × Link × State)) : ∀ (r : HashSet (State × String) × Array Hop), ∀ u ∈ r.2,
+    u ∈ (xs.foldl (round row whole start starts) r).2 := by
   induction xs with
   | nil => intro _ u hu; exact hu
   | cons y ys ih =>
@@ -42,25 +42,25 @@ private theorem round_keeps {whole start starts} (xs : List (State × Link × St
     · exact Array.mem_push_of_mem _ hu
 
 /-- **Each step has its user in the list**, with the same line, but for what a declaration does with its own parts. -/
-theorem users_all {whole : State → State} {start : State} {starts : List State} {steps : List (State × Link × State)} {s t : State} {l : Link}
-    (h : (s, l, t) ∈ steps) : ownUse whole start starts s t = true ∨ ∃ u ∈ users whole start starts steps, u.after = whole (shownState t) ∧ u.link.at_ = l.at_ := by
+theorem users_all {row whole : State → State} {start : State} {starts : List State} {steps : List (State × Link × State)} {s t : State} {l : Link}
+    (h : (s, l, t) ∈ steps) : ownUse whole start starts s t = true ∨ ∃ u ∈ users row whole start starts steps, u.after = row (shownState t) ∧ u.link.at_ = l.at_ := by
   suffices key : ∀ (r : HashSet (State × String) × Array Hop), (∀ x ∈ r.1, ∃ u ∈ r.2, u.after = x.1 ∧ u.link.at_ = x.2) →
-      ownUse whole start starts s t = true ∨ ∃ u ∈ (steps.foldl (round whole start starts) r).2, u.after = whole (shownState t) ∧ u.link.at_ = l.at_ by
+      ownUse whole start starts s t = true ∨ ∃ u ∈ (steps.foldl (round row whole start starts) r).2, u.after = row (shownState t) ∧ u.link.at_ = l.at_ by
     simpa only [users, Array.mem_toList_iff] using key (∅, #[]) (by simp)
   induction steps with
   | nil => cases h
   | cons x xs ih =>
     intro r hs
     simp only [List.foldl_cons]
-    by_cases hc : (r.1.contains (whole (shownState x.2.2), x.2.1.at_) || ownUse whole start starts x.1 x.2.2) = true
-    · rw [show round whole start starts r x = r from ite_eq_left hc]
+    by_cases hc : (r.1.contains (row (shownState x.2.2), x.2.1.at_) || ownUse whole start starts x.1 x.2.2) = true
+    · rw [show round row whole start starts r x = r from ite_eq_left hc]
       rcases List.mem_cons.1 h with rfl | h
       · rcases Bool.or_eq_true_iff.1 hc with hc | hc
         · obtain ⟨u, hu, h1⟩ := hs _ (HashSet.mem_iff_contains.2 hc)
           exact .inr ⟨u, round_keeps xs r u hu, h1⟩
         · exact .inl hc
       · exact ih h r hs
-    · rw [show round whole start starts r x = _ from ite_eq_right hc]
+    · rw [show round row whole start starts r x = _ from ite_eq_right hc]
       rcases List.mem_cons.1 h with rfl | h
       · exact .inr ⟨_, round_keeps xs _ _ Array.mem_push_self, rfl, rfl⟩
       · refine ih h _ fun x hx => ?_
@@ -108,7 +108,7 @@ theorem unique_nil {α : Type} [BEq α] [Hashable α] [LawfulBEq α] [LawfulHash
 /-- How a true use can be in an answer without a row of its own. -/
 inductive Shown (w : Wired) (homes : Homes) (start : State) (back : Bool) (scope : Scope) (d : Direct) (s t : State) (l : Link) : Prop where
   /-- It has a row with its line. The name there is the declaration that the user is a part of, or a function around it. -/
-  | row (u : Hop) (h : u ∈ d.hops ++ d.anywhere) (name : Within (w.written.whole t.name) u.after.name) (line : u.link.at_ = l.at_)
+  | row (u : Hop) (h : u ∈ d.hops ++ d.anywhere) (name : Within (w.rowName back t.name) u.after.name) (line : u.link.at_ = l.at_)
   /-- It is what a declaration does with its own parts. -/
   | own (h : ownUse (fun s => { s with name := w.written.whole s.name }) start (w.starts start back) s t = true)
 
@@ -130,11 +130,11 @@ theorem Wired.counts_signature {w : Wired} {homes : Homes} {start : State} {back
     exact ⟨m, .here hm, h⟩
 
 /-- Each row of a list has its user and its line in the list that is printed. -/
-theorem Wired.listed_all {w : Wired} {start : State} {starts : List State} {steps : List (State × Link × State)} {s t : State} {l : Link} (h : (s, l, t) ∈ steps) :
+theorem Wired.listed_all {w : Wired} {back : Bool} {start : State} {starts : List State} {steps : List (State × Link × State)} {s t : State} {l : Link} (h : (s, l, t) ∈ steps) :
     ownUse (fun s => { s with name := w.written.whole s.name }) start starts s t = true ∨
-      ∃ u ∈ w.listed start starts steps, Within (w.written.whole t.name) u.after.name ∧ u.link.at_ = l.at_ := by
+      ∃ u ∈ w.listed back start starts steps, Within (w.rowName back t.name) u.after.name ∧ u.link.at_ = l.at_ := by
   have hs := List.mem_append.2 (List.mem_partition (p := fun ((s, _, _) : State × Link × State) => shownState s == start) |>.1 h)
-  rcases users_all (whole := fun s => { s with name := w.written.whole s.name }) (start := start) (starts := starts) hs with ho | ⟨u, hu, hn, hat⟩
+  rcases users_all (row := fun s => { s with name := w.rowName back s.name }) (whole := fun s => { s with name := w.written.whole s.name }) (start := start) (starts := starts) hs with ho | ⟨u, hu, hn, hat⟩
   · exact .inl ho
   obtain ⟨v, hv, h1, h2⟩ := oneLine_all hu
   exact .inr ⟨v, List.mem_mergeSort.2 hv, by rw [hn] at h1; exact h1, h2.trans hat⟩
@@ -162,7 +162,7 @@ theorem Wired.direct_or {w : Wired} {homes : Homes} {texts : List (String × Opt
     · exact ht p h) hm hr hl hT hn
   rcases hs with hs | ⟨o, ho, x, hx, hk, hc⟩
   · refine .inl ?_
-    rcases w.listed_all (start := start) (starts := w.starts start back) hs with ho | ⟨v, hv, h1, h2⟩
+    rcases w.listed_all (back := back) (start := start) (starts := w.starts start back) hs with ho | ⟨v, hv, h1, h2⟩
     · exact .own ho
     refine .row v ?_ h1 h2
     simp only [List.mem_append]

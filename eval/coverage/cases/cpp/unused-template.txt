@@ -1,0 +1,10 @@
+== a.cpp
+#include "head.h"
+template <class T> void idle(T t) { target(); }
+void start() {}
+== case
+form: a template that nobody uses
+true: yes
+truth: hand
+start: idle
+note: Clang makes no code of it, since nobody uses it. Its text says what it calls

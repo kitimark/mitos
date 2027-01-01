@@ -362,7 +362,13 @@ def console : List Row :=
     .method (v "x") "get @@toStringTag" [v "x"] []] ++ texted (v "x")
   rows "Console" ["log", "error", "warn", "info", "debug", "trace", "dir", "table", "group", "assert"] print ++ nothing "Console" ["time", "timeEnd", "count", "groupEnd"]
 
-def all : List Row := array ++ iterator ++ tables ++ promises ++ objects ++ old ++ functions ++ emitter ++ (emitter.drop 2).map called ++ targets ++ stacks ++ timers ++ errors ++ texts ++ console
+/-- What the language keeps by itself about a value. To read it runs nothing and gives nothing that leads anywhere. -/
+def plain : List Row :=
+  [("Map", ["size"]), ("Set", ["size"]), ("Array", ["length"]), ("String", ["length"]), ("Function", ["length", "name"]), ("Symbol", ["description"]), ("ArrayBuffer", ["byteLength"]),
+   ("RegExp", ["source", "flags", "global", "ignoreCase", "multiline", "sticky", "unicode", "lastIndex"]), ("Error", ["message", "name"])].flatMap fun (T, ps) =>
+    ps.map fun p => { row s!"{T}.{p}" (if T == "Error" then [at' out (a 0) s!".{p}"] else []) with callee := s!"js get {T}.{p}" }
+
+def all : List Row := array ++ iterator ++ tables ++ promises ++ objects ++ old ++ functions ++ emitter ++ (emitter.drop 2).map called ++ targets ++ stacks ++ timers ++ errors ++ texts ++ console ++ plain
 
 /-- One name for what has more than one. A reader writes `library <package>.<symbol>`, and `js` for what each program has. So `js Array.push` is a row for the
 language, and `js axios.Axios.get` one for a package. A list that is only read is a list. -/
