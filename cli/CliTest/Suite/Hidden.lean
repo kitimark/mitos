@@ -59,6 +59,24 @@ private def inGo : List (String × String × List (String × String)) := [
     [("b/b.go", "package b\n\nimport _ \"m/a\"\n"), ("b/b_test.go", "package b\n\nimport \"m/gen\"\n\nfunc x() { gen.Run() }\n")]),
   ("a file with an error", "a.T.Target", unloaded "type U struct{ a.T }\n\nfunc x() { a.Start(U{} }")]
 
+/-- What code of Go does with a struct that has no name, so that it needs the fields of `a.T`. Each compiles. -/
+private def fields : List (String × String) :=
+  let two := "func two() (struct{ F int }, int) { return struct{ F int }{1}, 1 }\n\n"
+  let into (more loop : String) := s!"{more} \{\n\tvar x a.T\n\t{loop}\n\t_ = x\n}"
+  [("compared", "func start() bool { return (a.T{}) == (struct{ F int }{}) }"),
+   ("switched", "func start() {\n\tswitch (a.T{}) {\n\tcase struct{ F int }{}:\n\t}\n}"),
+   ("ranged", into "func start()" "for _, x = range []struct{ F int }{{1}} {\n\t}"),
+   ("the key of a loop", into "func start(m map[struct{ F int }]int)" "for x = range m {\n\t}"),
+   ("one of two results", two ++ into "func start()" "x, _ = two()"),
+   ("one of two results, with a new variable", two ++ into "func start()" "x, n := two()\n\t_ = n"),
+   ("two results handed on", two ++ "func start() { a.Many(two()) }"),
+   ("two results given back", two ++ "func start() (a.T, int) { return two() }"),
+   ("out of a map", into "func start(m map[int]struct{ F int })" "x, _ = m[1]"),
+   ("out of a channel", into "func start(c chan struct{ F int })" "select {\n\tcase x = <-c:\n\t}"),
+   ("out of an interface", into "func start(v any)" "x, _ = v.(struct{ F int })"),
+   ("the key of a map", "func start(m map[a.T]int) int { return m[struct{ F int }{1}] }"),
+   ("appended", "func start(l []a.T) []a.T { return append(l, struct{ F int }{1}) }")]
+
 /-- What a file does with a module that is not there, and whose code can use `target`. -/
 private def gone : List (String × String) := [
   ("a name", "import { run } from \"./gen\"\nrun()"), ("all of it", "import * as g from \"./gen\"\ng.run()"), ("a class", "import { P } from \"./gen\"\nnew P().run()"),
@@ -70,6 +88,8 @@ private structure Asked where
   target : String
   /-- Whose use it is. Without it nobody knows. -/
   start : Option String
+  /-- Whether all of the project has its types, so that a plain "none" is true. -/
+  whole : Bool := false
   project : Project
 
 /-- What is wrong with the answer, or nothing. In TypeScript the use is listed, or the answer names a place in `a.ts`, where `start` is. In Go it says at least that somebody could not resolve all. -/
@@ -82,7 +102,7 @@ private def Asked.wrong (a : Asked) : IO (Option String) := do
   let places := (← kinds.mapM (texts · "reasons")).flatten
   let word ← text missing "word"
   let some start := a.start | return if word == "none" then some s!"it says that no use is missing\n{r.show}" else none
-  if word != "resolved" then return some s!"it says {word}\n{r.show}"
+  if word != "resolved" && !a.whole then return some s!"it says {word}\n{r.show}"
   let listed := users.any fun u => u == start || u.startsWith (start ++ ".")
   return if listed || places.any (·.startsWith "a.") then none else some s!"the use is not listed, and neither is its place\n{r.show}"
 
@@ -96,10 +116,14 @@ def hidden : Suite where
       let p ← c.project (n.replace "/" "-") (k.files.map fun f => (f.path, "\n".intercalate f.lines))
       return { name := n, target := k.target, start := some s!"a.{k.start}", project := p : Asked }
     let go ← inGo.zipIdx.mapM fun ((name, target, files), i) => do return { name, target, start := none, project := ← c.project s!"go-{i}" files : Asked }
+    let rows ← fields.zipIdx.mapM fun ((name, body), i) => do
+      let p ← c.project s!"field-{i}" [("mitos.toml", "use = [\"grpc\"]\n"), ("go.mod", "module m\n\ngo 1.24\n"),
+        ("a/a.go", "package a\n\ntype T struct{ F int }\n\nfunc Many(t T, n int) {}\n"), ("b/b.go", s!"package b\n\nimport \"m/a\"\n\n{body}\n")]
+      return { name := s!"a struct that is {name}", target := "a.T.F", start := some "b.start", whole := true, project := p : Asked }
     let lost ← gone.zipIdx.mapM fun ((name, code), i) => do
       let p ← c.project s!"gone-{i}" [("b.ts", "export function target() {}\n"), ("a.ts", code ++ "\n")]
       return { name := s!"a module that is not there: {name}", target := "b.target", start := some "a.start", project := p : Asked }
-    let go := go ++ lost
+    let go := go ++ rows ++ lost
     expect "has the cases" (ts.length > 30) (toString ts.length)
     -- Each one reads a project of its own, so four of them go side by side.
     let parts := (List.range 4).map fun i => (ts ++ go).zipIdx.filterMap fun (a, k) => if k % 4 == i then some a else none

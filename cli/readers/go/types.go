@@ -40,9 +40,17 @@ func (u typeUses) structs(t types.Type) (all []*types.Struct) {
 	return all
 }
 
-// meetings calls visit for each place where a value goes to where a type is asked for.
+// meetings calls visit for each place where a value goes to where a type is asked for, or is compared with a value of another type.
 func (u typeUses) meetings(node ast.Node, visit func(to, from types.Type, at token.Pos)) {
 	put := func(to types.Type, e ast.Expr) { visit(to, u.info.TypeOf(e), e.Pos()) }
+	// `a, b = f()` and `g(f())`: one expression has several values.
+	several := func(e ast.Expr, to func(int) types.Type) {
+		if all, ok := u.info.TypeOf(e).(*types.Tuple); ok {
+			for i := range all.Len() {
+				visit(to(i), all.At(i).Type(), e.Pos())
+			}
+		}
+	}
 	var walk func(n ast.Node, results *types.Tuple)
 	walk = func(n ast.Node, results *types.Tuple) {
 		ast.Inspect(n, func(x ast.Node) bool {
@@ -62,17 +70,53 @@ func (u typeUses) meetings(node ast.Node, visit func(to, from types.Type, at tok
 					for i, e := range x.Results {
 						put(results.At(i).Type(), e)
 					}
+				} else if len(x.Results) == 1 {
+					several(x.Results[0], func(i int) types.Type { return results.At(i).Type() })
 				}
 			case *ast.AssignStmt:
-				if len(x.Lhs) == len(x.Rhs) && x.Tok == token.ASSIGN {
+				// In `a, b := f()` one of the two can be there already. A new one has the type of its value.
+				if len(x.Lhs) == len(x.Rhs) {
 					for i, e := range x.Rhs {
 						put(u.info.TypeOf(x.Lhs[i]), e)
+					}
+				} else if len(x.Rhs) == 1 {
+					several(x.Rhs[0], func(i int) types.Type { return u.info.TypeOf(x.Lhs[i]) })
+				}
+			case *ast.RangeStmt:
+				if x.Tok == token.ASSIGN {
+					key, value := ranged(u.info.TypeOf(x.X))
+					for _, to := range []struct {
+						to   ast.Expr
+						from types.Type
+					}{{x.Key, key}, {x.Value, value}} {
+						if to.to != nil {
+							visit(u.info.TypeOf(to.to), to.from, to.to.Pos())
+						}
+					}
+				}
+			case *ast.BinaryExpr:
+				if x.Op == token.EQL || x.Op == token.NEQ {
+					put(u.info.TypeOf(x.X), x.Y)
+				}
+			case *ast.SwitchStmt:
+				if x.Tag != nil {
+					for _, c := range x.Body.List {
+						for _, e := range c.(*ast.CaseClause).List {
+							put(u.info.TypeOf(x.Tag), e)
+						}
 					}
 				}
 			case *ast.ValueSpec:
 				if x.Type != nil {
 					for _, e := range x.Values {
 						put(u.info.TypeOf(x.Type), e)
+						several(e, func(int) types.Type { return u.info.TypeOf(x.Type) })
+					}
+				}
+			case *ast.IndexExpr:
+				if t := u.info.TypeOf(x.X); t != nil {
+					if m, ok := t.Underlying().(*types.Map); ok {
+						put(m.Key(), x.Index)
 					}
 				}
 			case *ast.SendStmt:
@@ -84,16 +128,23 @@ func (u typeUses) meetings(node ast.Node, visit func(to, from types.Type, at tok
 			case *ast.CallExpr:
 				if to, ok := u.info.Types[x.Fun]; ok && to.IsType() && len(x.Args) == 1 {
 					put(to.Type, x.Args[0])
-				} else if s, ok := u.info.TypeOf(x.Fun).(*types.Signature); ok {
-					for i, e := range x.Args {
+				} else if s := signature(u.info.TypeOf(x.Fun)); s != nil {
+					asked := func(i int) types.Type {
 						switch last := s.Params().Len() - 1; {
 						case i < last || i == last && (!s.Variadic() || x.Ellipsis.IsValid()):
-							put(s.Params().At(i).Type(), e)
+							return s.Params().At(i).Type()
 						case s.Variadic():
 							if l, ok := s.Params().At(last).Type().(*types.Slice); ok {
-								put(l.Elem(), e)
+								return l.Elem()
 							}
 						}
+						return nil
+					}
+					for i, e := range x.Args {
+						put(asked(i), e)
+					}
+					if len(x.Args) == 1 {
+						several(x.Args[0], asked)
 					}
 				}
 			}
@@ -101,6 +152,39 @@ func (u typeUses) meetings(node ast.Node, visit func(to, from types.Type, at tok
 		})
 	}
 	walk(node, nil)
+}
+
+// ranged gives what `for k, v = range` gives, if it is there.
+func ranged(t types.Type) (key, value types.Type) {
+	if t == nil {
+		return
+	}
+	u := t.Underlying()
+	if p, ok := u.(*types.Pointer); ok {
+		u = p.Elem().Underlying()
+	}
+	switch t := u.(type) {
+	case *types.Slice:
+		return nil, t.Elem()
+	case *types.Array:
+		return nil, t.Elem()
+	case *types.Map:
+		return t.Key(), t.Elem()
+	case *types.Chan:
+		return t.Elem(), nil
+	case *types.Signature: // `func(yield func(K, V) bool)`
+		if t.Params().Len() == 1 {
+			if yield, ok := t.Params().At(0).Type().Underlying().(*types.Signature); ok {
+				if n := yield.Params().Len(); n > 0 {
+					key = yield.Params().At(0).Type()
+					if n > 1 {
+						value = yield.Params().At(1).Type()
+					}
+				}
+			}
+		}
+	}
+	return
 }
 
 // elements puts each value of a literal into its place.
