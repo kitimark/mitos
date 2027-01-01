@@ -30,12 +30,16 @@ def line (r : At) : List Do := [.put (l "line") r, at' (l "line") (v "line") " u
 /-- It is known that requests come to this handler at the root. -/
 def atRoot (h : At) : List Do := [.text (l "root") "", to h " root" (v "root")]
 
+/-- Somebody hands a request to this router itself, as a test does. It can come to each route. -/
+def asked (h : At) : List Do := atRoot h ++ [at' (l "routes") h " routes", run (v "routes")]
+
 /-- Runs a handler with a request: a function, or a value with `ServeHTTP`. -/
 def handle (h : At) (args : List At) : List Do := [run h args, .method h "ServeHTTP" (h :: args) []]
 
 /-- The fact of a route. `runs` is what a request starts. -/
 def route (dialect : String) (self : At) (method path : At) (runs : List Do) : List Do × List Made :=
-  ([.text (l "dialect") dialect, .give (l "route") "route", .tell "serves HTTP" [v "dialect", method, path, v "route", self]],
+  ([.text (l "dialect") dialect, .give (l "route") "route", .tell "serves HTTP" [v "dialect", method, path, v "route", self]] ++
+    line self ++ [to (v "line") " routes" (v "route")],
    [{ name := "route", params := 0, outs := 0, body := .foreign (l "w") :: runs }])
 
 def request : List At := [v "w", v "w"]
@@ -63,8 +67,8 @@ def netServer : List Row :=
   -- A router in a router of this kind sees the whole path, so it stands at the same place.
   [row "net/http.NewServeMux" (router out), adds mux "Handle" "go" (some "") 0 1 2 wrapped (below (a 2) (a 0) none), adds mux "HandleFunc" "go" (some "") 0 1 2 wrapped, top "Handle", top "HandleFunc",
    row "net/http.StripPrefix" [.put out (a 1), to (a 1) " at" (a 0), .give out "strip"],
-   row "(net/http.HandlerFunc).ServeHTTP" [run (a 0) [a 1, a 2]], row "(*net/http.ServeMux).ServeHTTP" (atRoot (a 0)),
-   { row "(net/http.Handler).ServeHTTP" (atRoot (a 0)) with more := true },
+   row "(net/http.HandlerFunc).ServeHTTP" [run (a 0) [a 1, a 2]], row "(*net/http.ServeMux).ServeHTTP" (asked (a 0)),
+   { row "(net/http.Handler).ServeHTTP" (asked (a 0) ++ [run (a 0) [a 1, a 2]]) with more := true },
    { row "net/http.ListenAndServe" (atRoot (a 1)) with more := true }, { row "net/http.ListenAndServeTLS" (atRoot (a 3)) with more := true }, { row "net/http.Serve" (atRoot (a 1)) with more := true },
    { row "net/http/httptest.NewServer" (atRoot (a 0)) with more := true }, { row "net/http/httptest.NewUnstartedServer" (atRoot (a 0)) with more := true },
    { row "(*net/http.Server).ListenAndServe" ([at' (l "h") (a 0) ".net/http.Server.Handler"] ++ atRoot (v "h")) with more := true },
@@ -91,7 +95,7 @@ def chi : List Row :=
        let m := A "Mount" (some "") 0 1 2; { m with body := [.text (l "rest") "/*", .join (l "all") (a 1) (v "rest")] ++ m.body.map (fun | .tell w [d, x, _, r, s] => .tell w [d, x, v "all", r, s] | d => d) ++ below (a 2) (a 0) (some (a 1)) },
        row s!"(*{T}).Route" (part (some (a 1)) ++ [run (a 2) [out]]), row s!"(*{T}).Group" (part none ++ [run (a 1) [out]]),
        row s!"(*{T}).With" (part none ++ [at' (l "f") (a 1) "[*]", to out " around" (v "f")]), row s!"(*{T}).Use" [at' (l "f") (a 1) "[*]", to (a 0) " around" (v "f")],
-       row s!"(*{T}).ServeHTTP" (atRoot (a 0))]
+       row s!"(*{T}).ServeHTTP" (asked (a 0))]
     if t == "Mux" then rs else rs.map fun r => { r with callee := r.callee.replace "(*" "(", more := true }
 def chiNew : List Row := [row "github.com/go-chi/chi.NewRouter" (router out), row "github.com/go-chi/chi.NewMux" (router out)]
 
@@ -108,7 +112,7 @@ def gorilla : List Row :=
   let (p1, m1) := made (v "path") none (a 0)
   let path : Do := at' (l "path") out " path"
   [row s!"{P}NewRouter" (router out), R' "HandleFunc" h2 m2, R' "Handle" h2 m2, R' "Path" (p1 ++ [to out " path" (a 1), path]) m1, R' "PathPrefix" (p1 ++ [.text (l "rest") "/{rest:.*}", .join (l "all") (a 1) (v "rest"), to out " path" (v "all"), to out " prefix" (a 1), path]) m1,
-   R' "Methods" (p1 ++ [at' (l "ms") (a 1) "[*]", to out " method" (v "ms"), path]) m1, R' "NewRoute" (p1 ++ [path]) m1, R' "Name" (p1 ++ [path]) m1, R "Use" [at' (l "f") (a 1) "[*]", to (a 0) " around" (v "f")], R "ServeHTTP" (atRoot (a 0)),
+   R' "Methods" (p1 ++ [at' (l "ms") (a 1) "[*]", to out " method" (v "ms"), path]) m1, R' "NewRoute" (p1 ++ [path]) m1, R' "Name" (p1 ++ [path]) m1, R "Use" [at' (l "f") (a 1) "[*]", to (a 0) " around" (v "f")], R "ServeHTTP" (asked (a 0)),
    T "Methods" [at' (l "ms") (a 1) "[*]", to (a 0) " method" (v "ms"), .put out (a 0)], T "Path" [to (a 0) " path" (a 1), .put out (a 0)], T "PathPrefix" [to (a 0) " prefix" (a 1), .put out (a 0)],
    T "Handler" [to (a 0) " handler" (a 1), .put out (a 0)], T "HandlerFunc" [to (a 0) " handler" (a 1), .put out (a 0)], T "Name" [.put out (a 0)], T "Queries" [.put out (a 0)], T "Host" [.put out (a 0)], T "Schemes" [.put out (a 0)], T "Headers" [.put out (a 0)],
    T "Subrouter" (router out ++ [at' (l "up") (a 0) " router", at' (l "pre") (a 0) " prefix"] ++ below out (v "up") (some (v "pre")))]
@@ -121,7 +125,7 @@ def gin : List Row :=
     verbs.map (fun (_, m) => A m (some m) 0 1 2) ++
     [A "Handle" none 1 2 3, let m := A "Match" none 1 2 3; { m with body := at' (l "ms") (a 1) "[*]" :: m.body.map (fun | .tell w [d, _, p, r, s] => .tell w [d, v "ms", p, r, s] | d => d) }, A "Any" (some "") 0 1 2, A "NoRoute" (some "") 0 9 1, A "NoMethod" (some "") 0 9 1,
      row s!"(*{T}).Group" (router out ++ below out (a 0) (some (a 1)) ++ [at' (l "f") (a 2) "[*]", to out " around" (v "f")]), row s!"(*{T}).Use" [at' (l "f") (a 1) "[*]", to (a 0) " around" (v "f"), .put out (a 0)],
-     row s!"(*{T}).ServeHTTP" (atRoot (a 0))]) ++
+     row s!"(*{T}).ServeHTTP" (asked (a 0))]) ++
   ["IRouter", "IRoutes"].flatMap (fun t => verbs.map fun (_, m) => { adds (P ++ t) m "colon" (some m) 0 1 2 beside [.put out (a 0)] with callee := s!"({P}{t}).{m}", more := true }) ++
   [row s!"{P}New" (router out true), row s!"{P}Default" (router out true), row s!"{P}WrapF" [.give out "wrap"] [{ name := "wrap", params := 1, outs := 0, body := .foreign (l "w") :: handle (a 0) request }],
    row s!"{P}WrapH" [.give out "wrap"] [{ name := "wrap", params := 1, outs := 0, body := .foreign (l "w") :: handle (a 0) request }]]
@@ -136,7 +140,7 @@ def echo : List Row :=
     verbs.map (fun (_, m) => A m (some m) 0 1 2) ++
     [A "Add" none 1 2 3, let m := A "Match" none 1 2 3; { m with body := at' (l "ms") (a 1) "[*]" :: m.body.map (fun | .tell w [d, _, p, r, s] => .tell w [d, v "ms", p, r, s] | d => d) }, A "Any" (some "") 0 1 2, A "RouteNotFound" (some "") 0 1 2,
      row s!"(*{T}).Group" (router out ++ below out (a 0) (some (a 1)) ++ [at' (l "f") (a 2) "[*]", to out " around" (v "f")]), row s!"(*{T}).Use" [at' (l "f") (a 1) "[*]", to (a 0) " around" (v "f")],
-     row s!"(*{T}).Pre" [at' (l "f") (a 1) "[*]", to (a 0) " around" (v "f")], row s!"(*{T}).ServeHTTP" (atRoot (a 0))]) ++
+     row s!"(*{T}).Pre" [at' (l "f") (a 1) "[*]", to (a 0) " around" (v "f")], row s!"(*{T}).ServeHTTP" (asked (a 0))]) ++
   [row s!"{P}New" (router out true), row s!"{P}WrapHandler" [.give out "wrap"] [{ name := "wrap", params := 1, outs := 1, body := .foreign (l "w") :: handle (a 0) request }]]
 
 /-- The gateway of gRPC. Its path is a small program, and a name is made of it where the facts are read. -/
@@ -146,7 +150,7 @@ def gateway : List Row :=
   let M (n : String) (path : At) : Row :=
     let (b, made) := route "gateway" (a 0) (a 1) path [run (a 3) [v "w", v "w", no]]
     row s!"(*{P}ServeMux).{n}" b made
-  [row s!"{P}NewServeMux" (router out), M "Handle" (v "text"), M "HandlePath" (a 2), row s!"(*{P}ServeMux).ServeHTTP" (atRoot (a 0)), row s!"{P}NewPattern" pattern, row s!"{P}MustPattern" [.put out (a 0)]]
+  [row s!"{P}NewServeMux" (router out), M "Handle" (v "text"), M "HandlePath" (a 2), row s!"(*{P}ServeMux).ServeHTTP" (asked (a 0)), row s!"{P}NewPattern" pattern, row s!"{P}MustPattern" [.put out (a 0)]]
 
 /-! ### gRPC -/
 
