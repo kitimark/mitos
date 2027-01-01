@@ -109,6 +109,11 @@ def withMembers (us : List Unit) : List Unit := Id.run do
     out := (if more.isEmpty then u else { u with steps := u.steps ++ more }) :: out
   return out.reverse
 
+/-- Variables of a library that hold an object of the rows. `http.Handle` writes into this one, and `http.DefaultServeMux.ServeHTTP` reads it. -/
+def holds (s : Step) : Step := match s with
+  | .is d (.obj o n) => if o.text == "outside" && d.text == "net/http.DefaultServeMux" then .is d (.obj ⟨"", "", "‹shared› " ++ d.text⟩ n) else s
+  | _ => s
+
 def grown (us : List Unit) (own : String → Bool) : List Unit :=
   let plain := scripts
   let names (s : Step) : List Name := match s with | .call c => (Callee.name c.callee).toList | .is _ (.func f) => [f] | _ => []
@@ -118,6 +123,7 @@ def grown (us : List Unit) (own : String → Bool) : List Unit :=
   let idle (s : Step) : Bool := match s with | .call c => (match c.callee with | .method _ m => m.unit == "" && isPart m.text && !hooks.contains m.word | _ => false) | _ => false
   let us := if beside then us else us.map fun u => { u with steps := u.steps.filter (!idle ·) }
   let rows := find own beside hooks.contains
+  let us := us.map fun u => { u with steps := u.steps.map holds }
   let us := withMembers (Format.withFills Go.canon (Format.withUrls (us.map (Format.withTags <| Format.withFormats Go.canon ·))))
   let f := rows.ask
   methods f (us.map (·.withRows f))

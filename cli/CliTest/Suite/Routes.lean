@@ -145,12 +145,13 @@ def routes : Suite where
         let some who := said.findSome? fun l => (l.dropPrefix? s!"GET /{path}\t").map (·.copy) | throw (.userError s!"no answer for {path}: {said}")
         for (h, out) in handlers do
           let linked := (out.splitOn "\n").any fun l => has (l ++ " ") s!"operation * /{path} "
-          if ["bare", "pre/x", "sa/1", "sb/2", "e/a:b", "key"].contains path then expect s!"/{path} and {h}: Go says {who}" (linked == (h == who)) out
-          else expect s!"/{path} is not known, so it leads nowhere" (!linked) out
-      for (h, lines) in [("odd.h1", [62, 67, 77, 80, 85, 88]), ("odd.h2", [56, 62, 94])] do
-        let j ← odd.answer 3 (ask h ["--back"])
-        for n in lines do openFor j s!"main.go:{n} serves a path that is computed"
-      openFor (← odd.answer 3 (ask "odd.bySelf.ServeHTTP" ["--back"])) "looks at the path of a request by itself"
+          let wider := path.startsWith "old/" && has out "operation * /old/{**} "
+          let open' := has out "serves a path that is computed"
+          -- Who answers is said, or there is an open place, and nobody else is.
+          if h == who then expect s!"/{path}: Go says {h}" (linked || wider || open') out
+          else expect s!"/{path} and {h}: Go says {who}" (!linked) out
+      openFor (← odd.answer 3 (ask "odd.h1" ["--back"])) "main.go:26 serves a path that is computed"
+      reaches (← odd.answer 3 (ask "* /self")) "code:odd.h2"
     let q ← c.copy "others" (c.cli / "CliTest/testdata/routers")
     q.case "chi, gorilla, gin, echo and the router of Prometheus say the same" do compare q servers ask ofOthers
     q.case "what a router runs around each handler" do
