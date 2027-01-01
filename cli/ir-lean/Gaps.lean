@@ -59,6 +59,7 @@ instance : Inhabited FileMap := ⟨"".toFileMap⟩
 /-- What one file has, for the steps below. -/
 structure Here where
   m : Source
+  cmds : Array Cmd
   map : FileMap
   uses : Usages
   /-- Its written declarations, each with its place if it has one. -/
@@ -80,14 +81,14 @@ def forgets (stx : Syntax) : Bool := Id.run do
       if a.startsWith "#" && ((a.drop 1).take 1).copy.any Char.isAlpha || a.startsWith "run_" then return true
   return false
 
-def Project.here (p : Project) (isForeign : Name → Bool) (m : Source) : Here := Id.run do
+def Project.here (p : Project) (isForeign : Name → Bool) (m : Source) (cmds : Array Cmd) : Here := Id.run do
   let map := m.text.toFileMap
   let named := (m.data.constNames.foldl (init := (∅ : Std.HashSet Name)) fun s n => s.insert (p.owner n)).toArray
   let mut wrote := {}
   let mut within := {}
   for n in named do
     if let some s := m.spans[n]? then
-      if let some c := m.cmds.find? (·.holds s.range.pos) then
+      if let some c := cmds.find? (·.holds s.range.pos) then
         let inner := Cmd.inner c.stx
         -- What a command of the project or an attribute made is written with all of the command.
         let whole := !declaring.contains inner.getKind || inner.isOfKind ``Parser.Command.declaration && holds map s.range inner[0]
@@ -96,9 +97,9 @@ def Project.here (p : Project) (isForeign : Name → Bool) (m : Source) : Here :
   let starts := m.spans.toList.filterMap fun (n, s) => if p.known.contains n then some s.range.pos else none
   let quiet := declaring ++ [``Parser.Command.moduleDoc, ``Parser.Command.attribute, ``Parser.Command.import, ``Parser.Command.export, ``Parser.Command.universe,
     ``Parser.Command.include, ``Parser.Command.omit, ``Parser.Command.grindPattern, ``Parser.Command.set_option] ++ scoping
-  let silent := m.cmds.filter fun c => c.broken || forgets c.stx || !quiet.contains (Cmd.inner c.stx).getKind && !starts.any c.holds
+  let silent := cmds.filter fun c => c.broken || forgets c.stx || !quiet.contains (Cmd.inner c.stx).getKind && !starts.any c.holds
   let terms := m.data.constants.foldl (init := (∅ : Std.HashMap Name (Std.HashSet Name))) fun t c => t.alter (p.owner c.name) fun s => some ((s.getD {}).insertMany (constantsOf c))
-  return { m, map, uses := p.usages m, named, wrote, within, silent, terms }
+  return { m, cmds, map, uses := p.usages m, named, wrote, within, silent, terms }
 
 /-- The names of the project that some words can mean, in the file `i`. -/
 def Project.meant (p : Project) (i : Nat) (words : Array String) : List Name :=
