@@ -81,6 +81,8 @@ func main() {
 			panic(err)
 		}
 	}
+	const allOfGo = "all of Go"
+	every := false
 	stored, plain, narrow, general := map[string]bool{}, map[string]string{}, false, map[string]set{throughInterceptor: {}, onlyTests: {}}
 	mods := slices.DeleteFunc(strings.Split(string(out), "\x00"), func(m string) bool {
 		_, err := os.Stat(filepath.Join(root, m)) // Git lists one too that was deleted and not yet committed
@@ -126,9 +128,23 @@ func main() {
 			write(line{Unit: r.unit, Files: read})
 		}
 		for _, l := range r.lines {
+			// A hole with an open end is one for each name of Go there, and for none of another language.
+			from, to := l.From == "" && l.FromAmong == "", l.To == "" && l.Among == ""
+			if l.Hole != "" && !l.Call && (from || to) && (l.Rel == "uses" || l.Rel == "can-be" || l.Rel == "takes") {
+				if !every {
+					every = true
+					write(map[string]any{"group": allOfGo, "own": true})
+				}
+				if from {
+					l.FromAmong = allOfGo
+				}
+				if to {
+					l.Among = allOfGo
+				}
+			}
 			if l.Among == storable && !narrow {
 				narrow = true
-				write(map[string]any{"group": storable, "in": []string{kept}})
+				write(map[string]any{"group": storable, "in": []string{kept}, "own": true})
 			}
 			if !l.Call && !l.Read && l.Hole == "" && l.Group == "" && l.Unless == "" && l.Resolves == "" {
 				key := r.key(l)

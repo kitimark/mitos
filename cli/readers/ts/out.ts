@@ -250,7 +250,7 @@ export class Out {
     };
     const groups = new Map<string, Group>();
     const typescript = (): string => {
-      if (!groups.has("")) groups.set("", { group: "TypeScript", under });
+      if (!groups.has("")) groups.set("", { group: "TypeScript", under, own: true });
       return "TypeScript";
     };
     const named = (words: string[]): string => {
@@ -258,7 +258,7 @@ export class Out {
       const known = groups.get(key);
       if (known) return known.group;
       const label = `TypeScript that is named ${words.length > 4 ? `one of ${words.length} words, ${groups.size}` : quoted(words).join(" or ")}`;
-      groups.set(key, { group: label, under, words });
+      groups.set(key, { group: label, under, words, own: true });
       return label;
     };
     // Each generator of clients spells an operation in its own way: `ListAPIKeys` can be `listAPIKeys` or `listApiKeys`.
@@ -289,7 +289,7 @@ export class Out {
     const functionWords = sorted(functions.map(lastPart));
     const besideValues = apart.filter((to) => functionWords.includes(lastPart(to)));
     if (functions.length && this.open.some((o) => o.what.kind === "value")) {
-      groups.set(valueGroup, { group: valueGroup, under, words: functionWords });
+      groups.set(valueGroup, { group: valueGroup, under, words: functionWords, own: true });
     }
 
     for (const o of this.open) {
@@ -311,7 +311,7 @@ export class Out {
           const known = what.names.filter((n) => this.names.has(n));
           if (!known.length) break;
           const group = "what " + what.of + " exports";
-          groups.set(group, { group, names: sorted(known) });
+          groups.set(group, { group, names: sorted(known), own: true });
           this.hole("uses", from, why, { among: group }, kind, only);
           break;
         }
@@ -330,7 +330,7 @@ export class Out {
         case "getter": {
           if (!this.getters.size) break;
           const group = "getters";
-          groups.set(group, { group, names: sorted(this.getters) });
+          groups.set(group, { group, names: sorted(this.getters), own: true });
           this.hole("uses", from, why, { among: group }, kind, only);
           break;
         }
@@ -356,6 +356,15 @@ export class Out {
     }
     // The same reason can stand at a hole in `uses`, and then it has the kind that it has there.
     for (const why of this.httpReasons) this.reasons.set(why, { kind: this.reasons.get(why)?.kind ?? "operation", only: false });
+    // A hole with an open end, such as that of a file that does not compile, is one for each name of this language.
+    const all = "all of TypeScript";
+    for (const l of this.lines) {
+      if (!("hole" in l) || !["uses", "can-be", "takes"].includes(l.rel)) continue;
+      const open = { ...(l.from === undefined && { "from-among": all }), ...(!("to" in l || "among" in l) && { among: all }) };
+      if (!Object.keys(open).length) continue;
+      groups.set(all, { group: all, own: true });
+      Object.assign(l, open);
+    }
     this.lines.push({ resolves: "TypeScript" });
     const byKind = new Map<string, { kind: Kind; only: boolean; holes: string[] }>();
     for (const [why, { kind, only }] of this.reasons) {

@@ -350,7 +350,7 @@ theorem Found.sentences_apart (fs : List Fact) :
       refine congrArg Except.ok ?_
       rw [Found.mk.injEq]
       exact ⟨rfl, rfl, fm _ fun _ _ _ _ => rfl, fm _ fun _ _ _ _ => rfl, fm _ fun _ _ _ _ => rfl, rfl, rfl, fl _ (fun _ _ _ _ _ => rfl) _, fl _ (fun _ _ _ _ _ => rfl) _,
-        none_ _ (by intro m f; cases f <;> simp [Fact.isSentence]) fs, none_ _ (by intro m f; cases f <;> simp [Fact.isSentence]) fs, ff _ fun _ _ _ _ => rfl, fl _ (fun _ _ _ _ _ => rfl) _, rfl, fj _ fun _ _ _ _ => rfl, fm _ fun _ _ _ _ => rfl, fm _ fun _ _ _ _ => rfl, rfl⟩
+        none_ _ (by intro m f; cases f <;> simp [Fact.isSentence]) fs, none_ _ (by intro m f; cases f <;> simp [Fact.isSentence]) fs, ff _ fun _ _ _ _ => rfl, fl _ (fun _ _ _ _ _ => rfl) _, rfl, rfl, fj _ fun _ _ _ _ => rfl, fm _ fun _ _ _ _ => rfl, fm _ fun _ _ _ _ => rfl, rfl⟩
 
 /-- info: 'Cli.Found.sentences_apart' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Found.sentences_apart

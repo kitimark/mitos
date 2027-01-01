@@ -23,12 +23,13 @@ structure GroupLine where
   names : Option (List String) := none
   words : Option (List String) := none
   loosely : Bool := false
+  own : Bool := false
   of : Option String := none
   deriving DecidableEq
 
 /-- The group itself, so far as this line has it. -/
-def GroupLine.own (g : GroupLine) : Group :=
-  { under := g.under.toList, files := g.files.map .ofList, registered := g.registered, loosely := g.loosely, names := g.names.map .ofList
+def GroupLine.alone (g : GroupLine) : Group :=
+  { under := g.under.toList, files := g.files.map .ofList, registered := g.registered, loosely := g.loosely, own := g.own, names := g.names.map .ofList
     words := g.words.map fun ws => .ofList (if g.loosely then ws.map spelling else ws) }
 
 /-- One line. It is plain data, so that it can be kept as it is (`Cli/Found/Kept.lean`). -/
@@ -61,7 +62,7 @@ inductive Fact where
 def fields : List (String × List String) := [
   ("call", ["unit", "call", "from", "to", "at", "args", "path", "line"]),
   ("lost call", ["unit", "call", "hole", "to"]),
-  ("group", ["unit", "group", "under", "in", "words", "registered", "names", "loosely", "of"]),
+  ("group", ["unit", "group", "under", "in", "words", "registered", "names", "loosely", "own", "of"]),
   ("list apart", ["apart", "names"]),
   ("sentence", ["unless", "holes", "direct", "only"]),
   ("resolver", ["resolves"]),
@@ -99,7 +100,7 @@ private def GroupLine.ofJson (whole : String → String) (g : String) (j : Lean.
     if f == "" || f == "." || f.startsWith "/" || f.startsWith "./" || f.endsWith "/" || f.contains '*' && f != "* " then
       throw s!"the group {g} is under {repr f}, and a folder is written as in `api/client`. Leave `under` out for every name"
   let loosely ← Line.yes j "loosely"
-  return { name := whole g, of := (Line.get j "of").map whole, under, files := ← list "in", registered := ← Line.yes j "registered", loosely
+  return { name := whole g, of := (Line.get j "of").map whole, under, files := ← list "in", registered := ← Line.yes j "registered", loosely, own := ← Line.yes j "own"
            names := ← list "names", words := ← list "words" }
 
 /-- What a line says that the reader asked the disk. -/

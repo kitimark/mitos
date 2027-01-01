@@ -104,7 +104,7 @@ func (r *reader) brokenHoles() {
 				}
 			}
 			if len(ops) > 0 {
-				hole("serves", to, r.group("operations that types of "+id+" can serve", nil, ops))
+				hole("serves", to, r.operations("operations that types of "+id+" can serve", nil, ops))
 			}
 		}
 	}
@@ -138,7 +138,7 @@ func (r *reader) brokenRegistrations(id string, words, its, served set, hole fun
 	}
 	if len(names) > 0 {
 		from := r.group("methods that "+id+" can register", nil, names)
-		hole("serves", from, r.group("operations that "+id+" can register", nil, ops))
+		hole("serves", from, r.operations("operations that "+id+" can register", nil, ops))
 		hole("can-be", from, from)
 	}
 }

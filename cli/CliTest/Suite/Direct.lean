@@ -283,6 +283,33 @@ private def rootCases (c : Context) : CheckM Unit := do
       expectEq "who calls it" (← users j) [s!"{top}.Stop"]
       expectEq "the same signature" (← (← items j "same_signature").mapM (text · "name")) [s!"{top}.Closer.Close"]
 
+/-- Go and TypeScript in one repository. What is not known of one language is no doubt about the other one. -/
+private def twoLanguages (c : Context) : CheckM Unit := do
+  let p ← c.project "languages" [("mitos.toml", "use = [\"grpc\"]\n"), ("go.mod", "module x\n\ngo 1.25\n"),
+    ("shop/s.go", "package shop\n\nfunc check() {}\n\nfunc Run() { check() }\n"), ("web/tsconfig.json", "{}\n"),
+    ("web/c.ts", "export interface Svc { rules: () => void }\nexport function mk(svc: Svc): Svc { return { ...svc, rules: () => {} } }\nexport const all = (x: any, k: string) => { x[k](); x.check(); }\n"),
+    ("web/useRules.ts", "export function useRules() {}\nexport const run = () => useRules();\n")]
+  let word (args : List String) : CheckM String := do text (← key (← p.answer 0 args) "missing") "word"
+  p.case "a place of TypeScript, and a function of Go" do
+    expectEq "uses" (← word ["uses", "shop.check"]) "none"
+    expectEq "ask" (← word ["ask", "shop.check", "--back"]) "none"
+    openFor (← p.answer 3 ["uses", "Svc.rules"]) "web/c.ts:2 gives a rules to what asks for one"
+  p.case "TypeScript that does not compile, and a function of Go" do
+    p.write "web/bad.ts" "x(\n"; p.write "web/tsconfig.json" "{ \"extends\": \"./gone.json\" }\n"
+    expectEq "uses" (← word ["uses", "shop.check"]) "none"
+    openFor (← p.answer 3 ["uses", "c.mk"]) "web/bad.ts does not compile"
+  p.case "Go that does not compile, and a function of TypeScript" do
+    p.write "shop/y.go" "package shop\n\nfunc y() { gone() }\n"
+    let j ← p.answer 3 ["uses", "c.mk"]
+    expect "no place in Go" (!has j.compress "x/shop") j.compress
+    openFor (← p.answer 3 ["uses", "shop.check"]) "x/shop does not compile"
+    p.write "shop/z_plan9.go" "package shop\n\nfunc z() { mk() }\n"
+    expect "no word in Go" (!has (← key (← p.answer 3 ["uses", "c.mk"]) "missing").compress "z_plan9") "it is in `missing`"
+  p.case "a function with the name of its file" do
+    for n in ["useRules", "web/useRules.ts:useRules", "web/useRules.useRules"] do
+      expectEq n (← users (← p.answer 3 ["uses", n])) ["web/useRules.run"]
+    expectEq "the file" (← text (← key (← p.answer 3 ["uses", "web/useRules"]) "start") "name") "web/useRules"
+
 /-- No code of the program has a link, so no link says which of its files were read. -/
 private def testOnly (c : Context) : CheckM Unit := do
   let p ← c.project "only" [("mitos.toml", "use = [\"grpc\"]\n"), ("go.mod", "module only\n\ngo 1.25\n"), ("f.go", "package only\n\nfunc F() int { return 1 }\n"),
@@ -468,6 +495,6 @@ private def tsFile (c : Context) : CheckM Unit := do
 
 def direct : Suite where
   name := "Direct"
-  run c := do leanCases c; goCases c; rootCases c; testOnly c; testCases c; needless c; tagged c; goTypes c; marked c; handCases c; tsCases c; tsFile c
+  run c := do leanCases c; goCases c; rootCases c; twoLanguages c; testOnly c; testCases c; needless c; tagged c; goTypes c; marked c; handCases c; tsCases c; tsFile c
 
 end CliTest.Suite

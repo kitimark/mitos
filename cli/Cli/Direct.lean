@@ -7,6 +7,7 @@ public import Cli.Languages
 public import Mitos.Direct
 meta import Cli.Found
 meta import Cli.Code
+meta import Cli.Languages
 meta import Cli.GoText
 meta import Cli.Reader
 
@@ -77,6 +78,13 @@ def Wired.unread (w : Wired) (c : Scope) : List String :=
   let ran := endingsOf.filter fun (r, es) => w.config.readers.contains r && (readers.filter (·.name == r)).any (w.files.any <| named ·) && !es.any endings.contains
   let endings := endings.insertMany (ran.flatMap (·.2))
   w.files.filter fun f => c.hasFile f && !told.contains f && endings.contains (ending f)
+
+/-- Whether two files are code of two languages. No code of one names a thing of the other one. -/
+def twoLanguages (a b : String) : Bool :=
+  let of (f : String) := (endingsOf.filter (·.2.contains (ending f))).map (·.1)
+  !(of a).isEmpty && !(of b).isEmpty && !(of a).any (of b).contains
+
+#guard twoLanguages "a.go" "b.tsx" && !twoLanguages "a.js" "b.ts" && !twoLanguages "a.go" "b.vue" && !twoLanguages "" "b.go"
 
 /-! ### The question -/
 
@@ -224,7 +232,9 @@ def Wired.directOf (w : Wired) (homes : Homes) (texts : List (String × Option S
 def Wired.direct (w : Wired) (root : String) (start : State) (back signature : Bool) (scope : Scope) : IO Direct := do
   let mut texts := #[]
   if back then
+    let own := ((w.spans.find? (·.name == start.name)).map (·.file)).or (w.read.findSome? fun f => (f.homesOf start.name).head?)
     for f in w.unread scope do
+      if own.any (twoLanguages · f) then continue
       -- A folder can end like a file. What is in it has a line of its own.
       if ← System.FilePath.isDir s!"{root}/{f}" then continue
       let text ← textOf s!"{root}/{f}"

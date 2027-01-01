@@ -51,8 +51,8 @@ namespace Kept
   (pair text (pair text (pair nat (pair nat text)))).of (fun s => (s.name, s.file, s.first, s.last, s.of)) (fun (a, b, c, d, e) => ⟨a, b, c, d, e⟩) fun _ => rfl
 
 def group : Codec GroupLine :=
-  (pair text (pair (option texts) (pair (option texts) (pair bool (pair (option texts) (pair (option texts) (pair bool (option text)))))))).of
-    (fun g => (g.name, g.under, g.files, g.registered, g.names, g.words, g.loosely, g.of)) (fun (a, b, c, d, e, f, g, h) => ⟨a, b, c, d, e, f, g, h⟩) fun _ => rfl
+  (pair text (pair (option texts) (pair (option texts) (pair bool (pair (option texts) (pair (option texts) (pair bool (pair bool (option text))))))))).of
+    (fun g => (g.name, g.under, g.files, g.registered, g.names, g.words, g.loosely, g.own, g.of)) (fun (a, b, c, d, e, f, g, h, i) => ⟨a, b, c, d, e, f, g, h, i⟩) fun _ => rfl
 
 def question : Codec Question :=
   (either text (either text (either (pair text texts) (either text (either text (either (pair texts text) text)))))).of
