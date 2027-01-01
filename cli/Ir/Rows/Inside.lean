@@ -89,7 +89,7 @@ def Inside.at' (I : Inside) (base : List Name) : Nat → List Frame → List Str
         | .copy a => [a]
         | .val (.obj o k) => (List.range k).map fun i => o.sub s!"[{i}]"
         | .out c => match c.outs.idxOf? p with
-          | some i => (match c.callee with | .known f => [f] | .value q => (I.ways.words.others q).filterMap (fun (v : Val) => match v with | .func f => some f | _ => none) | .method .. => []).filterMap fun (f : Name) => (I.outs.getD f.text [])[i]?
+          | some i => (match c.callee with | .known f => [f.text] | .value q => (I.ways.words.others q).filterMap (fun (v : Val) => match v with | .func f => some f.text | _ => none) | .method q m => (I.ways.words.others q).flatMap fun (v : Val) => match v with | .inst t => I.ways.methods t m.word | _ => []).filterMap fun (f : String) => (I.outs.getD f [])[i]?
           | none => []
         | _ => []
       if ds.isEmpty || !I.ways.whole p sources then failure
@@ -97,6 +97,8 @@ def Inside.at' (I : Inside) (base : List Name) : Nat → List Frame → List Str
         | .copy a => I.at' base n (if I.near p a then scope else []) makers a
         | .val (.func f) => pure [{ fn := f.text, scope, makers }]
         | .val (.inst t) => pure ((I.serve t).map fun f => { fn := f, scope := [], makers })
+        -- As an object, this is the value that is there by its type, too.
+        | .val (.obj ⟨_, " view", _⟩ _) => if ds.any fun | .val (.inst _) => true | _ => false then pure [] else failure
         -- A list of arguments.
         | .val (.obj o k) => if k == 0 || o == Only.outside || Only.Name.isBox o || o.word == Only.viewWord then failure else
           return (← (List.range k).mapM fun i => I.at' base n (if I.near p o then scope else []) makers (o.sub s!"[{i}]")).flatten
@@ -109,7 +111,12 @@ def Inside.at' (I : Inside) (base : List Name) : Nat → List Frame → List Str
           match c.callee with
           | .known f => into f.text []
           | .value q => return (← (← I.at' base n scope [] q).mapM fun (m : Served) => into m.fn m.scope).flatten
-          | .method .. => failure
+          -- Each type that can be there has its own method, and all of them are looked at.
+          | .method q m =>
+            let vs := (I.ways.words.others q).filter fun | .obj o _ => o.word != Only.viewWord | _ => true
+            if vs.isEmpty || vs.any fun | .inst _ => false | _ => true then failure else
+              let fs := (vs.flatMap fun | .inst t => I.ways.methods t m.word | _ => []).eraseDups
+              if fs.isEmpty then failure else return (← fs.mapM (into · [])).flatten
         | _ => failure).flatten
 
 /-- Is this what a caller gave, here or to a function around? What stands in the code, such as a function of the file, is a call like any other. -/
@@ -129,10 +136,12 @@ def Inside.given (I : Inside) (p : Name) : Bool := Id.run do
 
 /-- Does this function give the request that it gets to somebody else, as somebody gave it to this one? Then that one is at these places. The second part is the method that it asks for. -/
 def Inside.next (I : Inside) (f : String) : List (Name × Option Name) :=
+  -- What a row makes has it from who called the row, as `http.StripPrefix(path, h)`.
+  let given (q : Name) : Bool := f.startsWith "‹" || I.given q
   let mine (a : Name) : Bool := (I.params.getD f []).contains a || (I.ways.defs.getD a []).any fun | .copy b => (I.params.getD f []).contains b | _ => false
   ((I.calls.getD f []).filterMap fun c => match c.callee with
-    | .value q => if c.args.length == I.arity.getD f 0 && c.args.any mine && I.given q then some (q, none) else none
-    | .method q m => if (m.word == "ServeHTTP" || m.word == ofProject "ServeHTTP") && (c.args.drop 1).any mine && I.given q then some (q, some m) else none
+    | .value q => if c.args.length == I.arity.getD f 0 && c.args.any mine && given q then some (q, none) else none
+    | .method q m => if (m.word == "ServeHTTP" || m.word == ofProject "ServeHTTP") && (c.args.drop 1).any mine && given q then some (q, some m) else none
     | _ => none).eraseDups
 
 /-- The handlers behind the middleware at these functions, and this middleware. -/
