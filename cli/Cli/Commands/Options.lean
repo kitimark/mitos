@@ -14,6 +14,8 @@ namespace Cli.Commands
 /-- A path as the user wrote it, from the root of the repository. -/
 def fromRoot (root path : String) : IO String := do
   let here ← IO.currentDir
+  -- Answers write paths from the root. So one that is not here and is there means that.
+  if !path.startsWith "/" && !(← System.FilePath.pathExists path) && (← System.FilePath.pathExists s!"{root}/{path}") then return clean path
   let full := if path.startsWith "/" then path else here.toString ++ "/" ++ path
   let full := "/" ++ clean full
   -- Git resolves links in the name of the root, so the folder has to be resolved too.
