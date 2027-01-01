@@ -184,6 +184,8 @@ export class Files {
     const s = f.replace(/\.d\.[cm]?ts$/, "")
     return [".js", ".mjs", ".cjs", ".jsx"].map(e => s + e).find(x => this.has.has(x))
   }
+  /** Has the project a package of this name, or a path of its own that looks like one? */
+  isOwnPackage(spec: string) { return this.packages.has(spec.split("/").slice(0, spec.startsWith("@") ? 2 : 1).join("/")) || spec.startsWith("@/") }
   installed(): boolean { return this.hasPackages ??= existsSync(join(this.root, "node_modules")) || [...this.packages.values()].some(p => existsSync(join(this.root, p.dir, "node_modules"))) }
   private hasPackages?: boolean
 }

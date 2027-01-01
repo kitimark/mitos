@@ -22,9 +22,12 @@ partial def calledIn (b : IR.FnBody) (out : Array Name) : Array Name :=
   | .case _ _ _ alts => alts.foldl (fun out a => calledIn a.body out) out
   | b => if b.isTerminal then out else calledIn b.body out
 
-/-- A copy of a function for one caller, such as `List.map._at_.f.spec_0`, is a part of the caller. Two functions with the same constant or the same function inside share it, as
-`f._closed_1`. So what is in one of these counts, and not its name. -/
-def isCopyFor (n : Name) : Bool := n.components.any fun c => ["_at_", "_closed_", "_lam_", "_elam_"].any fun s => (c.toString (escape := false)).startsWith s
+/-- A function that only the compiler made, such as `List.map._at_.f.spec_0` for the caller `f`, or `f._closed_1`, which another function with the same constant shares. So what is
+in it counts, and not its name. `f._redArg` is `f` without some arguments. -/
+partial def Project.isMade (p : Project) (n : Name) : Bool :=
+  !p.own n && match n with
+    | .str q s => if ["_redArg", "_boxed"].contains s then p.isMade q else true
+    | _ => true
 
 /-- What the compiler and `initialize` tie together, by C names and by attributes. -/
 structure Tied where
@@ -110,7 +113,7 @@ def Project.runs (p : Project) (native : Array (String × Std.HashSet String)) (
   let values := p.mods.foldl (init := (∅ : Std.HashMap Name (List Name))) fun v m => m.data.constants.foldl (init := v) fun v c =>
     if c matches .thmInfo _ then v else v.alter (p.owner c.name) fun l => some (((constantsOf c).filter p.own).map p.owner ++ l.getD [])
   for m in p.mods do for d in m.ir do if let .fdecl f _ _ b _ := d then
-    if p.known.contains (p.owner f) && !isCopyFor f then
+    if p.known.contains (p.owner f) && !p.isMade f then
       let mut (seen, todo, found) := ((∅ : Std.HashSet Name), (calledIn b #[]).toList, (∅ : Std.HashSet Name))
       while !todo.isEmpty do
         let g :: rest := todo | break
@@ -118,7 +121,7 @@ def Project.runs (p : Project) (native : Array (String × Std.HashSet String)) (
         if seen.contains g then continue
         seen := seen.insert g
         let h := p.owner g
-        if !p.known.contains h || isShared g || isCopyFor g then todo := (code.getD g #[]).toList ++ todo
+        if !p.known.contains h || isShared g || p.isMade g then todo := (code.getD g #[]).toList ++ todo
         else if h != p.owner f && !said[m.i]!.terms.contains (p.owner f, h) then found := found.insert h
       -- The compiler copies small functions into others. So what a term leads to by a longer way is no new link.
       (seen, todo) := (∅, if found.isEmpty then [] else [p.owner f])

@@ -63,6 +63,14 @@ def Config.append (a b : Config) : Config :=
   ⟨a.uses ++ b.uses, (a.readers ++ b.readers).eraseDups, a.extensions ++ b.extensions, (a.wires ++ b.wires).eraseDups, a.points ++ b.points,
     a.links ++ b.links, a.complete ++ b.complete, a.rules ++ b.rules⟩
 
+/-- What code outside of the project got. It is a kind of thing for a walk, and no question is about one. -/
+def library := "library"
+
+/-- The wires that lead through a library, for each kind of code. No person has to write them. -/
+def Config.withLibrary (c : Config) : Config :=
+  let kinds := ((c.wires.filter (·.rel == "uses")).map (·.target)).eraseDups
+  { c with wires := (c.wires ++ kinds.flatMap fun k => ([⟨k, "gives", false, library⟩, ⟨library, "keeps", false, library⟩, ⟨library, "runs it", false, k⟩] : List Wire)).eraseDups }
+
 /-- Whether what a client sends over HTTP is followed to the routes that can take it. -/
 def Config.http (c : Config) : Bool := c.wires.contains ⟨"operation at the start", meets, false, "operation"⟩
 

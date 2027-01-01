@@ -142,17 +142,17 @@ structure Around where
   copied : List Name
   /-- It can run code of a library that is not read here. -/
   library : Bool
-  before : Derive.State Fact
+  /-- What acts whatever a declaration says. Most files never ask. -/
+  before : Thunk (Derive.State Fact)
 
 def Project.around (p : Project) (r : Registry) (h : Here) : Around :=
   let i := h.m.i
   let below := p.below.getD i {}
   let took := h.m.took
   let took? (f : Nat) : Bool := f == i || took.all fun t => (p.mods[f]?).any fun m => t.contains m.name
-  let mine := below.toArray.flatMap fun f => r.byFile.getD f #[]
-  let quiet := mine.filter fun e => e.silent && (!e.recorded || took? e.file)
-  let insts := mine.filterMap fun e => if r.instances.contains e.name && e.ext == Meta.instanceExtension.ext.name && !e.isPart then some e else none
-  let homeOf (e : Entry) : Nat := p.home i e.name
-  let coercions := (insts.filter fun e => r.instances.getD e.name false && (took? e.file || took? (homeOf e))).toList.map (·.name)
+  let quiet := r.quiet.filter fun e => below.contains e.file && (!e.recorded || took? e.file)
+  let near (n : Name) : Bool := (p.homes.getD n #[]).any below.contains
+  let insts := r.instances.toList.filter fun (n, _) => near n
+  let coercions := (insts.filter fun (n, isCoe) => isCoe && ((p.homes.getD n #[]).any took?)).map (·.1)
   let library := below.toArray.any fun f => (p.mods[f]?).any fun m => m.data.imports.any fun x => !isOfLean x.module && !p.mods.any (·.name == x.module)
-  { took, quiet, coercions := coercions.eraseDups, copied := (insts.toList.map (·.name)).eraseDups, library, before := r.acts.before (p.can i) (p.can i) }
+  { took, quiet, coercions, copied := insts.map (·.1), library, before := .mk fun _ => r.acts.before (p.can i) (p.can i) }

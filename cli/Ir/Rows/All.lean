@@ -22,27 +22,27 @@ def anyType (t : String) : String :=
   | p :: r@(_ :: _) => p ++ ".*." ++ r.getLast!
   | _ => t
 
-def scripts : Name → Option Row :=
+def scripts : Once Name (Option Row) :=
   let exact := table (Script.all ++ Script.net) (fun n => Script.canon n.text) fun _ => false
   let wide := table (Script.all ++ Script.net) (fun n => anyType (Script.canon n.text)) fun _ => false
-  fun n => exact n <|> wide n
+  ⟨fun n => exact.ask n <|> wide.ask n⟩
 
 /-- `own`: a unit of the project. `beside`: somebody keeps a description, a prototype or a proxy beside an object. -/
-def find (own : String → Bool) (beside : Bool) : Name → Option Row :=
+def find (own : String → Bool) (beside : Bool) : Once Name (Option Row) :=
   let script := scripts
   let go := table (Go.all ++ Go.net) (fun n => Go.canon n.text) own
   let c := table C.all (·.text) own
-  fun n =>
+  Once.mk fun n =>
     if own n.unit then none
-    else if n.unit == "library" then match script n with
+    else if n.unit == "library" then match script.ask n with
       | some r => some r
       | none => match (n.text.splitOn ".").reverse with
         | m :: _ :: _ => if n.text.startsWith "get " || n.text.startsWith "set " then none else some (ofObject m)
         | _ => none
     else if n.unit == "" && isPart n.text then
-      if let some r := script n then some r else if beside then match n.text.splitOn " " with | how :: rest => some (Script.part how (" ".intercalate rest)) | [] => none else none
-    else if n.unit == "" then c n
-    else go n
+      if let some r := script.ask n then some r else if beside then match n.text.splitOn " " with | how :: rest => some (Script.part how (" ".intercalate rest)) | [] => none else none
+    else if n.unit == "" then c.ask n
+    else go.ask n
 
 /-- These words keep something beside an object. -/
 def besideWords : List String := ["defineProperty", "defineProperties", "assign", "create", "setPrototypeOf", "getPrototypeOf", "__defineGetter__", "__defineSetter__", "Proxy", "getOwnPropertyDescriptors"]
@@ -82,8 +82,13 @@ def methods (find : Name → Option Row) (us : List Unit) : List Unit :=
 
 def grown (us : List Unit) (own : String → Bool) : List Unit :=
   let names (s : Step) : List Name := match s with | .call c => (Callee.name c.callee).toList | .is _ (.func f) => [f] | _ => []
-  let beside := us.any fun u => u.steps.any fun s => (names s).any fun n => n.unit == "library" && besideWords.contains (n.text.splitOn "." |>.getLast!) || n.unit == "" && (scripts n).isSome
-  let f := find own beside
+  let beside := us.any fun u => u.steps.any fun s => (names s).any fun n => n.unit == "library" && besideWords.contains (n.text.splitOn "." |>.getLast!) || n.unit == "" && (scripts.ask n).isSome
+  -- A read of a part runs nothing if no unit has a getter of this name and nobody keeps something beside an object. Most calls of a program in JavaScript are such ones.
+  let hooks : Std.HashSet String := us.foldl (fun h u => u.impls.foldl (fun h i => h.insert i.word) h) ∅
+  let idle (s : Step) : Bool := match s with | .call c => (match c.callee with | .method _ m => m.unit == "" && isPart m.text && !hooks.contains m.word | _ => false) | _ => false
+  let us := if beside then us else us.map fun u => { u with steps := u.steps.filter (!idle ·) }
+  let rows := find own beside
+  let f := rows.ask
   methods f (us.map (·.withRows f))
 
 end Ir.Rows

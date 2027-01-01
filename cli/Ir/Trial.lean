@@ -35,6 +35,7 @@ def goName (mods : List (String × String)) (text : String) : String :=
 #guard goName [("x/m", "")] "x/m.start$1" == "m.start" && goName [("m", "")] "(io.Closer).Close" == "io.Closer.Close"
 
 def withDecls (mods : List (String × String)) (u : Unit) : Unit :=
+  if !u.decls.isEmpty then u else
   let calls := u.fns.filterMap fun F => if F.name.text == u.name ++ ".main" then u.fns.findSome? fun (G : Fn) =>
     if G.name.text == u.name ++ ".init" then some (Step.call { site := ⟨u.name, F.name.text, F.line⟩, callee := .known G.name, args := [], outs := [] }) else none else none
   { u with
@@ -44,7 +45,9 @@ def withDecls (mods : List (String × String)) (u : Unit) : Unit :=
       let (file, line) := match F.line.splitOn ":" with | [f, n] => (f, n.toNat?.getD 0) | _ => ("", 0)
       { name := F.name, shown := goName mods F.name.text, file, first := line, last := line, kind := "inner", test := false, registered := false, note := "" } }
 
-def goRules : Only.Rules := Rows.Rules.go
+/-- What each language promises. If more than one is here, only what all of them promise. -/
+def rulesOf (readers : List String) : Only.Rules := { Rows.Rules.go with typed := readers.all (· == "go") }
+
 def goWild : String → Bool := Rows.Rules.wild
 
 /-- Without the rows of a protocol, what code sends or serves is open in each function that calls the library of one. -/
@@ -57,5 +60,8 @@ def protocols (shown : String → String) (us : List Unit) : List Cli.Fact :=
              Told.hole u.name "serves" .any .any s!"{c.site.text} calls {f.text}, and nobody says what that serves"] else []
         | none => []
       | _ => []).eraseDups
+
+/-- Whether this reader says which declaration names which. -/
+def hasRefs (reader : String) : Bool := reader == "ts"
 
 end Ir.Trial
