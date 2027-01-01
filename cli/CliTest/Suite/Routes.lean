@@ -29,7 +29,7 @@ private def compare (p : Project) (links : Json → String → IO (List String))
   let said := (← must p.dir "go" (#["run", "."] ++ (requests.map (·.1)).toArray)).splitOn "\n"
   for (request, op) in requests do
     let some who := said.findSome? fun l => (l.dropPrefix? (request ++ "\t")).map (·.copy) | throw (.userError s!"nobody answered {request}: {said}")
-    let r ← p.run (ask op ++ ["--json"])
+    let r ← p.run (ask op ++ ["--json", "--all"])
     let .ok j := Json.parse r.out | throw (.userError r.show)
     -- `newHandler` gives the function that answers, which has its name from there: `newHandler.func1`.
     let makers := (who.dropSuffix? ".func1").toList.map (·.copy)
@@ -102,11 +102,11 @@ def routes : Suite where
       for (op, who) in [("plan", ["planHandler", "planHandler.func1"]), ("wrapped", ["planHandler", "planHandler.func1"]), ("name", ["byName", "store.serve"]),
           ("page", ["newPage", "page.ServeHTTP"]), ("exact", ["newExact", "page.ServeHTTP"]), ("made", ["inner", "inner.func1", "store.made"]), ("list", ["store.list"]),
           ("first", ["first.handler", "newPage", "page.ServeHTTP"]), ("second", ["planHandler", "planHandler.func1", "second.handler"])] do
-        let r ← k.run (ask s!"GET /api/{op}" ["--json"])
+        let r ← k.run (ask s!"GET /api/{op}" ["--json", "--all"])
         let .ok j := Json.parse r.out | throw (.userError r.show)
         expectEq s!"who serves /api/{op}" ((← servers j s!"GET /api/{op}").toArray.qsort (· < ·)).toList (who.map ("shop." ++ ·))
       for name in ["shop.planHandler", "shop.store.Rules"] do
-        let r ← k.run (ask name ["--back", "--json"])
+        let r ← k.run (ask name ["--back", "--json", "--all"])
         let .ok j := Json.parse r.out | throw (.userError r.show)
         reaches j "operation:GET /api/plan"; reaches j "operation:GET /api/wrapped"; reaches j "operation:GET /api/second"
       -- `main` sends requests to its own server, and which ones is not known.
