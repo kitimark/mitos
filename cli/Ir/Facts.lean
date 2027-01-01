@@ -43,6 +43,8 @@ structure Program where
   only : HashSet (String × String) := ∅
   own : List (String × String × String) := []
   starts : List (String × String × String) := []
+  /-- Functions that code outside of the project can have: it can name them, or somebody gave them away. Without a list it can be each one that is used as a value. -/
+  given : Option (List String) := none
   /-- The relations that the readers of these units can report. -/
   rels : List String
   /-- Who says what is in a unit. -/
@@ -95,12 +97,17 @@ variable (P : Program)
 /-- The words that a gap or a reference leads to. -/
 @[expose] def words : List String := once (P.units.flatMap fun u => (u.gaps.flatMap (·.dst) ++ u.refs.map (·.dst)).filterMap fun n => if n.text = "" && n.word != "" then some n.word else none)
 
+/-- All that a function can be which code outside gives. -/
+@[expose] def away : String := "functions that code outside of the project can have"
+
 /-- A method counts also if no value of its type gets into an interface by a step: reflection can make one. -/
 @[expose] def groups : List Cli.Fact :=
   let fs := group (·.name.word) P.fns
   let is := group (·.word) (P.units.flatMap (·.impls))
   let ds := group (·.name.word) (P.units.flatMap (·.decls))
-  set byHand (((values P.units).map (P.shown ·.text)) ++ (P.units.flatMap (·.impls)).map (P.shown ·.fn.text) ++ (P.fns.filter (·.method)).map (P.shown ·.name.text)) ::
+  let hand := ((values P.units).map (P.shown ·.text)) ++ (P.units.flatMap (·.impls)).map (P.shown ·.fn.text) ++ (P.fns.filter (·.method)).map (P.shown ·.name.text)
+  set away ((P.given.map (·.map P.shown)).getD hand) ::
+  set byHand hand ::
     P.wanted.map (fun m => set (byName m) ((is.getD m []).map (P.shown ·.fn.text) ++ ((fs.getD m []).filter (·.method)).map (P.shown ·.name.text))) ++
     P.units.map (fun u => set (inUnit u.name) (u.fns.map (P.shown ·.name.text) ++ u.decls.map (·.shown))) ++
     P.words.map fun w => set (byWord w) ((fs.getD w []).map (P.shown ·.name.text) ++ (ds.getD w []).map (·.shown))
@@ -117,7 +124,7 @@ structure Sites where
   let blank : HashSet Name := .ofList (us.flatMap fun u => u.steps.filterMap fun | .dark d _ | .is d .any => some d | _ => none)
   us.foldl (init := ⟨∅, ∅⟩) fun t u => u.steps.foldl (init := t) fun t s => match s with
     | .call c =>
-      let add (r : Mitos.Region) := [" calls something that is not known", " calls a function that the library gives"].foldl (init := t.ends) fun m w =>
+      let add (r : Mitos.Region) := [(" calls something that is not known", r), (" calls a function that the library gives", if r = .group byHand then .group away else r)].foldl (init := t.ends) fun m (w, r) =>
         m.alter (c.site.word, c.site.text ++ w) fun o => let rs := o.getD []; some (if rs.contains r then rs else r :: rs)
       match c.callee with
       | .known _ => t
