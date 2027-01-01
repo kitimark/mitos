@@ -136,7 +136,9 @@ private def Asking.strays (a : Asking) (w : Wired) : IO Wired := do
 /-- All that this name can mean: what has the name, and else what another way to write it stands for. The second is `true` for those. -/
 private def Asking.named (a : Asking) (n : String) : IO (List Mitos.State × Bool) := do
   -- A test has names of its own, and few questions are about them.
-  let first (all : List Mitos.State) := withoutItsFile <| if !(a.o.direct && a.o.back) then all else match all.filter fun s => !a.w.inTest s.name with | [] => all | own => own
+  -- What a library keeps of a function has a name that only the core made. Nobody asks for that.
+  let real (all : List Mitos.State) := match all.filter fun s => !s.name.startsWith Ir.Program.boxHead with | [] => all | own => own
+  let first (all : List Mitos.State) := withoutItsFile <| real <| if !(a.o.direct && a.o.back) then all else match all.filter fun s => !a.w.inTest s.name with | [] => all | own => own
   let exact := a.w.look n
   -- A whole name in one language can be the end of a name in another one. Nobody said which is meant, so both are, if there are few.
   let hidden := if a.unsaid || !a.o.within.isEmpty || a.o.to.isNone && a.o.lang.isEmpty then a.w.hidden n else []

@@ -82,6 +82,10 @@ def outline_ : Suite where
       p.write "app/err.go" "package app\n\nimport \"errors\"\n\nvar ErrGone = errors.New(\"gone\")\n\nfunc find() error { return ErrGone }\n"
       let r ← p.run ["ask", "ErrGone", "--back"]; r.code? 0; r.says ["ErrGone is no function, so nothing runs it", "app.find  app/err.go:7"]
       let r ← p.run ["ask", "ErrNone", "--back"]; r.code? 1
+    p.case "a function that a library keeps is one thing" do
+      p.write "app/keep.go" "package app\n\nimport \"reflect\"\n\nfunc target() {}\n\nfunc Start() {\n\tv := reflect.New(reflect.TypeOf(target)).Elem()\n\tv.Set(reflect.ValueOf(target))\n\tv.Interface().(func())()\n}\n"
+      let r ← p.run ["ask", "target", "--back"]; r.code? 0; r.says ["code app.target (app/keep.go:5)"]; r.silent "2 things"; r.silent "code what a library got"
+      let r ← p.run ["ask", "app.Start", "--to", "target"]; r.code? 0; r.says ["? yes"]
     p.case "code that only a test imports is no test" do
       p.write "web/late.ts" "import { Page } from \"./page\";\nexport const late = (p: Page) => p.open(\"a\");\n"; p.write "web/late.test.ts" "import { late } from \"./late\";\nimport { Page } from \"./page\";\nlate(new Page());\nnew Page().open(\"b\");\n"
       let r ← p.run ["uses", "Page.open"]; r.code? 0; r.says ["  written\n    web/late.late  web/late.ts:2", "  in tests\n    web/late.test  web/late.test.ts:4"]
