@@ -1,0 +1,12 @@
+== a.cpp
+#include "head.h"
+#include <map>
+#include <string>
+using fn = void (*)();
+static std::map<std::string, fn> &all() { static std::map<std::string, fn> m; return m; }
+struct Reg { Reg(const char *n, fn f) { all()[n] = f; } };
+static Reg r("hit", target);
+void start() { all().at("hit")(); }
+== case
+form: a registry that initialisers fill
+true: yes

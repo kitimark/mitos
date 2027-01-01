@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <cstdlib>
+struct A { static void *operator new(size_t n) { target(); return malloc(n); } };
+void start() { new A; }
+== case
+form: an operator new of the class
+true: yes

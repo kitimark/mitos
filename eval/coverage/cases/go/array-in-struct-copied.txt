@@ -1,0 +1,9 @@
+== a.go
+package main
+type T struct{ a [2]func() }
+func start() { t := T{a: [2]func(){target, nil}}; u := t; u.a[0]() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: array in struct copied
+true: yes

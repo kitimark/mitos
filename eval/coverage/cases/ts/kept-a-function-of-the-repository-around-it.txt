@@ -1,0 +1,16 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+export function other() {}
+export function given(f: () => void): () => void { return () => f(); }
+interface S { m(): void }
+export const s = { i: {} } as { i: S }
+export function set() { other(); s.i.m = given(() => target()); }
+export function start() { s.i.m() }
+
+set()
+on = true
+start()
+== case
+form: a function that is put into an object by another function: a function of the repository around it
+true: yes

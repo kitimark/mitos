@@ -1,0 +1,11 @@
+== a.c
+#include "head.h"
+static void work(void) { }
+void start(void) { work(); }
+== b.c
+#include "head.h"
+static void work(void) { target(); }
+void other(void) { work(); }
+== case
+form: a static function with the name of another one, the other one
+true: no

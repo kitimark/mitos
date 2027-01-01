@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+static void f(int) { target(); }
+static void f(const char *) {}
+void start() { f(1); }
+== case
+form: one of two functions of one name
+true: yes

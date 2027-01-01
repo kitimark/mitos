@@ -1,0 +1,11 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+class I { *[Symbol.iterator]() { target(); yield 1 } }
+function f(..._n: number[]) {}
+export function start() { f(...new I()) }
+on = true
+start()
+== case
+form: the language makes the call: arguments
+true: yes

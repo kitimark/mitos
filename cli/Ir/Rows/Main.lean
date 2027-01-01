@@ -42,7 +42,7 @@ def readAll (prog root : String) : IO (List Ir.Unit) := do
   let ask (q : Ask) : IO Say := do
     let b := encode ask q
     c.stdin.write (writeNat b.size .empty ++ b); c.stdin.flush; recv (.ofHandle c.stdout)
-  let .units ns ← ask (.index (grpcFacts.packages)) | throw (.userError "no index")
+  let .units ns _ ← ask (.index (grpcFacts.packages)) | throw (.userError "no index")
   let .read us ← ask (.read ns) | throw (.userError "no units")
   let b := encode Ir.ask .stop
   c.stdin.write (writeNat b.size .empty ++ b); c.stdin.flush
@@ -55,6 +55,7 @@ structure Project where
   words : Words
 
 def rules : Only.Rules where
+  typed := true
   forgets f := ["fmt.", "log.Print", "log.Fatal", "log.Panic", "strings.", "bytes.", "strconv.", "errors.", "os.", "time.", "runtime", "io.", "encoding/binary."].any (f.startsWith ·)
   dark f := ["reflect.New", "reflect.NewAt", "reflect.Zero", "reflect.MakeFunc", "reflect.Copy"].contains f
 
@@ -82,9 +83,7 @@ structure Told where
   deriving Inhabited
 
 /-- Is this of a package of JavaScript, and not of the language or the browser? -/
-def foreign (f : Name) : Bool := f.unit == "library" && match (Script.canon f.text).splitOn "." with
-  | p :: _ :: _ => ((p.drop 3).toString.toList.head?).any fun c => c.isLower || c == '@'
-  | _ => false
+def foreign (f : Name) : Bool := f.unit == "library" && !f.text.startsWith "library js."
 
 def Project.calls (P : Project) : List Call := P.units.flatMap fun u => u.steps.filterMap fun | .call c => if P.idle c then none else some c | _ => none
 

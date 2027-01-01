@@ -6,7 +6,8 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
-	"go/scanner"
+	"go/ast"
+	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
@@ -53,7 +54,7 @@ func (r *reader) answer(q Ask) (Say, error) {
 	switch q.IsAsk {
 	case AskIndex:
 		us, err := r.index(q.Index)
-		return Say{IsSay: SayUnits, Units: us}, err
+		return Say{IsSay: SayUnits, Units: Index{Names: us}}, err
 	case AskHaving:
 		rows := make([]Row, 0)
 		for _, u := range sorted(r.units) {
@@ -114,26 +115,47 @@ func (r *reader) wordsOf(u string) map[string]bool {
 		return w
 	}
 	w := map[string]bool{}
-	for _, f := range r.units[u] {
-		src, err := os.ReadFile(f)
-		if err != nil {
+	for _, name := range r.units[u] {
+		f, _ := parser.ParseFile(token.NewFileSet(), name, nil, parser.SkipObjectResolution|parser.ParseComments)
+		if f == nil {
 			continue
 		}
-		fs := token.NewFileSet()
-		var s scanner.Scanner
-		s.Init(fs.AddFile(f, -1, len(src)), src, nil, 0)
-		for {
-			_, t, lit := s.Scan()
-			if t == token.EOF {
-				break
-			}
-			if t == token.IDENT {
-				w[lit] = true
+		for _, l := range linknames([]*ast.File{f}) {
+			for _, s := range l {
+				w[s[strings.LastIndexByte(s, '.')+1:]] = true
 			}
 		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.Ident:
+				w[n.Name] = true
+				w[aStore] = w[aStore] || n.Name == "append" || n.Name == "copy"
+			case *ast.AssignStmt:
+				for _, l := range n.Lhs {
+					part(w, l)
+				}
+			case *ast.RangeStmt:
+				part(w, n.Key)
+				part(w, n.Value)
+			case *ast.SendStmt, *ast.CompositeLit:
+				w[aStore] = true
+			}
+			return true
+		})
 	}
 	r.words[u] = w
 	return w
+}
+
+// aStore is the word of each unit with a step `store` (`storeWord` in Ir/Mean.lean).
+const aStore = "a store"
+
+// part: a write to an element, or through an address.
+func part(w map[string]bool, l ast.Expr) {
+	switch ast.Unparen(l).(type) {
+	case *ast.IndexExpr, *ast.StarExpr:
+		w[aStore] = true
+	}
 }
 
 func (r *reader) rel(f string) string {

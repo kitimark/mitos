@@ -1,0 +1,8 @@
+== a.go
+package main
+func start() { m := map[int][1]func(){1: {target}}; m[1][0]() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: array from map
+true: yes

@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+struct A { A() : A(1) {} A(int) { target(); } };
+void start() { A a; }
+== case
+form: a constructor that calls another one
+true: yes

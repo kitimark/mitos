@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+#include <condition_variable>
+void start() { std::mutex m; std::condition_variable c; std::unique_lock<std::mutex> l(m); c.wait(l, [] { target(); return true; }); }
+== case
+form: a predicate of condition_variable
+true: yes

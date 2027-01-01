@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+struct A { A() { target(); } }; struct B { int k; A a; };
+void start() { B b; }
+== case
+form: the constructor of a field
+true: yes

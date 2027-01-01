@@ -1,0 +1,9 @@
+== a.cpp
+#include "head.h"
+static int get() { target(); return 1; }
+int kept = get();
+void start() {}
+== case
+form: an initialiser of a variable of the program
+true: yes
+start: main

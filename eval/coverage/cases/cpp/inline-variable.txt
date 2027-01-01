@@ -1,0 +1,15 @@
+== a.cpp
+#include "head.h"
+#include "x.h"
+void start() { set(); hook(); }
+== x.h
+#pragma once
+inline void (*hook)() = nullptr;
+void set();
+== b.cpp
+#include "head.h"
+#include "x.h"
+void set() { hook = target; }
+== case
+form: an inline variable in two files
+true: yes

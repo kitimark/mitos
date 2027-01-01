@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+struct S { virtual ~S() {} }; struct A : S { ~A() override { target(); } };
+void start() { S *s = new A; delete s; }
+== case
+form: a virtual destructor by delete
+true: yes

@@ -1,0 +1,7 @@
+== a.c
+#include "head.h"
+static void mid(void) { target(); }
+void start(void) { mid(); }
+== case
+form: a plain call
+true: yes

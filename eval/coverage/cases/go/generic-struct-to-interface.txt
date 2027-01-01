@@ -1,0 +1,13 @@
+== a.go
+package main
+import "fmt"
+type S struct{}
+func (S) String() string { target(); return "" }
+type B struct{ X S }
+func show[V any](v V) { fmt.Sprint(v) }
+func start() { show(B{}) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: generic struct to interface
+true: yes

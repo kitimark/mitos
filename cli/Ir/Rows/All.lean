@@ -35,7 +35,7 @@ def find (own : String → Bool) (beside : Bool) : Name → Option Row :=
     else if n.unit == "library" then match script n with
       | some r => some r
       | none => match (n.text.splitOn ".").reverse with
-        | m :: _ :: _ => if n.text.startsWith "get " || n.text.startsWith "set " || n.text.contains '/' then none else some (ofObject m)
+        | m :: _ :: _ => if n.text.startsWith "get " || n.text.startsWith "set " then none else some (ofObject m)
         | _ => none
     else if n.unit == "" && isPart n.text then
       if let some r := script n then some r else if beside then match n.text.splitOn " " with | how :: rest => some (Script.part how (" ".intercalate rest)) | [] => none else none
@@ -80,7 +80,7 @@ def methods (find : Name → Option Row) (us : List Unit) : List Unit :=
 
 def grown (us : List Unit) (own : String → Bool) : List Unit :=
   let names (s : Step) : List Name := match s with | .call c => (Callee.name c.callee).toList | .is _ (.func f) => [f] | _ => []
-  let beside := us.any fun u => u.steps.any fun s => (names s).any fun n => n.unit == "library" && besideWords.contains (n.text.splitOn "." |>.getLast!) || n.text == "library Proxy" || n.unit == "" && (scripts n).isSome
+  let beside := us.any fun u => u.steps.any fun s => (names s).any fun n => n.unit == "library" && besideWords.contains (n.text.splitOn "." |>.getLast!) || n.unit == "" && (scripts n).isSome
   let f := find own beside
   methods f (us.map (·.withRows f))
 

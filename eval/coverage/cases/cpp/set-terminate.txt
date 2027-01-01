@@ -1,0 +1,9 @@
+== a.cpp
+#include "head.h"
+#include <cstdlib>
+#include <exception>
+static void bye() { target(); std::_Exit(0); }
+void start() { std::set_terminate(bye); std::terminate(); }
+== case
+form: set_terminate
+true: yes
