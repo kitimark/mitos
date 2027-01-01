@@ -1,0 +1,35 @@
+== a.ts
+// @ts-expect-error: it has no types
+import { hit } from "net-of-case"
+import useSWR from "swr"
+hit("GET /users")
+import { SWRConfig } from "swr"
+SWRConfig({ fetcher: (url: string) => fetch(url) })
+function start() { return useSWR("/users") }
+export function other() { return fetch("/users") }
+start()
+== node_modules/swr/package.json
+{"name": "swr", "version": "2.0.0", "type": "module", "main": "index.js", "types": "index.d.ts"}
+== node_modules/swr/index.js
+let given
+export const SWRConfig = (x) => { given = x.fetcher }
+export default (key, load) => { if (key) (load ?? given)(key) }
+== node_modules/swr/index.d.ts
+declare const useSWR: <T>(key: any, load?: (key: any) => T) => T
+export declare const SWRConfig: (x: { fetcher: (url: string) => unknown }) => void
+export default useSWR
+== node_modules/net-of-case/package.json
+{"name": "net-of-case", "version": "1.0.0", "type": "module", "main": "index.js"}
+== node_modules/net-of-case/index.js
+export function hit(op) {
+  globalThis.fetch = async (u, o) => {
+    const m = u.method ?? o?.method ?? "GET"
+    if (m.toUpperCase() + " " + new URL(u.url ?? String(u), "http://h.x").pathname === op) console.log("HIT")
+    return new Response()
+  }
+}
+== case
+form: useSWR calls a function that a component above gave it
+true: yes
+target: GET /users
+cause: http-client

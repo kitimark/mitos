@@ -46,6 +46,8 @@ export class Out {
   readonly subclasses = new Map<string, Set<string>>();
   /** Whether something of the repository can have to do with gRPC. If not, no code can send an operation. */
   carries = true;
+  /** Whether something of it can send an HTTP request. */
+  web = false;
   /** Folders that have code in Go, themselves or below. */
   readonly withGo = new Set<string>();
   /** Functions that get a value of type `any`, which can be a function. */
@@ -168,9 +170,27 @@ export class Out {
   hole(rel: Relation, from: string | undefined, why: string, end: End = {}, kind: Kind = "operation", only = false): void {
     const known = this.reasons.get(why);
     this.reasons.set(why, { kind: known?.kind ?? kind, only: (known?.only ?? true) && only });
-    if (!this.carries && (rel === "sends" || rel === "serves")) return;
+    if (!this.carries && (rel === "sends" || rel === "serves")) {
+      if (this.web && rel === "sends" && !("to" in end || "among" in end)) this.httpHole(from, why, undefined);
+      return;
+    }
     this.say({ unit: this.unit, rel, ...(from !== undefined && { from }), ...end, hole: why });
   }
+
+  /** An HTTP request whose operation is not known. It is none of gRPC, and with its `method` it is one of these. */
+  httpHole(from: string | undefined, why: string, method: string | undefined): void {
+    const all = method === undefined ? ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE", "CONNECT", "TRACE"] : method === "HEAD" ? ["HEAD", "GET"] : [method]; // a server answers HEAD where it has GET
+    const group = method === undefined ? "HTTP operations" : `HTTP operations with ${method}`;
+    // Several projects can have one file.
+    const key = [from, group, why].join("\n");
+    if (this.printed.has(key)) return;
+    this.printed.add(key);
+    this.httpReasons.add(why);
+    this.http.set(group, { group, under: [...all, "*"].map((m) => m + " ") });
+    this.say({ unit: this.unit, rel: "sends", ...(from !== undefined && { from }), among: group, hole: why });
+  }
+  private readonly http = new Map<string, Group>();
+  private readonly httpReasons = new Set<string>();
 
   /** The code of `from` means something, and it is not known what. */
   unknown(from: string, what: Unknown, why: string, kind: Kind = usual[what.kind], only = false): void { this.open.push({ unit: this.unit, from, what, why, kind, only }); }
@@ -278,7 +298,8 @@ export class Out {
       switch (what.kind) {
         case "anything":
           uses(o, typescript());
-          if (!only) this.hole("sends", from, why, {}, kind);
+          // The hole in `uses` leads to each function that sends, so for HTTP one more says nothing new.
+          if (!only && this.carries) this.hole("sends", from, why, {}, kind);
           break;
         case "of package": {
           const group = "the package " + what.name;
@@ -333,6 +354,8 @@ export class Out {
         }
       }
     }
+    // The same reason can stand at a hole in `uses`, and then it has the kind that it has there.
+    for (const why of this.httpReasons) this.reasons.set(why, { kind: this.reasons.get(why)?.kind ?? "operation", only: false });
     this.lines.push({ resolves: "TypeScript" });
     const byKind = new Map<string, { kind: Kind; only: boolean; holes: string[] }>();
     for (const [why, { kind, only }] of this.reasons) {
@@ -342,7 +365,7 @@ export class Out {
       else byKind.set(key, { kind, only, holes: [why] });
     }
     for (const { kind, only, holes } of byKind.values()) this.lines.push({ unless: kinds[kind], holes: sorted(holes), direct: true, ...(only && { only: true as const }) });
-    return [...groups.values()];
+    return [...groups.values(), ...this.http.values()];
   }
 
   /** What the names start with. No link leads from TypeScript to the code of another language, but by an operation. So a
