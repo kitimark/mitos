@@ -44,6 +44,9 @@ def commands : List Command := [
 "      Whether the first leads to the second, with each step of the surest way. It says `no` only if no link can be missing, and what
       that rests on, such as `no, unless …`. Else it says `not known`.
       A name with a * stands for all that it fits, also in a file that cannot be read.")] },
+  { name := "impact", rows := [("mitos impact [<range of Git>] [--json] [--all]",
+"      What a change touches, and what has to be built or run again: theorems, tests, programs and checks. Without a range: what is not committed.
+      It says what it does not know, and never that a test can be left out.")] },
   { name := "unused", rows := [("mitos unused <folder or file>... [--from <name>]... [--lang go|typescript|lean|c] [--json] [--all]",
 "      The names that nobody was found to come to, from each main, test, theorem and exported name of Go, or from the names after --from. It is no proof:
       it says what it cannot see. An experiment.")] },
@@ -100,7 +103,7 @@ Which command:
   You have lines of rg       rg -n word | mitos at
   You change a name          mitos uses <name>             and --signature if its type changes
   What leads where           mitos ask <name> [--back]     or `ask A --to B`
-  You changed Lean           mitos checks, then mitos run"
+  You changed code           mitos impact                  then `mitos run` for the checks"
 
 def Command.help (c : Command) : String := text [c]
 

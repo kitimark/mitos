@@ -1,7 +1,6 @@
 module
 
-public import Cli.Commands.Ask
-public import Cli.Commands.Show.Window
+public import Cli.Commands.Known
 
 public section
 
@@ -32,29 +31,24 @@ def unused (args : List String) : IO UInt32 := do
   let here := known.filter (inFolders folders)
   if here.isEmpty then throw (.userError s!"no code is in {", ".intercalate o.names}")
   let read := (spoken.map (·.1)).filter fun r => here.any (codeFor r)
-  let w ← wired root ((spoken.filter (read.contains ·.1)).map (·.2.2)).eraseDups (direct := true) (only := read)
+  let w ← wired root (wiringsOf read) (direct := true) (only := read)
   unless w.lost.isEmpty do throw (.userError s!"not read: {reasons (w.lost.map (·.2))}")
   let (ps, unread) ← parse root (known.filter fun f => read.any (codeFor · f))
   let all := ps.flatMap fun p => (p.decls.filter (·.kind == .named)).map fun d => (d, (Head.of d.file false d.first ((p.text.extract (d.first - 1) d.last).toList)).text ++ " " ++ (p.text.getD (d.first - 1) ""))
   let programs := Std.HashSet.ofList (all.filterMap fun (d, _) => if d.file.endsWith ".go" && lastPart d.name == "main" then some (folderOf d.file) else none)
-  let code := w.written
-  let whole (n : String) := code.whole n
-  let listed := w.spots.foldl (init := (∅ : Std.HashMap String (List State))) fun m (k, n) => m.insert (whole n) (⟨k, n⟩ :: m.getD (whole n) [])
-  -- A reader tells two things of one name apart, such as `a/Main.lean/main`, so a declaration is found by its place.
-  let spans := w.spans.foldl (init := (∅ : Std.HashMap (String × String) (List Span))) fun m s => let k := (s.file, lastPart (((s.name.splitOn "/").getLastD s.name))); m.insert k (s :: m.getD k [])
-  let nameOf (d : Decl) : String := if listed.contains d.name then d.name else
-    ((spans.getD (d.file, lastPart (plain d.name)) []).find? fun s => d.first ≤ s.first && s.first ≤ d.last && listed.contains (whole s.name)).elim d.name (whole ·.name)
+  let k := Known.of w
+  let (nameOf, whole) := (k.nameOf, k.whole)
   let starts ← if o.from_.isEmpty then pure ((all.filter fun (d, l) => isStart programs d l).map (nameOf ·.1) ++
       -- What a file does by itself: a `#guard` of Lean, and the code of a module of TypeScript at its margin, with what it imports.
       w.files ++ (w.files.filter (codeFor "ts")).map fun f => ".".intercalate (f.splitOn ".").dropLast) else
     pure (← o.from_.mapM fun n => do match w.look n with | [] => throw (.userError s!"nothing is named {n}") | ss => pure (ss.map (whole ·.name))).flatten
-  let some seen := Mitos.ask w.graph { wires := w.config.wires } (starts.flatMap (listed.getD · [])) | throw (.userError "the search did not pass its check")
+  let some seen := Mitos.ask w.graph { wires := w.config.wires } (k.states starts) | throw (.userError "the search did not pass its check")
   -- One part of a thing that is used uses the thing, and the rest of it is named there too.
   let come := (starts ++ seen.states.map (whole ·.name)).foldl (init := (∅ : Std.HashSet String)) fun s n =>
     let ps := n.splitOn "."
     (List.range ps.length).foldl (fun s k => s.insert (".".intercalate (ps.take (k + 1)))) s
   let mine := all.filter fun (d, _) => inFolders folders d.file && !inTest d.file
-  let (there, dark) := mine.partition fun (d, _) => listed.contains (nameOf d)
+  let (there, dark) := mine.partition fun (d, _) => k.listed.contains (nameOf d)
   let lone := there.filter fun (d, _) => !come.contains (nameOf d)
   let open_ := unique (seen.holes.map (·.why))
   let text := s!"{lone.length} of {many there.length "name"} in {", ".intercalate o.names}: nobody was found who comes to them from {if o.from_.isEmpty then "a main, a test, a theorem, or what Go exports" else ", ".intercalate o.from_}"
