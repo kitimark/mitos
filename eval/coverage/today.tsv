@@ -723,6 +723,9 @@ lean/refl-attribute	reached	reached
 lean/seval-simproc	open	open
 lean/simp	reached	reached
 lean/simp-apart	apart	apart
+lean/simp-in-rfl	open	open
+lean/simp-local-rfl	open	open
+lean/simp-local-rfl-apart	apart	apart
 lean/simp-rfl	open	open
 lean/simp-set-own	reached	reached
 lean/simp-set-own-rfl	open	open
