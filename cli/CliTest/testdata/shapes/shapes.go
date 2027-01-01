@@ -612,6 +612,7 @@ type set map[string]bool
 var given = regexp.MustCompile(`^[mit](\d+_\d)(\.func1|\.serve)?$`)
 
 // named: who answers writes the name of the function that gives it, `m1_0` for `m1_0.func1`.
+// This accepts nothing else: the numbers are of this one handler, and `m1_1.func1` is still not `m1_0`, so a route whose own handler is missing stays silent.
 func named(who string) string {
 	if m := given.FindStringSubmatch(who); m != nil {
 		return "m" + m[1]

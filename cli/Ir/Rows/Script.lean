@@ -402,7 +402,7 @@ def console : List Row :=
 
 /-- What the language keeps by itself about a value. To read it runs nothing and gives nothing that leads anywhere. -/
 def plain : List Row :=
-  [("Map", ["size"]), ("Set", ["size"]), ("Array", ["length"]), ("String", ["length"]), ("Function", ["length", "name", "prototype"]), ("Symbol", ["description"]), ("ArrayBuffer", ["byteLength"]),
+  [("Map", ["size"]), ("Set", ["size"]), ("Array", ["length"]), ("String", ["length"]), ("Function", ["length", "name", "prototype"]), ("Symbol", ["description"]),
    ("RegExp", ["source", "flags", "global", "ignoreCase", "multiline", "sticky", "unicode", "lastIndex"]), ("Error", ["message", "name"])].flatMap fun (T, ps) =>
     ps.map fun p => { row s!"{T}.{p}" (if T == "Error" then [at' out (a 0) s!".{p}"] else []) with callee := s!"js get {T}.{p}" }
 

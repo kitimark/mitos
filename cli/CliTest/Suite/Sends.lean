@@ -110,7 +110,7 @@ def sends : Suite where
       reaches (← p.answer 0 ["ask", "GET /api/users/1", "--back"]) "code:page.default.mounted"
       p.remove "page.vue"
       p.write "bad.ts" "export function broken( { fetch('/api/users/1') }\n"
-      openFor (← p.answer 3 users) "bad.ts:1 an error"
+      openFor (← p.answer 3 users) "bad.ts:1 does not compile: ',' expected."
     -- Nothing else here sends, so the whole project is one page and a library that gets the address.
     let alone ← c.project "alone" [("package.json", "{\"type\": \"module\"}\n"), ("tsconfig.json", "{\"compilerOptions\": {\"strict\": true, \"target\": \"es2022\", \"module\": \"nodenext\", \"noEmit\": true}}\n"),
       ("node_modules/sends/index.d.ts", "export declare function load(u: string): Promise<Response>;\n"), ("node_modules/sends/index.js", "export const load = u => fetch(u)\n"),
