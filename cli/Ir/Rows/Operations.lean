@@ -49,9 +49,9 @@ def asksFor (X : Only.Ans) (units : List Unit) : List Name := Id.run do
   for u in units do for s in u.steps do if let .call c := s then
     if match c.callee with | .known f => f.unit == factUnit || foreign f | _ => true then out := out ++ c.args.toArray
     if told c "sends HTTP" then for a in c.args.drop 3 do for o in objs a do out := out.push (o.sub Web.has)
-    for r in grpcFacts.serves do if told c r.callee then
-      for a in c.args[r.table]?.toList do for o in objs a do
-        out := out.push (o.sub r.service)
+    if told c "serves gRPC" then for a in c.args[1]?.toList do for o in objs a do
+      out := out.push (o.sub serviceName)
+      for r in grpcServes do
         for v in bare.others (o.sub r.list) do if let .obj l k := v then out := out ++ ((List.range k).map fun i => l.sub (elem i r.op)).toArray
     if servesHttp c then
       let mut todo := (c.args.drop 4).flatMap objs
@@ -321,9 +321,9 @@ def Project.inside (P : Project) (D : Ways) : Inside :=
 
 /-- Middleware with a path runs for the routes that a request for this path can come to. So each route leaves out what is for other paths. -/
 def Project.pathed (P : Project) (routes : List Told) : List Told :=
-  let S : Sol := { vals := made P.words.vals, need := fun _ => true, loose := false }
+  let V := made P.words.vals
   let ways := P.calls.flatMap fun c => if !told c "can serve HTTP" then [] else
-    let ops := (Web.serves S.vals { c with args := c.args.take 5 })
+    let ops := (Web.serves V { c with args := c.args.take 5 })
     (handlersOf P ((c.args.drop 5).flatMap P.words.vals) true).map (·, ops)
   if ways.isEmpty then routes else
   let by_ := (group (·.1) ways).map fun _ xs => xs.flatMap (·.2)
@@ -340,7 +340,7 @@ def Project.served (P : Project) (D : Ways) : List Told :=
 where servedRoutes (P : Project) (D : Ways) : List Told :=
   let inside := P.inside D
   let unused := P.unusedServers
-  let S : Sol := { vals := made P.words.vals, need := fun _ => true, loose := false }
+  let V := made P.words.vals
   P.calls.flatMap fun c =>
   let at' := D.line c {}
   -- Most middleware with a path only looks at the request. What a library made, such as `cors()`, would be an operation that leads nowhere, and without a path it is no operation.
@@ -373,7 +373,7 @@ where servedRoutes (P : Project) (D : Ways) : List Told :=
     if given.isEmpty || strange given then [{ op := none, who := "", at', http := false }] else []
   else if told c "serves gRPC" then
     -- What runs around each operation of this server runs for this one too.
-    let ops := grpcFacts.serves.flatMap fun r => (rows S r c).map fun (o, h) => (r, o, h.text)
+    let ops := grpcServes.flatMap fun r => ((c.args[1]?.map (r.rows V)).getD []).map fun (o, h) => (r, o, h.text)
     let around (r : Serves) := r.around.flatMap fun f => ((c.args[0]?.map P.words.vals).getD []).flatMap fun
       | .obj o _ => (P.words.vals (o.sub f)).flatMap fun | .func f => [f.text] | .inst t => P.units.flatMap fun u => u.impls.filterMap fun i => if i.type == t then some i.fn.text else none | _ => []
       | _ => []

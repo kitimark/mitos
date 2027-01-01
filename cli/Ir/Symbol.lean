@@ -1,6 +1,7 @@
 module
 
-public import Ir.Check
+public import Ir.Group
+public import Ir.Text
 
 public section
 

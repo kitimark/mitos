@@ -110,8 +110,7 @@ It runs the `lake`, `lean` and `go` of your project, like any build. So run it o
 
 | Part | The theorem | It says |
 |---|---|---|
-| The IR | [`found`](Ir/Found.lean) | Each value that can get to a place in the program is in the answer that the check accepts, also if most of the program was not read |
-| A project that was read as a whole | [`only_found`](Ir/Only.lean) | The same where code outside can run only what gets there |
+| The IR | [`only_found`, `really_found`](Ir/Only.lean) | Each value that can get to a place is in the answer that the check accepts. This is about all units that were read. Everything that was not read is "outside", and that can run only what gets there |
 | From the IR to links | [`facts_way`, `facts_open`](Ir/FactsFound.lean) | A way in the IR is a link, and an open place in it is a hole |
 | Units in bytes | [`say_back`](Ir/Basic.lean) | What is written is read back as the same |
 | The walk | [`ask_complete`, `ask_no`](Cli/Claims.lean) | What `ask` does not list, the code does not reach. A `no` of `--to` is one |
@@ -123,6 +122,8 @@ It runs the `lake`, `lean` and `go` of your project, like any build. So run it o
 **Not proved:**
 
 - That a reader, a rule or `mitos.toml` is right. Cases and programs that really run test them ([`eval/coverage`](../eval/coverage/README.md)).
+- That one side is enough. Go, C and Lean are read as one program and TypeScript as another one, and a walk reads only the side that it comes to. That is right if a value never goes from one
+  side to the other one, but only an operation (HTTP, gRPC) or a `[[link]]`. Nothing looks for a program that does it in another way, such as Go that runs JavaScript in its own process.
 - That the theorems about the IR and those about the walk meet. Each has its own assumption, and no theorem leads from a unit of a reader to a printed line.
 - `impact`, `unused`, `rules`, and the order of an answer.
 - Two sentences that an answer can have: "the code hands it on as data" and "Lean takes it by itself". No reader looks for such links. [The reader for

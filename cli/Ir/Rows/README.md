@@ -5,7 +5,7 @@ for all projects. `Unit.withRows` puts the steps of the row in place of each cal
 
 | File | What is in it |
 |---|---|
-| `Basic.lean` | The language of rows, and `Promise.withRows`: the rows keep what a reader promises, so `found` holds with them |
+| `Basic.lean` | The language of rows, and how the steps of a row get into a unit. The exact rule then covers them like the code of the project |
 | `Script.lean`, `ScriptNet.lean` | JavaScript: the language and Node; then clients and servers of HTTP (express, fastify, hono), protobuf-ts, Connect |
 | `Go.lean`, `GoNet.lean` | Go: the library and hclog; then `net/http`, chi, gorilla, gin, echo, grpc-go, connect-go |
 | `C.lean` | C: what runs a function that it gets, and the list of what does not. Of C++ only the streams: the rest is in headers, and the reader has their steps |
@@ -15,7 +15,7 @@ for all projects. `Unit.withRows` puts the steps of the row in place of each cal
 | `Protocol.lean`, `Operations.lean` | What the facts of a protocol mean, and who sends and serves. The bridge asks `Operations.lean` |
 | `Ways.lean` | One request or one route at a time. A helper `add(path, handler)` is followed to each of its calls, and a table to each of its rows, so a path gets only its own handler. What a helper sends for its callers is at `get(…)`. No theorem is about this: it leaves something out only where every way into a parameter is one of the calls that it follows |
 | `Format.lean` | The texts of `fmt.Sprintf` and `path.Join`, and the texts that `json.Unmarshal` puts into a struct |
-| `Whole.lean` | No name has two rows, and the rows keep to the words of the protocols |
+| `Whole.lean` | No name has two rows |
 
 ## How to write one
 
