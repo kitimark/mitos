@@ -363,7 +363,9 @@ same path: 1 call that writes the path of a route. Not certain: it can be anothe
 ```
 
 `same path` is a request whose path has each part of the route: the same text, or a value where the route has `{}`. A prefix that only the run knows can stand in front. So the
-grade of such a name can be `fits`, and it stays so in the lists below. A part that only the run knows and the route writes out is a guess, and so is a route with `{**}`: neither is among them. Forward each route has one line, and `also` names others that send it. Backward each sender has a line for each route. It is proved that the route takes
+grade of such a name can be `fits`, and it stays so in the lists below. A part that only the run knows and the route writes out is a guess, and so is a route with `{**}`: neither is among them. Forward each route has one line, and `also` names others that send it. Backward each sender has a line for each route.
+Below stands who calls the sender (`called by`), and who calls those whose name begins with a small letter (`and these by`), since a stored function or a hook is not yet the page. Each list has at most five names and then a
+count, also of those in tests, and `[fits]` where the step only fits. Forward there are the calls that the code comes to by written steps, without who calls them, and a count of the others. It is proved that the route takes
 such a request (`same_takes`), and that no other route with this path is narrower (`likely_narrowest`).
 
 **All that comes over HTTP stands apart, at the end of an answer to `mitos ask`:**
