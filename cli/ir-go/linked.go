@@ -22,7 +22,7 @@ func (w *writer) elsewhere(f *ssa.Function, d Fn) {
 		return // what the Go tool makes for C calls only the function of C that it gets, and symbol says which one that is
 	}
 	if s := w.pulls[f.Name()]; s != "" && f.Signature.Recv() == nil {
-		w.calls(Call{Site: w.site(f.Pos()), Callee: Callee{IsCallee: CalleeKnown, Known: remote(s)}, Args: d.Params, Outs: d.Outs})
+		w.calls(Call{Site: w.site(f.Pos()), Callee: Callee{IsCallee: CalleeKnown, Known: w.remote(s)}, Args: d.Params, Outs: d.Outs})
 		return
 	}
 	a := w.asms()[f.Name()]
@@ -38,7 +38,7 @@ func (w *writer) elsewhere(f *ssa.Function, d Fn) {
 	any := w.fresh()
 	w.dark(any, "what assembly gives to a function")
 	for _, m := range a.names {
-		n := remote(m)
+		n := w.remote(m)
 		args := make([]Name, 12)
 		for i := range args {
 			args[i] = any
@@ -56,10 +56,13 @@ func (w *writer) elsewhere(f *ssa.Function, d Fn) {
 }
 
 // remote is what `a/p.name` or `a/p.(*T).name` names.
-func remote(s string) Name {
+func (w *writer) remote(s string) Name {
 	i := strings.LastIndexByte(s, '/') + 1
 	pkg, rest, _ := strings.Cut(s[i:], ".")
 	pkg = strings.ReplaceAll(s[:i]+pkg, "%2e", ".")
+	if pkg == "main" && w.src.Name == "main" { // the linker has no path for it
+		pkg = w.unit.Name
+	}
 	if t, m, ok := strings.Cut(rest, "."); ok {
 		if p, ok := strings.CutPrefix(strings.Trim(t, "()"), "*"); ok {
 			return Name{pkg, m, fmt.Sprintf("(*%s.%s).%s", pkg, p, m)}
@@ -76,7 +79,7 @@ func (w *writer) linked() {
 		local, other := l[0], l[1]
 		switch o := w.src.Types.Scope().Lookup(local).(type) {
 		case *types.Var:
-			a, b := Name{w.unit.Name, local, w.unit.Name + "." + local}, remote(other)
+			a, b := Name{w.unit.Name, local, w.unit.Name + "." + local}, w.remote(other)
 			if w.r.units[b.Unit] == nil {
 				w.dark(a, "a variable of a library, by go:linkname")
 			} else {
@@ -101,7 +104,7 @@ type asm struct {
 
 var (
 	asmName = regexp.MustCompile(`([\pL\pN_∕.%·-]+)(<\w*>)?[-+\d]*\(SB\)`)
-	asmJump = regexp.MustCompile(`^\s*(CALL|JMP|BL|BR|B|JAL|JALR)\s+[^#;]*$`)
+	asmJump = regexp.MustCompile(`^\s*(CALL|JMP|BL|BR|B|JAL|JALR|RET)\s+([-+\d]*\()?([ABCD]X|[SD]I|[BS]P|[RX]\d+|RSP|LR|CTR|LINK|TMP)\)?\s*$`)
 )
 
 // asms reads the assembly of the package: which functions of Go the text of each one has, also by another text, and if it calls what it gets.
@@ -146,7 +149,7 @@ func (w *writer) asms() map[string]*asm {
 					at.names = append(at.names, k)
 				}
 			}
-			at.jumps = at.jumps || len(found) == 0 && asmJump.MatchString(l) && strings.ContainsAny(l, "(")
+			at.jumps = at.jumps || asmJump.MatchString(l)
 			macro = macro && strings.HasSuffix(strings.TrimSpace(l), `\`)
 		}
 		for name := range texts {

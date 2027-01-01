@@ -1,0 +1,13 @@
+== a.go
+package main
+type T struct{}
+func (T) M() { target() }
+type Box[E interface{ M() }] struct{ e E }
+func (b Box[E]) Run() { b.e.M() }
+type A = Box[T]
+func start() { var a A; a.Run() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: generic alias
+true: yes
