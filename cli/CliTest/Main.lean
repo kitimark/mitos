@@ -75,7 +75,7 @@ import CliTest.Suite.Yaml
     lake --dir cli test -- --list             their names
     lake --dir cli test -- --jobs 2           two at a time. The default is 4
 
-It needs Lean, Git, Go, Node with npm, and Python with PyYAML. A tool that is missing is a failure, never a skip.
+It needs Lean, Git, Go, Node with npm, Clang, and Python with PyYAML. A tool that is missing is a failure, never a skip.
 -/
 
 namespace CliTest
