@@ -26,7 +26,7 @@ variable {P : Program}
 
 /-- What the facts have of the few ways. -/
 theorem of_few {a b} (t : P.thin = true) (h : (a, b) ∈ P.few) : ∃ unit, link unit "keeps" (boxName a) (boxName b) "" ∈ P.facts := by
-  refine ⟨P.home, List.mem_append_right _ (List.mem_append_left _ ?_)⟩
+  refine ⟨P.home, List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ ?_))⟩
   rw [ite_eq_left t]; exact List.mem_map.2 ⟨(a, b), h, rfl⟩
 
 /-- Each way between two boxes is there, by the order. -/
@@ -51,22 +51,24 @@ theorem of_thin (t : P.thin = true) : ∀ n a c, P.rank a = n → (a, c) ∈ P.b
       · cases hx
 
 theorem of_way (closed : Only.closed P.rules (.of P.units) P.ans P.units = true) {a b w} (h : Only.Only P.rules (.of P.units) P.units (.goes a b w))
-    (k : (P.thin && isBox a && isBox b) = false) {f : String → Cli.Fact} (hf : ∀ unit, f unit ∈ ofWay P (sites P.units) unit a b w) : ∃ unit, f unit ∈ P.facts := by
-  refine ⟨P.unitOf P.homes a, List.mem_append_right _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨(a, b, w), HashSet.mem_toList.2 (HashSet.contains_iff_mem.1 (Only.only_found _ _ closed h)), ?_⟩))⟩
-  simp only [k, Bool.false_eq_true, ite_false]
+    (k : (P.thin && isBox a && isBox b) = false) (o : P.through a b w = false) {f : String → Cli.Fact} (hf : ∀ unit, f unit ∈ ofWay P (sites P.units) unit a b w) : ∃ unit, f unit ∈ P.facts := by
+  refine ⟨P.unitOf P.homes a, List.mem_append_left _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨(a, b, w), HashSet.mem_toList.2 (HashSet.contains_iff_mem.1 (Only.only_found _ _ closed h)), ?_⟩)))⟩
+  simp only [k, o, Bool.false_eq_true, ite_false]
   exact List.mem_append_left _ (hf _)
 
 /-- **Each way that can happen is a link, or some links from one box to the next.** Two functions with one name are one thing. So a walk over these facts comes to all that a
-walk over the program comes to. The relation is `rel`, or `can-be` for a method that only code outside can have put there. -/
+walk over the program comes to. A way through a parameter is the one thing that stands apart (`through`): it is only for a question that starts there, and that each caller has a way
+of its own is what `Ir/Handed.lean` does, which tests check and no proof. The relation is `rel`, or `can-be` for a method that only code outside can have put there. -/
 theorem facts_way (closed : Only.closed P.rules (.of P.units) P.ans P.units = true) {a b w}
     (h : Only.Only P.rules (.of P.units) P.units (.goes a b w)) (d : b ≠ dark) :
-    P.name a = P.name b ∨ (∃ unit at', link unit (how P.rels a b w) (P.name a) (P.name b) at' ∈ P.facts) ∨ (isBox a = true ∧ isBox b = true ∧ Kept P.facts (P.name a) (P.name b)) := by
+    P.name a = P.name b ∨ P.through a b w = true ∨ (∃ unit at', link unit (how P.rels a b w) (P.name a) (P.name b) at' ∈ P.facts) ∨ (isBox a = true ∧ isBox b = true ∧ Kept P.facts (P.name a) (P.name b)) := by
   by_cases e : P.name a = P.name b
   · exact .inl e
-  refine .inr ?_
+  cases o : P.through a b w with | true => exact .inr (.inl rfl) | false => ?_
+  refine .inr (.inr ?_)
   cases k : (P.thin && isBox a && isBox b) with
   | false =>
-    obtain ⟨u, h⟩ := of_way closed h k (f := fun unit => link unit (how P.rels a b w) (P.name a) (P.name b) (P.place a b)) fun unit => by simp [ofWay, d, e]
+    obtain ⟨u, h⟩ := of_way closed h k o (f := fun unit => link unit (how P.rels a b w) (P.name a) (P.name b) (P.place a b)) fun unit => by simp [ofWay, d, e]
     exact .inl ⟨u, _, h⟩
   | true =>
     simp only [Bool.and_eq_true] at k
@@ -81,7 +83,7 @@ theorem facts_open (closed : Only.closed P.rules (.of P.units) P.ans P.units = t
     (h : Only.Only P.rules (.of P.units) P.units (.goes a dark w)) : ∀ r ∈ ends (sites P.units) a w, ∃ unit why, hole unit (rel a dark) (.name (P.name a)) r why ∈ P.facts := by
   intro r hr
   have nb : isBox dark = false := by simp [isBox]
-  obtain ⟨u, h⟩ := of_way closed h (by simp [nb]) (f := fun unit => hole unit (rel a dark) (.name (P.name a)) r (w ++ match P.cause a w with | some w => ": " ++ w | none => ""))
+  obtain ⟨u, h⟩ := of_way closed h (by simp [nb]) (by simp [through]) (f := fun unit => hole unit (rel a dark) (.name (P.name a)) r (w ++ match P.cause a w with | some w => ": " ++ w | none => ""))
     fun unit => by simp only [ofWay, ite_true]; exact List.mem_map_of_mem hr
   exact ⟨u, _, h⟩
 
@@ -98,22 +100,22 @@ theorem by_end {n : Name} {u : Unit} {F : Fn} (hu : u ∈ P.units) (hF : F ∈ u
   simp only [t', ne_eq, not_true_eq_false, ite_false]
   rcases e with ⟨k, e⟩ | ⟨k, e⟩
   · simp only [k, not_false_eq_true, ite_true]
-    refine ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨n.word, w t' k, rfl⟩))), mem_once.2 (List.mem_append_left _ (List.mem_map.2 ⟨F, ?_, rfl⟩))⟩
+    refine ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨n.word, w t' k, rfl⟩)))), mem_once.2 (List.mem_append_left _ (List.mem_map.2 ⟨F, ?_, rfl⟩))⟩
     rw [mem_group]; exact ⟨List.mem_flatMap.2 ⟨u, hu, hF⟩, e.symm⟩
   · simp only [k, not_true_eq_false, ite_false]
     split
     · rw [e, ← own]
-      exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨u, hu, rfl⟩)))), mem_once.2 (List.mem_append_left _ (List.mem_map.2 ⟨F, hF, rfl⟩))⟩
+      exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨u, hu, rfl⟩))))), mem_once.2 (List.mem_append_left _ (List.mem_map.2 ⟨F, hF, rfl⟩))⟩
     · trivial
 
 theorem by_src {n : Name} {u : Unit} {F : Fn} (hu : u ∈ P.units) (hF : F ∈ u.fns) (e : n.text = "" ∨ n = F.name) : Covers P.facts (P.src' u n) (P.shown F.name.text) := by
   unfold src'
   by_cases t : n.text = ""
   · simp only [t, ite_true]
-    exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨u, hu, rfl⟩)))), mem_once.2 (List.mem_append_left _ (List.mem_map.2 ⟨F, hF, rfl⟩))⟩
+    exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨u, hu, rfl⟩))))), mem_once.2 (List.mem_append_left _ (List.mem_map.2 ⟨F, hF, rfl⟩))⟩
   · simp only [t, ite_false]; rw [e.resolve_left t]; rfl
 
-theorem of_unit {u : Unit} {f} (hu : u ∈ P.units) (h : f ∈ P.ofUnit u) : f ∈ P.facts := List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨u, hu, h⟩))
+theorem of_unit {u : Unit} {f} (hu : u ∈ P.units) (h : f ∈ P.ofUnit u) : f ∈ P.facts := List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨u, hu, h⟩)))
 
 /-- **A gap of a reader is a hole in each relation, from where it is to each function that it can lead to.** -/
 theorem facts_gap {u v g rel F H} (hu : u ∈ P.units) (hg : g ∈ u.gaps) (hr : rel ∈ P.rels) (hF : F ∈ u.fns) (at' : g.src.text = "" ∨ g.src = F.name)

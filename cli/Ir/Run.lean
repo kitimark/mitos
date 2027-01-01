@@ -1,7 +1,9 @@
 module
 
+public import Cli.RuleBook
 public import Ir.Fits
 public import Ir.Facts
+public import Ir.Handed
 public import Ir.Solved
 public import Ir.Symbol
 public import Ir.Rows.All
@@ -270,16 +272,18 @@ def programs (shown : String → String) (rels : List String) (us : List Unit) :
 
 /-- **The functions that code outside of the project can call**: those that nothing in the project gets to, such as the ones that a library is for. Of a ring that nothing
 else gets to it is the first one. `S` is an answer in which nobody outside calls anything. -/
-def outer (S : Only.Ans) (us : List Unit) : HashSet String := Id.run do
+def outer (mine : String → Bool) (S : Only.Ans) (us : List Unit) : HashSet String := Id.run do
   let next := group (·.1) S.goes.toList
   let into := S.goes.fold (init := (∅ : HashSet String)) fun m (a, b, _) => if a == b then m else m.insert b
-  let fns := us.flatMap fun u => u.fns.map (·.name)
+  let (fns, others) := (us.flatMap (·.fns)).partition fun F => mine ((F.line.splitOn ":").headD "")
+  let fns := fns.map (·.name)
+  let others' := HashSet.ofList (others.map (·.name.text))
   let starts (n : Name) : Bool := n.word == "main" || ((n.text.splitOn ".").getLastD "").startsWith "init"
   let mut out : HashSet String := ∅
   let mut live : HashSet String := ∅
-  for (n, first) in (fns.filter fun n => !into.contains n.text).map (·, true) ++ fns.map (·, false) do
+  for (n, first) in others.map (·.name, true) ++ (fns.filter fun n => !into.contains n.text).map (·, true) ++ fns.map (·, false) do
     if live.contains n.text && !first then continue
-    unless starts n do out := out.insert n.text
+    unless starts n || others'.contains n.text do out := out.insert n.text
     let mut todo := [n.text]
     repeat
       let x :: rest := todo | break
@@ -359,7 +363,8 @@ def timed {α : Type} (what : String) (say : α → String) (act : _root_.Unit �
   if (← IO.getEnv "MITOS_TIMES").isSome then IO.eprintln s!"{what}: {(← IO.monoMsNow) - t} ms  {s}"
   return x
 
-def solved (shown : String → String) (rels : List String) (who : String) (refs : String → Option String) (us : List Unit) : IO Solved := do
+/-- `mine` says which files are of the project. Generated code of a library is read too, and who calls that is no question. -/
+def solved (mine : String → Bool) (shown : String → String) (rels : List String) (who : String) (refs : String → Option String) (us : List Unit) : IO Solved := do
   let own := HashSet.ofList (us.map (·.name))
   let sym := bySymbol us
   let asked := us.flatMap fun u => u.asked.filter (· matches .file _)
@@ -371,7 +376,7 @@ def solved (shown : String → String) (rels : List String) (who : String) (refs
   let L := Rows.Rules.of own.toList
   let solve (L : Only.Rules) (us : List Unit) := timed "solve" (fun (S, n) => s!"{n} facts, {S.goes.size} ways") fun _ => Only.solved L (Only.Code.of us) us 1000000000
   let (S, _) ← solve L us
-  let out ← timed "outer" (fun o => s!"{o.size}") fun _ => outer S (us.filter (own.contains ·.name))
+  let out ← timed "outer" (fun o => s!"{o.size}") fun _ => outer mine S (us.filter (own.contains ·.name))
   let L := { L with api := fun F => L.api F || out.contains F.name.text }
   -- Who calls it from outside can give it each of these functions, and an object of each type of the project. The reader for Go says itself which types it can make.
   let named : Name := ⟨"", "", "what code outside of the project names"⟩
@@ -386,15 +391,16 @@ def solved (shown : String → String) (rels : List String) (who : String) (refs
   let ok ← timed "check" toString fun _ => Only.closed L (Only.Code.of us) S us
   let (cause, place) ← timed "places" (fun _ => "") fun _ => told us S
   let less ← timed "boxes" (fun f => s!"{f.few.length} ways") fun _ => fewer S
-  let P : Program := { rules := L, units := us, ans := S, rep := less.rep, few := less.few, via := less.via, rank := less.rank, shown, place, cause, wild := Rows.Rules.wild, rels, who, refs }
+  let vals (p : Name) := ((S.place[p]?).map fun i => (Only.at' S.vals i).list.filterMap (S.val[·]?)).getD []
+  let hands ← timed "handed" (fun h => s!"{h.only.size} ways, and {h.own.length} of callers") fun _ => Handed.of S vals us
+  let P : Program := { rules := L, units := us, ans := S, only := hands.only, own := hands.own, rep := less.rep, few := less.few, via := less.via, rank := less.rank, shown, place, cause, wild := Rows.Rules.wild, rels, who, refs }
   let facts ← timed "facts" (fun fs => s!"{fs.length}") fun _ => P.facts
   let ops ← timed "operations" (fun fs => s!"{fs.length}") fun _ => operations shown S less grown
-  let vals (p : Name) := ((S.place[p]?).map fun i => (Only.at' S.vals i).list.filterMap (S.val[·]?)).getD []
   -- The other way round, who leads to one of these is not all.
   let why (F : Fn) := s!"{F.line} nothing that was read calls this"
   let calls := (us.filter (own.contains ·.name)).flatMap fun u => u.fns.filterMap fun F => if out.contains F.name.text then
     some (F, Told.hole u.name "uses" (.name strangers) (.name (shown F.name.text)) (why F)) else none
-  let calls := if calls.isEmpty then [] else .unless "a test or code outside of the project calls what nothing here calls" (calls.map fun (F, _) => why F) false false :: calls.map (·.2)
+  let calls := if calls.isEmpty then [] else .unless Cli.Book.strangers (calls.map fun (F, _) => why F) false false :: calls.map (·.2)
   return { facts := facts ++ ops ++ calls, vals, ok }
 
 /-- The facts for a question about who names a thing. Nothing runs in it, so nothing is solved. `by_` resolved the names, if nobody can know more than that. -/

@@ -121,6 +121,9 @@ def ofReason (why : String) : Rule := ((opened.find? fun (signs, _) => signs.any
 /-- What a reader itself says of a hole: a sentence that a person can check once. If it is true, no link is missing there. -/
 def told (sentence : String) : Rule := ⟨"reader: " ++ sentence, sentence, .unless, ""⟩
 
+/-- What nothing in the project calls, somebody else can call: a library is made for that. -/
+def strangers : String := "a test or code outside of the project calls what nothing here calls"
+
 def book : List Rule := [names, fits, handed, oneOfMany, route, oneRoute, strangeRoute, general, data, noTrace] ++ opened.map (·.2) ++ [place]
 
 #guard (book.map (·.id)).Nodup
@@ -183,25 +186,38 @@ def Lacks.sorted (far : String → Nat) (l : Lacks) : Lacks :=
   let l : Lacks := { word := .canBe, opens := [⟨names, ["a", "b"]⟩, ⟨fits, ["c", "near"]⟩] }
   ((l.sorted far).opens.map fun d => (d.rule.id, d.reasons)) == [("fits", ["near", "c"]), ("names", ["a", "b"])]
 
-/-- After "missing: none" and after "no": the same words, so the two never say different things. -/
-def Lacks.cited (l : Lacks) : String :=
-  if l.word == .resolved then s!", as far as {" and ".intercalate l.by_} resolves" else
+/-- A sentence, and where it is about. -/
+def Doubt.cited (d : Doubt) : String :=
   -- One place that can be read says more than a number, and a reason starts with its place.
   let at_ (d : Doubt) := ((d.reasons.headD "").splitOn " ").headD "" |> fun p => if p.contains ':' then some p else none
-  let one (d : Doubt) := d.rule.says ++ match d.reasons.length, at_ d with
+  d.rule.says ++ match d.reasons.length, at_ d with
     | 0, _ | 1, none => ""
     | 1, some p => s!", as at {p}"
     | n, none => s!" ({n} places)"
     | n, some p => s!" ({n} places, such as {p})"
-  if l.cites.isEmpty then "" else s!", unless {", or ".intercalate ((l.cites.take 4).map one ++ if l.cites.length > 4 then [s!"{l.cites.length - 4} more sentences do not hold (--json)"] else [])}"
 
-def Lacks.text (l : Lacks) : String := match l.word with
+/-- After "missing: none" and after "no": the same words, so the two never say different things. -/
+def Lacks.cited (l : Lacks) : String :=
+  if l.word == .resolved then s!", as far as {" and ".intercalate l.by_} resolves" else
+  if l.cites.isEmpty then "" else s!", unless {", or ".intercalate ((l.cites.take 4).map (·.cited) ++ if l.cites.length > 4 then [s!"{l.cites.length - 4} more sentences do not hold (--json)"] else [])}"
+
+/-- Who reads "none" stops there. So what somebody else can call stands before it. -/
+def Lacks.text (l : Lacks) : String :=
+  let (free, rest) := l.cites.partition (·.rule == told strangers)
+  let others := { l with cites := rest }
+  let if_ := " or ".intercalate (free.map fun d => s!"if {d.cited}")
+  let else_ := if rest.isEmpty then "" else s!". Else none{others.cited}"
+  match l.word with
   | .none => "missing: none"
-  | .unless => "missing: none" ++ l.cited
+  | .unless => if free.isEmpty then "missing: none" ++ l.cited else s!"missing: can be, {if_}{else_}"
   | .resolved => s!"missing: none that {" or ".intercalate l.by_} resolves" ++ if l.cites.isEmpty then "" else ". Not resolved, and can reach it:"
   | .canBe =>
     let n := (l.opens.map (·.reasons.length)).sum
-    s!"missing: can be, for {if n == 1 then "this reason" else s!"{n} reasons"}{if l.cites.isEmpty || !l.by_.isEmpty then "" else s!". Else none{l.cited}"}"
+    s!"missing: can be, for {if n == 1 then "this reason" else s!"{n} reasons"}{if !l.by_.isEmpty then "" else (if free.isEmpty then "" else ", or " ++ if_) ++ else_}"
+
+#guard let a : Doubt := ⟨told strangers, ["a.go:3 x"]⟩; let b : Doubt := ⟨noTrace, []⟩
+  ({ word := .unless, cites := [a] } : Lacks).text == s!"missing: can be, if {strangers}, as at a.go:3" && ({ word := .unless, cites := [a, b] } : Lacks).text == s!"missing: can be, if {strangers}, as at a.go:3. Else none, unless {noTrace.says}" &&
+    ({ word := .canBe, opens := [⟨place, ["y"]⟩], cites := [a] } : Lacks).text == s!"missing: can be, for this reason, or if {strangers}, as at a.go:3"
 
 /-! ### The first line -/
 

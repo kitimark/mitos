@@ -79,16 +79,16 @@ private def Context.apart (c : Context) (p : Project) (name : String) (first : S
   discard <| must c.tmp "chmod" #["+x", mitos.toString]
   return { p with mitos }
 
-/-- The same project, asked through a reader that leaves out each line with a hole. `honest` has the cache of the real one. -/
+/-- The same project, asked through a reader that leaves out what it does not know (`CliTest/Speak.lean`). `honest` has the cache of the real one. -/
 private def Context.muted (c : Context) (s : Sample) (p : Project) (honest : String) : IO Project := do
   let name := s!"{s.name}-muted"
   for e in ← (c.tmp / honest / "mitos").readDir do
     let fake := c.tmp / name / "mitos" / e.fileName / "reader"
     IO.FS.createDirAll (c.tmp / name / "mitos" / e.fileName)
-    IO.FS.writeFile fake s!"#!/bin/sh\nout=$('{e.path}/reader' \"$@\") || exit 1\nprintf '%s\\n' \"$out\" | grep -v '\"hole\":'\n"
+    IO.FS.writeFile fake s!"#!/bin/sh\nexec '{← IO.appPath}' --reader hides '{e.path}/reader' \"$@\"\n"
     discard <| must c.tmp "chmod" #["+x", fake.toString]
-  -- It does not take what the honest reader left under `.git`.
-  c.apart p name "rm -rf .git/mitos-read\n"
+  -- It does not take what the honest reader left.
+  c.apart p name "rm -rf .mitos\n"
 
 /-! ### The samples -/
 

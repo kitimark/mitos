@@ -263,7 +263,8 @@ def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (di
       let us := us.map fun u =>
         let runs := Std.HashSet.ofList (u.fns.map (·.name.text))
         { u with decls := u.decls.filter fun d => !["type", "field", "const", "var"].contains d.kind || runs.contains d.name.text || d.file.endsWith ".lean" }
-      let s ← Ir.solved shown (rels ++ Ir.Program.libraryRels) name walkRefs us
+      let disk := Std.HashSet.ofList onDisk
+      let s ← Ir.solved disk.contains shown (rels ++ Ir.Program.libraryRels) name walkRefs us
       unless s.ok do throw (.userError "the check refuses the answer")
       -- What `It.At(of int)` can be, `It.At` can be too.
       -- A name of another language can begin in the same way.
