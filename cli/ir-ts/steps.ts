@@ -3,6 +3,7 @@ import ts from "typescript"
 import { bare, isAssign, required, ways } from "./facts.ts"
 import type { Callee, Fn, Name, Step, Unit, Val } from "./pen.ts"
 import { declare, gaps } from "./refs.ts"
+import { less } from "./less.ts"
 import { isTest } from "./names.ts"
 import { type FnNode, type Key, type Project, isFn } from "./project.ts"
 
@@ -21,6 +22,8 @@ export function write(p: Project, unit: string): Unit {
   p.rests = new Set()
   const w = new Writer(p, unit, f)
   if (!f.isDeclarationFile) w.file()
+const given = new Set(w.unit.fns.flatMap(f => [...f.params, ...f.outs]).map(n => n.text)) // these belong to who calls the function
+  w.unit.steps = less(w.unit.steps, n => n.unit === unit && !n.word && /^ ~\d+$/.test(n.text.slice(unit.length)) && !given.has(n.text))
   declare(p, unit, f, w.unit)
   w.unit.gaps = gaps(p, unit, f)
   const specs = p.said.of(unit).specs
@@ -677,7 +680,10 @@ class Writer {
         if (!this.ofLibrary(b.expression) && x.text && this.p.makes(word)) this.own(b, x, word, args)
         return [{ is: "known", f: l }, [x, ...args]]
       }
-      return [{ is: "value", p: this.read(b, x, k) }, [x, ...args]]
+      const f = this.read(b, x, k)
+      // A value without a type can be a list or a map, also if something of the project has a method with this name.
+      if (x.text && "name" in k && this.type(b.expression).flags & (T.Any | T.Unknown) && this.p.ofLanguage(k.name)) return [{ is: "value", p: this.both(f, this.any("a method of a value without a type")) }, [x, ...args]]
+      return [{ is: "value", p: f }, [x, ...args]]
     }
     return [{ is: "value", p: this.expr(e) }, [none, ...args]]
   }

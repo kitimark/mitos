@@ -57,6 +57,7 @@ structure Entry where
   /-- One of these syntaxes, or one of these words in a source, makes it act too. -/
   kinds : List Name := []
   words : List String := []
+  isProof : Bool := false
   /-- The finished declaration does not say that it acted. -/
   silent : Bool
   /-- Only a proof by a tactic takes it. -/
@@ -71,6 +72,9 @@ structure Entry where
 
 structure Registry where
   acts : Acts := {}
+  /-- What acts in a source whatever it says. It is found once for the whole project, so it can be more than one file can import, and never less. -/
+  before : Thunk (Derive.State Fact) := .mk fun _ => ⟨∅, [], ∅⟩
+  always : Thunk (List Name) := .mk fun _ => []
   entries : Array Entry := #[]
   /-- Those that leave no trace and that no syntax asks for, so each declaration has to look at them. -/
   quiet : Array Entry := #[]
@@ -84,10 +88,28 @@ structure Registry where
   searching : Std.HashSet Name := {}
   /-- Instances, and whether each is a coercion. -/
   instances : Std.HashMap Name Bool := {}
+  /-- The class of each instance. -/
+  classOf : Std.HashMap Name Name := {}
+  /-- The classes that an instance asks for and that its value does not have. Nothing is left of what was taken for them. -/
+  spare : Std.HashMap Name (List Name) := {}
+  /-- Syntaxes of the project for which an elaborator can run, which can do anything, and those that can come to a tactic. A macro only writes other syntax. -/
+  computing : Std.HashSet Name := {}
+  proving : Std.HashSet Name := {}
   /-- For each name, the names and the syntaxes that it has as data, such as the quotes of a macro. -/
   quotes : Std.HashMap Name (List Name) := {}
   /-- Texts in a program that are names of the project. -/
   texts : Std.HashMap Name (List Name) := {}
+
+/-- The names that act, of what is known. -/
+def actsIn (known : Std.HashSet Fact) : List Name := known.toList.filterMap fun | .act n => some n | _ => none
+
+/-- What is known in a source that gets to the names `start`, and where `more` acts, without what `before` has: that is the same for all, and nobody copies it. -/
+def Registry.also (r : Registry) (start more : List Name) : Std.HashSet Fact :=
+  let old := r.before.get
+  let rest (rules : List (Fact × List Fact)) := rules.filterMap fun (x, needs) => if old.known.contains x then none else some (x, needs.filter (!old.known.contains ·))
+  let all (_ : Name) : Bool := true
+  derive (fun x => rest (old.later.getD x [] ++ r.acts.rules all all x)) (3 * (r.acts.size + start.length + more.length))
+    (((start ++ more).map Fact.term ++ more.map Fact.act).filter (!old.known.contains ·))
 
 /-- The names that stand in a value as data: `` `f ``, and each name in a quote. The second part has the texts. -/
 def dataIn (value : Expr) : List Name × List String := Id.run do
@@ -182,10 +204,10 @@ def Project.entriesOf (p : Project) (m : Source) (rfls weak : NameSet) (useWeak 
         let isProof := info matches .thmInfo _ | .axiomInfo _
         -- `grind` and `ext` write down what they take.
         let isRfl := (rfls.contains c || useWeak && weak.contains c) && ![Meta.Ext.extExtension.ext.name, Meta.Grind.grindExt.ext.name, Meta.Rfl.reflExt.ext.name].contains ext
-        let program := !isProof && isProgram env info.type
+        let program := (info matches .defnInfo _ | .opaqueInfo _) && isProgram env info.type
         -- A set of theorems that a project makes for `simp` is no extension of Lean, and what it has is taken as from one.
         let silent := if isProof then (if pattern then isRfl else foreign) else program || foreign && !pattern || ext == `Lean.Meta.unificationHintExtension
-        out := out.push { name := p.owner c, file := m.i, needs, kinds, words, silent, ext, isPart := p.owner c != c
+        out := out.push { name := p.owner c, file := m.i, needs, kinds, words, silent, ext, isProof, isPart := p.owner c != c
                           recorded := isProof && pattern || (headsOf env info.type 0).any [``Meta.Simp.Simproc, ``Meta.Simp.DSimproc].contains
                           byTactic := isProof && pattern || program && ((headsOf env info.type 0).any fun h => (lastOf h).endsWith "improc"), foreign := foreign && !pattern }
   return out
@@ -216,6 +238,18 @@ def Project.taken (p : Project) : NameSet := Id.run do
         for n in (Peek.seen e).names do if (`Lean).isPrefixOf n then out := out.insert n
   return out
 
+/-- The classes that an instance asks for and that its value does not use, as `Tag` in `instance [Tag α] : Coe α String := ⟨fun _ => "a"⟩`. -/
+def spareIn (type value : Expr) : List Name := Id.run do
+  let mut (t, v, out) := (type, value, [])
+  while t.isForall do
+    let .lam _ _ body _ := v | break
+    if t.bindingInfo!.isInstImplicit && !body.hasLooseBVar 0 then
+      let mut c := t.bindingDomain!
+      while c.isForall do c := c.bindingBody!
+      out := c.getAppFn.constName?.toList ++ out
+    (t, v) := (t.bindingBody!, body)
+  return out
+
 /-- What one file adds to the registry. -/
 structure Share where
   entries : Array Entry := #[]
@@ -225,6 +259,7 @@ structure Share where
   texts : List (Name × List Name) := []
   /-- The class of each instance. -/
   classes : List (Name × Name) := []
+  spare : List (Name × List Name) := []
   searches : List Name := []
 
 def Project.share (p : Project) (m : Source) (rfls weak : NameSet) (useWeak : Bool) : Share := Id.run do
@@ -260,6 +295,9 @@ def Project.share (p : Project) (m : Source) (rfls weak : NameSet) (useWeak : Bo
     -- Those that Lean makes for each type are a part of the type.
     if e.ext == Meta.instanceExtension.ext.name && !e.isPart then
       s := { s with classes := (e.name, (((m.find? e.name).bind fun i => goalOf m.env i.type).map (·.1)).getD .anonymous) :: s.classes }
+      if let some i := m.find? e.name then if let some v := i.value? (allowOpaque := true) then
+        let spare := spareIn i.type v
+        unless spare.isEmpty do s := { s with spare := (e.name, spare) :: s.spare }
   return s
 
 /-- Everything that is registered in the files of a project. `useWeak` says for each file whether it sets the option that lets `simp` take more theorems silently. -/
@@ -290,10 +328,22 @@ def Project.registry (p : Project) (useWeak : Nat → Bool) : Registry := Id.run
     more := false
     for (n, c) in classes do
       if coes.contains c && !coes.contains n.getPrefix && used.contains n.getPrefix then (coes, more) := (coes.insert n.getPrefix, true)
-  r := { r with instances := .ofList (classes.map fun (n, c) => (n, c.isAnonymous || coes.contains c)) }
+  r := { r with classOf := .ofList classes, instances := .ofList (classes.map fun (n, c) => (n, c.isAnonymous || coes.contains c)) }
   -- What a syntax of the project runs, for a source that gets to the syntax.
   let handlers := r.byKind.fold (init := (∅ : Std.HashMap Name (List Name))) fun h k es => if p.own k then h.insert k (es.toList.map (·.name)) else h
   let quotes := handlers.fold (init := r.quotes) fun q k ns => q.alter k fun l => some (ns ++ l.getD [])
+  let all := r
+  let fix (start : Name → List Entry → Bool) : Std.HashSet Name := Id.run do
+    let mut out := all.byKind.fold (init := (∅ : Std.HashSet Name)) fun s k es => if p.own k && start k es.toList then s.insert k else s
+    let mut more := true
+    while more do
+      more := false
+      for (k, es) in all.byKind do
+        if p.own k && !out.contains k && es.any fun e => (all.quotes.getD e.name []).any fun q => out.contains q || all.taken.contains q then (out, more) := (out.insert k, true)
+    return out
+  let computes (es : List Entry) : Bool := es.any (·.ext != Elab.macroAttribute.ext.ext.name)
+  let computing := fix fun _ es => computes es
+  let proving := fix fun _ es => computes es || es.any fun e => (all.quotes.getD e.name []).any fun q => q == ``Parser.Term.byTactic || q == ``Parser.Term.byTactic'
   let searches := Std.HashSet.ofList (shares.toList.flatMap (·.searches))
   let reaches (n : Name) : Bool := Id.run do
     let mut (seen, todo) := ((∅ : Std.HashSet Name).insert n, [n])
@@ -305,4 +355,6 @@ def Project.registry (p : Project) (useWeak : Nat → Bool) : Registry := Id.run
     return false
   let searching := if searches.isEmpty then ∅ else handlers.fold (init := (∅ : Std.HashSet Name)) fun s k ns => if ns.any reaches then s.insert k else s
   let acts : Acts := { needs, has, runs := .ofList (shares.toList.flatMap (·.runs)), quotes := quotes.map fun _ (ns : List Name) => ns.filter p.own }
-  return { r with acts := acts.index, searching }
+  let acts := acts.index
+  let before : Thunk (Derive.State Fact) := .mk fun _ => acts.before (fun _ => true) fun _ => true
+  return { r with acts, before, always := .mk fun _ => actsIn before.get.known, searching, computing, proving, spare := .ofList (shares.toList.flatMap (·.spare)) }

@@ -30,19 +30,20 @@ unsafe def main (args : List String) : IO Unit := do
   let bare ← mkEmptyEnvironment
   let l ← load root step
   step "sources"
-  let p ← Project.of bare root l
+  -- Each core looks at the same things. Lean counts who has them, and the cores would wait for each other, so it stops to count.
+  let p ← Runtime.markPersistent (← Project.of bare root l)
   step "project"
   let mut always := false
   for f in l.files do if f.endsWith "lakefile.toml" || f.endsWith "lakefile.lean" then always := always || ((← textOf root f).getD "" |>.splitOn useBackward).length > 1
   let weak := p.mods.map fun m => always || (m.text.splitOn useBackward).length > 1
-  let r := p.registry fun i => weak.getD i false
+  let r ← Runtime.markPersistent (p.registry fun i => weak.getD i false)
   step s!"registry, {r.entries.size} entries"
   let registered := Std.HashSet.ofArray (r.entries.map (·.name))
-  let said := (p.mods.map fun m => Task.spawn fun _ => p.said r registered m).map (·.get)
+  let said ← Runtime.markPersistent ((p.mods.map fun m => Task.spawn fun _ => p.said r registered m).map (·.get))
   step "said"
   let runs := p.runs (← nativeWords root) said
   step "runs"
-  let signs := signsOf p
+  let signs := if p.bad.isEmpty then [] else signsOf p
   let units := (said.zip runs).map fun (s, (refs, gaps)) => { s.unit with refs := s.unit.refs ++ refs, gaps := s.unit.gaps ++ gaps }
   let units := (units.zip p.mods).map fun (u, m) => { u with of := m.of }
   let bad := ((Array.range p.bad.size).map fun k => Task.spawn fun _ => p.saidBad r signs k).map (·.get)

@@ -128,7 +128,7 @@ def Project.acting (p : Project) (r : Registry) (i : Nat) (start : List Name) (k
   -- These look at each name of a kind, and at their own file or at all.
   let tried := if lint then (r.entries.toList.filter fun e => (lastOf e.ext).startsWith "grind" && can e.name).map (·.name)
     else if words.contains "#lint" then (r.entries.toList.filter fun e => e.file == i || words.contains "in" && can e.name).map (·.name) else []
-  (r.acts.acting can can start (more ++ tried)).filter can
+  (r.always.get ++ actsIn (r.also start (more ++ tried))).filter can
 
 /-! ## Declarations -/
 
@@ -142,8 +142,6 @@ structure Around where
   copied : List Name
   /-- It can run code of a library that is not read here. -/
   library : Bool
-  /-- What acts whatever a declaration says. Most files never ask. -/
-  before : Thunk (Derive.State Fact)
 
 def Project.around (p : Project) (r : Registry) (h : Here) : Around :=
   let i := h.m.i
@@ -155,4 +153,4 @@ def Project.around (p : Project) (r : Registry) (h : Here) : Around :=
   let insts := r.instances.toList.filter fun (n, _) => near n
   let coercions := (insts.filter fun (n, isCoe) => isCoe && ((p.homes.getD n #[]).any took?)).map (·.1)
   let library := below.toArray.any fun f => (p.mods[f]?).any fun m => m.data.imports.any fun x => !isOfLean x.module && !p.mods.any (·.name == x.module)
-  { took, quiet, coercions, copied := insts.map (·.1), library, before := .mk fun _ => r.acts.before (p.can i) (p.can i) }
+  { took, quiet, coercions, copied := insts.map (·.1), library }

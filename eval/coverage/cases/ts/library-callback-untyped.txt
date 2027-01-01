@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+export const other = { forEach(_f: () => void) {} }
+const l: any = [1]
+function start() { l.forEach(() => target()) }
+start()
+== case
+form: a list of type any, and another object of the program has a method with the same name
+true: yes
