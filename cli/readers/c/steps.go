@@ -649,6 +649,23 @@ func (w *writer) outside(v value, n Name) Name {
 	return d
 }
 
+// moved says that a library which gets a list can put one element in the place of another one, as qsort does.
+func (w *writer) moved(v value) {
+	r := w.addr(v).root
+	if r == nil || r.typ == nil || r.typ.kind != 'a' {
+		return
+	}
+	done := map[int]bool{}
+	for _, p := range r.all() {
+		if f := p.fold; !done[f] {
+			done[f] = true
+			if in, out := w.each(r, f, false); w.once("moved " + out.Text) {
+				w.copy(out, in)
+			}
+		}
+	}
+}
+
 // anyone says that code which is not here can call this function. In a program with a start that is so for what C++ gives the name of C: it is there for
 // other languages.
 func (w *writer) anyone(f *fun) bool {
@@ -1675,6 +1692,9 @@ func (w *writer) calls(x *instr, to Name, has bool) {
 			n = w.val(a)
 			if x.fn.kind != 'g' || lib {
 				n = w.outside(a, n)
+			}
+			if lib {
+				w.moved(a)
 			}
 		}
 		c.Args = append(c.Args, n)

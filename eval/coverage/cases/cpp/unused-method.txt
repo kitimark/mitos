@@ -1,0 +1,10 @@
+== a.cpp
+#include "head.h"
+struct A { virtual void idle() { target(); } };
+void start() {}
+== case
+form: a method of a class that nobody builds
+true: yes
+truth: hand
+start: A.idle
+note: Clang makes no code of it, since nobody uses it. Its text says what it calls

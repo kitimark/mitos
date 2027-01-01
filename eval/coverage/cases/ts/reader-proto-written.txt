@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+const o: any = {}
+export function start() { o.__proto__ = { m: target }; o.m() }
+start()
+== case
+form: a prototype that is written to __proto__
+true: yes

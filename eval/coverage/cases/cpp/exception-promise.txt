@@ -1,0 +1,11 @@
+== a.cpp
+#include "head.h"
+#include <future>
+struct E { virtual void go() const { target(); } virtual ~E() {} };
+void start() {
+  std::promise<int> p; p.set_exception(std::make_exception_ptr(E{}));
+  try { p.get_future().get(); } catch (const E &e) { e.go(); }
+}
+== case
+form: an exception that a future gives
+true: yes

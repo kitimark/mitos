@@ -137,3 +137,16 @@ package = "cli"
 targets = ["@default", "@test"]
 builds = ["cli/examples/**", "cli/readers/lean/**", "cli/readers/proof/**"]
 reads = ["cli/**", "eval/coverage/**", "eval/oracle/trace/testdata/status/repos/**"]
+
+# The suites of cli/ start `mitos` as a program, and no reader follows that. So a change of the program reaches them only over these.
+[[link]]
+rel = "computes"
+from = "CliTest.Project.run"
+to = "cli/Main.lean/main"
+at = "cli/CliTest/Kit.lean"
+
+[[link]]
+rel = "computes"
+from = "CliTest.Project.runWith"
+to = "cli/Main.lean/main"
+at = "cli/CliTest/Kit.lean"

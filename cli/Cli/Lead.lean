@@ -131,7 +131,9 @@ written sentences, `Mitos.leads_unless`), then one "as far as" a reader resolves
 def settle (ruleOf : String → Book.Rule) (aside : String → Bool) (near far : Side) (also : List Book.Rule) : Book.Lacks :=
   let of (s : Side) := walkLacks ruleOf aside s.holes also s.by_
   let sides := (if near.settled then [near, far] else if far.settled then [far, near] else [near, far]).map of
-  match sides.find? fun l => l.word == .none || l.word == .unless with
+  -- Of two that settle it the one without a place counts first: then no sentence of the other one has to be true.
+  let sure := sides.filter fun l => l.word == .none || l.word == .unless
+  match (sure.find? fun l => l.within.cites.all (·.reasons.isEmpty)).or sure.head? with
   | some l => l
   | none => match sides.find? (·.word == .resolved) with
     | some l => l

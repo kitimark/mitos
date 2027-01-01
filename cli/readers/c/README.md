@@ -37,11 +37,11 @@ A macro is `src.LIMIT`, and a constant is `Color.RED`.
 
 - **A pun against the rules of C.** `void *` with a struct whose type differs, where the program has objects of both types and they do not start alike.
 - **Two objects of one type.** A table that only another function calls counts for all users of its type. So an answer can have a name too many (`c/two-shared`).
-- **A branch that the preprocessor takes out.** One set of flags is one program.
 - **In `mitos show`**, which reads only the text: a function that a macro makes, a type inside of a function, and a function that gives back a pointer to a function. One with two
   heads, in `#if` and `#else`, is shown as two. Of 6,323 functions that Clang sees in sqlite3 and Lean's C++ it finds all but 57.
 - **What a function of the C library does**, if `cli/Ir/Rows/C.lean` has no row for it. Then the answer is open.
-- **A method that is only declared and that nobody calls**: `uses` says which methods can stand for it, and `ask` says that it leads to nothing.
+- **Code that Clang leaves out**: an inline method, a template or a `static` function that nobody uses, and what an `#if` takes out. Its text is read. A plain call of a name that
+  only one function has is a link, and each other word is a gap that says which functions it can mean.
 
 ## Trials
 
@@ -50,9 +50,9 @@ A macro is `src.LIMIT`, and a constant is `Color.RED`.
 | Program | Files | Calls that happened | Right | Open | Wrong | Facts | All of it |
 |---|---|---|---|---|---|---|---|
 | sqlite3 with its shell | 2 | 4,983 | 4,981 | 2 | 0 | 0.3 M | 10 s |
-| Lean's kernel, library and runtime | 81 | 10,537 | 10,480 | 53 | 4 | 1.5 M | 32 s |
+| Lean's kernel, library and runtime | 81 | 10,537 | 10,480 | 53 | 4 | 1.3 M | 34 s |
 | libuv with its tests | 230 | 7,351 | 7,351 | 0 | 0 | 7 M | 15 s |
-| LLVM's TableGen and Support | 175 | 14,375 | 14,375 | 0 | 0 | 17 M | 83 s |
+| LLVM's TableGen and Support | 175 | 14,375 | 14,375 | 0 | 0 | 16 M | under 160 s, 82 s of it to solve |
 
 One run each, with 4 processors and Clang 18. The reader took at most 1.6 GB and the solver 0.9 GB, both for LLVM. Calls that came from code outside or went through it are not
 counted, and for LLVM neither are 385 whose function had no name.
@@ -63,3 +63,20 @@ counted, and for LLVM neither are 385 whose function had no name.
 - The trace sees only what ran. So it finds a way that is missing, and not one that is too many. The cases in `eval/coverage` look for those.
 
 `eval/ir/c/links/run.sh` has programs of two languages: Go and C, and Lean and C, in both directions.
+
+## If memory went by object
+
+Four cases in `c` and four in `cpp` have a name too many. What each of them needs:
+
+| Case | What tells them apart |
+|---|---|
+| `c/swap-tables`, `c/two-shared`, `cpp/virtual-two-callers` | The object, and also who called: one function gets both objects, so the object alone changes nothing |
+| `cpp/function-type-other`, `cpp/function-never` | The object, or the types of `std::function`. Its parts go through one `void *` |
+| `cpp/template-other` | A name for each instance of a template. Memory has nothing to do with it |
+| `c/compared`, `c/unset-hook` | The order of what runs, and what an `if` says. No object helps |
+
+So objects alone would mend two of the eight, and with the caller five. Programs made by chance (`mitos-coverage random c`) say more for it: where `start` does not get to
+`target`, another function takes `target` through the same types, and the answer is too wide in 84% of them in C and in all of them in C++. There each pair has objects of its own.
+
+A first version of the reader followed objects through `void *`: sqlite3 had 126 million facts, and now it has 0.3
+million. That was before the solver of today, so it is an upper bound and no measurement of a good design.

@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <list>
+typedef void (*fn)();
+void start() { std::list<fn> l; l.push_back(target); for (fn f : l) f(); }
+== case
+form: a list of functions
+true: yes

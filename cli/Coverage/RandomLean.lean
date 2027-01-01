@@ -1,6 +1,7 @@
 module
 
 public import Coverage.Random
+public import Coverage.RandomC
 
 public section
 
@@ -165,6 +166,6 @@ def leanProgram (seed : Nat) : Made := Id.run do
   return (act.run seed).1
 
 /-- Who makes programs, for each language. -/
-def makers : List Maker := vocabularies.map (fun v => ⟨v.language, program v⟩) ++ [⟨"lean", leanProgram⟩]
+def makers : List Maker := vocabularies.map (fun v => ⟨v.language, program v⟩) ++ [⟨"lean", leanProgram⟩] ++ cMakers
 
 end Coverage.Random

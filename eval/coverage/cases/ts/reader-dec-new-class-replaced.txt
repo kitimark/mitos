@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+const dec = (_: any, __?: any): any => class { m() { target() } }
+@dec class C { m() {} }
+export function start() { new C().m() }
+start()
+== case
+form: a decorator gives another class
+true: yes
+compile: yes

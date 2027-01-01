@@ -47,6 +47,8 @@ structure Options where
   form : String := "text"
   /-- At most so many lines. -/
   max : Option Nat := none
+  /-- Where to start. -/
+  from_ : List String := []
   names : List String := []
   deriving Inhabited
 
@@ -70,6 +72,8 @@ where
       | some n => go known as { o with max := some n }
       | none => throw (.userError s!"--max needs a number of lines, not {n}")
     | "--lang", [] | "-o", [] | "--max", [] => throw (.userError s!"{a} needs a value")
+    | "--from", f :: as => go known as { o with from_ := o.from_ ++ [f] }
+    | "--from", [] => throw (.userError "--from needs a name")
     | "--in", f :: as => go known as { o with within := o.within ++ [f] }
     | "--signature", _ => go known as { o with signature := true }
     | "--direct", _ => go known as { o with direct := true }

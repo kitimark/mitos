@@ -1,0 +1,12 @@
+== a.cpp
+#include "head.h"
+#include <exception>
+#include <stdexcept>
+struct E { virtual void go() const { target(); } virtual ~E() {} };
+void start() {
+  try { try { throw E{}; } catch (...) { std::throw_with_nested(1.5f ? std::runtime_error("x") : std::runtime_error("y")); } }
+  catch (const std::exception &x) { try { std::rethrow_if_nested(x); } catch (const E &e) { e.go(); } }
+}
+== case
+form: an exception in another one
+true: yes

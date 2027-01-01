@@ -92,7 +92,7 @@ private def leanCases (c : Context) : CheckM Unit := do
     discard <| must p.dir "lake" #["build"]
     for (args, all) in [(["uses", "two"], "47 users"), (["ask", "two", "--back"], "48 declarations")] do
       let r ← p.run args
-      let rows (r : Ran) := ((r.out.splitOn "\n").filter fun l => l.startsWith "    " && has l ".lean:").length
+      let rows (r : Ran) := ((r.out.splitOn "\n").filter fun l => l.startsWith "    " && has l ".lean:" && !has l "… and").length
       expectEq "at most 25 rows" (rows r) 25; r.says [all, "… and 2"]
       expect "it stays small" (r.out.utf8ByteSize < 2500) s!"{r.out.utf8ByteSize} bytes\n{r.show}"
       let r ← p.run (args ++ ["--all"])
@@ -138,7 +138,7 @@ private def goCases (c : Context) : CheckM Unit := do
     expectEq "the same signature" (← (← items j "same_signature").mapM (text · "name")) ["api.Saver.Save", "mem.Mem.Save"]
     expectEq "who calls one of them" (← users j) ["api.Handle", "disk.Calls", "mem.Fill", "store.Top"]
     let r ← p.run ["uses", "Disk.Save", "--signature"]
-    r.says ["With the same signature, so they have to change too:\n  api.Saver.Save\n  mem.Mem.Save  mem/mem.go:5\n", "disk.Disk.Save (disk/disk.go:5), what must I edit with a new signature: 4 users\n",
+    r.says ["With the same signature, so they have to change too:\n  api.Saver.Save  api/api.go:3\n  mem.Mem.Save  mem/mem.go:5\n", "disk.Disk.Save (disk/disk.go:5), what must I edit with a new signature: 4 users\n",
       "wrong: can be for 2 of 4 names", "  fits\n    api.Handle  api/api.go:6 (and 9)   if err := s.Save(\"a\"); err != nil {"]
   p.case "who uses a method" do
     let j ← p.answer 0 ["uses", "Disk.Save"]
@@ -149,7 +149,7 @@ private def goCases (c : Context) : CheckM Unit := do
     expectEq "the same signature" (← (← items j "same_signature").mapM (text · "name")) ["api.Saver.Save", "mem.Mem.Save"]
     let r ← p.run ["uses", "Disk.Save"]
     r.says ["disk.Disk.Save (disk/disk.go:5), who uses it: 3 users\nmissing: none\nwrong: can be for 1 of 3 names", "  written\n    disk.Calls  disk/disk.go:11 ", "  fits\n    api.Handle  api/api.go:6 (and 9) ", "1 more uses something else with the same signature. They matter only if you change the signature (--signature)."]
-    r.silent "mem.Mem.Save"
+    r.says ["The same signature: api.Saver.Save  api/api.go:3, mem.Mem.Save  mem/mem.go:5"]
     expectEq "each line" (← (← (← items j "uses").filterM fun u => return (← text u "name") == "api.Handle").mapM (text · "at")) ["api/api.go:6", "api/api.go:9"]
     expectEq "of the interface" (← users (← p.answer 0 ["uses", "Saver.Save"])) ["api.Handle", "disk.Calls", "mem.Fill", "store.Top"]
     let r ← p.run ["ask", "Disk.Save", "--signature"]; r.code? 1; r.says ["--signature belongs to `mitos uses`"]

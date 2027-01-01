@@ -1,0 +1,12 @@
+== A.lean
+structure Own where
+  n : Nat
+inductive At where
+  | own (o : Own) | none
+instance target : Coe Own At := ⟨.own⟩
+def start (n : Nat) : List At := [.own ⟨n⟩, At.own ⟨n + 1⟩]
+== case
+form: what a coercion leaves, written by hand
+true: no
+truth: hand
+note: start compiles without target. It writes At.own itself, and the coercion would leave one more
