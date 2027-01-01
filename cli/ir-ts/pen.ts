@@ -12,7 +12,7 @@ export type Gap = { src: Name; dst: Name[]; why: string; at: string }
 export type Question = { is: "file" | "there" | "beside" | "real" | "variable"; path: string } | { is: "folder"; path: string; ends: string[] } | { is: "command"; run: string[]; dir: string }
 export type Unit = { name: string; fns: Fn[]; impls: Impl[]; steps: Step[]; decls: Decl[]; refs: Ref[]; gaps: Gap[]; asked: Question[]; symbols: { is: string; fn: Name }[]; needs: string[]; rests: string[]; imports: string[]; test: boolean }
 export type Ask = { is: "index" | "having" | "read"; list: string[] } | { is: "stop" }
-export type Say = { is: "units"; units: string[] } | { is: "having"; rows: [string, string[]][] } | { is: "read"; units: Iterable<Unit> } | { is: "failed"; why: string }
+export type Say = { is: "units"; units: string[]; asked: Question[] } | { is: "having"; rows: [string, string[]][] } | { is: "read"; units: Iterable<Unit> } | { is: "failed"; why: string }
 
 class Bytes {
   private b = Buffer.allocUnsafe(1 << 12); private n = 0
@@ -68,15 +68,18 @@ class Pen {
     this.list(u.decls, d => { this.name(d.name); this.text(d.shown); this.text(d.file); this.nat(d.first); this.nat(d.last); this.text(d.kind); this.bool(d.test); this.bool(d.registered); this.text(d.note) })
     this.list(u.refs, r => { this.name(r.src); this.name(r.dst); this.text(r.how); this.text(r.at) })
     this.list(u.gaps, g => { this.name(g.src); this.names(g.dst); this.text(g.why); this.text(g.at) })
-    this.list(u.asked, q => {
-      this.which(["file", "there", "folder", "beside", "real", "variable", "command"].indexOf(q.is), 7)
-      if (q.is === "command") { this.texts_(q.run); this.text(q.dir) } else { this.text(q.path); if (q.is === "folder") this.texts_(q.ends) }
-    })
+    this.questions(u.asked)
     this.list(u.symbols, s => { this.text(s.is); this.name(s.fn) })
     this.texts_(u.needs)
     this.texts_(u.rests)
     this.texts_(u.imports)
     this.bool(u.test)
+  }
+  questions(qs: Question[]) {
+    this.list(qs, q => {
+      this.which(["file", "there", "folder", "beside", "real", "variable", "command"].indexOf(q.is), 7)
+      if (q.is === "command") { this.texts_(q.run); this.text(q.dir) } else { this.text(q.path); if (q.is === "folder") this.texts_(q.ends) }
+    })
   }
 }
 
@@ -93,7 +96,7 @@ export function encode(x: Say): Buffer {
 function say(p: Pen, x: Say) {
   p.which(["units", "having", "read", "failed"].indexOf(x.is), 4)
   switch (x.is) {
-    case "units": p.texts_(x.units); break
+    case "units": p.texts_(x.units); p.questions(x.asked); break
     case "having": p.list(x.rows, ([u, ws]) => { p.text(u); p.texts_(ws) }); break
     case "read": { const q = new Pen(); q.ids = p.ids; q.texts = p.texts; let n = 0; for (const u of x.units) { q.unit(u); n++ } p.nat(n); p.add(q.out.all()); break }
     case "failed": p.text(x.why)

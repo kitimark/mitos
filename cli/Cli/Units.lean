@@ -1,0 +1,172 @@
+module
+
+public import Cli.Store
+public import Ir.Run
+
+public section
+
+/-!
+# What is kept of the readers that speak the contract
+
+In the folder `.mitos` of the repository, which ignores itself. A unit is kept as the reader sent it, beside each question that the reader asked the disk for it
+(`Asks.same_answers`). Only a unit with another answer is read again, and if nothing changed no reader starts. What the commands need of all units is kept
+too, so that a question solves nothing twice and loads no unit.
+-/
+
+namespace Cli
+open Std
+
+/-- One unit that is kept in a file of its own. -/
+structure Row where
+  name : String
+  /-- The hash of its bytes, and the name of the file. -/
+  key : UInt64
+  /-- Each word that it rests on, with the units that have it. -/
+  rests : List (String × List String)
+  asked : List (Question × UInt64)
+  deriving DecidableEq
+
+/-- All that is kept of one reader. -/
+structure Shelf where
+  names : List String := []
+  asked : List (Question × UInt64) := []
+  rows : List Row := []
+  deriving DecidableEq
+
+namespace Shelf
+open Codec
+
+def answers' : Codec (List (Question × UInt64)) := list (pair Kept.question Kept.answer)
+def row : Codec Row := (pair text (pair Kept.answer (pair (list (pair text (list text))) answers'))).of (fun r => (r.name, r.key, r.rests, r.asked)) (fun (n, k, r, a) => ⟨n, k, r, a⟩) fun _ => rfl
+def shelf : Codec Shelf := (pair (list text) (pair answers' (list row))).of (fun s => (s.names, s.asked, s.rows)) (fun (n, a, r) => ⟨n, a, r⟩) fun _ => rfl
+
+def save (s : Shelf) : ByteArray := Sealed.close (encode shelf s)
+def load (b : ByteArray) : Option Shelf := (Sealed.open? b).bind (decode shelf)
+
+theorem load_save (s : Shelf) : load (save s) = some s := by rw [load, save, Sealed.open?_iff.2 rfl, Option.bind_some, decode_encode]
+
+/-- What was asked has the same answers. Who asked nothing is not kept, since it would be right for ever. -/
+def same (asked : List (Question × UInt64)) (disk : Question → UInt64) : Bool := !asked.isEmpty && unchanged id asked disk
+
+/-- The units that can be used as they are. `having`: which units have a word now. It is only asked for if something changed. -/
+def good (s : Shelf) (names : List String) (disk : Question → UInt64) (having : String → List String) : List Row :=
+  let there := HashSet.ofList names
+  s.rows.filter fun r => there.contains r.name && same r.asked disk && r.rests.all fun (w, us) => having w == us
+
+/-- **A unit is used only if each answer that it rests on is the one of now.** -/
+theorem good_same {s : Shelf} {names disk having r} (h : r ∈ s.good names disk having) :
+    r ∈ s.rows ∧ r.name ∈ names ∧ r.asked ≠ [] ∧ unchanged id r.asked disk = true ∧ ∀ x ∈ r.rests, having x.1 = x.2 := by
+  simp only [good, same, List.mem_filter, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, HashSet.contains_ofList, List.contains_iff_mem, List.all_eq_true, beq_iff_eq] at h
+  exact ⟨h.1, h.2.1.1, h.2.1.2.1, h.2.1.2.2, h.2.2⟩
+
+end Shelf
+
+/-- `.mitos` with its own `.gitignore`, so that Git shows nothing of it. -/
+def shelves (root : String) : IO System.FilePath := do
+  let dir := System.FilePath.mk root / ".mitos"
+  IO.FS.createDirAll dir
+  let own := dir / ".gitignore"
+  unless ← own.pathExists do IO.FS.writeFile own "*\n"
+  return dir
+
+/-- The units of one reader. They are loaded only if somebody needs them. -/
+structure KeptUnits where
+  keys : List (String × UInt64)
+  load : IO (List Ir.Unit)
+
+private def unitOf (dir : System.FilePath) (r : Row) : IO (Option Ir.Unit) := do
+  try
+    let some b := Sealed.open? (← IO.FS.readBinFile (dir / s!"{r.key}")) | return none
+    return Codec.decode Ir.unitc b
+  catch _ => return none
+
+/-- All units of a project, by this reader. `who` names the reader with its version, and `start` runs it. -/
+def unitsOf (root who : String) (start : IO Ir.Pipe) : IO KeptUnits := do
+  let dir ← try pure (some ((← shelves root) / who)) catch _ => pure none
+  let some dir := dir | do
+    let p ← start
+    let us ← try p.all finally p.stop
+    return { keys := us.2.map fun u => (u.name, hash (Codec.encode Ir.unitc u)), load := pure us.2 }
+  alone dir "units" do
+    let old := ((← try some <$> IO.FS.readBinFile (dir / "shelf") catch _ => pure none).bind Shelf.load).getD {}
+    let qs := unique ((old.asked ++ old.rows.flatMap (·.asked)).map (·.1))
+    let disk := HashMap.ofList (qs.zip (← answers root qs))
+    let at' (q : Question) := disk.getD q 0
+    let pipe ← IO.mkRef (none : Option Ir.Pipe)
+    let run : IO Ir.Pipe := do
+      if let some p := ← pipe.get then return p
+      let p ← start
+      pipe.set (some p)
+      -- A reader looks for the units first, and can only then say more of them.
+      return p
+    try
+      let first ← try some <$> timeAt dir catch _ => pure none
+      let index := Shelf.same old.asked at'
+      let (names, asked) ← if index then pure (old.names, old.asked.map (·.1)) else (← run).index
+      -- If each file is as it was, so is each word.
+      let still := index && old.rows.length == names.length && old.rows.all fun r => Shelf.same r.asked at'
+      let words := unique (old.rows.flatMap fun r => r.rests.map (·.1))
+      let had := HashMap.ofList (old.rows.flatMap (·.rests))
+      let ask (ws : List String) : IO (String → List String) := do
+        if ws.isEmpty then return fun _ => []
+        let p ← run
+        if index then discard p.index
+        let rows ← p.having ws
+        let m := HashMap.ofList (ws.map fun w => (w, (rows.filter (·.2.contains w)).map (·.1)))
+        return fun w => m.getD w []
+      let having ← if still then pure fun w => had.getD w [] else ask words
+      let good := old.good names at' having
+      -- A file that was cut or changed is as if it were not there.
+      let good ← good.filterM fun r => (dir / s!"{r.key}").pathExists
+      let has := HashSet.ofList (good.map (·.name))
+      let todo := names.filter (!has.contains ·)
+      if todo.isEmpty && index then
+        let load := do
+          let us ← good.mapM fun r => return (r, ← unitOf dir r)
+          match us.find? (·.2.isNone) with
+          | none => return us.filterMap (·.2)
+          | some (r, _) =>
+            IO.FS.removeFile (dir / "shelf")
+            throw (.userError s!"what is kept of {r.name} is damaged, so it is thrown away. Ask again")
+        return { keys := good.map fun r => (r.name, r.key), load }
+      let new ← if todo.isEmpty then pure [] else do
+        let p ← run
+        if index then discard p.index
+        p.read todo
+      let rested ← ask (unique (new.flatMap (·.rests)))
+      let files := new.map fun u => let b := Codec.encode Ir.unitc u; (u, hash b, b)
+      -- If something was written while the reader ran, nobody knows which text it read.
+      let all := unique (asked ++ new.flatMap (·.asked))
+      let late ← match first, ← try some <$> timeAt dir catch _ => pure none with
+        | some a, some b => writtenIn root all a b
+        | _, _ => pure true
+      let keys := good.map (fun r => (r.name, r.key)) ++ files.map fun (u, k, _) => (u.name, k)
+      unless late do
+        try
+          let now := HashMap.ofList (all.zip (← answers root all))
+          for (_, k, b) in files do IO.FS.writeBinFile (dir / s!"{k}") (Sealed.close b)
+          let rows := good ++ files.filterMap fun (u, k, _) =>
+            if u.asked.isEmpty then none else some ⟨u.name, k, u.rests.map fun w => (w, rested w), u.asked.map fun q => (q, now.getD q 0)⟩
+          putNewest dir "shelf" "shelf" (Shelf.save { names, asked := asked.map fun q => (q, now.getD q 0), rows })
+          let live := HashSet.ofList (rows.map fun r => s!"{r.key}")
+          for e in ← dir.readDir do
+            if e.fileName.all Char.isDigit && !live.contains e.fileName then IO.FS.removeFile e.path
+        catch e => IO.eprintln s!"mitos: what the reader found could not be kept: {e}"
+      return { keys, load := do return (← good.mapM fun r => do
+                  let some u ← unitOf dir r | throw (.userError s!"what is kept of {r.name} is damaged")
+                  return u) ++ new }
+    finally if let some p := ← pipe.get then p.stop
+
+/-- Keep the facts of these units. -/
+def keptFacts (root name : String) (keys : List (String × UInt64)) (make : IO (List Fact)) : IO (List Fact) := do
+  let some dir := ← try some <$> shelves root catch _ => pure none | make
+  -- Another build of this program can say something else of the same units.
+  let self ← (← IO.appPath).metadata
+  let file := s!"{name}-{hash (keys, self.byteSize, self.modified.sec, self.modified.nsec)}"
+  let saved : IO (Option (List Fact)) := try return (Snapshot.load (← IO.FS.readBinFile (dir / file))).map (·.facts) catch _ => pure none
+  if let some x ← saved then return x
+  let x ← make
+  putNewest dir name file (Snapshot.save { facts := x })
+  return x
+
+end Cli
