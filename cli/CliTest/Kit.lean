@@ -203,7 +203,13 @@ def Project.answer (p : Project) (code : UInt32) (args : List String) : CheckM J
   match Json.parse r.out with
   | .ok j =>
     let raw ← flag j "complete"
-    let complete := raw
+    -- What code outside of the project can give is a remark for a person. Here it counts as complete: nothing of the project can be missing.
+    let complete := raw || (← match ← (key j "missing").toBaseIO with
+      | .ok m => do
+        if (m.getObjValAs? String "word").toOption != some "unless" then pure false else
+          let held ← (← items m "unless").filterM fun u => return !(← texts u "reasons").isEmpty
+          held.allM fun u => return [Cli.Book.strangers, Cli.Book.gives].contains (← text u "says")
+      | .error _ => pure false)
     -- What a type checker resolves is never called all, so then it counts whether a place was not resolved.
     let missing := (key j "missing").toBaseIO
     let resolved ← match ← missing with

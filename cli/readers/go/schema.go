@@ -857,6 +857,7 @@ type Unit struct {
 	Rests   []string
 	Imports []string
 	Test    bool
+	Alone   bool
 	Asks    []Want
 	Finds   []string
 }
@@ -908,6 +909,7 @@ func (p *pen) Unit(x Unit) {
 		p.text(y)
 	}
 	p.bool(x.Test)
+	p.bool(x.Alone)
 	p.nat(len(x.Asks))
 	for _, y := range x.Asks {
 		p.Want(y)
@@ -976,6 +978,7 @@ func (r *eye) Unit() (x Unit) {
 		x.Imports = append(x.Imports, y)
 	}
 	x.Test = r.bool()
+	x.Alone = r.bool()
 	for n := r.nat(); n > 0 && r.err == nil; n-- {
 		var y Want
 		y = r.Want()

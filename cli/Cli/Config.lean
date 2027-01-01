@@ -69,7 +69,7 @@ def library := "library"
 /-- The wires that lead through a library, for each kind of code. No person has to write them. -/
 def Config.withLibrary (c : Config) : Config :=
   let kinds := ((c.wires.filter fun w => w.rel == "uses" || w.rel == "runs").map (·.target)).eraseDups
-  { c with wires := (c.wires ++ kinds.flatMap fun k => ([⟨k, "gives", false, library⟩, ⟨library, "keeps", false, library⟩, ⟨library, "runs it", false, k⟩] : List Wire)).eraseDups }
+  { c with wires := (c.wires ++ kinds.flatMap fun k => ([⟨k ++ " at the start", "takes", false, library⟩, ⟨k, "gives", false, library⟩, ⟨library, "keeps", false, library⟩, ⟨library, "runs it", false, k⟩] : List Wire)).eraseDups }
 
 /-- Whether what a client sends over HTTP is followed to the routes that can take it. -/
 def Config.http (c : Config) : Bool := c.wires.contains ⟨"operation at the start", meets, false, "operation"⟩

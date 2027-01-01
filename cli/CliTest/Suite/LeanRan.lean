@@ -124,5 +124,16 @@ def leanRan : Suite where
       p.write "K/Third.lean" "import K.Second\nstructure Three where\n  n : Nat\nderiving Made\n"
       discard <| must p.dir "lake" #["build"]
       openFor (← p.answer 3 ["ask", "instMadeThree", "--to", "maker"]) "a deriving handler"
+    -- A symbol is the only name that both languages have, and it is no name of a declaration.
+    let yes (p : Project) (a b : String) : CheckM Unit := do expectEq s!"{a} to {b}" (← text (← p.answer 0 ["ask", a, "--to", b]) "leads") "yes"
+    (← c.project "lean-c" [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"), ("mitos.toml", "use = [\"lean\", \"c\"]\n"),
+      ("lakefile.toml", "name = \"k\"\ndefaultTargets = [\"L\"]\n[[lean_lib]]\nname = \"L\"\n"),
+      ("L.lean", "@[export l_back] def target (n : UInt32) : UInt32 := n + 1\n@[extern \"l_go\"] opaque start (n : UInt32) : UInt32\ndef caller (n : UInt32) : UInt32 := start n\n"),
+      ("a.c", "unsigned l_back(unsigned);\nunsigned l_go(unsigned n) { return l_back(n); }\n")]) |> fun p => p.case "from Lean to C and back" do
+      discard <| must p.dir "lake" #["build"]
+      for a in ["start", "caller", "l_go"] do yes p a "target"
+    (← c.project "go-c" [("mitos.toml", "use = [\"grpc\", \"c\"]\n"), ("go.mod", "module x\n\ngo 1.21\n"), ("a.c", "int back(void);\nint run(void) { return back(); }\n"),
+      ("main.go", "package main\n\n// int run(void);\nimport \"C\"\n\n//export back\nfunc back() C.int { return inner() }\n\nfunc inner() C.int { return 3 }\n\nfunc main() { C.run() }\n")]) |> fun p =>
+      p.case "from C to Go" do yes p "run" "inner"
 
 end CliTest.Suite
