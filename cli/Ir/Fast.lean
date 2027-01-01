@@ -67,8 +67,6 @@ structure Rules where
   api : Fn → Bool := fun _ => false
   /-- These functions keep nothing. A person checks each row. -/
   forgets : List String := []
-  /-- Leave out what is only a text. -/
-  noText : Bool := false
   stop : Nat := 1000000000
   /-- What these give is not known: they make a value from a type. -/
   dark : List String := []
@@ -165,12 +163,12 @@ def whole (rules : Rules) (exact : Bool) (units : Array Unit) : Sol × Nat × Ne
       if exact then for F in u.fns do if rules.api F then put (← idOf outside) (← valId (.func F.name))
       for F in u.fns do if F.method && !exact then for q in F.params do put (← idOf q) any
       for s in u.steps do match s with
-        | .is d v => unless rules.noText && v.words do
+        | .is d v =>
           put (← idOf d) (← valId v)
           if let .func f := v then if !exact then for F in fns.getD f [] do for q in F.params do put (← idOf q) any
         | .copy d s => link (← idOf s) (← idOf d)
         | .load d p f => on (← idOf p) (.load (← idOf d) f) act any
-        | .join d a b => unless rules.noText do on (← idOf a) (.join (← idOf d) (← idOf b) true) act any; on (← idOf b) (.join (← idOf d) (← idOf a) false) act any
+        | .join d a b => on (← idOf a) (.join (← idOf d) (← idOf b) true) act any; on (← idOf b) (.join (← idOf d) (← idOf a) false) act any
         | .call c => match c.callee with
           | .known f =>
             if !exact then for F in fns.getD f [] do for (a, q) in c.args.zip F.params do link (← idOf a) (← idOf q)

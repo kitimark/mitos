@@ -282,6 +282,11 @@ func leads(t types.Type, seen map[types.Type]bool) bool {
 		return true
 	}
 	switch t := t.Underlying().(type) {
+	case *types.Array:
+		if t.Len() == 0 { // the Go tool writes *[0]byte for a pointer to a function of C
+			return true
+		}
+		return leads(t.Elem(), seen)
 	case *types.Basic:
 		return t.Info()&types.IsString != 0 || t.Kind() == types.UnsafePointer
 	case *types.Tuple:
@@ -301,8 +306,6 @@ func leads(t types.Type, seen map[types.Type]bool) bool {
 	case *types.Pointer:
 		return leads(t.Elem(), seen)
 	case *types.Slice:
-		return leads(t.Elem(), seen)
-	case *types.Array:
 		return leads(t.Elem(), seen)
 	case *types.Chan:
 		return leads(t.Elem(), seen)
@@ -396,17 +399,48 @@ func (w *writer) function(f *ssa.Function) {
 		}
 	}
 	w.unit.Fns = append(w.unit.Fns, d)
+	w.symbol(f, d)
 	if f.Blocks == nil { // written in another language
 		for _, o := range d.Outs {
 			w.is(o, anyVal)
 		}
-		on := w.fresh()
-		w.is(on, anyVal)
-		w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: Call{Site: Name{w.unit.Name, w.name.Text, w.at(f.Pos())}, Callee: Callee{IsCallee: CalleeValue, Value: on}, Args: d.Params}})
+		// What the Go tool makes for C calls only the function of C that it gets, and symbol says which one that is.
+		if n := strings.ToLower(f.Name()); !strings.HasPrefix(n, "_cgo") {
+			on := w.fresh()
+			w.is(on, anyVal)
+			w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: Call{Site: Name{w.unit.Name, w.name.Text, w.at(f.Pos())}, Callee: Callee{IsCallee: CalleeValue, Value: on}, Args: d.Params}})
+		}
 	}
 	for _, b := range f.Blocks {
 		for _, i := range b.Instrs {
 			w.instr(i, d)
+		}
+	}
+}
+
+// symbol says which function of another language is meant, and by which name others call this one. These names are made by the Go tool itself.
+func (w *writer) symbol(f *ssa.Function, d Fn) {
+	if s, ok := strings.CutPrefix(f.Name(), "_Cfunc_"); ok {
+		w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: Call{Site: Name{w.unit.Name, w.name.Text, d.Line}, Callee: Callee{Known: Name{"", s, s}}, Args: d.Params, Outs: d.Outs}})
+		w.unit.Impls = append(w.unit.Impls, Impl{"symbol needed", s, nameOf(f)})
+		for _, b := range f.Blocks { // and through the function that the tool makes: only that sees what is in the Go file
+			for _, i := range b.Instrs {
+				if u, ok := i.(*ssa.UnOp); ok {
+					if g, ok := u.X.(*ssa.Global); ok && strings.HasSuffix(g.Name(), f.Name()) {
+						w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: Call{Site: Name{w.unit.Name, w.name.Text, d.Line}, Callee: Callee{Known: Name{"", g.Name(), g.Name()}}}})
+					}
+				}
+			}
+		}
+	}
+	if s, ok := strings.CutPrefix(f.Name(), "_cgoexp_"); ok {
+		_, s, _ = strings.Cut(s, "_")
+		for _, b := range f.Blocks {
+			for _, i := range b.Instrs {
+				if c, ok := i.(ssa.CallInstruction); ok && c.Common().StaticCallee() != nil {
+					w.unit.Impls = append(w.unit.Impls, Impl{"symbol", s, nameOf(c.Common().StaticCallee())})
+				}
+			}
 		}
 	}
 }
@@ -421,7 +455,7 @@ func (w *writer) at(p token.Pos) string {
 
 // val puts a value at a place.
 func (w *writer) val(v ssa.Value) Name {
-	if !matters(v.Type()) {
+	if _, ok := v.(*ssa.Global); !ok && !matters(v.Type()) {
 		return Name{}
 	}
 	switch v := v.(type) {
@@ -446,6 +480,15 @@ func (w *writer) val(v ssa.Value) Name {
 		w.is(d, anyVal)
 		return d
 	case *ssa.Global, *ssa.Alloc, *ssa.FieldAddr, *ssa.IndexAddr, *ssa.FreeVar:
+		s, ok := strings.CutPrefix(v.Name(), "__cgofn_") // where the linker puts the address of a symbol
+		if !ok {
+			s, ok = strings.CutPrefix(v.Name(), "__cgo_")
+		}
+		if ok {
+			d := w.fresh()
+			w.is(d, Val{IsVal: ValFunc, Func: Name{"", s, s}})
+			return d
+		}
 		if c := w.cell(v); c.known {
 			d := w.fresh()
 			w.is(d, Val{IsVal: ValObj, Obj: Obj{c.at, c.size}})
@@ -853,6 +896,9 @@ func (w *writer) instr(i ssa.Instruction, d Fn) {
 					for k := range s.NumFields() {
 						w.is(w.field(s.Field(k), typeName(p.Elem()), "far "), anyVal)
 					}
+				}
+				if _, ok := i.X.(*ssa.Global); ok || matters(i.X.Type()) { // the same address with another type
+					w.copy(to, w.val(i.X))
 				}
 			}
 		case *ssa.MakeInterface:

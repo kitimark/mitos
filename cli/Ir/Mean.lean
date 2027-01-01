@@ -52,6 +52,12 @@ structure Protocol where
 @[expose] def Protocol.words (T : Protocol) : List (String × String) :=
   T.sends.map (fun r => (r.callee, r.word)) ++ T.serves.map (fun r => (r.callee, r.word)) ++ T.ones.map (fun r => (r.callee, r.word))
 
+@[expose] def Val.words : Val → Bool | .text _ | .mix _ => true | _ => false
+
+/-- Leaves out what is only a text, for a question that is not about texts. -/
+@[expose] def Step.isText : Step → Bool | .is _ v => v.words | .join .. => true | _ => false
+@[expose] def Unit.quiet (u : Unit) : Unit := { u with steps := u.steps.filter (!·.isText) }
+
 /-- All units. `words u`: the words in the source of `u`. -/
 structure World where
   units : List Unit
@@ -98,7 +104,6 @@ inductive Lang : List String → String → Prop
   | [s] => .text s
   | ps => .mix ps
 
-@[expose] def Val.words : Val → Bool | .text _ | .mix _ => true | _ => false
 
 /-- `u` says at least as much as `v`. -/
 @[expose] def Val.Covers (u v : Val) : Prop := u = v ∨ (u.words = true ∧ v.words = true ∧ ∀ s, Lang v.pieces s → Lang u.pieces s)
