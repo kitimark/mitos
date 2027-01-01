@@ -3,6 +3,7 @@ module
 public import Cli.Lead
 public import Cli.Proofs.Programs
 public import Mitos.Search
+import all Cli.Graded
 import all Cli.Start
 import all Cli.Names
 import all Cli.Lead
@@ -175,6 +176,93 @@ theorem Wired.lead_eq {w : Wired} {asked goal : String} {A₀ B₀ : List State}
   refine ⟨_, rfl, fun g => ?_⟩
   cases r <;> simp
 
+/-! ### When a "no" is not only "as far as TypeScript resolves" -/
+
+/-- What an end with these words met: no name of a reader that only resolves, and no hole that opens. -/
+theorem plain_of {r : String → Book.Rule} {aside : String → Bool} {s : Side} {also : List Book.Rule}
+    (h : (walkLacks r aside s.holes also s.by_).word = .none ∨ (walkLacks r aside s.holes also s.by_).word = .unless) :
+    s.by_ = [] ∧ ∀ o ∈ s.holes, (r o.why).effect = .unless := by
+  have hb : s.by_ = [] := by
+    by_cases hb : s.by_ = []
+    · exact hb
+    · have := walkLacks_resolved (r := r) (aside := aside) (hs := s.holes) (also := also) hb
+      exact absurd h (by simp [this.1, this.2.1])
+  have e : walkLacks r aside s.holes also s.by_ = lacks r s.holes also := by simp [walkLacks, hb]
+  rw [e] at h
+  refine ⟨hb, fun o ho => ?_⟩
+  rcases h with h | h
+  · rw [lacks_none h] at ho; cases ho
+  · simpa [opens] using lacks_unless h o ho
+
+/-- **One end alone settles a plain "no".** The answer leaves "as far as TypeScript resolves" out only if one of the two ends came to no name of a reader that only resolves, and to no
+hole but those with a written sentence, which the line then has. -/
+theorem settle_plain {r : String → Book.Rule} {aside : String → Bool} {near far : Side} {also : List Book.Rule}
+    (h : (settle r aside near far also).word = .none ∨ (settle r aside near far also).word = .unless) :
+    ∃ s, (s = near ∨ s = far) ∧ s.by_ = [] ∧ (∀ o ∈ s.holes, (r o.why).effect = .unless) ∧ settle r aside near far also = walkLacks r aside s.holes also s.by_ := by
+  unfold settle at h ⊢
+  dsimp only at h ⊢
+  split at h
+  · next l hl =>
+    obtain ⟨s, hs, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hl)
+    have hs : s = near ∨ s = far := by split at hs <;> (try split at hs) <;> simp at hs <;> first | exact hs | exact hs.symm
+    obtain ⟨h1, h2⟩ := plain_of (r := r) (aside := aside) (also := also) h
+    exact ⟨s, hs, h1, h2, rfl⟩
+  · split at h
+    · next l hl =>
+      have := List.find?_some hl
+      simp only [beq_iff_eq] at this
+      simp [this] at h
+    · simp at h
+
+/-- **What such an end is, in the code.** The search from it met no hole, and each name that it came to, and each one of the question at this end, is unknown to every reader that only
+resolves. So whatever such a reader cannot see starts at none of them. -/
+theorem Wired.side_settled {w : Wired} {q : Query} {from_ asked : List State} {more : List Hole} (h : (w.side q from_ asked more).settled = true) :
+    ∃ a, ask w.graph q from_ = some a ∧ a.holes = [] ∧ more = [] ∧ ∀ f ∈ w.read, f.resolves.isSome = true →
+      (∀ s ∈ a.states, s.name ∉ f.names.map (·.2)) ∧ ∀ s ∈ asked, f.knows s.name = false := by
+  unfold side at h
+  split at h
+  · simp [Side.settled] at h
+  · next a ha =>
+    simp only [Side.settled, Bool.and_eq_true, List.isEmpty_iff, List.append_eq_nil_iff] at h
+    obtain ⟨⟨h1, h2⟩, h3⟩ := h
+    have none {b : String} (hb : b ∈ w.resolvers "" (a.states.map (·.name)) ++ asked.flatMap fun s => w.resolvers s.name []) : False := by
+      have := mem_unique.2 hb; rw [h3] at this; cases this
+    refine ⟨a, ha, h1, h2, fun f hf hr => ⟨fun s hs => ?_, fun s hs => ?_⟩⟩
+    · exact (w.resolvers_none (List.eq_nil_iff_forall_not_mem.2 fun b hb => none (List.mem_append_left _ hb)) hf hr).2 _ (List.mem_map.2 ⟨s, hs, rfl⟩)
+    · exact (w.resolvers_none (List.eq_nil_iff_forall_not_mem.2 fun b hb => none (List.mem_append_right _ (List.mem_flatMap.2 ⟨s, hs, hb⟩))) hf hr).1
+
+/-- **"Not known" settles nothing.** What is said of the two ends comes from the same search as the decision, so if that leaves both open, neither is settled. -/
+theorem Wired.lead_unknown {w : Wired} {asked goal : String} {A₀ B₀ : List State} {back : Bool} {n f : List Hole}
+    (h : w.decide asked goal (w.ends A₀ B₀ back).1 (w.ends A₀ B₀ back).2 back = some (.unknown n f)) :
+    ∃ out : Led, w.lead asked goal A₀ B₀ back = pure out ∧ out.settled = false := by
+  unfold Wired.lead
+  dsimp only
+  rw [h]
+  refine ⟨_, rfl, ?_⟩
+  simp only [Led.settled, Bool.or_eq_false_iff]
+  simp only [Wired.decide, leads, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨a, ha, h⟩ := h
+  split at h
+  · simp at h
+  · split at h
+    · simp at h
+    · next hn =>
+      simp only [Option.bind_eq_some_iff] at h
+      obtain ⟨b, hb, h⟩ := h
+      split at h
+      · simp at h
+      · next hf =>
+        simp only [Bool.and_eq_true, not_and, Answer.complete, List.isEmpty_iff] at hn hf
+        constructor <;> simp only [Wired.side, Side.settled, *, Bool.and_eq_false_iff] <;> left <;> simp_all
+        · exact fun x y => hn y x
+        · exact fun x y => hf y x
+
+/-- info: 'Cli.Wired.lead_unknown' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Wired.lead_unknown
+/-- info: 'Cli.settle_plain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms settle_plain
+/-- info: 'Cli.Wired.side_settled' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Wired.side_settled
 /-- info: 'Cli.Wired.decide_no' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Wired.decide_no
 

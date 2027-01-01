@@ -171,6 +171,24 @@ def hidden : Suite where
       (← p.run ["uses", "io.Closer.Close"]).says ["missing: none\n"]
       -- The getter is one of TypeScript, so there the place counts.
       (← p.run ["uses", "Box.size"]).says ["missing: none that TypeScript resolves. Not resolved, and can reach it:", "web/a.ts:2"]
+    group "one end is enough for a no" do
+      let p ← both "one-end" "import \"net/http\"\n\nfunc a() {}\nfunc b(w http.ResponseWriter, r *http.Request) {}\nfunc main() { a(); http.HandleFunc(\"GET /b\", b); http.ListenAndServe(\":1\", nil) }\n"
+        "export const page = () => fetch(\"/b\");\nexport const other = () => 1;\nexport function pick(o: Record<string, () => unknown>, k: string) { return o[k](); }\nexport const table = { page, other };\n"
+      let plain := "? no, unless the code hands it on as data"
+      -- The function of Go reaches nothing, and nothing in TypeScript comes to `a`.
+      for (x, y) in [("x.a", "x.b"), ("x.a", "web/a.page"), ("web/a.pick", "x.a")] do
+        let r ← p.run ["ask", x, "--to", y]; r.code? 0; r.says [plain]; r.silent "resolves"
+        expectEq s!"{x} to {y}" (← text (← p.answer 0 ["ask", x, "--to", y]) "leads") "no"
+      -- `pick` can call `page`, which sends the request. So neither end settles it, nor between two names of TypeScript.
+      let r ← p.run ["ask", "web/a.pick", "--to", "x.b"]; r.code? 0; r.silent plain; r.silent "? yes"
+      let j ← p.answer 3 ["ask", "web/a.pick", "--to", "x.b"]
+      expectEq "a program gets no plain no" (← text j "leads") "unknown"
+      expectEq "with HTTP it is one as far as a reader resolves" (← text (← key j "missing") "word") "resolved"
+      openFor j "web/a.ts:3"
+      let r ← p.run ["ask", "web/a.other", "--to", "web/a.pick"]; r.code? 0; r.says ["? no, as far as TypeScript resolves"]
+      -- An address that is not known is a doubt over HTTP, and the calls stay as they are.
+      p.write "web/a.ts" "export const page = (u: string) => fetch(u);\n"
+      let r ← p.run ["ask", "x.b", "--back"]; r.code? 0; r.says ["missing: none\n", "Links can be missing there"]
     group "a module of Go without an error" do
       let files := (unloaded "func x() { _ = a.T{} }").map fun (f, t) => (f, (t.replace "\t_ \"example.invalid/gone\"\n" "").replace "\texample.invalid/gone v1.0.0\n" "")
       let j ← (← c.project "whole" files).answer 0 ["uses", "a.Fn"]
