@@ -1,0 +1,9 @@
+== a.c
+struct s { int a; int target; }; // target
+struct t { int target; };
+int start(struct t *x) { return x->target; }
+== case
+form: a field of the same name of another struct
+true: no
+asks: name
+target: s.target

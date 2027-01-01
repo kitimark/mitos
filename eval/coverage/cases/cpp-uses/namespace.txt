@@ -1,0 +1,8 @@
+== a.cpp
+namespace n { void target() {} } // target
+void start() { n::target(); }
+== case
+form: a function of a namespace
+true: yes
+asks: name
+target: n.target

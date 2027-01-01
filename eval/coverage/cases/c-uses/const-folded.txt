@@ -1,0 +1,7 @@
+== a.c
+static const int target = 3; // target
+int start(void) { return sizeof(target); }
+== case
+form: a constant variable that is never kept
+true: yes
+asks: name

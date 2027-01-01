@@ -1,0 +1,7 @@
+== a.c
+struct s { int a; int target; }; // target
+int start(void) { struct s x = { .target = 1 }; return x.a; }
+== case
+form: a field that an initialiser sets
+true: yes
+asks: name

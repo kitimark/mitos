@@ -1,0 +1,8 @@
+== a.c
+#define target 3 // target
+/* target */
+const char *start(void) { return "target"; }
+== case
+form: a macro, and its name only in a comment and a text
+true: no
+asks: name

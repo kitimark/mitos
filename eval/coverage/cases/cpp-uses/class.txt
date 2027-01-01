@@ -1,0 +1,7 @@
+== a.cpp
+struct target { int a = 0; }; // target
+void start() { target x; (void)x; }
+== case
+form: a class of a local variable
+true: yes
+asks: name

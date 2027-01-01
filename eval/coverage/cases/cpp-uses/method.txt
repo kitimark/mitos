@@ -1,0 +1,8 @@
+== a.cpp
+struct A { void target() {} }; // target
+void start() { A a; a.target(); }
+== case
+form: a method
+true: yes
+asks: name
+target: A.target

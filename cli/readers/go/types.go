@@ -483,7 +483,7 @@ func carries(t types.Type) bool {
 		case *types.Basic:
 			return u.Kind() == types.UnsafePointer
 		case *types.Array:
-			return in(u.Elem())
+			return u.Len() == 0 || in(u.Elem()) // the Go tool writes *[0]byte for a pointer to a function of C
 		case *types.Slice:
 			return in(u.Elem())
 		case *types.Pointer:

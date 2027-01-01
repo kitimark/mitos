@@ -1,0 +1,7 @@
+== a.c
+enum e { one, target }; // target
+int start(enum e x) { switch (x) { case target: return 1; default: return 0; } }
+== case
+form: a constant of an enum in a switch
+true: yes
+asks: name

@@ -1,0 +1,9 @@
+== a.cpp
+struct A { static int target; }; // target
+int A::target = 1; // target
+int start() { return A::target; }
+== case
+form: a static member
+true: yes
+asks: name
+target: A.target
