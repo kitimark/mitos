@@ -179,9 +179,16 @@ def routes : Suite where
     g.write "mitos.toml" "use = [\"grpc\"]\n\n[[wire]]\nfrom = \"operation\"\nfollow = \"forwards\"\nto = \"operation\"\n"
     g.commit
     g.case "a gateway of gRPC calls the same operations" do
-      compare g (ends "forwards") (["ask", ·]) [("GET /v1/health/a", "GET /v1/health/{}"), ("GET /v1/shelves/3/health", "GET /v1/shelves/{}/health"), ("POST /v1/health:all", "POST /v1/health:all"),
+      -- The handler that was generated sends the operation. What the server really got is among them, and not one of a neighbour.
+      let requests := [("GET /v1/health/a", "GET /v1/health/{}", "grpc.health.v1.Health/List"), ("GET /v1/shelves/3/health", "GET /v1/shelves/{}/health", "grpc.health.v1.Health/List"),
+        ("POST /v1/health:all", "POST /v1/health:all", "twin.v1.Items/Get"),
         -- Two services that have the same method.
-        ("GET /v1/items/3", "GET /v1/items/{}"), ("GET /v1/orders/3", "GET /v1/orders/{}")]
+        ("GET /v1/items/3", "GET /v1/items/{}", "twin.v1.Orders/Get"), ("GET /v1/orders/3", "GET /v1/orders/{}", "twin.v1.Items/Get")]
+      let said := (← must g.dir "go" (#["run", "."] ++ (requests.map (·.1)).toArray)).splitOn "\n"
+      for (request, op, other) in requests do
+        let some who := said.findSome? fun l => (l.dropPrefix? (request ++ "\t")).map (·.copy) | throw (.userError s!"nobody answered {request}: {said}")
+        let j ← g.answer 0 ["ask", op]
+        reaches j s!"operation:{who}"; noReach j s!"operation:{other}"
       compare g servers (["ask", ·]) [("GET /v1/version/x", "GET /v1/version/{}")]
       -- The function that nothing calls registers nothing.
       reaches (← g.answer 0 ["ask", "GET /v1/health/{}"]) "code:shop.health.Check"

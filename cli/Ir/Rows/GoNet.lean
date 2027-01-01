@@ -169,14 +169,13 @@ def echo : List Row :=
      row s!"(*{T}).Pre" [at' (l "f") (a 1) "[*]", to (a 0) " around" (v "f")], row s!"(*{T}).ServeHTTP" (asked (a 0))]) ++
   [row s!"{P}New" (router out true), row s!"{P}WrapHandler" [.give out "wrap"] [{ name := "wrap", params := 1, outs := 1, body := .foreign (l "w") :: .put (l "request") (v "w") :: handle (a 0) request }]]
 
-/-- The gateway of gRPC. Its path is a small program, and a name is made of it where the facts are read. -/
+/-- The gateway of gRPC. Its path is a small program, and `Format.lean` makes a text of it. -/
 def gateway : List Row :=
   let P := "github.com/grpc-ecosystem/grpc-gateway/runtime."
-  let pattern : List Do := [.put (l "ops") (a 1), at' (l "words") (a 2) "[*]"]
   let M (n : String) (path : At) : Row :=
     let (b, made) := route "gateway" (a 0) (a 1) path (a 3) [run (a 3) [v "w", v "w", no]]
     row s!"(*{P}ServeMux).{n}" b made
-  [row s!"{P}NewServeMux" (router out), M "Handle" (v "text"), M "HandlePath" (a 2), row s!"(*{P}ServeMux).ServeHTTP" (asked (a 0)), row s!"{P}NewPattern" pattern, row s!"{P}MustPattern" [.put out (a 0)]]
+  [row s!"{P}NewServeMux" (router out), M "Handle" (a 2), M "HandlePath" (a 2), row s!"(*{P}ServeMux).ServeHTTP" (asked (a 0)), row s!"{P}NewPattern" [], row s!"{P}MustPattern" [.put out (a 0)]]
 
 /-! ### gRPC -/
 
