@@ -6,7 +6,7 @@ An agent that changes code has to know what the change touches. With `rg` it rea
 
 - **One core for all languages.** A reader only translates what its compiler says into a small language (`cli/Ir`). One solver follows the values, and a small check, which is proved, looks at its result. What a library does is a rule, written once.
 - **C and C++ are new,** also where Go or Lean calls C.
-- **An agent can now ask:** what is in a file (`outline`), which functions the lines of `rg` are in (`at`), what a change touches and what to run again (`impact`), and what nobody uses (`unused`). `uses --signature` lists all that has to change with a type.
+- **An agent can now ask:** what is in a file (`outline`), which functions the lines of `rg` are in (`at`), what a change touches and what to run again (`impact`), and what nobody uses (`unused`).
 - **An answer says how sure it is.** `missing` names each place where a link can be lacking, and `wrong` counts the names that are less sure.
 - **The old readers are gone.** Go went from 14,700 to 6,400 lines and TypeScript from 8,600 to 2,900. Lean has 2,800, C 7,600, and the core with its rules 10,200.
 
