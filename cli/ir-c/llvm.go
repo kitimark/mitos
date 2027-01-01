@@ -61,7 +61,8 @@ type fun struct {
 	slots  map[string]string // the note of each local variable
 	code   []instr
 	slot   map[string]virtual // functions that are read out of a table of virtual functions
-	types  map[string]*typ    // what an object without a type is used as
+	stores map[string][]value
+	types  map[string]*typ // what an object without a type is used as
 }
 type global struct {
 	name    string
@@ -90,8 +91,9 @@ type module struct {
 	alias   map[string]alias
 	lines   map[string]string
 	info    map[string]note
-	fields  map[string]string // the note of each field
-	odd     map[string]string // what has no rule, and where
+	fields  map[string][]string // the notes of each place in a struct
+	structs map[string][]string // the notes of each struct
+	odd     map[string]string   // what has no rule, and where
 	named   map[string][]*typ
 	makes   map[string]bool // attributes of a function that gives a new object
 	bare    map[string]string

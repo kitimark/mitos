@@ -770,7 +770,16 @@ class Writer {
 
   // ---- expressions: each kind of syntax has a case, or is not known
   exprs(...es: (ts.Expression | undefined)[]) { for (const e of es) if (e) this.expr(e) }
+  /** The value of an expression. A number leads nowhere and a text is only a text, whatever else could come to its place in an object of a library. */
   expr(e: ts.Expression): Name {
+    const v = this.value_(e)
+    if (!v.text || !(ts.isPropertyAccessExpression(e) || ts.isIdentifier(e) || ts.isCallExpression(e) || ts.isElementAccessExpression(e) && this.isSure(e.argumentExpression))) return v
+    const t = this.type(e)
+    return !this.plain(t) || t.flags & T.Never ? v : hasText(t) ? this.join(v, this.value({ is: "text", text: "" })) : none
+  }
+  /** A key that is cast to one of a type can be any other one. */
+  isSure(k: ts.Expression) { const b = bare(k); return ts.isStringLiteralLike(b) || b === k && !!(this.type(b).flags & T.NumberLike) }
+  value_(e: ts.Expression): Name {
     this.here = e
     switch (e.kind) {
       case K.NumericLiteral: case K.BigIntLiteral: case K.TrueKeyword: case K.FalseKeyword: case K.NullKeyword: case K.OmittedExpression: case K.RegularExpressionLiteral: return none
@@ -1110,6 +1119,7 @@ class Writer {
   }
 }
 
+const hasText = (t: ts.Type): boolean => t.isUnion() ? t.types.some(hasText) : !!(t.flags & (T.StringLike | T.ESSymbolLike))
 const isExports = (e: ts.Node) => ts.isIdentifier(e) && e.text === "exports" || ts.isPropertyAccessExpression(e) && e.name.text === "exports" && ts.isIdentifier(e.expression) && e.expression.text === "module"
 const globalThis_: Name = { unit: "library", word: "globalThis", text: "library js.globalThis" }
 /** A file without `import` and `export` can be one of CommonJS, whatever the settings say. */

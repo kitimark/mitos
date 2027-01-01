@@ -11,6 +11,7 @@ import Ir.Symbol
   mitos-rows ask <reader>,... <folder>,... <a> <b>    does `a` lead to `b`, also through an operation?
   mitos-rows questions <reader>,... <folder>,...      the same for each line `<a> tab <b>` of the input
   mitos-rows show <reader>,... <folder>,... <word>    the steps and the values of each place with this word in its name
+  mitos-rows used <reader>,... <folder>,...           how many calls each row has
   mitos-rows unused <reader>,... <folder>,...         the rows that nothing in these folders calls
   mitos-rows missing <reader>,... <folder>,...        the functions of libraries without a row that cause most open places
 -/
@@ -57,7 +58,12 @@ def project (progs roots : String) : IO Project := do
   let us := us ++ [bySymbol us]
   let quiet := us.map (·.quiet)
   let (X, _) := Only.solved (Rules.of (us.map (·.name))) (Only.Code.of quiet) quiet 1000000000
-  return .of us X
+  let t ← IO.monoMsNow
+  let P ← IO.lazyPure fun _ => Project.of us X
+  let n := P.words.table.size
+  if (← IO.getEnv "MITOS_TIMES").isSome then IO.eprintln s!"texts: {(← IO.monoMsNow) - t} ms, {n} places"
+  if n == 0 && !(asksFor X us).isEmpty then IO.eprintln "the check of the texts failed, so no text is known"
+  return P
 
 def ops (P : Project) : IO _root_.Unit := do
   for f in P.sent do IO.println s!"sends\t{f.op.getD "?"}\t{f.who}\t{f.at'}"
@@ -66,7 +72,10 @@ def ops (P : Project) : IO _root_.Unit := do
 def askOne (P : Project) (links : HashMap String (List String) × HashMap String (List String)) (a b : String) : IO UInt32 := do
   let (next, holes) := links
   -- An operation that nobody here sends comes to routes too.
-  let next := if Cli.Route.isHttp a then next.insert a ((routesFor a (P.served.filter (·.http))).1.map (·.who) ++ next.getD a []) else next
+  let (next, holes) := if Cli.Route.isHttp a then
+      let to := (routesFor a (P.served.filter (·.http))).1.map (·.who) ++ next.getD a []
+      (next.insert a to, if to.isEmpty then holes.insert a (P.byHand.take 1 ++ holes.getD a []) else holes)
+    else (next, holes)
   let all := P.units.flatMap fun u => u.fns.map (·.name.text)
   let abs := (P.calls.filterMap fun c => match c.callee with | .method _ m => some m.text | _ => none).eraseDups
   let bare (s : String) := String.join ((s.splitOn "[").zipIdx.map fun (p, i) => if i == 0 then p else String.intercalate "]" ((p.splitOn "]").drop 1))
@@ -101,15 +110,22 @@ def askOne (P : Project) (links : HashMap String (List String) × HashMap String
       if x == "" then break
   return 0
 
+/-- From where each place gets what it has. -/
+def back (X : Only.Ans) : Array (List Nat) := Id.run do
+  let mut m := Array.replicate X.vals.size []
+  for i in [0:X.to.size] do for j in X.to[i]!.list do m := m.modify j (i :: ·)
+  return m
+
 def showPlaces (P : Project) (w : String) : IO _root_.Unit := do
   for u in P.units do for x in u.steps do
     let t := (repr x).pretty 1000000
     if t.contains w then IO.println t
   let names := P.ans.place.fold (fun (m : HashMap Nat (List Name)) p i => m.insert i (p :: m.getD i [])) ∅
   let name (i : Nat) := ((names.getD i []).head?.getD default).text
+  let back := back P.ans
   for (p, i) in P.ans.place.toList do if p.text.contains w then
     IO.println s!"{p.text} = {((P.words.vals p).map fun v => (repr v).pretty 1000000)}"
-    IO.println s!"    from {((P.words.back.getD i []).map name).take 12}"
+    IO.println s!"    from {((back.getD i []).map name).take 12}"
 
 /-! ### Rows that are missing -/
 
@@ -135,6 +151,16 @@ def missing (P : Project) : IO _root_.Unit := do
     return m
   let mut count : HashMap String Nat := ∅
   let mut opens := 0
+  let back := back P.ans
+  let behind (p : Name) : List Nat := Id.run do
+    let some i := P.ans.place[p]? | return []
+    let mut seen : HashSet Nat := {i}
+    let mut todo := [i]
+    repeat
+      let i :: more := todo | break
+      todo := more
+      for j in back.getD i [] do if !seen.contains j then seen := seen.insert j; todo := j :: todo
+    return seen.toList
   for c in P.calls do
     let p := match c.callee with | .value p | .method p _ => p | .known _ => default
     let vs := if p.text == "" then [] else P.words.others p
@@ -142,7 +168,7 @@ def missing (P : Project) : IO _root_.Unit := do
     opens := opens + 1
     let mut why : List String := []
     for v in vs do if let .obj o _ := v then if let some f := boxes[o.text]? then why := rowName f :: why
-    for q in P.words.behind p do if let .nr i := q then
+    for i in behind p do
       why := (gives.getD i []).map rowName ++ why
       if let some w := dark[i]? then why := s!"({w})" :: why
     for w in (if why.isEmpty then ["(no function: a value of a library gets there)"] else why).eraseDups do count := count.insert w (count.getD w 0 + 1)
@@ -157,6 +183,19 @@ def unused (progs roots : String) : IO _root_.Unit := do
   IO.println s!"{rest.length} of {all.length} rows have no call here"
   for r in rest do IO.println r.callee
 
+/-- How many calls of this project each row has. Says which row needs a program first. -/
+def used (progs roots : String) : IO _root_.Unit := do
+  let us := (← ((progs.splitOn ",").zip (roots.splitOn ",")).mapM fun (p, r) => readAll p r).flatten
+  let names := HashSet.ofList (all.map (·.callee))
+  let mut count : HashMap String Nat := ∅
+  for u in us do for s in u.steps do
+    let f? := match s with | .call c => Callee.name c.callee | .is _ (.func f) => some f | _ => none
+    if let some f := f? then
+      let n := rowName f
+      let n := if names.contains n then n else anyType n
+      if names.contains n then count := count.insert n (count.getD n 0 + 1)
+  for (w, n) in (count.toArray.qsort fun x y => x.2 > y.2 || x.2 == y.2 && x.1 < y.1) do IO.println s!"{n}\t{w}"
+
 public def main (args : List String) : IO UInt32 := do
   match args with
   | ["ops", p, r] => ops (← project p r); return 0
@@ -168,6 +207,7 @@ public def main (args : List String) : IO UInt32 := do
       if let [a, b] := (line.dropEndWhile (· == '\n')).toString.splitOn "\t" then discard <| askOne P links a b
       line ← (← IO.getStdin).getLine
     return 0
+  | ["used", p, r] => used p r; return 0
   | ["unused", p, r] => unused p r; return 0
   | ["missing", p, r] => missing (← project p r); return 0
   | ["show", p, r, w] => showPlaces (← project p r) w; return 0

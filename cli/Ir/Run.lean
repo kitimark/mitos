@@ -117,7 +117,7 @@ def told (us : List Unit) (S : Only.Ans) : (String → String → Option String)
     let box := (Only.box c).text
     place := place.insertIfNew (a, box) at_
     boxes := boxes.insertIfNew box at_
-    for p in c.args do if let some r := why p then cause := cause.insertIfNew (box, "gives a library something that is not known") s!"{r}, at {at_}"
+    for p in c.args do if let some r := why p then for b in [box, (Only.ref p).text] do cause := cause.insertIfNew (b, "gives a library something that is not known") s!"{r}, at {at_}"
     match c.callee with
     | .known f => place := place.insertIfNew (a, f.text) at_
     | .method _ m => place := place.insertIfNew (a, m.text) at_
