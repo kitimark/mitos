@@ -151,6 +151,10 @@ def together (data : Std.HashMap Name (ModuleData × ModuleData)) (files : List 
   let mut twice : NameSet := {}
   for (_, n) in files do for c in defined n do if once.contains c then twice := twice.insert c else once := once.insert c
   let mut out : Array Together := #[]
+  if twice.isEmpty then
+    let all := data.fold (init := ({} : NameSet)) fun s n _ => s.insert n
+    let (a, b) := files.partition fun (_, n) => (data[n]?).any (·.1.isModule)
+    return #[(true, a), (false, b)].filterMap fun (isModule, fs) => if fs.isEmpty then none else some { isModule, files := fs.map (·.1), modules := all }
   for (i, n) in files do
     let isModule := (data[n]?).any (·.1.isModule)
     let all := sees data n
@@ -213,7 +217,7 @@ structure Loaded where
   files : List String
   packages : List String
 
-unsafe def load (root : String) : IO Loaded := do
+unsafe def load (root : String) (step : String → IO Unit) : IO Loaded := do
   let isLake (f : String) := f == "lakefile.toml" || f == "lakefile.lean" || f.endsWith "/lakefile.toml" || f.endsWith "/lakefile.lean"
   let list ← listed root #["*.lean", "lakefile.toml", "*/lakefile.toml"]
   -- Git lists one too that was deleted and not yet committed.
@@ -227,6 +231,7 @@ unsafe def load (root : String) : IO Loaded := do
     match ← IO.ofExcept t.get with
     | .ok b => found := found.push b
     | .error e => bad := bad.push (f, e)
+  step "files"
   let sysroot ← findSysroot
   let mut envs : Std.HashMap Nat Imported := {}
   let mut before : ImportState := default
@@ -243,6 +248,7 @@ unsafe def load (root : String) : IO Loaded := do
     for (j, r) in all do match r with
       | .ok x => envs := envs.insert j x
       | .error e => bad := bad.push (found[j]!.path, e)
+  step "environments"
   let good := (found.zipIdx.filterMap fun (f, i) => (envs[i]?).map (f, ·))
   let mods ← (← good.zipIdx.mapM fun ((f, { env, data }), i) => IO.asTask do
     let some (_, data) := data[f.index.module]? | throw (.userError s!"{f.path} is not in its environment")

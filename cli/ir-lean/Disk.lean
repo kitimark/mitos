@@ -82,7 +82,8 @@ def compiled (root package rel : String) (files : List String) : IO (Option (Str
     let base := s!"{if package == "" then "" else package ++ "/"}.lake/build/lib/lean/{((("/".intercalate parts).dropEnd 5).copy)}"
     if let some trace ← textOf root (base ++ ".trace") then
       if let some (p, h) := (Json.parse trace).toOption.bind traced then
-        if builtFrom root p files == some full then return some (base, h)
+        -- Nearly always it is this one, and then no other file has to be looked at.
+        if p == s!"{root}/{full}" || builtFrom root p files == some full then return some (base, h)
     parts := parts.tail
   return none
 
