@@ -83,7 +83,7 @@ structure Told where
 def Told.reason (t : Told) (sends : Bool) : String := if t.why != "" then t.why else (if t.at' == "" then "a library" else t.at') ++ " " ++ match t.http, sends with
   | true, true => "sends an HTTP request whose operation is not known"
   | true, false => "serves a path that is computed"
-  | false, true => "sends an operation that is not known"
+  | false, true => "sends, and it is not known for which operation"
   | false, false => "serves an operation that is not known"
 
 def Project.calls (P : Project) : List Call := P.units.flatMap fun u => u.steps.filterMap fun | .call c => if P.idle c then none else some c | _ => none
@@ -214,8 +214,12 @@ where servedRoutes (P : Project) (D : Ways) : List Told :=
       let makers := (given.flatMap fun g => (D.rests w c.site.word 24 [] 0 g {}).makers).eraseDups
       (Web.serves V { c with args := c.args.take 5 }).flatMap fun o => fs.map fun f => { op := o.map Web.name, who := f, at' := D.line c w, http := true, not := all.filter (!hs.contains ·), makers }).eraseDups
   else if told c "serves one gRPC" then
-    let fs := ((c.args[1]?.map P.words.vals).getD []).filterMap fun | .func f => some f.text | _ => none
-    ((c.args[0]?.map P.words.vals).getD []).flatMap fun v => fs.map fun f => { op := match v with | .text s => grpcName s | _ => none, who := f, at', http := false }
+    let hs := (c.args[1]?.map P.words.vals).getD []
+    let fs := hs.filterMap fun | .func f => some f.text | _ => none
+    let vs := (c.args[0]?.map P.words.vals).getD []
+    -- A place in a list that nobody fills has neither. With one of them something is served.
+    let ops : List (Option String) := if vs.isEmpty then if hs.isEmpty then [] else [none] else (vs.map fun | .text s => grpcName s | _ => none).eraseDups
+    ops.flatMap fun o => if o.isNone then [{ op := none, who := "", at', http := false }] else fs.map fun f => { op := o, who := f, at', http := false }
   else if told c "serves gRPC" then
     -- What runs around each operation of this server runs for this one too.
     let ops := grpcFacts.serves.flatMap fun r => (rows S r c).map fun (o, h) => (r, o, h.text)
