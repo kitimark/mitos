@@ -25,7 +25,7 @@ createServer(c => {
     for (let n: any; (n = natAt(b, 0)) && b.length >= n[0] + n[1]; b = b.subarray(n[0] + n[1])) {
       const q = decode(b.subarray(n[1], n[0] + n[1]))
       if (q.is === "stop") { c.end(); return }
-      const a = answer(q)
+      const a = answer(q); if (a.is === "read") a.units = [...a.units] // more than one looks at them
       c.write(encode(a)); promise(root, answer, a)
     }
   })

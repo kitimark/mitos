@@ -1,0 +1,10 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+class X { valueOf() { target(); return 1 } }
+export function start() { return new X() < new X() }
+on = true
+start()
+== case
+form: the language makes the call: what is less
+true: yes

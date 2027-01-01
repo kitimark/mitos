@@ -1,0 +1,10 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+class K { static [Symbol.hasInstance](_x: unknown) { target(); return true } }
+export function start() { return {} instanceof K }
+on = true
+start()
+== case
+form: the language makes the call: instanceof
+true: yes

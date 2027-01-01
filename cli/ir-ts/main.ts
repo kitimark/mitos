@@ -1,54 +1,31 @@
-// The TypeScript reader of the trial. It answers what mitos asks, and knows no protocol and no library.
-import { dirname, join, resolve } from "node:path"
+// The reader for TypeScript and JavaScript. It answers what mitos asks, and knows no protocol and no library.
+import { realpathSync } from "node:fs"
 import { pathToFileURL } from "node:url"
-import ts from "typescript"
-import { type Ask, type Say, decode, encode, natAt } from "./pen.ts"
-import { Project, write } from "./steps.ts"
-
-const parsed = new Map<string, ts.SourceFile | undefined>() // the files of the language itself, for more than one project
+import { type Ask, type Say, type Unit, decode, encode, natAt } from "./pen.ts"
+import { Project } from "./project.ts"
+import { write } from "./steps.ts"
+import type { Conf } from "./files.ts"
 
 export function reader(root: string) {
-  root = resolve(root)
   let p: Project | undefined
-  const project = () => p ??= new Project(root, load(root))
-  const words = new Map<string, Set<string>>()
+  const project = () => p ??= new Project(realpathSync(root))
   return (q: Ask): Say => {
     try {
       switch (q.is) {
-        case "index": {
-          const us = [...project().units.keys()].sort()
-          return us.length ? { is: "units", units: us } : { is: "failed", why: `no file is in ${root}` }
-        }
-        case "having": return { is: "having", rows: [...project().units].flatMap(([u, f]) => {
-          let ws = words.get(u)
-          if (!ws) words.set(u, ws = project().wordsOf(f))
-          const has = q.list.filter(w => ws.has(w))
-          return has.length ? [[u, has] as [string, string[]]] : []
-        }) }
-        case "read": return { is: "read", units: q.list.map(u => write(project(), u)) }
+        case "index": { const us = project().files.own; return us.length ? { is: "units", units: us, asked: [] } : { is: "failed", why: `no file is in ${root}` } }
+        case "having": return { is: "having", rows: project().files.own.flatMap(u => { const has = project().said.having(u, q.list); return has.length ? [[u, has] as [string, string[]]] : [] }) }
+        case "read": return { is: "read", units: units(project(), q.list) }
         case "stop": return { is: "failed", why: "stopped" }
       }
     } catch (e) { return { is: "failed", why: String((e as Error).stack ?? e).slice(0, 2000) } }
   }
 }
 
-/** All source files below the root, with the options of its tsconfig.json. What cannot be found has the type any. */
-function load(root: string): ts.Program {
-  const at = join(root, "tsconfig.json")
-  const has = ts.sys.fileExists(at) ? ts.readConfigFile(at, ts.sys.readFile).config ?? {} : {}
-  const c = ts.parseJsonConfigFileContent(has, ts.sys, root)
-  const options: ts.CompilerOptions = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.Preserve, ...c.options, allowJs: true, checkJs: false, noEmit: true, skipLibCheck: true, composite: false, incremental: false }
-  const files = ts.sys.readDirectory(root, [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"], ["**/node_modules", "**/dist", "**/build"], undefined)
-  const host = ts.createCompilerHost(options, true)
-  const plain = host.getSourceFile
-  const lib = dirname(ts.getDefaultLibFilePath(options))
-  host.getSourceFile = (f, o, ...r) => {
-    if (dirname(f) !== lib) return plain(f, o, ...r)
-    const k = `${f} ${typeof o === "object" ? `${o.languageVersion} ${o.impliedNodeFormat}` : o}`
-    if (!parsed.has(k)) parsed.set(k, plain(f, o, ...r))
-    return parsed.get(k)
-  }
-  return ts.createProgram({ rootNames: [...new Set([...c.fileNames, ...files])], options, host })
+/** One after the other, so that none is held when the next one is made. */
+function* units(p: Project, us: string[]): Iterable<Unit> {
+  const by = new Map<Conf, string[]>()
+  for (const u of us) { if (!p.files.has.has(u)) throw new Error(`no such file: ${u}`); const c = p.files.confOf(u), l = by.get(c); if (l) l.push(u); else by.set(c, [u]) }
+  for (const [c, us] of by) for (const [i, u] of us.entries()) { p.open(c, i ? [u] : us); yield write(p, u) }
 }
 
 /** Speaks the contract on two pipes. */

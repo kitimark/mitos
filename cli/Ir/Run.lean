@@ -46,7 +46,7 @@ def start (prog : String) (args : List String) (root : String) : IO Pipe := do
 
 /-- The names of all units, and what the reader asked the disk for them. -/
 def Pipe.index (p : Pipe) : IO (List String × List Cli.Question) := do
-  let .units names ← p.send (.index []) | throw (.userError "the reader gave no index")
+  let .units names _ ← p.send (.index []) | throw (.userError "the reader gave no index")
   return (names, [])
 def Pipe.having (p : Pipe) (ws : List String) : IO (List (String × List String)) := do
   let .having rows ← p.send (.having ws) | throw (.userError "the reader did not look for words")

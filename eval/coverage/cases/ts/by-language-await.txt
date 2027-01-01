@@ -1,0 +1,10 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+class P { then(f: (n: number) => void) { target(); f(1) } }
+export async function start() { await new P() }
+on = true
+start()
+== case
+form: the language makes the call: await
+true: yes

@@ -54,7 +54,7 @@ func (r *reader) answer(q Ask) (Say, error) {
 	switch q.IsAsk {
 	case AskIndex:
 		us, err := r.index(q.Index)
-		return Say{IsSay: SayUnits, Units: us}, err
+		return Say{IsSay: SayUnits, Units: Index{Names: us}}, err
 	case AskHaving:
 		rows := make([]Row, 0)
 		for _, u := range sorted(r.units) {

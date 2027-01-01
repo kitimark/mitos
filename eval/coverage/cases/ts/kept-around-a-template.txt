@@ -1,0 +1,15 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+interface S { m(): void }
+export const s = { i: {} } as { i: S }
+function set(_s: TemplateStringsArray, f: any) { s.i.m = () => { f(); }; }
+export function start0() { set`a${target}`; }
+export function start() { s.i.m() }
+
+start0()
+on = true
+start()
+== case
+form: a function that is put into an object by another function: a template
+true: yes
