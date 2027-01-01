@@ -9,11 +9,13 @@ import (
 	"go/token"
 	"go/types"
 	"hash/fnv"
+	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"text/template/parse"
 
 	"golang.org/x/tools/go/packages"
 )
@@ -30,6 +32,7 @@ type spoken struct {
 	imports []string
 	asks    []Want
 	finds   bool // methods by reflection
+	fills   bool // it has a template, which finds methods by the names in its text
 }
 
 type library struct {
@@ -94,17 +97,8 @@ func (r *reader) libs() Unit {
 		close(next)
 		wait.Wait()
 	}
-	each(func(i int) { all[i] = parse(paths[i], r.libraries[paths[i]]) })
-	alias := map[string]bool{}
-	for _, p := range all {
-		for _, f := range p.files {
-			for s := range typeSpecs(f) {
-				if s.Assign.IsValid() {
-					alias[p.path+"."+s.Name.Name] = true
-				}
-			}
-		}
-	}
+	each(func(i int) { all[i] = parsing(paths[i], r.libraries[paths[i]]) })
+	alias := aliases(all)
 	libs := make([]spoken, len(all))
 	each(func(i int) { libs[i] = all[i].says(alias) })
 	r.reflects(libs)
@@ -125,7 +119,7 @@ func (r *reader) libs() Unit {
 func (r *reader) reflects(libs []spoken) {
 	byModule, at := map[*module][]string{}, map[string]*spoken{}
 	for i := range libs {
-		if l := &libs[i]; l.finds {
+		if l := &libs[i]; l.finds || l.fills && !isTemplate(l.name) {
 			at[l.name] = l
 			m := r.libraries[l.name].mod
 			byModule[m] = append(byModule[m], l.name)
@@ -141,7 +135,8 @@ func (r *reader) reflects(libs []spoken) {
 			if l == nil || len(p.Errors) > 0 || p.TypesInfo == nil {
 				continue
 			}
-			l.finds = false
+			l.finds = l.fills && given(p.Types)
+			calls := callsMethods(p) // and does not only look at what the methods of a type are
 			for _, f := range p.Syntax {
 				called := map[*ast.Ident]string{} // with a name that is written there
 				ast.Inspect(f, func(n ast.Node) bool {
@@ -154,12 +149,23 @@ func (r *reader) reflects(libs []spoken) {
 						}
 					case *ast.Ident:
 						o, ok := p.TypesInfo.Uses[n].(*types.Func)
+						if ok && o.Pkg() != nil && isTemplate(o.Pkg().Path()) && strings.Contains(o.Name(), "Parse") {
+							names, known := filled(called[n])
+							if o.Name() != "Parse" || called[n] == "" || !known {
+								l.finds = true
+							}
+							for _, x := range names {
+								l.asks = append(l.asks, Want{x, "?"})
+							}
+							break
+						}
 						if !ok || o.Pkg() == nil || o.Pkg().Path() != "reflect" || n.Name != "Method" && n.Name != "MethodByName" {
 							break
 						}
+						recv := o.Signature().Recv().Type()
 						if name := called[n]; name != "" {
 							l.asks = append(l.asks, Want{name, "?"})
-						} else {
+						} else if !types.IsInterface(recv) || calls {
 							l.finds = true
 						}
 					}
@@ -168,6 +174,54 @@ func (r *reader) reflects(libs []spoken) {
 			}
 		}
 	}
+}
+
+// aliases says which type stands behind a name that is only another name.
+func aliases(all []*parsed) map[string]string {
+	type other struct {
+		p     *parsed
+		names map[string]string
+		t     ast.Expr
+	}
+	others, out := map[string]other{}, map[string]string{}
+	for _, p := range all {
+		for _, f := range p.files {
+			for s := range typeSpecs(f) {
+				if s.Assign.IsValid() {
+					n := p.path + "." + s.Name.Name
+					if out[n] = "?"; s.TypeParams == nil && others[n].p == nil {
+						others[n] = other{p, p.names(f), s.Type}
+					} else {
+						delete(others, n) // one for each system, or generic
+					}
+				}
+			}
+		}
+	}
+	for range 4 { // one can stand for another one
+		for n, o := range others {
+			out[n] = o.p.form(o.t, o.names, out)
+		}
+	}
+	return out
+}
+
+// names are the packages that a file imports, by the name that they have there.
+func (p *parsed) names(f *ast.File) map[string]string {
+	names := map[string]string{}
+	for _, s := range f.Imports {
+		path, _ := strconv.Unquote(s.Path.Value)
+		i := p.lib.imports[path]
+		if i == nil {
+			continue
+		}
+		name := i.Name
+		if s.Name != nil {
+			name = s.Name.Name
+		}
+		names[name] = i.PkgPath
+	}
+	return names
 }
 
 // union: a library can hand a value to another one that it does not import, through an interface. So what one asks for, each can ask for.
@@ -187,7 +241,8 @@ func union(libs []spoken) (out []Want) {
 
 // finders are the packages that find methods by reflection, by themselves or through one that they import.
 func finders(libs []spoken) (out []string) {
-	by, finds := map[string][]string{}, map[string]bool{}
+	by, finds := map[string][]string{}, map[string]bool{ // the project can call these by itself
+		"(reflect.Value).Method": true, "(reflect.Value).MethodByName": true, "(reflect.Type).Method": true, "(reflect.Type).MethodByName": true}
 	var in func(path string)
 	in = func(path string) {
 		if !finds[path] {
@@ -199,7 +254,9 @@ func finders(libs []spoken) (out []string) {
 	}
 	for _, l := range libs {
 		for _, i := range l.imports {
-			by[i] = append(by[i], l.name)
+			if !isTemplate(i) || isTemplate(l.name) { // who has a template says itself what that finds
+				by[i] = append(by[i], l.name)
+			}
 		}
 	}
 	for _, l := range libs {
@@ -208,6 +265,137 @@ func finders(libs []spoken) (out []string) {
 		}
 	}
 	return sorted(finds)
+}
+
+// callsMethods: the package takes the function of a reflect.Method, or hands one on.
+func callsMethods(p *packages.Package) bool {
+	for _, o := range p.TypesInfo.Uses {
+		if v, ok := o.(*types.Var); ok && v.IsField() && v.Name() == "Func" && v.Pkg() != nil && v.Pkg().Path() == "reflect" {
+			return true
+		}
+	}
+	isMethod := func(t types.Type) bool { return strings.Contains(types.TypeString(t, nil), "reflect.Method") }
+	for _, o := range p.TypesInfo.Defs {
+		switch o := o.(type) {
+		case *types.Func:
+			if isMethod(o.Type()) {
+				return true
+			}
+		case *types.Var:
+			if (o.IsField() || o.Parent() == p.Types.Scope()) && isMethod(o.Type()) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isTemplate(path string) bool { return path == "text/template" || path == "html/template" }
+
+// filled gives the names that the text of a template looks for.
+func filled(text string) (names []string, known bool) {
+	t := parse.New("")
+	t.Mode = parse.SkipFuncCheck
+	all := map[string]*parse.Tree{}
+	if _, err := t.Parse(text, "", "", all); err != nil {
+		return nil, false
+	}
+	var in func(v reflect.Value)
+	in = func(v reflect.Value) {
+		switch v.Kind() {
+		case reflect.Pointer, reflect.Interface:
+			if v.IsNil() {
+				return
+			}
+			switch n := v.Interface().(type) {
+			case *parse.Tree:
+				return
+			case *parse.FieldNode:
+				names = append(names, n.Ident...)
+			case *parse.ChainNode:
+				names = append(names, n.Field...)
+			case *parse.VariableNode:
+				names = append(names, n.Ident[1:]...)
+			}
+			in(v.Elem())
+		case reflect.Slice:
+			for i := range v.Len() {
+				in(v.Index(i))
+			}
+		case reflect.Struct:
+			for i := range v.NumField() {
+				if v.Type().Field(i).IsExported() {
+					in(v.Field(i))
+				}
+			}
+		}
+	}
+	for _, t := range all {
+		in(reflect.ValueOf(t.Root))
+	}
+	return names, true
+}
+
+// given: somebody else can give this package a template, so its text is not all that there is.
+func given(p *types.Package) bool {
+	seen := map[types.Type]bool{}
+	var in func(t types.Type) bool
+	in = func(t types.Type) bool {
+		t = types.Unalias(t)
+		if seen[t] {
+			return false
+		}
+		seen[t] = true
+		switch t := t.(type) {
+		case *types.Named:
+			if t.Obj().Pkg() != nil && isTemplate(t.Obj().Pkg().Path()) {
+				return true
+			}
+			return t.Obj().Pkg() == p && in(t.Underlying())
+		case *types.Pointer:
+			return in(t.Elem())
+		case *types.Slice:
+			return in(t.Elem())
+		case *types.Map:
+			return in(t.Elem())
+		case *types.Signature:
+			for v := range t.Params().Variables() {
+				if in(v.Type()) {
+					return true
+				}
+			}
+		case *types.Struct:
+			for f := range t.Fields() {
+				if f.Exported() && in(f.Type()) {
+					return true
+				}
+			}
+		case *types.Interface:
+			for m := range t.Methods() {
+				if in(m.Type()) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, name := range p.Scope().Names() {
+		o := p.Scope().Lookup(name)
+		if !o.Exported() {
+			continue
+		}
+		if in(o.Type()) {
+			return true
+		}
+		if n, ok := types.Unalias(o.Type()).(*types.Named); ok && n.Obj() == o {
+			for m := range n.Methods() {
+				if m.Exported() && in(m.Type()) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // typeSpecs gives the types that a file declares for its package.
@@ -225,7 +413,7 @@ func typeSpecs(f *ast.File) func(func(*ast.TypeSpec) bool) {
 	}
 }
 
-func parse(path string, l *library) *parsed {
+func parsing(path string, l *library) *parsed {
 	p := &parsed{path: path, lib: l, types: map[string]bool{}, inner: map[string]bool{}}
 	top := map[*ast.TypeSpec]bool{}
 	params := func(l *ast.FieldList) {
@@ -280,7 +468,7 @@ func parse(path string, l *library) *parsed {
 	return p
 }
 
-func (p *parsed) says(alias map[string]bool) spoken {
+func (p *parsed) says(alias map[string]string) spoken {
 	l := spoken{name: p.path}
 	for _, i := range p.lib.imports {
 		if !slices.Contains(l.imports, i.PkgPath) {
@@ -293,19 +481,10 @@ func (p *parsed) says(alias map[string]bool) spoken {
 		asks[Want{"Error", "()(string)"}] = true
 	}
 	for _, f := range p.files {
-		names, reflects := map[string]string{}, false
-		for _, s := range f.Imports {
-			path, _ := strconv.Unquote(s.Path.Value)
-			i := p.lib.imports[path]
-			if i == nil {
-				continue
-			}
-			name := i.Name
-			if s.Name != nil {
-				name = s.Name.Name
-			}
-			names[name] = i.PkgPath
-			reflects = reflects || i.PkgPath == "reflect"
+		names, reflects := p.names(f), false
+		for _, path := range names {
+			reflects = reflects || path == "reflect"
+			l.fills = l.fills || isTemplate(path)
 		}
 		form := func(t ast.Expr) string { return p.form(t, names, alias) }
 		ast.Inspect(f, func(n ast.Node) bool {
@@ -356,10 +535,10 @@ func signature(t *ast.FuncType, form func(ast.Expr) string) string {
 }
 
 // form is the text of a type as `text` writes it.
-func (p *parsed) form(t ast.Expr, names map[string]string, alias map[string]bool) string {
+func (p *parsed) form(t ast.Expr, names, alias map[string]string) string {
 	whole := func(n string) string {
-		if alias[n] {
-			return "?"
+		if a := alias[n]; a != "" {
+			return a
 		}
 		return n
 	}
