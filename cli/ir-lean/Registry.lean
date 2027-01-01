@@ -25,7 +25,7 @@ def speaksOf (ext : Name) : Bool :=
   ["declRangeExt", "exportedAxiomsExt", "modPkgExt", "deprecatedModuleExt", "extraModUses", "indirectModUseExt", "isExtraRevModUseExt", "metaExt", "reducibilityCore", "reducibilityExtra",
     "namespacesExt", "parserExtension", "inlineAttrs", "protectedExt", "auxRecExt", "sparseCasesOnExt", "sparseCasesOnInfoExt", "noConfusionExt", "completionBlackListExt", "structureExt",
     "projectionFnInfoExt", "extension", "classExtension", "recExt", "docStringExt", "versoDocStringExt", "versoModuleDocExt", "moduleDocExt", "inheritDocStringExt", "lintLogExt", "structuralRecArgPosExt",
-    "eqnInfoExt", "noncomputableExt", "elabAsElim", "regularInitAttr", "builtinInitAttr", "externAttr", "exportAttr", "implementedByAttr", "defeqAttr", "backwardDefeqAttr", "aliasExtension",
+    "eqnInfoExt", "noncomputableExt", "elabAsElim", "regularInitAttr", "builtinInitAttr", "externAttr", "exportAttr", "implementedByAttr", "defeqAttr", "backwardDefeqAttr",
     "computedFieldAttr", "methodSpecsAttr", "ppNoDotAttr", "neverExtractAttr", "matchPatternAttr", "coeDeclAttr", "cbvOpaqueExt", "deprecatedAttr", "privateConstKindsExt",
     "declMetaExt", "nospecializeAttr", "specializeAttr", "weakSpecializeAttr", "elabWithoutExpectedTypeAttr", "noFallbackAttr", "incrementalAttr", "unboxAttr", "taggedReturnAttr", "eqnOptionsExt",
     "funIndInfoExt", "matcherLikeExt", "congrKindsExt", "globalInstanceExtension", "ppUsingAnonymousConstructorAttr", "auxParentProjInfoExt", "symbolFrequency", "sineQueNon", "symbolPrioExt",
@@ -86,8 +86,9 @@ structure Registry where
   auto : Std.HashSet Name := {}
   /-- Syntaxes of Lean for which a library has a program too. -/
   taken : NameSet := {}
-  /-- Syntaxes of the project whose program looks through all declarations. -/
+  /-- Syntaxes of the project whose program looks through all declarations, and those whose program runs code that it found, such as an instance. -/
   searching : Std.HashSet Name := {}
+  evaluating : Std.HashSet Name := {}
   /-- Instances, and whether each is a coercion. -/
   instances : Std.HashMap Name Bool := {}
   /-- The class of each instance. -/
@@ -178,7 +179,8 @@ def Project.entriesOf (p : Project) (m : Source) (rfls weak : NameSet) (useWeak 
       let (kinds, rest) := rest.partition m.isKind
       let kinds := kinds ++ here.filter m.isKind
       let (library, rest) := rest.partition fun n => (m.find? n).isSome
-      let words := (rest.filter fun n => !n.hasMacroScopes && !n.isAnonymous).map lastOf
+      -- A scoped entry has its namespace too, and that is no word that makes it act.
+      let words := (rest.filter fun n => !n.hasMacroScopes && !n.isAnonymous && !env.isNamespace n).map lastOf
       let ours (ns : List Name) : List Name := ((ns.filter p.own).map p.owner).eraseDups
       let foreign := !ofLean.contains ext
       let states (c : Name) : Bool := (m.find? c).any fun info => let said := info.type.getUsedConstants; here.all fun n => n == c || said.contains n
@@ -227,6 +229,9 @@ def derivesBy : Name := ``Elab.registerDerivingHandler
 def goesThrough (n : Name) : Bool := [``Environment.constants, ``EnvironmentHeader.moduleData].contains n ||
   [`Lean.LibrarySuggestions, `Lean.Meta.LibrarySearch, `Lean.Meta.LazyDiscrTree, `Lean.Linter.EnvLinter].any (·.isPrefixOf n)
 
+/-- What of Lean runs code that somebody else wrote. A term does not show it. -/
+def evaluates (n : Name) : Bool := (`Lean).isPrefixOf n && ["evalConst", "evalConstCheck", "evalExpr", "evalExpr'", "evalDecl", "evalTerm"].contains (lastOf n)
+
 def isOfLean (m : Name) : Bool := [`Init, `Std, `Lean, `Lake].contains m.getRoot
 
 /-- The syntaxes of Lean that a library has a program for. -/
@@ -266,6 +271,7 @@ structure Share where
   parents : List (Name × Name) := []
   spare : List (Name × List Name) := []
   searches : List Name := []
+  evaluates : List Name := []
   auto : List Name := []
   parts : List (Name × Name) := []
 
@@ -297,6 +303,7 @@ def Project.share (p : Project) (m : Source) (rfls weak : NameSet) (useWeak : Bo
       s := { s with quotes := (n, (c.type.getUsedConstants.toList.filter p.own).map p.owner) :: s.quotes }
     if isProof then continue
     if uses.any goesThrough then s := { s with searches := n :: s.searches }
+    if uses.any evaluates then s := { s with evaluates := n :: s.evaluates }
     let some value := c.value? (allowOpaque := true) | continue
     unless hasNames value do continue
     let (data, texts) := dataIn value
@@ -305,7 +312,8 @@ def Project.share (p : Project) (m : Source) (rfls weak : NameSet) (useWeak : Bo
     let ns := (((data.filter fun x => p.own x || m.isKind x).map fun x => if p.own x then p.owner x else x) ++ loose).eraseDups.filter (· != n)
     unless ns.isEmpty do s := { s with quotes := (n, ns) :: s.quotes }
     if program then
-      let named := (texts.map (·.toName)).filter fun x => p.own x && !x.isAnonymous && x != n
+      -- A quote has each name as a text too.
+      let named := (texts.map (·.toName)).filter fun x => p.own x && !x.isAnonymous && x != n && !data.contains x
       unless named.isEmpty do s := { s with texts := (n, named) :: s.texts }
     if uses.contains derivesBy then
       -- It acts for each type that derives one of the classes that it names.
@@ -369,17 +377,18 @@ def Project.registry (p : Project) (useWeak : Nat → Bool) : Registry := Id.run
   let computes (es : List Entry) : Bool := es.any (·.ext != Elab.macroAttribute.ext.ext.name)
   let computing := fix fun _ es => computes es
   let proving := fix fun _ es => computes es || es.any fun e => (all.quotes.getD e.name []).any fun q => q == ``Parser.Term.byTactic || q == ``Parser.Term.byTactic'
-  let searches := Std.HashSet.ofList (shares.toList.flatMap (·.searches))
-  let reaches (n : Name) : Bool := Id.run do
+  let reaches (goals : Std.HashSet Name) (n : Name) : Bool := Id.run do
     let mut (seen, todo) := ((∅ : Std.HashSet Name).insert n, [n])
     while !todo.isEmpty do
       let x :: rest := todo | break
-      if searches.contains x then return true
+      if goals.contains x then return true
       todo := rest
       for y in has.getD x [] do unless seen.contains y do (seen, todo) := (seen.insert y, y :: todo)
     return false
-  let searching := if searches.isEmpty then ∅ else handlers.fold (init := (∅ : Std.HashSet Name)) fun s k ns => if ns.any reaches then s.insert k else s
+  let leading (f : Share → List Name) : Std.HashSet Name :=
+    let goals := Std.HashSet.ofList (shares.toList.flatMap f)
+    if goals.isEmpty then ∅ else fix fun _ es => es.any fun e => reaches goals e.name
   let acts : Acts := { needs := needs.map fun _ ns => if ns.contains [] then [[]] else ns.toList, has, runs := .ofList (shares.toList.flatMap (·.runs)), quotes := quotes.map fun _ (ns : List Name) => ns.filter p.own }
   let acts := acts.index
   let before : Thunk (Derive.State Fact) := .mk fun _ => acts.before (fun _ => true) fun _ => true
-  return { r with acts, before, always := .mk fun _ => actsIn before.get.known, searching, computing, proving, auto := .ofList (shares.toList.flatMap (·.auto)), spare := .ofList (shares.toList.flatMap (·.spare)) }
+  return { r with acts, before, always := .mk fun _ => actsIn before.get.known, searching := leading (·.searches), evaluating := leading (·.evaluates), computing, proving, auto := .ofList (shares.toList.flatMap (·.auto)), spare := .ofList (shares.toList.flatMap (·.spare)) }
