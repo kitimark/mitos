@@ -105,6 +105,8 @@ structure Found where
   sentences : Std.HashMap String String := {}
   /-- The same for a question about who uses a thing directly. -/
   directSentences : Std.HashMap String String := {}
+  /-- The reasons, each with its sentence, of holes that only stand where a name can be used and nobody resolved it. A walk that meets no other hole says what was resolved. -/
+  aside : Std.HashMap String String := {}
   /-- What resolved all that is here, if an answer about who uses a name can say no more than that. -/
   resolves : Option String := none
   /-- Names that a source can use without writing them. -/

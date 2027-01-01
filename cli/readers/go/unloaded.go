@@ -44,6 +44,8 @@ func (r *reader) unloaded(o *repository, p repair, dir string, why string) {
 	r.bound(near)
 	if r.withTests {
 		r.resolved([]string{why})
+	} else { // the hole opens a walk, and also one that it does not touch says no more than what Go resolved
+		r.lines = append(r.lines, line{Resolves: "Go"})
 	}
 }
 

@@ -46,7 +46,7 @@ export const kinds = {
 } as const;
 export type Kind = keyof typeof kinds;
 
-/** The holes with these reasons are of one kind. With `only` nobody but a question about direct uses has them. */
+/** The holes with these reasons are of one kind. With `only` they are places where a name can be used and nobody resolved it, and they open no walk. */
 export interface Unless { unless: string; holes: string[]; direct: true; only?: true }
 
 /** What this reader finds is what TypeScript resolves. An answer about who uses a name of it says no more than that. */

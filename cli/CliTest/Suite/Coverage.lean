@@ -94,6 +94,10 @@ def coverage : Suite where
         expect s!"says {why}" (has e why) e
       expect "no version" (has (err (casesFormat.load "go/a\tapart\tapart\n")) "line 1 has to be") ""
     group "what mitos said" do
+      let saidTo := saidTo ["a.ts"]
+      let saidIn := saidIn ["a.ts"]
+      let far (at_ : String) := s!"\{\"leads\": \"unknown\", \"missing\": \{\"word\": \"resolved\", \"unless\": [\{\"reasons\": [\"{at_} takes a member\"]}]}}"
+      expectEq "as far as somebody resolves" [saidTo (some 0) (far "a.ts:3"), saidTo (some 0) (far "b.ts:3")] [.resolved true, .resolved false]
       expectEq "to" [saidTo (some 0) "{\"leads\": \"yes\"}", saidTo (some 3) "{\"leads\": \"unknown\"}", saidTo (some 1) "", saidTo none "{\"leads\": \"no\"}",
         saidTo (some 137) "{\"leads\": \"no\"}", saidTo (some 0) "{\"leads\": \"maybe\"}"] [.yes, .unknown, .error, .error, .error, .error]
       let back (names : String) (complete : Bool) := s!"\{\"reached\": [{names}], \"complete\": {complete}}"
@@ -164,7 +168,7 @@ def coverage : Suite where
         write "direct" (direct ++ "cause: lost\n")
         let r ← call ["gaps"]; r.code? 1; r.says ["go/direct: causes.tsv has no cause lost"]
         IO.FS.writeFile (c.tmp / "causes.tsv") "# x\nlost\t#8\tNobody looks there\n"
-        let r ← call ["gaps"]; r.code? 0; r.says ["| lost | #8 | 1 | 1 | 0 | 0 | 0 | Nobody looks there |", "| **all** |  | 1 | 1 | 0 | 0 | 0 | 1 groups, and each gap is in one |"]
+        let r ← call ["gaps"]; r.code? 0; r.says ["| lost | #8 | 1 | 1 | 0 | 0 | 0 | 0 | Nobody looks there |", "| **all** |  | 1 | 1 | 0 | 0 | 0 | 0 | 1 groups, and each gap is in one |"]
         write "new" direct
         let r ← call ["gaps"]; r.code? 1; r.says ["go/new has no stored result"]
         IO.FS.removeFile (own / "new.txt")

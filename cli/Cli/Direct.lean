@@ -224,8 +224,8 @@ def Wired.directOf (w : Wired) (homes : Homes) (texts : List (String × Option S
            siblings := others all (w.listed start starts (group.steps q region))
            beyond := (near.map fun s => (s, (unique (((w.graph.next q s).map (·.2)).filter (region <| .name ·.name))).length)).mergeSort fun a b => a.2 ≥ b.2
            holes := missing, blind := unique (missing.filterMap (·.src.name?))
-           given := unique ((G.ledger.given (below.rels ++ (above.rels ++ q.rels))).flatMap (·.who)), note := w.note start back missing.isEmpty, ruleOf := w.ruleOf (direct := back && !overHttp start.name)
-           resolves := if back then unique (w.read.filterMap fun f => f.resolves.filter fun _ => f.knows start.name) else []
+           given := unique ((G.ledger.given (below.rels ++ (above.rels ++ q.rels))).flatMap (·.who)), note := w.note start back missing.isEmpty, ruleOf := w.ruleOf (direct := !overHttp start.name)
+           resolves := w.resolvers start.name []
            grades := fun writes => w.grades start links writes back
            member := fun s => if own.contains s then .written else if fits.contains s then .fits else .wide }
 

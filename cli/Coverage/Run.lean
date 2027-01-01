@@ -28,19 +28,29 @@ private def ended (codes : List UInt32) (code : Option UInt32) (out : String) (r
   | none => .error
   | some c => if codes.contains c then ((Json.parse out).bind read).toOption.getD .error else .error
 
+/-- What an answer without the name says: "I do not know", or "none that TypeScript resolves", which has the word `resolved`. `files` are those of the case. -/
+def saidWithout (files : List String) (j : Json) : Said :=
+  let missing := (j.getObjVal? "missing").toOption
+  let text (j : Json) (k : String) := (j.getObjValAs? String k).toOption
+  let http := ((j.getObjVal? "over_http").toOption.bind (text · "missing")).any (· == "can be")
+  if (missing.bind (text · "word")) != some "resolved" || http then .unknown else
+    let rows := ((missing.bind fun m => (m.getObjValAs? (Array Json) "unless").toOption).getD #[]).toList
+    let reasons := rows.flatMap fun r => ((r.getObjValAs? (Array String) "reasons").toOption.getD #[]).toList
+    .resolved (reasons.any fun r => files.any fun f => r.startsWith s!"{f}:" || r.startsWith s!"{f} ")
+
 /-- The answer of `mitos ask start --to target --json`. -/
-def saidTo (code : Option UInt32) (out : String) : Said := ended [0, 1, 3] code out fun j => do
+def saidTo (files : List String) (code : Option UInt32) (out : String) : Said := ended [0, 1, 3] code out fun j => do
   match ← j.getObjValAs? String "leads" with
   | "yes" => return .yes
   | "no" => return .no
-  | "unknown" => return .unknown
+  | "unknown" => return saidWithout files j
   | w => throw w
 
 /-- Whether `name` is the end of `full`: `A.target` of `b/a.A.target`, and not of `a.BA.target`. -/
 def endOf (name full : String) : Bool := full == name || full.endsWith s!".{name}" || full.endsWith s!"/{name}"
 
 /-- Whether one of the lists has one of these names: `reached` of `mitos ask target --back --all --json`, or `uses` of a question about direct uses. -/
-def saidIn (lists : List String) (names : List String) (code : Option UInt32) (out : String) : Said := ended [0, 3] code out fun j => do
+def saidIn (files lists names : List String) (code : Option UInt32) (out : String) : Said := ended [0, 3] code out fun j => do
   let lists := lists.filter fun l => l != "itself" || (j.getObjVal? l).toOption.isSome -- a `mitos` from before has none
   let listed ← (← lists.toArray.flatMapM (j.getObjValAs? (Array Json) ·)).mapM (·.getObjValAs? String "name")
   -- What comes over HTTP stands apart, and so does whether it is whole. A program does not care which way it went.
@@ -49,7 +59,7 @@ def saidIn (lists : List String) (names : List String) (code : Option UInt32) (o
     | some h => (← h.getObjValAs? (Array Json) "reached").mapM (·.getObjValAs? String "name")
     | none => pure #[]
   let complete := (← j.getObjValAs? Bool "complete") && (← over.mapM (·.getObjValAs? Bool "complete")).getD true
-  return if (listed ++ http).any fun full => names.any (endOf · full) then .yes else if complete then .no else .unknown
+  return if (listed ++ http).any fun full => names.any (endOf · full) then .yes else if complete then .no else saidWithout files j
 
 /-! ### One case -/
 
@@ -139,9 +149,10 @@ def runCase (mitos : String) (c : Case) : IO Tried := IO.FS.withTempDir fun tmp 
   -- What needs the same signature has to be edited too, and `mitos` lists it apart. A `mitos` without `--signature` always answers for it.
   let both := if c.byName then ["uses", "itself"] else ["uses", "same_signature", "itself"]
   let signature := if !c.byName && ((← call mitos #["--help"]).out.splitOn "--signature").length > 1 then #["--signature"] else #[]
+  let files := c.files.map (·.path)
   let ((to, why), (back, whyBack)) ← match c.language.judge with
-    | .run _ => pure (← ask #["ask", c.start, "--to", c.target] saidTo, ← ask #["ask", c.target, "--back", "--all"] (saidIn ["reached"] [c.start]))
-    | .edit .. => pure (← ask #["ask", c.start, "--direct"] (saidIn both (c.target :: c.same.toList)), ← ask (#["uses", c.target] ++ signature) (saidIn both [c.start]))
+    | .run _ => pure (← ask #["ask", c.start, "--to", c.target] (saidTo files), ← ask #["ask", c.target, "--back", "--all"] (saidIn files ["reached"] [c.start]))
+    | .edit .. => pure (← ask #["ask", c.start, "--direct"] (saidIn files both (c.target :: c.same.toList)), ← ask (#["uses", c.target] ++ signature) (saidIn files both [c.start]))
   return { name := c.name, form := c.form, results := .ok ⟨to, back⟩, why := why ++ whyBack, gets }
 
 /-! ### All cases -/

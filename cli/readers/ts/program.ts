@@ -91,7 +91,7 @@ export class Program {
     for (const f of from) this.out.hole(rel, f, why, end, kind);
   }
 
-  /** With `only` it is a place for a question about direct uses, and a walk goes on without it. */
+  /** With `only` it is a place where a name can be used and nobody resolved it. It is named, and opens no walk. */
   unknown(from: Owner, what: Unknown, why: string, kind?: Kind, only?: boolean): void {
     if (what.kind === "named") for (const w of what.words) this.said.add(`${why.split(" ", 1)[0]} ${w}`);
     for (const f of from) this.out.unknown(f, what, why, kind, only);

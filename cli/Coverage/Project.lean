@@ -89,17 +89,21 @@ def Project.asked (p : Project) : List String :=
 
 /-- The answer to one question, for each of its names. An answer that cannot be used is an error for each. -/
 def judgeAnswer (q : Question) (code : Option UInt32) (out : String) : List (String × Result) :=
-  let answer : Except String (List String × Bool) := do
+  let answer : Except String (List String × Said) := do
     unless code == some 0 || code == some 3 do throw ""
     let j ← Json.parse out
     -- With `--direct` these are the uses, and what needs the same signature.
     let list ← j.getObjValAs? (Array Json) "reached" <|> do
       return (← j.getObjValAs? (Array Json) "uses") ++ (← j.getObjValAs? (Array Json) "same_signature")
-    return ((← list.mapM (·.getObjValAs? String "name")).toList, ← j.getObjValAs? Bool "complete")
+    -- Each file of a project is one of it, so a place counts wherever it is.
+    let without := if ← j.getObjValAs? Bool "complete" then .no else match saidWithout [] j with
+      | .resolved _ => .resolved (((j.getObjVal? "missing").bind (·.getObjValAs? (Array Json) "unless")).toOption.any (!·.isEmpty))
+      | s => s
+    return ((← list.mapM (·.getObjValAs? String "name")).toList, without)
   let said (name : String) : Said := match answer with
     | .error _ => .error
-    | .ok (names, complete) => if names.contains name then .yes else if complete then .no else .unknown
-  let all : Said := match answer with | .error _ => .error | .ok (_, complete) => if complete then .yes else .unknown
+    | .ok (names, without) => if names.contains name then .yes else without
+  let all : Said := match answer with | .error _ => .error | .ok (_, without) => if without == .no then .yes else .unknown
   ((whole, judge true all) :: q.has.map (fun n => (n, judge true (said n))) ++ q.lacks.map fun n => (n, judge false (said n))).map
     fun (n, r) => (s!"{q.ask}\t{n}", r)
 

@@ -398,7 +398,7 @@ export class Code {
     const any = this.p.isAny(t);
     const text = short(ts.isElementAccessExpression(node) ? key : node);
     const isCast = bare(key) !== key;
-    // A value can have more than its type says. Nobody but a question about direct uses asks for that.
+    // A value can have more than its type says. That opens no walk, or nearly each one would be open.
     if (!any && (isCast || !keys.every((x) => x.flags & ts.TypeFlags.NumberLike))) {
       const base = ts.isElementAccessExpression(node) ? node.expression : undefined;
       if (plain && !isCast) {

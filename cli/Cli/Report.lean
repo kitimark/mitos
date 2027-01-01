@@ -105,7 +105,14 @@ def Report.body (r : Report) (all : Bool) : List String :=
     | [] => [s!"  ? {d.rule.says}"]
     | r :: rs => if all then s!"  ? {d.rule.says}:" :: (r :: rs).map ("    " ++ ·) else
       [s!"  ? {d.rule.says}{let n := placesIn (r :: rs); if n < 2 then "" else s!" ({n} places)"}: {brief all r}"]
-  let places := match r.lacks with | some l => if l.word == .resolved || !l.by_.isEmpty then l.cites.flatMap kind else [] | none => []
+  let isWalk := match r.asks with | .reaches | .reachedFrom | .leads _ => true | _ => false
+  let places := match r.lacks with
+    | some l =>
+      if l.word == .resolved || !l.by_.isEmpty && !isWalk then l.cites.flatMap kind
+      else if l.by_.isEmpty || l.cites.isEmpty then [] else
+        let n := placesIn (l.cites.flatMap (·.reasons))
+        [s!"  ? and {n} {if n == 1 then "place" else "places"} that {" or ".intercalate l.by_} does not resolve"]
+    | none => []
   let doubt := if r.lacks.any (·.word != .canBe) && (match r.asks with | .leads _ => true | _ => false) then [] else (r.lacks.map (·.text)).toList
   let groups := r.groups.flatMap fun g =>
     s!"  {g.word}{if g.through == "" then "" else s!", {g.through}"}" :: g.lines.map ("  " ++ ·)
