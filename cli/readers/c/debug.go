@@ -21,6 +21,7 @@ type note struct {
 	def              bool
 	full             bool   // a type that is not only declared
 	link             string // the name for the linker
+	decl             string // where a class declares this variable
 	virtual          int    // its place in the table of the class, or -1
 }
 
@@ -142,6 +143,8 @@ func (m *module) line(s string) {
 			n.name = v
 		case "linkageName":
 			n.link = v
+		case "declaration":
+			n.decl = strings.Clone(v)
 		case "virtualIndex":
 			n.virtual = num(v)
 		case "baseType", "type", "types", "var", "elements", "nodes":
@@ -225,7 +228,7 @@ func (m *module) canon(id string, deep int) string {
 		if n.id != "" {
 			return n.id
 		} else if n.name == "" {
-			return "struct"
+			return fmt.Sprintf("struct@%s:%d", m.lines[n.file], n.line)
 		}
 		return n.name
 	case "number", "enumeration_type", "base_type", "ptr_to_member_type":
@@ -525,13 +528,19 @@ func (m *module) vague(id string) bool {
 // shown gives the name that a person types, without the folder.
 func (m *module) shown(id string) string {
 	n := m.info[id]
+	if d := m.info[n.decl]; n.kind == "variable" && d.scope != "" {
+		n.scope = d.scope
+	}
 	s := plainName(n.name)
-	if s == "" && n.tag != "" && m.bare != nil && m.bare[id] != n.tag+"." {
+	if s == "" && n.tag != "" && m.bare != nil && !strings.HasSuffix(m.bare[id], "::") && m.bare[id] != n.tag+"." {
 		s = strings.TrimPrefix(m.bare[id], n.tag+".")
 	}
 	if s == "operator()" && m.info[n.scope].name == "" && m.info[n.scope].kind == "structure_type" { // a lambda
 		s = fmt.Sprintf("func@%d", n.line)
 		n = m.info[n.scope]
+	}
+	if s == "" {
+		return "" // it has no name, and the one around it has its fields
 	}
 	for k, deep := n.scope, 0; k != "" && deep < 20; deep++ {
 		o := m.info[k]

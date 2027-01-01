@@ -22,10 +22,12 @@ import (
 // unit is a package, or the tests of one.
 type unit struct {
 	mod     *module
-	files   []string
+	files   []string // what is compiled: for cgo also what it makes
+	source  []string // what a person writes
 	imports []string // units
 	module  []string // files that say what the module is
 	absent  []string // the folder of each package of the module that an import names and that is not there
+	unread  bool     // code that imports this cannot be read
 	failed  string   // why the module could not be loaded. Then this is no package
 }
 
@@ -160,7 +162,7 @@ func (r *reader) index(through []string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		if !r.packages(m, ps, through, done) { // Go has only errors for it, or the module has no package
+		if !r.packages(m, ps, through, dirs, done) { // Go has only errors for it, or the module has no package
 			for _, p := range ps {
 				for _, e := range p.Errors {
 					return e
@@ -196,6 +198,16 @@ func (r *reader) index(through []string) ([]string, error) {
 		slices.Sort(u.imports)
 		u.imports = slices.Compact(u.imports)
 	}
+	for _, u := range sorted(r.units) {
+		if r.units[u].failed != "" {
+			files, paths := importsOf(r.units[u].mod.dir)
+			for _, p := range paths {
+				if q := r.units[p]; q != nil {
+					q.unread, q.module = true, append(q.module, files...)
+				}
+			}
+		}
+	}
 	r.walked(dirs)
 	return sorted(r.units), nil
 }
@@ -212,13 +224,15 @@ func generated(file string) bool {
 	return byTool.Match(head)
 }
 
-func (r *reader) packages(m *module, ps []*packages.Package, through []string, done map[string]bool) (found bool) {
+func (r *reader) packages(m *module, ps []*packages.Package, through, dirs []string, done map[string]bool) (found bool) {
 	packages.Visit(ps, nil, func(p *packages.Package) {
 		if slices.Contains(through, p.PkgPath) {
 			return // the library itself is what the rules speak of
 		}
 		own := p.Module != nil && p.Module.Main
-		if own {
+		if p.Module != nil && p.Module.Replace != nil && p.Module.Replace.Version == "" { // a folder of this computer: its code is here, and can change
+			own = !slices.Contains(dirs, p.Module.Dir) // and if it is a module of the project, it is read as that
+		} else if own {
 			done[p.Module.Dir] = true
 		} else if p.Module == nil && len(p.GoFiles) > 0 { // Go names no module for its own source, which can be the project
 			s, err := filepath.Rel(r.root, p.GoFiles[0])
@@ -253,6 +267,7 @@ func (r *reader) packages(m *module, ps []*packages.Package, through []string, d
 			return // two modules read it
 		}
 		u.files = append(u.files, files...)
+		u.source = append(append(u.source, p.GoFiles...), p.OtherFiles...)
 		for path, i := range p.Imports {
 			u.imports = append(u.imports, i.PkgPath)
 			if p.Module != nil && len(i.Errors) > 0 && len(i.GoFiles) == 0 && strings.HasPrefix(path, p.Module.Path+"/") {
@@ -309,11 +324,13 @@ func (r *reader) asked(name string) []Question {
 			return
 		}
 		seen[name] = true
-		for _, f := range u.files {
-			if s := r.rel(f); !filepath.IsAbs(s) {
-				files[s] = true
-				folders[filepath.Dir(s)] = true
+		for _, f := range u.source {
+			if strings.Contains(f, "/pkg/mod/") {
+				continue // a version of a module never changes
 			}
+			s := r.rel(f) // whole, if it is outside of the repository
+			files[s] = true
+			folders[filepath.Dir(s)] = true
 		}
 		for _, m := range u.module {
 			files[r.rel(m)] = true

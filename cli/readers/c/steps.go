@@ -257,6 +257,9 @@ func (t *typ) key() string {
 	if n == "" {
 		return t.shape()
 	}
+	if t.home != "" {
+		return t.home + n // each lambda has a type of its own, also if two keep the same
+	}
 	if anon(n) {
 		return t.shape() // its number is another one in each file
 	}
@@ -681,9 +684,7 @@ func (w *writer) function(f *fun) {
 	}
 	w.unit.Fns = append(w.unit.Fns, d)
 	defer func() {
-		if !w.r.first {
-			w.decl(f)
-		}
+		w.decl(f)
 	}()
 	if !f.local && w.name.Text[len(w.name.Text)-1] != ')' && !strings.HasPrefix(f.name, "_Z") { // no other language writes a name that C++ made
 		w.unit.Symbols = append(w.unit.Symbols, Symbol{f.name, w.name})
@@ -767,6 +768,17 @@ func (w *writer) gep(a addr, t *typ, idx []value) addr {
 	t.lay()
 	if t.kind == 's' && !t.union() && !t.inner() && a.elem != nil && a.elem.kind != 'o' && a.elem.key() != t.key() && !(a.elem.kind == 'a' && a.elem.elem.key() == t.key()) {
 		w.recast(a, t)
+	}
+	if t.kind == 's' && t.name == "" && a.root == nil && a.key == "" && len(idx) == 2 && idx[0].kind == 'c' && idx[0].num == 0 && idx[1].kind == 'c' {
+		// A small struct goes to a function in parts, as `{ ptr, i64 }`. The place is still one of the struct that the source names.
+		if o := w.object(a.base); o != nil && o.kind == 's' && o.name != "" && o.lay().size >= t.size {
+			for _, p := range (&root{typ: o}).all() {
+				if p.off == t.offs[idx[1].num] {
+					a.key, a.elem = p.key, t.fields[idx[1].num]
+					return a
+				}
+			}
+		}
 	}
 	if t.kind == 's' && t.name != "" && t.inner() && a.root == nil && a.key == "" {
 		a = w.start_(a) // it is in the struct that the source names there

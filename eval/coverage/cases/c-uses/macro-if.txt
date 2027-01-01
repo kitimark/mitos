@@ -1,0 +1,10 @@
+== a.c
+#define target 3 // target
+void start(void) {}
+#if target == 3
+int other = 1;
+#endif
+== case
+form: a macro that only #if reads, in another function
+true: no
+asks: name

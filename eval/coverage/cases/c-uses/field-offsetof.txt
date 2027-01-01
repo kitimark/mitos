@@ -1,0 +1,8 @@
+== a.c
+#include <stddef.h>
+struct s { int a; int target; }; // target
+size_t start(void) { return offsetof(struct s, target); }
+== case
+form: offsetof
+true: yes
+asks: name

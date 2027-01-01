@@ -1,0 +1,7 @@
+== a.c
+struct s { int a; int target; }; // target
+int start(struct s *x) { return x->target; }
+== case
+form: a field that is read
+true: yes
+asks: name

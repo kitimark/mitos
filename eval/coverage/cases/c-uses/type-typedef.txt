@@ -1,0 +1,7 @@
+== a.c
+typedef int target; // target
+int start(target x) { return x; }
+== case
+form: a typedef
+true: yes
+asks: name
