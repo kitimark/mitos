@@ -376,6 +376,7 @@ def solved (mine : String → Bool) (shown : String → String) (rels : List Str
   let L := Rows.Rules.of own.toList
   let solve (L : Only.Rules) (us : List Unit) := timed "solve" (fun (S, n) => s!"{n} facts, {S.goes.size} ways") fun _ => Only.solved L (Only.Code.of us) us 1000000000
   let (S, _) ← solve L us
+  let first := S
   let out ← timed "outer" (fun o => s!"{o.size}") fun _ => outer mine S (us.filter (own.contains ·.name))
   let L := { L with api := fun F => L.api F || out.contains F.name.text }
   -- Who calls it from outside can give it each of these functions, and an object of each type of the project. The reader for Go says itself which types it can make.
@@ -393,14 +394,18 @@ def solved (mine : String → Bool) (shown : String → String) (rels : List Str
   let less ← timed "boxes" (fun f => s!"{f.few.length} ways") fun _ => fewer S
   let vals (p : Name) := ((S.place[p]?).map fun i => (Only.at' S.vals i).list.filterMap (S.val[·]?)).getD []
   let hands ← timed "handed" (fun h => s!"{h.only.size} ways, and {h.own.length} of callers") fun _ => Handed.of S vals us
-  let P : Program := { rules := L, units := us, ans := S, only := hands.only, own := hands.own, rep := less.rep, few := less.few, via := less.via, rank := less.rank, shown, place, cause, wild := Rows.Rules.wild, rels, who, refs }
+  let P : Program := { rules := L, units := us, ans := S, only := hands.only, own := hands.own, starts := hands.starts, rep := less.rep, few := less.few, via := less.via, rank := less.rank, shown, place, cause, wild := Rows.Rules.wild, rels, who, refs }
   let facts ← timed "facts" (fun fs => s!"{fs.length}") fun _ => P.facts
   let ops ← timed "operations" (fun fs => s!"{fs.length}") fun _ => operations shown S less grown
   -- The other way round, who leads to one of these is not all.
-  let why (F : Fn) := s!"{F.line} nothing that was read calls this"
+  let why (F : Fn) := s!"{F.line} {Cli.Book.uncalled}"
   let calls := (us.filter (own.contains ·.name)).flatMap fun u => u.fns.filterMap fun F => if out.contains F.name.text then
     some (F, Told.hole u.name "uses" (.name strangers) (.name (shown F.name.text)) (why F)) else none
-  let calls := if calls.isEmpty then [] else .unless Cli.Book.strangers (calls.map fun (F, _) => why F) false false :: calls.map (·.2)
+  -- What is open only because of code outside was not open in the first answer.
+  let given := S.goes.fold (init := (∅ : HashSet String)) fun m (a, b, w) => if b == Program.dark && !first.goes.contains (a, b, w) then m.insert (P.says a w) else m
+  let known := first.goes.fold (init := (∅ : HashSet String)) fun m (a, b, w) => if b == Program.dark then m.insert (P.says a w) else m
+  let whys := calls.map (fun (F, _) => why F) ++ given.toList.filter (!known.contains ·)
+  let calls := if whys.isEmpty then [] else .unless Cli.Book.strangers whys false false :: calls.map (·.2)
   return { facts := facts ++ ops ++ calls, vals, ok }
 
 /-- The facts for a question about who names a thing. Nothing runs in it, so nothing is solved. `by_` resolved the names, if nobody can know more than that. -/

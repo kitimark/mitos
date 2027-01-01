@@ -83,7 +83,7 @@ theorem facts_open (closed : Only.closed P.rules (.of P.units) P.ans P.units = t
     (h : Only.Only P.rules (.of P.units) P.units (.goes a dark w)) : ∀ r ∈ ends (sites P.units) a w, ∃ unit why, hole unit (rel a dark) (.name (P.name a)) r why ∈ P.facts := by
   intro r hr
   have nb : isBox dark = false := by simp [isBox]
-  obtain ⟨u, h⟩ := of_way closed h (by simp [nb]) (by simp [through]) (f := fun unit => hole unit (rel a dark) (.name (P.name a)) r (w ++ match P.cause a w with | some w => ": " ++ w | none => ""))
+  obtain ⟨u, h⟩ := of_way closed h (by simp [nb]) (by simp [through]) (f := fun unit => hole unit (rel a dark) (.name (P.name a)) r (P.says a w))
     fun unit => by simp only [ofWay, ite_true]; exact List.mem_map_of_mem hr
   exact ⟨u, _, h⟩
 

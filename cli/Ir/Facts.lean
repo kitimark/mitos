@@ -42,6 +42,7 @@ structure Program where
   /-- Ways that depend on who calls: they are only for a question that starts there, and `own` has those of each caller (`Ir/Handed.lean`). -/
   only : HashSet (String × String) := ∅
   own : List (String × String × String) := []
+  starts : List (String × String × String) := []
   /-- The relations that the readers of these units can report. -/
   rels : List String
   who : String
@@ -125,9 +126,12 @@ structure Sites where
 
 @[expose] def ends (T : Sites) (a w : String) : List Mitos.Region := match T.ends.getD (a, w) [] with | [] => [if isBox a then .group byHand else .any] | rs => rs
 
+/-- Why it is not known where a way leads. -/
+@[expose] def says (a w : String) : String := w ++ match P.cause a w with | some w => ": " ++ w | none => ""
+
 /-- Two functions with one name are one thing for a person. That is no link, unless a function really calls itself. -/
 @[expose] def ofWay (T : Sites) (unit a b w : String) : List Cli.Fact :=
-  if b = dark then (ends T a w).map fun r => hole unit (rel a b) (.name (P.name a)) r (w ++ match P.cause a w with | some w => ": " ++ w | none => "")
+  if b = dark then (ends T a w).map fun r => hole unit (rel a b) (.name (P.name a)) r (P.says a w)
   else if P.name a = P.name b ∧ a ≠ b then [] else [link unit (how P.rels a b w) (P.name a) (P.name b) (P.place a b)]
 
 /-- A question can start at a method of an interface. What it can be is known from the calls. -/
@@ -191,7 +195,8 @@ structure Sites where
   let less := P.thin
   P.groups ++ P.units.flatMap P.ofUnit ++ ((if less then P.few.map fun (a, b) => link P.home "keeps" (boxName a) (boxName b) "" else []) ++ P.ans.goes.toList.flatMap fun (a, b, w) =>
     if less && isBox a && isBox b then [] else if P.through a b w then P.handed (P.unitOf H a) a b else P.ofWay T (P.unitOf H a) a b w ++ P.ofAsk T (fun b => (H[b]?).map (·.2)) (P.unitOf H a) a b) ++
-  P.own.flatMap fun (a, b, at') => if P.name a = P.name b then [] else [link (P.unitOf H a) (rel a b) (P.name a) (P.name b) at']
+  ((P.own.flatMap fun (a, b, at') => if P.name a = P.name b then [] else [link (P.unitOf H a) (rel a b) (P.name a) (P.name b) at']) ++
+  P.starts.flatMap fun (a, b, at') => if isBox a || P.name a = P.name b then [] else [link (P.unitOf H a) "takes" (P.name a) (P.name b) at'])
 
 end Program
 

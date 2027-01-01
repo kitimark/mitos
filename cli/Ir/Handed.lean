@@ -183,6 +183,7 @@ structure Result where
   only : HashSet (String × String) := ∅
   /-- A caller leads to what it hands over. -/
   own : List (String × String × String) := []
+  /-- More that is only for a question that starts there: a function in the middle hands on what it got. -/
   starts : List (String × String × String) := []
 
 def of (S : Only.Ans) (vals : Name → List Val) (us : List Unit) : Result := Id.run do
@@ -224,6 +225,6 @@ def of (S : Only.Ans) (vals : Name → List Val) (us : List Unit) : Result := Id
   let only := takes.toList.flatMap fun (a, bs) => bs.toList.filterMap fun (b, _) => if (own.getD a ∅).contains b then none else some (a, b)
   return { only := HashSet.ofList only
            own := own.toList.flatMap fun (a, bs) => bs.toList.filterMap fun (b, t) => if goes.contains (a, b) then none else some (a, b, t)
-           starts := only.map fun (a, b) => (a, b, (((takes.getD a ∅)[b]?).getD "")) }
+           starts := (only.filter fun (a, b) => !goes.contains (a, b)).map fun (a, b) => (a, b, (((takes.getD a ∅)[b]?).getD "")) }
 
 end Ir.Handed

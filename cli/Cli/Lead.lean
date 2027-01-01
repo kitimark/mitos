@@ -140,13 +140,13 @@ def settle (ruleOf : String → Book.Rule) (aside : String → Bool) (near far :
 /-- What a "no" needs, or where one end is not known. -/
 def Led.lacks (l : Led) : Book.Lacks := match l.result with
   | .way .. => walkLacks l.ruleOf l.aside [] l.cites []
-  | _ => settle l.ruleOf l.aside l.near l.far l.cites
+  | _ => (settle l.ruleOf l.aside l.near l.far l.cites).within
 
 /-- Whether one end alone settles the "no". -/
 def Led.settled (l : Led) : Bool := l.near.settled || l.far.settled
 
 /-- Whether it is a "no", also one that needs a sentence. -/
-def Led.sureNo (l : Led) : Bool := match l.result with | .way .. => false | _ => l.lacks.word != .canBe
+def Led.sureNo (l : Led) : Bool := match l.result with | .way .. => false | _ => l.lacks.word != .canBe && !l.lacks.free
 
 def Led.report (l : Led) (conf : Config) (c : Code) : Report :=
   let asks : Book.Asks := .leads l.back
@@ -168,7 +168,7 @@ def Led.report (l : Led) (conf : Config) (c : Code) : Report :=
     { asks, head := s!"{ask}no{lacks.cited}", lacks := some lacks, basis := Book.basis (unique (given.flatMap (·.who))) false }
   | .unknown near far =>
     let lacks := l.lacks
-    if lacks.word != .canBe then { asks, head := s!"{ask}no{lacks.cited}", lacks := some lacks } else
+    if lacks.word != .canBe && !lacks.free then { asks, head := s!"{ask}no{lacks.cited}", lacks := some lacks } else
     let count (hs : List Hole) := (unique (hs.map (·.why))).length
     { asks, head := s!"{ask}not known. No way is found, and there can be one", lacks := some lacks
       more := [s!"One end without a reason is enough for a \"no\". After the start are {count near}, and before the end {count far}."] }

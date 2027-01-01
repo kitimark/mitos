@@ -124,6 +124,9 @@ def told (sentence : String) : Rule := ⟨"reader: " ++ sentence, sentence, .unl
 /-- What nothing in the project calls, somebody else can call: a library is made for that. -/
 def strangers : String := "a test or code outside of the project calls what nothing here calls"
 
+/-- Why somebody can call it. -/
+def uncalled : String := "nothing that was read calls this"
+
 def book : List Rule := [names, fits, handed, oneOfMany, route, oneRoute, strangeRoute, general, data, noTrace] ++ opened.map (·.2) ++ [place]
 
 #guard (book.map (·.id)).Nodup
@@ -200,6 +203,15 @@ def Doubt.cited (d : Doubt) : String :=
 def Lacks.cited (l : Lacks) : String :=
   if l.word == .resolved then s!", as far as {" and ".intercalate l.by_} resolves" else
   if l.cites.isEmpty then "" else s!", unless {", or ".intercalate ((l.cites.take 4).map (·.cited) ++ if l.cites.length > 4 then [s!"{l.cites.length - 4} more sentences do not hold (--json)"] else [])}"
+
+/-- Whether code outside of the project can change the answer. -/
+def Lacks.free (l : Lacks) : Bool := l.cites.any (·.rule == told strangers)
+
+/-- For a question from one thing of the project to another one it does not matter that somebody else calls something on the way. It only does what that one hands over. -/
+def Lacks.within (l : Lacks) : Lacks :=
+  let cites := l.cites.filterMap fun d => if d.rule != told strangers then some d else
+    match d.reasons.filter (!·.endsWith uncalled) with | [] => none | rs => some { d with reasons := rs }
+  { l with cites, word := if l.word == .unless && cites.isEmpty then .none else l.word }
 
 /-- Who reads "none" stops there. So what somebody else can call stands before it. -/
 def Lacks.text (l : Lacks) : String :=
