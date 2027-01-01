@@ -558,11 +558,67 @@ private def lean (c : Context) : CheckM Unit := do
     expect "there are many" (count > 1000) s!"{count}"
     expectEq "each is found" wrong []
 
+private def cText := r#"#include <vector>
+// [LIMIT
+#define LIMIT(x) \
+  ((x) + 1)
+// ]
+namespace n {
+// [n.Color
+/* A color. */
+enum class Color { RED, GREEN };
+// ]
+// [n.Shape
+// A shape.
+struct Shape {
+  int side = 1;
+// [n.Shape.area
+  virtual int area() const { return side * side; }
+// ]
+// [n.Shape.operator==
+  bool operator==(const Shape &s) const {
+    return side == s.side;
+  }
+// ]
+};
+// ]
+// [n.Shape.more
+template <class T>
+T Shape::more(T x) {
+  if (x) { return "}"; }
+  return x;
+}
+// ]
+}  // namespace n
+// [pair
+typedef struct {
+  int a, b;
+} pair;
+// ]
+// [table
+static const pair table[] = {
+  {1, 2},
+};
+// ]
+// [start
+int start()
+{
+  return LIMIT(table[0].a);
+}
+// ]
+"#
+
+private def c_ (c : Context) : CheckM Unit := do
+  let (text, marks) := marked cText
+  let p ← c.project "show-c" [("a.cpp", text)]
+  p.case "each form of C and C++ is shown whole" do whole p "a.cpp" text marks
+
 def show_ : Suite where
   name := "Show"
   run c := do
     go c
     ts c
     lean c
+    c_ c
 
 end CliTest.Suite

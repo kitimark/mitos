@@ -9,7 +9,7 @@ public section
 /-!
 # Who says where the declarations of a file are
 
-A small program for Go and one for TypeScript, which only parse, and `LeanText` for Lean.
+A small program for Go, one for TypeScript and one for C, which only parse, and `LeanText` for Lean.
 -/
 
 namespace Cli
@@ -35,6 +35,10 @@ def showers : List Shower := [
       ("names.ts", include_str ".." / "readers" / "show" / "ts" / "names.ts"), ("tsconfig.json", include_str ".." / "readers" / "show" / "ts" / "tsconfig.json"),
       ("package.json", include_str ".." / "readers" / "show" / "ts" / "package.json"), ("package-lock.json", include_str ".." / "readers" / "show" / "ts" / "package-lock.json")]
     ("npm", ["run", "--silent", "build"]),
+  shower "show-c" "C or C++" [".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx"] ("go", "version") true
+    [("main.go", include_str ".." / "readers" / "show" / "c" / "main.go"), ("text.go", include_str ".." / "readers" / "c" / "text.go"),
+      ("go.mod", include_str ".." / "readers" / "show" / "c" / "go.mod")]
+    ("go", ["build", "-o", "reader", "."]),
   ⟨"Lean", [".lean"], none⟩]
 
 def shownLanguages : String := ", ".intercalate (showers.map (·.language))
