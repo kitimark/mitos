@@ -28,7 +28,7 @@ type reader struct {
 	moves   bool                    // somewhere bytes go from one object to another one
 	main    bool                    // one of the files has the start of a program
 	slots   map[string]map[int]bool // which places of which class somebody calls. -1 is a place that only a run knows
-	classes map[string]bool         // classes with virtual functions that somebody calls
+	classes map[string]bool         // classes with virtual functions
 	local   map[string]bool         // classes whose table is in this program
 	taken   map[string]bool         // functions that somebody uses as a value
 	units   map[string]*Unit
@@ -266,6 +266,7 @@ func (r *reader) classesOf() {
 				see(*g.init)
 			}
 			for _, f := range m.fitsOf(g) {
+				r.classes[f.class] = true
 				if strings.HasPrefix(n, "_ZTV") && f.class == "_ZTS"+n[4:] || strings.HasPrefix(f.class, m.name+" ") {
 					r.local[f.class] = true
 				}

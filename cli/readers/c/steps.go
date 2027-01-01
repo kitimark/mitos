@@ -662,6 +662,9 @@ func (w *writer) function(f *fun) {
 		if f.ptypes[i].lay().pointers() {
 			q = Name{w.name.Unit, w.name.Word, fmt.Sprintf("%s(%d)", w.name.Text, i)}
 			w.copy(w.local("%"+p), q)
+			if d.Method && f.name != "main" {
+				w.step(Step{IsStep: StepDark, Dark: Dark{q, "code outside can call this function"}})
+			}
 		}
 		d.Params = append(d.Params, q)
 	}
