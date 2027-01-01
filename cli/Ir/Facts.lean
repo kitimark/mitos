@@ -41,7 +41,9 @@ structure Program where
   rank : String → Nat := fun _ => 0
   /-- Ways that depend on who calls: they are only for a question that starts there, and `own` has those of each caller (`Ir/Handed.lean`). -/
   only : HashSet (String × String) := ∅
-  own : List (String × String × String) := []
+  own : HashMap (String × String) String := ∅
+  /-- For each of these ways somebody else who leads to the same. Nobody trusts it: `through` looks. -/
+  giver : HashMap (String × String) String := ∅
   starts : List (String × String × String) := []
   /-- Functions that code outside of the project can have: it can name them, or somebody gave them away. Without a list it can be each one that is used as a value. -/
   given : Option (List String) := none
@@ -192,7 +194,10 @@ structure Sites where
 @[expose] def home : String := (P.units.map (·.name)).headD ""
 @[expose] def unitOf (H : HashMap String (String × String)) (a : String) : String := ((H[a]?).map (·.1)).getD P.home
 
-@[expose] def through (a b w : String) : Bool := w == "" && b != dark && P.only.contains (a, b)
+/-- Whether this way is only for a question that starts there. Then somebody else leads to the same in its own right, so nothing that runs can be lost by it. -/
+@[expose] def through (a b w : String) : Bool := w == "" && b != dark && P.only.contains (a, b) && match P.giver[(a, b)]? with
+  | some c => c != a && (P.own.contains (c, b) || P.ans.goes.contains (c, b, "") && !P.only.contains (c, b) && !(isBox c && isBox b))
+  | none => false
 /-- A way through a parameter. A library is no start of a question. -/
 @[expose] def handed (unit a b : String) : List Cli.Fact :=
   if isBox a || P.name a = P.name b then [] else [link unit "takes" (P.name a) (P.name b) (P.place a b)]
@@ -203,7 +208,7 @@ structure Sites where
   let less := P.thin
   P.groups ++ P.units.flatMap P.ofUnit ++ ((if less then P.few.map fun (a, b) => link P.home "keeps" (boxName a) (boxName b) "" else []) ++ P.ans.goes.toList.flatMap fun (a, b, w) =>
     if less && isBox a && isBox b then [] else if P.through a b w then P.handed (P.unitOf H a) a b else P.ofWay T (P.unitOf H a) a b w ++ P.ofAsk T (fun b => (H[b]?).map (·.2)) (P.unitOf H a) a b) ++
-  ((P.own.flatMap fun (a, b, at') => if P.name a = P.name b then [] else [link (P.unitOf H a) (rel a b) (P.name a) (P.name b) at']) ++
+  ((P.own.toList.flatMap fun ((a, b), at') => if P.name a = P.name b then [] else [link (P.unitOf H a) (rel a b) (P.name a) (P.name b) at']) ++
   P.starts.flatMap fun (a, b, at') => if isBox a || P.name a = P.name b then [] else [link (P.unitOf H a) "takes" (P.name a) (P.name b) at'])
 
 end Program

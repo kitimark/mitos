@@ -185,7 +185,9 @@ structure Result where
   /-- These ways are only for a question that starts there. -/
   only : HashSet (String × String) := ∅
   /-- A caller leads to what it hands over. -/
-  own : List (String × String × String) := []
+  own : HashMap (String × String) String := ∅
+  /-- Who gives it, for each of `only`. -/
+  giver : HashMap (String × String) String := ∅
   /-- More that is only for a question that starts there: a function in the middle hands on what it got. -/
   starts : List (String × String × String) := []
 
@@ -233,8 +235,13 @@ def of (S : Only.Ans) (vals' : Name → List Val) (starts : List String) (us : L
   let pairs := HashSet.ofList ((takes.toList ++ own.toList).flatMap fun (a, bs) => bs.toList.map fun (b, _) => (a, b))
   let goes := S.goes.fold (init := (∅ : HashSet (String × String))) fun m (a, b, _) => if pairs.contains (a, b) then m.insert (a, b) else m
   let only := takes.toList.flatMap fun (a, bs) => bs.toList.filterMap fun (b, _) => if (own.getD a ∅).contains b then none else some (a, b)
-  return { needs := w.needs, only := HashSet.ofList only
-           own := own.toList.flatMap fun (a, bs) => bs.toList.filterMap fun (b, t) => if goes.contains (a, b) then none else some (a, b, t)
+  let only' := HashSet.ofList only
+  let given := HashMap.ofList (own.toList.flatMap fun (a, bs) => bs.toList.filterMap fun (b, t) => if goes.contains (a, b) then none else some ((a, b), t))
+  -- Two of them are enough, since one can be the function itself.
+  let who := own.fold (init := (∅ : HashMap String (List String))) fun m a bs => bs.fold (init := m) fun m b _ =>
+    if only'.contains (a, b) then m else m.alter b fun o => let os := o.getD []; some (if os.length < 2 then a :: os else os)
+  return { needs := w.needs, only := only', own := given
+           giver := HashMap.ofList (only.filterMap fun (a, b) => ((who.getD b []).find? (· != a)).map ((a, b), ·))
            starts := (only.filter fun (a, b) => !goes.contains (a, b)).map fun (a, b) => (a, b, (((takes.getD a ∅)[b]?).getD "")) }
 
 end Ir.Handed
