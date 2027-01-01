@@ -80,6 +80,7 @@ inductive Act where
   | look (d : Name) (path : String)      -- this reads a part of an object that got outside
   | gain (b : Name)                      -- and this box has such an object
   | fill (s : Name)                      -- an object of a library gets this
+  | dig (b : Name)                       -- code that finds methods by their name has it in this box
   | into (b : Name)                      -- a library has the address of this, and can write there what it has in this box
   deriving DecidableEq, Hashable, Repr, Inhabited
 
@@ -105,6 +106,12 @@ structure Rules where
   /-- Each object of the project that a method is called on stands beside its type (`inst`), and no object of it is a function. Then the object itself says
   nothing at a call. A promise of the reader: without it a method of a library on an object of the project would be a wrong "no". -/
   typed : Bool := false
+  /-- Code outside knows an interface with this method, so it can call it. Who has the value but no such interface cannot. -/
+  asks : Impl → Bool := fun _ => true
+  /-- This function of a library finds methods by their name or number, with reflection, in what it gets. -/
+  finds : Name → Bool := fun _ => false
+  /-- And can find this one. -/
+  shows : Impl → Bool := fun _ => true
   /-- A function of the project that is an object too stands beside itself as a function (`func`). Then an own object says nothing where a value is called. -/
   funcs : Bool := false
 
@@ -178,6 +185,9 @@ variable (L : Rules) (K : Code)
   let b := ref a
   [.link a outside, .link a (all b)] ++ asBox b
 
+/-- A library finds what it can in this box. -/
+@[expose] def digBox (b : Name) : List Clause := [.on (all b) (.dig b), .link (all someBox) (all b), .link (all farBox) (all b)]
+
 /-- A call of code that nobody gave. `f`: its name, if it has one. -/
 @[expose] def ext (c : Call) (f : Option Name) : List Clause :=
   let b := box c
@@ -188,6 +198,9 @@ variable (L : Rules) (K : Code)
     | some f => (if L.forgets f.text then [] else [keptBy f.unit "kept"]) ++ (L.opens f.text).map (keptBy f.unit)
   as.flatMap (fun a => .link (full (ref a)) (all b) :: useRef a) ++ c.outs.map (.put · made) ++ c.outs.map (.link (full b) ·) ++ .goes c.site.word b.text "" :: asBox b ++
   boxes.flatMap (fun k => .put (all b) (.obj k 0) :: asBox k) ++
+  (match c.callee with
+    | .known m | .method _ m => if L.finds m then let k := keptBy m.unit "finds"; as.map (.link · (all k)) ++ .goes b.text k.text "" :: asBox k ++ digBox k else []
+    | .value _ => []) ++
   match f with
   | none => []
   | some f =>
@@ -236,11 +249,11 @@ variable (L : Rules) (K : Code)
   | .call c, .inst t => match c.callee with | .method _ m => ((K.methods t).filter (·.word == m.word)).flatMap fun i => goTo L K c i.fn | _ => []
   | .call _, _ => []
   | .away c, v => if v = lib then ext L c none else []
-  | .lent c, .func f => [.goes c.site.word f.text "a value of a library has it"]
+  | .lent c, .func f => .goes c.site.word f.text "a value of a library has it" :: (K.fns f).flatMap fun F => (F.params.drop 1).map (.put · lib) ++ F.outs.map (.link · outside)
   | .lent _, _ => []
   | .out, .func f => (K.fns f).flatMap fun F => F.params.map (.put · lib) ++ F.outs.map (.link · outside)
   | .out, .inst t => (seen L K t).flatMap fun i => .put (lentBy i.word) (.func i.fn) :: (K.fns i.fn).flatMap fun F =>
-      (F.params.take 1).map (.put · v) ++ (F.params.drop 1).map (.put · lib) ++ F.outs.map (.link · outside)
+      (F.params.take 1).map (.put · v) ++ if L.asks i then (F.params.drop 1).map (.put · lib) ++ F.outs.map (.link · outside) else []
   | .out, .obj o n => if o = outside then [] else if Name.isBox o = true then [.link (all o) outside] else .put (gone o) lib :: (("{*}" :: parts "[*]" n).filter (K.live o)).map fun x => .link (o.sub x) outside
   | .out, _ => []
   | .ran b, .text _ | .ran b, .mix _ => []
@@ -250,7 +263,7 @@ variable (L : Rules) (K : Code)
   | .ran b, .obj o _ => if o = own then [] else .put (full b) (.obj b 0) ::
       if o = outside then [] else if Name.isBox o = true then [.goes b.text o.text ""] else [.link (full (ref o)) (all b), .put given v]
   | .first, .func f => runs K (ref f) [f]
-  | .first, .inst t => runs K (methodsBox t) ((seen L K t).map (·.fn))
+  | .first, .inst t => runs K (methodsBox t) (((seen L K t).filter L.asks).map (·.fn))
   | .first, .obj o n => let b := ref o -- each object is a box once, so a box that leads to it does not copy what is in it
       asBox b ++ .link (full someBox) (all b) :: .on (gone o) (.gain b) :: (("" :: "{*}" :: parts "[*]" n).filter (K.live o)).map fun x => .link (o.sub x) (all b)
   | .first, _ => []
@@ -260,6 +273,12 @@ variable (L : Rules) (K : Code)
   | .gain _, _ => []
   | .fill s, .obj o _ => if o = outside ∨ o = own then [] else [.link s (o.sub "[*]")]
   | .fill _, _ => []
+  | .dig b, .obj o n => if o = outside ∨ o = own then [] else if Name.isBox o = true then [.link (all o) (all b)] else
+      (("" :: "{*}" :: parts "[*]" n).filter (K.live o)).map fun x => .link (o.sub x) (all b)
+  | .dig b, .func f => (K.fns f).flatMap fun F => F.outs.map (.link · (all b))
+  | .dig b, .inst t => ((seen L K t).filter L.shows).flatMap fun i => .goes b.text i.fn.text "a library finds it by its name" :: (K.fns i.fn).flatMap fun F =>
+      (F.params.drop 1).map (.put · lib) ++ F.outs.flatMap fun o => [.link o outside, .link o (all b)]
+  | .dig _, _ => []
   | .into b, .obj o _ => if o = outside ∨ Name.isBox o = true ∨ Name.closed o "" = true then [] else [.link (full b) (o.sub "")]
   | .into _, _ => []
 
@@ -403,5 +422,119 @@ theorem only_found {S : Ans} {us : List Unit} (h : closed L K S us = true) {x} (
 
 /-- info: 'Ir.Only.only_found' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms only_found
+
+/-! ### What the library is believed to do
+
+`L.asks`, `L.finds` and `L.shows` are what a reader says of code outside. What that code really does is `A`, `F` and `M`, which nobody here knows. The promise is that it
+does no more than the reader says, and it stands in the statement. -/
+
+/-- The same rules for a library that asks for these methods, finds methods with reflection in these functions, and finds these. -/
+@[expose] def Rules.really (L : Rules) (A : Impl → Bool) (F : Name → Bool) (M : Impl → Bool) : Rules := { L with asks := A, finds := F, shows := M }
+
+variable {L K} {A : Impl → Bool} {F : Name → Bool} {M : Impl → Bool}
+
+section Less
+variable (ha : ∀ i, A i = true → L.asks i = true) (hf : ∀ f, F f = true → L.finds f = true) (hm : ∀ i, M i = true → L.shows i = true)
+
+theorem more {p q : Prop} [Decidable p] [Decidable q] {a : List Clause} {x} (f : p → q) (h : x ∈ if p then a else []) : x ∈ if q then a else [] := by
+  split at h
+  · rename_i y; rw [ite_eq_left (f y)]; exact h
+  · cases h
+
+include hf in
+theorem ext_less {c f x} (h : x ∈ ext (L.really A F M) c f) : x ∈ ext L c f := by
+  simp only [ext, Rules.really, List.mem_append] at h ⊢
+  rcases h with (h | h) | h
+  · exact .inl (.inl h)
+  · refine .inl (.inr ?_)
+    split at h
+    · exact more (hf _) h
+    · exact more (hf _) h
+    · cases h
+  · exact .inr h
+
+include hf in
+theorem goTo_less {c f x} (h : x ∈ goTo (L.really A F M) K c f) : x ∈ goTo L K c f := by
+  unfold goTo at h ⊢; split at h
+  · exact ext_less hf h
+  · exact h
+
+include ha hf hm in
+theorem react_less {w v x} (h : x ∈ react (L.really A F M) K w v) : x ∈ react L K w v := by
+  have sub {p q : Impl → Bool} (l : List Impl) (h : ∀ i, p i = true → q i = true) : ∀ i ∈ l.filter p, i ∈ l.filter q := fun i hi => by
+    rw [List.mem_filter] at hi ⊢; exact ⟨hi.1, h _ hi.2⟩
+  cases w with
+  | call c =>
+    cases v with
+    | func f => simp only [react] at h ⊢; split at h <;> first | exact goTo_less hf h | exact h
+    | inst t =>
+      simp only [react] at h ⊢; split at h
+      · rw [List.mem_flatMap] at h ⊢; obtain ⟨i, hi, h⟩ := h; exact ⟨i, hi, goTo_less hf h⟩
+      · exact h
+    | _ => exact h
+  | away c =>
+    simp only [react] at h ⊢; split at h
+    · rename_i y; rw [ite_eq_left y]; exact ext_less hf h
+    · cases h
+  | out =>
+    cases v with
+    | inst t =>
+      simp only [react, List.mem_flatMap] at h ⊢
+      obtain ⟨i, hi, h⟩ := h
+      refine ⟨i, hi, ?_⟩
+      rcases List.mem_cons.1 h with h | h
+      · exact List.mem_cons.2 (.inl h)
+      · refine List.mem_cons.2 (.inr ?_)
+        rw [List.mem_flatMap] at h ⊢; obtain ⟨G, hG, h⟩ := h; refine ⟨G, hG, ?_⟩
+        rw [List.mem_append] at h ⊢
+        rcases h with h | h
+        · exact .inl h
+        · refine .inr ?_
+          exact more (ha _) h
+    | _ => exact h
+  | first =>
+    cases v with
+    | inst t =>
+      simp only [react, runs, List.mem_append, List.mem_flatMap, List.mem_map] at h ⊢
+      rcases h with h | ⟨f, ⟨i, hi, e⟩, h⟩
+      · exact .inl h
+      · exact .inr ⟨f, ⟨i, sub _ ha i hi, e⟩, h⟩
+    | _ => exact h
+  | dig b =>
+    cases v with
+    | inst t =>
+      simp only [react] at h ⊢
+      rw [List.mem_flatMap] at h ⊢; obtain ⟨i, hi, h⟩ := h
+      exact ⟨i, sub _ hm i hi, h⟩
+    | _ => exact h
+  | _ => cases v <;> exact h
+
+include ha hf hm in
+theorem only_less {us x} (o : Only (L.really A F M) K us x) : Only L K us x := by
+  induction o with
+  | start h =>
+    refine .start ?_
+    simp only [start, List.mem_append, List.mem_cons, List.mem_flatMap] at h ⊢
+    rcases h with h | ⟨u, hu, h⟩
+    · exact .inl h
+    · refine .inr ⟨u, hu, ?_⟩
+      rcases h with h | ⟨s, hs, h⟩
+      · exact .inl h
+      · refine .inr ⟨s, hs, ?_⟩
+        cases s with
+        | call c => simp only [ofStep] at h ⊢; split at h <;> first | exact goTo_less hf h | exact h
+        | _ => exact h
+  | react _ _ h i1 i2 => exact .react i1 i2 (react_less ha hf hm h)
+  | link _ _ i1 i2 => exact .link i1 i2
+end Less
+
+/-- **What can happen is in an answer that is closed**, if code outside asks for no other method than the reader says, and finds none with reflection where the reader
+says that it does not. -/
+theorem really_found {S : Ans} {us : List Unit} (asks : ∀ i, A i = true → L.asks i = true) (finds : ∀ f, F f = true → L.finds f = true)
+    (shown : ∀ i, M i = true → L.shows i = true) (h : closed L K S us = true) {x} (o : Only (L.really A F M) K us x) : S.Has x = true :=
+  only_found L K h (only_less asks finds shown o)
+
+/-- info: 'Ir.Only.really_found' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms really_found
 
 end Ir.Only

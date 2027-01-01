@@ -1,6 +1,7 @@
 module
 
 import Ir.Symbol
+import Ir.Run
 import Ir.Shared
 import Ir.Solved
 import Ir.Fast
@@ -38,35 +39,6 @@ def isQuiet (c : Call) : Bool := match c.callee with
   | .known f => f.unit == "" && (quiet.contains f.text || quietCpp.any (f.text.startsWith ·) && !loudCpp.any fun w => (f.text.splitOn w).length > 1)
   | _ => false
 
-structure Pipe where
-  send : Ask → IO Say
-
-def recv (h : IO.FS.Stream) : IO Say := do
-  let rec size (n k : Nat) : Nat → IO Nat
-    | 0 => throw (.userError "the reader sent no size")
-    | f + 1 => do
-      let b ← h.read 1
-      if b.size == 0 then throw (.userError "the reader stopped")
-      let x := b[0]!.toNat
-      if x < 128 then return n + x * k else size (n + (x - 128) * k) (k * 128) f
-  let n ← size 0 1 10
-  let mut b := ByteArray.emptyWithCapacity n
-  while b.size < n do
-    let c ← h.read (n - b.size).toUSize
-    if c.size == 0 then throw (.userError "the reader stopped")
-    b := b ++ c
-  match decode say b with
-  | some (.failed why) => throw (.userError why)
-  | some s => return s
-  | none => throw (.userError "what the reader sent is not of the schema")
-
-def start (prog root : String) : IO (Pipe × IO _root_.Unit) := do
-  let c ← IO.Process.spawn { cmd := prog, args := #[root], stdin := .piped, stdout := .piped, stderr := .inherit }
-  let put (a : Ask) : IO _root_.Unit := do
-    let b := encode ask a
-    c.stdin.write (writeNat b.size .empty ++ b); c.stdin.flush
-  return ({ send := fun a => do put a; recv (.ofHandle c.stdout) }, do put .stop; discard <| c.wait)
-
 def calls (s : State) : List (Ir.Unit × Call) := s.units.toList.flatMap fun u => u.steps.filterMap fun | .call c => some (u, c) | _ => none
 
 /-- The places that this value leads to: the parts of an object, also of a reader that puts each part at `{*}` too, and what a function gives back. -/
@@ -99,7 +71,7 @@ def wild : List String := ["(reflect.Value).Set", "(reflect.Value).SetPointer", 
 def reach (prog root a b : String) : IO UInt32 := do
   let T : Protocol := { name := "", packages := [] }
   -- More than one reader: `go,c` and `dir,dir`. Each has its own units, and `bySymbol` joins them.
-  let pipes ← ((prog.splitOn ",").zip (root.splitOn ",")).mapM fun (p, r) => start p r
+  let pipes ← ((prog.splitOn ",").zip (root.splitOn ",")).mapM fun (p, r) => return (let q := (← start p [r] r); (q, q.stop))
   let stop := for (_, s) in pipes do s
   let only ← IO.getEnv "ONLY"
   let mut whose : List (Pipe × List String) := []
@@ -136,7 +108,7 @@ def reach (prog root a b : String) : IO UInt32 := do
   if loud then IO.eprintln s!"read {s.units.size} units, {s.units.foldl (fun n u => n + u.steps.length) 0} steps in {t1-t0} ms"
   let exact := (← IO.getEnv "EXACT").isSome
   let lib' := (← IO.getEnv "API").isSome
-  let rules : Only.Rules := Rows.Rules.of (s.units.toList.map (·.name))
+  let rules : Only.Rules := (Rows.Rules.of (s.units.toList.map (·.name))).with' (← withAsks s.units.toList)
   let us := (s.units.toList).map (·.quiet)
   let used := HashSet.ofList (us.flatMap fun u => u.impls.map (·.fn) ++ u.steps.filterMap fun | .call { callee := .known f, .. } | .is _ (.func f) => some f | _ => none)
   let rules := if lib' then { rules with api := fun F => !used.contains F.name } else rules
@@ -152,7 +124,7 @@ def reach (prog root a b : String) : IO UInt32 := do
     let inv := X.place.fold (fun (m : HashMap Nat Name) p i => m.insert i p) ∅
     let tag : Only.Act → String
       | .load .. => "load" | .store .. => "store" | .call .. => "call" | .away .. => "away" | .lent .. => "lent" | .out => "out" | .ran .. => "ran"
-      | .fill .. => "fill" | .first => "first" | .look .. => "look" | .gain .. => "gain" | .into .. => "into"
+      | .fill .. => "fill" | .first => "first" | .look .. => "look" | .gain .. => "gain" | .into .. => "into" | .dig .. => "dig"
     for i in [0:X.vals.size] do
       let n := X.vals[i]!.size; let w := X.acts[i]!.list; let e := X.to[i]!.size
       if n == 0 && e == 0 then continue

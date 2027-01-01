@@ -74,6 +74,7 @@ class Pen {
     this.texts_(u.rests)
     this.texts_(u.imports)
     this.bool(u.test)
+    this.nat(0); this.nat(0) // what code outside asks for is not said here, so it can call each method
   }
   questions(qs: Question[]) {
     this.list(qs, q => {

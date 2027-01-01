@@ -360,8 +360,19 @@ def timed {α : Type} (what : String) (say : α → String) (act : _root_.Unit �
   if (← IO.getEnv "MITOS_TIMES").isSome then IO.eprintln s!"{what}: {(← IO.monoMsNow) - t} ms  {s}"
   return x
 
+/-- What code outside asks for, from a file. Only until the reader for Go says it. -/
+def withAsks (us : List Unit) : IO (List Unit) := do
+  match ← IO.getEnv "IR_ASKS" with
+    | none => pure us
+    | some f => do
+      let j ← IO.ofExcept (Lean.Json.parse (← IO.FS.readFile f))
+      let strings (j : Lean.Json) : List String := ((j.getArr?.toOption.getD #[]).filterMap (·.getStr?.toOption)).toList
+      let asks := (((j.getObjVal? "Asks").toOption.getD .null).getArr?.toOption.getD #[]).toList.filterMap fun a => match strings a with | [w, f] => some (w, f) | _ => none
+      pure (us ++ [{ name := "library of Go", fns := [], impls := [], steps := [], asks, finds := strings ((j.getObjVal? "Finds").toOption.getD .null), asked := (us.headD default).asked }])
+
 def solved (shown : String → String) (rels : List String) (who : String) (refs : String → Option String) (us : List Unit) : IO Solved := do
   let own := HashSet.ofList (us.map (·.name))
+  let us ← withAsks us
   let sym := bySymbol us
   let asked := us.flatMap fun u => u.asked.filter (· matches .file _)
   let grown ← timed "rows" (fun us => s!"{us.length} units, {us.foldl (fun n u => n + u.steps.length) 0} steps") fun _ =>
@@ -369,7 +380,7 @@ def solved (shown : String → String) (rels : List String) (who : String) (refs
     -- What only the core made rests on all that was read.
     (if sym.fns.isEmpty then us else us ++ [sym]).map fun u => (if u.asked.isEmpty && !own.contains u.name then { u with asked := asked.take 1 } else u).shared
   let us := grown.map (·.quiet)
-  let L := Rows.Rules.of own.toList
+  let L := (Rows.Rules.of own.toList).with' us
   let solve (L : Only.Rules) (us : List Unit) := timed "solve" (fun (S, n) => s!"{n} facts, {S.goes.size} ways") fun _ => Only.solved L (Only.Code.of us) us 1000000000
   let (S, _) ← solve L us
   let out ← timed "outer" (fun o => s!"{o.size}") fun _ => outer S (us.filter (own.contains ·.name))
@@ -385,6 +396,7 @@ def solved (shown : String → String) (rels : List String) (who : String) (refs
         (if out.isEmpty || u.decls.any (·.file.endsWith ".go") then [] else (Told.once (u.impls.map (·.type))).map fun t => .is Only.outside (.inst t)) ++ u.steps }
   let (S, _) ← solve L us
   let ok ← timed "check" toString fun _ => Only.closed L (Only.Code.of us) S us
+  if let some f := ← IO.getEnv "IR_GOES" then IO.FS.writeFile f ("\n".intercalate (S.goes.toList.map fun (a, b, w) => a ++ "\t" ++ b ++ "\t" ++ w))
   let (cause, place) ← timed "places" (fun _ => "") fun _ => told us S
   let less ← timed "boxes" (fun f => s!"{f.few.length} ways") fun _ => fewer S
   let P : Program := { rules := L, units := us, ans := S, rep := less.rep, few := less.few, via := less.via, rank := less.rank, shown, place, cause, wild := Rows.Rules.wild, rels, who, refs }
