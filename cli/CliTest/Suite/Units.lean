@@ -38,7 +38,8 @@ public def keptUnits : Suite where
       log.set []
       let k ← unitsOf p.dir.toString "fake-1" (reader p.dir log)
       let us ← k.load
-      return (← log.get, (us.map fun u => (u.name, u)).mergeSort fun a b => a.1 ≤ b.1)
+      -- They come in the order of the reader, also if only some were read.
+      return (← log.get, us.map fun u => (u.name, u))
     let texts (us : List (String × Ir.Unit)) := us.map fun (_, u) => match u.steps with | [.dark _ t] => t | _ => ""
     let (did, us) ← ask
     expect "the first time all is read" (did.contains "read [a.x, b.x, c.x]") (toString did)
@@ -65,10 +66,10 @@ public def keptUnits : Suite where
     -- A file that was cut is not used.
     let dir := p.dir / ".mitos" / "fake-1"
     for e in ← dir.readDir do if e.fileName.all Char.isDigit then IO.FS.writeBinFile e.path ((← IO.FS.readBinFile e.path).extract 0 20)
-    let first ← ask.toBaseIO
-    expect "a damaged unit is an error and no answer" (first matches .error _)
     let (did, us) ← ask
-    expect "and then it is read again" (did.contains "read [a.x, b.x, c.x]") (toString did)
+    expect "a damaged unit is read again" (did.contains "read [a.x, b.x, c.x]") (toString did)
     expectEq "all three" (texts us) ["three", "a zz", "all"]
+    let (did, _) ← ask
+    expectEq "and then it is kept" did []
 
 end CliTest.Suite
