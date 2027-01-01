@@ -561,7 +561,7 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   let boxed := facts.foldl (init := (∅ : HashSet String)) fun m f => match f with
     | .link _ l => [l.src, l.dst].foldl (fun m n => if n.startsWith Program.boxHead then m.insert n else m) m
     | _ => m
-  let facts := boxed.toList.map (fun n => .name P.home (rels.headD "uses") n (some P.home) none false none) ++ facts
+  let facts := boxed.toList.map (fun n => .name P.home "keeps" n (some P.home) none false none) ++ facts
   -- A row says what a library does with words of its own. No way goes on from there, so nobody has to see them.
   let bare (t : String) := !t.contains '.' && !t.contains '/' && !Program.isBox t
   let words := us.flatMap fun u => (if own.contains u.name then [] else (u.fns.map (·.name.text)).filter bare) ++ u.steps.filterMap fun
