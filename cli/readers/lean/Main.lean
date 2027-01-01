@@ -1,5 +1,4 @@
 import Steps
-import Lines
 
 /-!
 # What the compiled files of a Lean project say about who uses what
@@ -92,7 +91,7 @@ def Ready.words (x : Ready) (i : Nat) : IO (Std.HashSet String) := do
   return .ofArray (u.decls.map (·.name.word) ++ u.refs.map (·.dst.word))
 
 unsafe def main (args : List String) : IO Unit := do
-  let root := (← IO.FS.realPath (args.headD ".")).toString
+  let root ← wholeOf (args.headD ".")
   let (input, output) := (← IO.getStdin, ← IO.getStdout)
   let say (x : Ir.Say) : IO Unit := do output.write (Ir.message x); output.flush
   let ready ← IO.mkRef (none : Option Ready)
@@ -101,30 +100,25 @@ unsafe def main (args : List String) : IO Unit := do
     let x ← Ready.of root
     ready.set (some x)
     return x
-  if (← IO.getEnv "IR_LINES").isSome then
-    let x ← get
-    output.putStr (Lines.start (Std.HashSet.ofList (← asked.get)).toList)
-    inParts (Array.range x.names.size) (fun i => Lines.unit <$> x.unit i) output.putStr
-  else
-    repeat
-      let some ask ← Ir.receive input | break
-      if ask matches .stop then break
-      try
-        let x ← get
-        let place := Std.HashMap.ofList x.names.toList.zipIdx
-        match ask with
-        | .index => say (.units x.names.toList (Std.HashSet.ofList (← asked.get)).toList)
-        | .having words =>
-          let mut rows := #[]
-          for i in Array.range x.names.size do rows := rows.push (x.names[i]!, ← IO.asTask (x.words i))
-          let found ← rows.mapM fun (n, t) => return (n, ← IO.ofExcept t.get)
-          say (.having (found.toList.map fun (n, all) => (n, words.filter all.contains)))
-        | .read units =>
-          let out ← IO.mkRef #[]
-          inParts ((units.filterMap (place[·]?)).toArray) (fun i => x.unit i) fun u => out.modify (·.push (u, [.file u.name, x.all]))
-          say (.read (← out.get).toList)
-        | .stop => pure ()
-      catch e => say (.failed (toString e))
+  repeat
+    let some ask ← Ir.receive input | break
+    if ask matches .stop then break
+    try
+      let x ← get
+      let place := Std.HashMap.ofList x.names.toList.zipIdx
+      match ask with
+      | .index => say (.units x.names.toList (Std.HashSet.ofList (← asked.get)).toList)
+      | .having words =>
+        let mut rows := #[]
+        for i in Array.range x.names.size do rows := rows.push (x.names[i]!, ← IO.asTask (x.words i))
+        let found ← rows.mapM fun (n, t) => return (n, ← IO.ofExcept t.get)
+        say (.having (found.toList.map fun (n, all) => (n, words.filter all.contains)))
+      | .read units =>
+        let out ← IO.mkRef #[]
+        inParts ((units.filterMap (place[·]?)).toArray) (fun i => x.unit i) fun u => out.modify (·.push (u, [.file u.name, x.all]))
+        say (.read (← out.get).toList)
+      | .stop => pure ()
+    catch e => say (.failed (toString e))
   output.flush
   -- The environments are never freed, so there is nothing to wait for.
   IO.Process.exit 0

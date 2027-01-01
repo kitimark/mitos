@@ -84,11 +84,10 @@ def readers : List Reader := [
       ("Said.lean", include_str ".." / "readers" / "lean" / "Said.lean"),
       ("Run.lean", include_str ".." / "readers" / "lean" / "Run.lean"),
       ("Steps.lean", include_str ".." / "readers" / "lean" / "Steps.lean"),
-      ("Lines.lean", include_str ".." / "readers" / "lean" / "Lines.lean"),
       ("Main.lean", include_str ".." / "readers" / "lean" / "Main.lean")]
     core := true
     -- Each file after the ones that it imports, and the C that comes of them beside each other. The parser of Lean looks for its own functions in the program, so they stay in it.
-    build := ("sh", ["-ec", "mv peek.c native.c; for m in Cli/Registered/Derive Cli/Registered/Needs Cli/Registered/Runs Say Lex Disk Peek Parse World Project Registry Gaps Said Run Steps Lines Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; " ++
+    build := ("sh", ["-ec", "mv peek.c native.c; for m in Cli/Registered/Derive Cli/Registered/Needs Cli/Registered/Runs Say Lex Disk Peek Parse World Project Registry Gaps Said Run Steps Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; " ++
       "ls *.c Cli/Registered/*.c | xargs -P4 -I{} leanc -c -O3 -DNDEBUG -o {}.o {}; leanc -rdynamic -o reader *.o Cli/Registered/*.o; rm -r *.c *.o *.olean Cli"]) },
   -- The reader brings TypeScript 6. Version 7 is not faster here (`readers/README.md`).
   { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "takes", "sends", "serves"]

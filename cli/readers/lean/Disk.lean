@@ -53,6 +53,22 @@ def listed (root : String) (patterns : Array String) : IO (List String) := do
   let list ← git root (#["ls-files", "-z", "--cached", "--others", "--exclude-standard"] ++ patterns)
   return ((list.splitOn "\x00").filter (· != "")).eraseDups
 
+/-- Those of these files that are there. They belong to a build that was asked for. -/
+def there (files : List String) : IO (List System.FilePath) := (files.map System.FilePath.mk).filterM (·.pathExists)
+
+/-- The root without links. `mitos` gives it, so it is no question. -/
+def wholeOf (root : String) : IO String := return (← IO.FS.realPath root).toString
+
+/-- The modules that are built below these folders. Each file that matters is a question of its own. -/
+partial def modulesIn (path : SearchPath) : IO (List Name) := do
+  let rec go (dir : System.FilePath) (m : Name) : IO (List Name) := do
+    unless ← dir.isDir do return []
+    return (← (← dir.readDir).toList.mapM fun e => do
+      if e.fileName.endsWith ".olean" then return [m.str (e.fileName.dropEnd 6).copy]
+      if (e.fileName.splitOn ".").length > 1 then return []
+      go e.path (m.str e.fileName)).flatten
+  return (← path.mapM (go · .anonymous)).flatten
+
 /-! ## Which compiled file belongs to a source -/
 
 /-- Lake's trace of a file: the path and the hash of the source that it was built from. -/
