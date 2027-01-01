@@ -6,25 +6,28 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"golang.org/x/tools/go/packages"
 )
 
 type reader struct {
-	root  string
-	units map[string][]string        // the files of each unit
-	words map[string]map[string]bool // the words of each unit, if somebody asked
+	root      string
+	units     map[string]*unit
+	temporary []*module                  // with a go.mod of their own
+	list      []Question                 // what the list of units rests on
+	folders   map[string]string          // of each package, from the root
+	words     map[string]map[string]bool // the words of each unit, if somebody asked
 }
 
 func main() {
-	r := &reader{root: abs(os.Args[1]), words: map[string]map[string]bool{}}
+	r := &reader{root: abs(os.Args[1])}
+	defer func() {
+		for _, m := range r.temporary {
+			os.RemoveAll(filepath.Dir(strings.TrimPrefix(m.flags[1], "-modfile=")))
+		}
+	}()
 	in, out := bufio.NewReader(os.Stdin), bufio.NewWriter(os.Stdout)
 	var asJSON, asBytes int
 	for {
@@ -54,7 +57,7 @@ func (r *reader) answer(q Ask) (Say, error) {
 	switch q.IsAsk {
 	case AskIndex:
 		us, err := r.index(q.Index)
-		return Say{IsSay: SayUnits, Units: Index{Names: us}}, err
+		return Say{IsSay: SayUnits, Units: Index{Names: us, Asked: r.list}}, err
 	case AskHaving:
 		rows := make([]Row, 0)
 		for _, u := range sorted(r.units) {
@@ -73,88 +76,6 @@ func (r *reader) answer(q Ask) (Say, error) {
 	default:
 		us, err := r.read(q.Read)
 		return Say{IsSay: SayRead, Read: us}, err
-	}
-}
-
-// index names the packages of the project, and those of others that import one of these. No type is checked.
-func (r *reader) index(through []string) ([]string, error) {
-	all := "./..."
-	if _, err := os.Stat(filepath.Join(r.root, "go.work")); err == nil {
-		all = "work" // each module of the workspace
-	}
-	ps, err := packages.Load(&packages.Config{Dir: r.root, Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports | packages.NeedDeps | packages.NeedModule}, all)
-	if err != nil {
-		return nil, err
-	}
-	r.units = map[string][]string{}
-	for _, p := range ps {
-		if len(p.Errors) > 0 {
-			return nil, fmt.Errorf("%s: %v", p.PkgPath, p.Errors[0])
-		}
-	}
-	packages.Visit(ps, nil, func(p *packages.Package) {
-		own := p.Module != nil && p.Module.Main
-		for _, t := range through {
-			if p.PkgPath == t {
-				return // the library itself is what the rules speak of
-			}
-			own = own || p.Imports[t] != nil
-		}
-		if own && len(p.CompiledGoFiles) > 0 {
-			r.units[p.PkgPath] = p.CompiledGoFiles
-		}
-	})
-	if len(r.units) == 0 {
-		return nil, fmt.Errorf("no package is in %s", r.root) // to read nothing is no answer
-	}
-	return sorted(r.units), nil
-}
-
-func (r *reader) wordsOf(u string) map[string]bool {
-	if w := r.words[u]; w != nil {
-		return w
-	}
-	w := map[string]bool{}
-	for _, name := range r.units[u] {
-		f, _ := parser.ParseFile(token.NewFileSet(), name, nil, parser.SkipObjectResolution|parser.ParseComments)
-		if f == nil {
-			continue
-		}
-		for _, l := range linknames([]*ast.File{f}) {
-			for _, s := range l {
-				w[s[strings.LastIndexByte(s, '.')+1:]] = true
-			}
-		}
-		ast.Inspect(f, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.Ident:
-				w[n.Name] = true
-				w[aStore] = w[aStore] || n.Name == "append" || n.Name == "copy"
-			case *ast.AssignStmt:
-				for _, l := range n.Lhs {
-					part(w, l)
-				}
-			case *ast.RangeStmt:
-				part(w, n.Key)
-				part(w, n.Value)
-			case *ast.SendStmt, *ast.CompositeLit:
-				w[aStore] = true
-			}
-			return true
-		})
-	}
-	r.words[u] = w
-	return w
-}
-
-// aStore is the word of each unit with a step `store` (`storeWord` in Ir/Mean.lean).
-const aStore = "a store"
-
-// part: a write to an element, or through an address.
-func part(w map[string]bool, l ast.Expr) {
-	switch ast.Unparen(l).(type) {
-	case *ast.IndexExpr, *ast.StarExpr:
-		w[aStore] = true
 	}
 }
 
