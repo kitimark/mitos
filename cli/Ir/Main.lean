@@ -1,7 +1,6 @@
 module
 
 import Ir.Trial
-import Ir.Library
 import Ir.Symbol
 import Ir.Solved
 import Ir.Fast
@@ -14,49 +13,6 @@ import Ir.Rows.Rules
 
 open Ir Std
 open Cli.Codec (encode decode writeNat)
-
-def grpc : Protocol where
-  name := "gRPC"
-  packages := ["google.golang.org/grpc"]
-  sends := [
-    { callee := "(google.golang.org/grpc.ClientConnInterface).Invoke", word := "Invoke", op := 2, around := ["client unary", "client stats"] },
-    { callee := "(*google.golang.org/grpc.ClientConn).Invoke", word := "Invoke", op := 2, around := ["client unary", "client stats"] },
-    { callee := "(google.golang.org/grpc.ClientConnInterface).NewStream", word := "NewStream", op := 3, around := ["client stream", "client stats"] },
-    { callee := "(*google.golang.org/grpc.ClientConn).NewStream", word := "NewStream", op := 3, around := ["client stream", "client stats"] }]
-  serves :=
-    [("(google.golang.org/grpc.ServiceRegistrar).RegisterService", 1, 2), ("(*google.golang.org/grpc.Server).RegisterService", 1, 2)].flatMap fun (c, t, on) =>
-    [("Methods", "MethodDesc.MethodName", "MethodDesc.Handler"), ("Streams", "StreamDesc.StreamName", "StreamDesc.Handler")].map fun (list, op, h) =>
-    { callee := c, word := "RegisterService", table := t, on := on, service := ".google.golang.org/grpc.ServiceDesc.ServiceName",
-      list := s!".google.golang.org/grpc.ServiceDesc.{list}", op := s!"google.golang.org/grpc.{op}", handler := s!"google.golang.org/grpc.{h}",
-      around := [if list == "Methods" then "unary" else "stream", "stats"] }
-  only := ["google.golang.org/grpc.MethodDesc.Handler", "google.golang.org/grpc.StreamDesc.Handler"]
-
-/-- The second protocol is a table only: the reader, the meaning, the check and the theorem stay as they are. -/
-def http : Protocol where
-  name := "HTTP"
-  packages := ["net/http"]
-  ones := [{ callee := "(*net/http.ServeMux).HandleFunc", word := "HandleFunc", op := 1, handler := 2 },
-    { callee := "net/http.HandleFunc", word := "HandleFunc", op := 0, handler := 1 }]
-
-/-- What gRPC does with its options. Each row says what one function of the library puts into the object that it makes. -/
-def grpcModels : List Model :=
-  let g (f : String) := s!"google.golang.org/grpc.{f}"
-  let opts (ks : List String) (i : Nat) := ks.map fun k => (k, Src.of i k)
-  [ { callee := g "UnaryInterceptor", fields := [("unary", .arg 0)] }, { callee := g "ChainUnaryInterceptor", fields := [("unary", .each 0)] },
-    { callee := g "StreamInterceptor", fields := [("stream", .arg 0)] }, { callee := g "ChainStreamInterceptor", fields := [("stream", .each 0)] },
-    { callee := g "StatsHandler", fields := [("stats", .arg 0)] },
-    { callee := g "NewServer", fields := opts ["unary", "stream", "stats"] 0 },
-    { callee := g "WithUnaryInterceptor", fields := [("client unary", .arg 0)] }, { callee := g "WithChainUnaryInterceptor", fields := [("client unary", .each 0)] },
-    { callee := g "WithStreamInterceptor", fields := [("client stream", .arg 0)] }, { callee := g "WithChainStreamInterceptor", fields := [("client stream", .each 0)] },
-    { callee := g "WithStatsHandler", fields := [("client stats", .arg 0)] },
-    { callee := g "NewClient", fields := opts ["client unary", "client stream", "client stats"] 1 },
-    { callee := g "Dial", fields := opts ["client unary", "client stream", "client stats"] 1 },
-    { callee := g "DialContext", fields := opts ["client unary", "client stream", "client stats"] 2 } ] ++
-  -- Options that set nothing of this.
-  ["WithTransportCredentials", "WithInsecure", "WithPerRPCCredentials", "WithDefaultCallOptions", "WithKeepaliveParams", "WithContextDialer", "WithResolvers",
-   "WithDefaultServiceConfig", "WithBlock", "WithUserAgent", "WithAuthority", "WithMaxMsgSize", "WithInitialWindowSize", "WithInitialConnWindowSize", "WithReturnConnectionError",
-   "Creds", "MaxRecvMsgSize", "MaxSendMsgSize", "MaxConcurrentStreams", "KeepaliveParams", "KeepaliveEnforcementPolicy", "ConnectionTimeout", "NumStreamWorkers",
-   "ReadBufferSize", "WriteBufferSize", "InitialWindowSize", "InitialConnWindowSize", "SharedWriteBuffer", "WaitForHandlers"].map fun f => { callee := g f, fields := [] }
 
 /-- What the C library calls nothing of, and hands to nobody: a person reads this row. What such a function gives back stays unknown. -/
 def quiet : List String :=
@@ -97,49 +53,7 @@ def start (prog root : String) : IO (Pipe × IO _root_.Unit) := do
     c.stdin.write (writeNat b.size .empty ++ b); c.stdin.flush
   return ({ send := fun a => do put a; recv (.ofHandle c.stdout) }, do put .stop; discard <| c.wait)
 
-def short (s : String) : String := ((s.splitOn "/").getLast?.getD s).replace "(*" "" |>.replace "(" "" |>.replace ")" ""
-
 def calls (s : State) : List (Ir.Unit × Call) := s.units.toList.flatMap fun u => u.steps.filterMap fun | .call c => some (u, c) | _ => none
-
-structure Served where
-  op : String
-  handler : Name
-  call : Call
-structure Sent where
-  op : Option String
-  fn : String
-  call : Call
-
-def served (T : Protocol) (s : State) : List Served :=
-  (calls s).flatMap fun (_, c) => T.serves.flatMap fun r => if c.callee.static == some r.callee then (rows s.sol r c).map fun (o, h) => ⟨o, h, c⟩ else []
-def servedOne (T : Protocol) (s : State) : List (Option String × Option Name × Call) :=
-  (calls s).flatMap fun (_, c) => T.ones.flatMap fun r => if c.callee.static == some r.callee then
-    match c.args[r.op]?, c.args[r.handler]? with
-    | some a, some b => (s.sol.vals a).flatMap fun x => (s.sol.vals b).map fun y =>
-      (match x with | .text t => some t | _ => none, match y with | .func f => some f | _ => none, c)
-    | _, _ => []
-  else []
-def sent (T : Protocol) (s : State) : List Sent :=
-  (calls s).flatMap fun (_, c) => T.sends.flatMap fun r => if c.callee.static == some r.callee then
-    match c.args[r.op]? with
-    | none => []
-    | some a => (texts s.sol a).map (⟨some ·, c.site.word, c⟩) ++ (if Val.any ∈ s.sol.vals a then [⟨none, c.site.word, c⟩] else [])
-  else []
-
-/-- The calls that serve or send the operation, with the object that can have something around it. -/
-def around (T : Protocol) (s : State) (word : String) : List (List String × Call × Name) :=
-  let hit (op : String) := (op.splitOn "/").getLast? == some word || op == word
-  (calls s).flatMap fun (_, c) =>
-    (T.serves.flatMap fun r => if c.callee.static == some r.callee && (rows s.sol r c).any (hit ·.1) then c.args[0]?.toList.map ((r.around, c, ·)) else []) ++
-    (T.sends.flatMap fun r => if c.callee.static == some r.callee && (c.args[r.op]?.toList.any fun a => (texts s.sol a).any hit) then c.args[0]?.toList.map ((r.around, c, ·)) else [])
-
-/-- Goes on through functions that only hand the call to a field. -/
-def end' {R} (B : Tables R) (S : Sol) (cs : List (Ir.Unit × Call)) : Nat → List Name → List Name
-  | 0, fs => fs
-  | n + 1, fs => (fs.flatMap fun f => match cs.find? fun (_, c) => c.site.word == f.text && c.site.text == "" with
-      | some (_, c) => if (S.vals (match c.callee with | .method p _ => p | _ => default)).contains .any then { f with text := f.text ++ ", OPEN" } :: end' B S cs n (targets B S c)
-                       else end' B S cs n (targets B S c)
-      | none => [f]).eraseDups
 
 /-- All places that can be reached from what is in `x`, through lists, through the objects of a reader that puts each part also at `{*}`, and through what a function there gives back. -/
 def deep (S : Sol) (outs : Name → List Name) (x : Name) : List Name := Id.run do
@@ -326,132 +240,4 @@ public def main (args : List String) : IO UInt32 := do
   match args with
   | ["schema"] => IO.print Sch.goFile; return 0
   | ["reach", prog, root, a, b] => reach prog root a b
-  | "who" :: prog :: root :: word :: flags =>
-    let t0 ← IO.monoMsNow
-    let T := if flags.contains "--http" then http else grpc
-    let (pipe, stop) ← start prog root
-    let .units names _ ← pipe.send (.index T.packages) | throw (.userError "no index")
-    let E : Ends := {
-      limit := if flags.contains "--all" then 1000000 else 60
-      having := fun ws => do
-        if flags.contains "--trace" then IO.eprintln s!"T having {" ".intercalate ws}"
-        match ← pipe.send (.having ws) with
-        | .having r => return r
-        | _ => throw (.userError "no words")
-      read := fun us => do
-        if flags.contains "--trace" then IO.eprintln s!"T read {" ".intercalate us}"
-        match ← pipe.send (.read us) with
-        | .read r => return r.map (·.grow grpcModels)
-        | _ => throw (.userError "no units") }
-    -- The implementation of each handler, and who calls the function that sends.
-    let hit (op : String) : Bool := (op.splitOn "/").getLast? == some word || op == word
-    let more : M _root_.Unit := do
-      let s ← get
-      let hs := HashSet.ofList <| (served T s).filterMap fun x => if hit x.op then some x.handler.text else none
-      let ss := HashSet.ofList <| (sent T s).filterMap fun x => if x.op.any hit then some x.fn else none
-      let stubs := s.units.toList.flatMap fun u => u.fns.filter fun f => ss.contains f.name.text
-      let words := HashSet.ofList (stubs.map (·.name.word))
-      for (ks, c, a) in around T s word do
-        want a
-        for v in ← has a do if let .obj o _ := v then for k in ks do want (o.sub k)
-      for (_, c) in calls s do
-        if let .method p m := c.callee then
-          if m.word == word && c.site.text == "" then want p   -- a struct that hands the call to its field
-          if hs.contains c.site.word || words.contains m.word then want p
-    let run : M _root_.Unit := do
-      modify fun s => { s with names := names, project := HashSet.ofList names }
-      if flags.contains "--whole" then discard <| readUnits E names
-      askWords E (T.words.map (·.2)).eraseDups
-      discard <| readUnits E ((← get).having.toList.flatMap (·.2))
-      solve T E more
-      -- The users of the stubs: units with the word of the function.
-      let s ← get
-      let ss := HashSet.ofList <| (sent T s).filterMap fun x => if x.op.any hit then some x.fn else none
-      let ws := (s.units.toList.flatMap fun u => u.fns.filterMap fun f => if ss.contains f.name.text then some f.name.word else none).eraseDups
-      askWords E ws
-      if ← readUnits E (ws.flatMap fun w => s.having.getD w [] ++ []) then pure ()
-      let s ← get
-      if ← readUnits E (ws.flatMap fun w => s.having.getD w []) then solve T E more else solve T E more
-    let (_, s) ← run.run {}
-    stop
-    let t1 ← IO.monoMsNow
-    let B := s.read.tables
-    let ok := check T B s.sol s.need.toList
-    let t2 ← IO.monoMsNow
-    let S := s.sol
-    let sv := (served T s).filter (hit ·.op)
-    let se := sent T s
-    let ops := (sv.map (·.op) ++ se.filterMap fun x => x.op.filter hit).eraseDups
-    if flags.contains "--break" then
-      -- Takes one value away, each time another one. The check has to see it.
-      let ps := s.need.toArray.filter fun p => !(S.vals p).isEmpty && Val.any ∉ S.vals p
-      let mut caught := 0
-      let mut n := 0
-      for i in [0:200] do
-        let p := ps[i * 7919 % ps.size]!
-        let bad : Sol := { S with vals := fun q => if q == p then (S.vals q).drop 1 else S.vals q }
-        n := n + 1
-        unless check T B bad s.need.toList do caught := caught + 1
-      IO.eprintln s!"took away one value {n} times: refused {caught}"
-    let mut holes : List String := []
-    if flags.contains "--http" then
-      let mut ls : List String := []
-      for (o, f, c) in servedOne T s do match o, f with
-        | some o, some f => if hit o || word == "all" then ls := s!"{o}  {short f.text}  {(B.fns f).head?.map (·.line) |>.getD "?"}   by {c.site.text}" :: ls
-        | _, _ => holes := s!"{c.site.text}  {o.getD "?"}  {(f.map (short ·.text)).getD "a handler that is not known"}" :: holes
-      for l in ls.eraseDups.mergeSort do IO.println l
-    for op in ops do
-      IO.println op
-      for x in sv do if x.op == op then
-        for (_, c) in calls s do if c.site.word == x.handler.text then
-          if let .method p m := c.callee then if some m.word == (op.splitOn "/").getLast? then
-            if decide (Clear B S c) then
-              for f in end' B S (calls s) 5 (targets B S c).eraseDups do
-                let at' := (B.fns f).head?.map (·.line) |>.getD "not in this project"
-                IO.println s!"  served by  {short f.text}  {at'}"
-            else holes := s!"{c.site.text}  which server answers {op}" :: holes
-      for fn in (se.filterMap fun x => if x.op == some op then some x.fn else none).eraseDups do
-        let fs := s.units.toList.flatMap fun u => u.fns.filter (·.name.text == fn)
-        for f in fs do
-          let mut lines : List String := []
-          for (_, c) in calls s do
-            match c.callee with
-            | .known g => if g == f.name then lines := s!"{c.site.text}  {short c.site.word}" :: lines
-            | .method _ m =>
-              if m.word == f.name.word && c.site.text != "" then
-                if f.name ∈ targets B S c then lines := s!"{c.site.text}  {short c.site.word}" :: lines
-                else if !decide (Clear B S c) && m.unit == f.name.unit then lines := s!"{c.site.text}  {short c.site.word}   can be" :: lines
-            | _ => pure ()
-          for l in lines.eraseDups.mergeSort do IO.println s!"  sent from  {l}"
-          if lines.isEmpty then IO.println s!"  sent from  nowhere, only {short fn} in the generated client does"
-    let mut rs : List String := []
-    for (ks, c, a) in around T s word do
-      if Open S a then holes := s!"{c.site.text}  what runs around it: the {if T.sends.any (c.callee.static == some ·.callee) then "connection" else "server"} is not known" :: holes
-      for (o, _) in objs S a do for k in ks do
-        for v in S.vals (o.sub k) do match v with
-          | .func f => rs := s!"  around     {short f.text}  {(B.fns f).head?.map (·.line) |>.getD "?"}   {k}" :: rs
-          | .inst t => rs := s!"  around     {short t}   {k}" :: rs
-          | .any => holes := s!"{c.site.text}  what runs around it: {k}" :: holes
-          | _ => pure ()
-    for l in rs.eraseDups.mergeSort do IO.println l
-    for x in se do if x.op.isNone then holes := s!"{x.call.site.text}  {short x.fn} sends an operation that is not known" :: holes
-    if s.loose then holes := "a table of a server is made at run time" :: holes
-    if ops.isEmpty && !flags.contains "--http" then IO.println s!"no operation {word} is sent or served"
-    if holes.isEmpty && ok then IO.println "missing: none"
-    else
-      IO.println s!"missing: can be, {holes.eraseDups.length} places"
-      for h in holes.eraseDups.take 5 do IO.println s!"  ? {h}"
-    unless ok do IO.println "the check FAILED: this answer is not proved"
-    if flags.contains "--trace" then IO.eprintln s!"T index {" ".intercalate names}"
-    if flags.contains "--why" then
-      for u in s.units do for x in u.steps do match x with
-        | .is d v => if s.need.contains d then IO.eprintln s!"{d.text}  :=  {repr v |>.pretty 300}"
-        | .copy d a => if s.need.contains d then IO.eprintln s!"{d.text}  <-  {a.text}   {if Val.any ∈ S.vals a then "ANY" else ""}"
-        | _ => pure ()
-      for p in s.need do if Val.any ∈ S.vals p then IO.eprintln s!"ANY {p.text}"
-    if flags.contains "--stats" then
-      let steps := s.units.foldl (fun n u => n + u.steps.length) 0
-      IO.eprintln s!"read {s.units.size} of {names.length} units, {steps} steps, {s.need.size} places needed, {s.given.size} given up, {s.asked} requests, {s.rounds} rounds; {t1 - t0} ms, check {t2 - t1} ms: {ok}"
-      if flags.contains "--units" then for u in s.units do IO.eprintln s!"  {u.name} {u.steps.length}"
-    return if holes.isEmpty && ok then 0 else 3
-  | _ => IO.eprintln "usage: mitos-ir who <reader> <project> <operation> [--stats] [--all]"; return 2
+  | _ => IO.eprintln "usage: mitos-ir reach <reader> <project> <a> <b>"; return 2
