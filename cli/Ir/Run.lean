@@ -443,6 +443,8 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   -- What a library has of the project, if nobody else is there.
   let lent := Told.once (has S (fun _ => false) Only.outside)
   let out ← timed "outer" (fun o => s!"{o.size}") fun _ => outer mine S (us.filter (own.contains ·.name))
+  -- The first answer has no calls from outside yet, so what is outside there was given away by the project.
+  let gave := HashSet.ofList ((valsOf S Only.outside).filterMap fun | .func f => some f.text | _ => none)
   let L := { L with api := fun F => L.api F || out.contains F.name.text }
   -- Who calls it from outside can give it each of these functions, and an object of each type of the project. The reader for Go says itself which types it can make.
   let named : Name := ⟨"", "", "what code outside of the project names"⟩
@@ -467,10 +469,15 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   let hands ← timed "handed" (fun h => s!"{h.only.size} ways, and {h.own.size} of callers") fun _ => Handed.of S vals starts us
   -- A variable that others can read has a place with its own name only in Go. Where it has none, nobody knows what is in it.
   let given := if all || shared.any (fun d => !(S.place.contains d.name || d.file.endsWith ".go")) then none else
-    some (open'.toList ++ (Only.outside :: shared.map (·.name)).flatMap (has S out.contains))
-  -- Nobody calls those of `out`, so each is there as one that can be called, and not as one that somebody gave away.
+    some (open'.toList ++ (Only.outside :: shared.map (·.name)).flatMap (has S fun f => out.contains f && !gave.contains f))
+  -- Nobody calls those of `out`, and nobody gave away those that are not in `gave`. So each is there as one that can be called, and not as one that somebody gave away.
   let P : Program := { rules := L, units := us, ans := S, only := hands.only, own := hands.own, giver := hands.giver, starts := hands.starts, rep := less.rep, few := less.few, via := less.via, rank := less.rank, shown, place, cause, wild := Rows.Rules.wild, rels, who, refs, given }
   let facts ← timed "facts" (fun fs => s!"{fs.length}") fun _ => P.facts
+  -- What a library got is no name of a source. But a name without a file could be in any group, so each open place would stand behind it.
+  let boxed := facts.foldl (init := (∅ : HashSet String)) fun m f => match f with
+    | .link _ l => [l.src, l.dst].foldl (fun m n => if n.startsWith Program.boxHead then m.insert n else m) m
+    | _ => m
+  let facts := boxed.toList.map (fun n => .name P.home (rels.headD "uses") n (some P.home) none false none) ++ facts
   -- A row says what a library does with words of its own. No way goes on from there, so nobody has to see them.
   let bare (t : String) := !t.contains '.' && !t.contains '/' && !Program.isBox t
   let words := us.flatMap fun u => (if own.contains u.name then [] else (u.fns.map (·.name.text)).filter bare) ++ u.steps.filterMap fun

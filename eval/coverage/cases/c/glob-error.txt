@@ -1,0 +1,9 @@
+== a.c
+#include "head.h"
+#include <glob.h>
+static int bad(const char *p, int e) { return 0; }
+void start(void) { glob_t g; glob("/none/*", 0, bad, &g); }
+void other(void) { target(); }
+== case
+form: the function of glob for an error
+true: no

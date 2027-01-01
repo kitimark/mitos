@@ -24,9 +24,9 @@ structure Head where
 
 namespace Head
 
-inductive Tongue where | go | ts | lean deriving BEq
+inductive Tongue where | go | ts | lean | c deriving BEq
 
-def tongue (file : String) : Tongue := if file.endsWith ".go" then .go else if file.endsWith ".lean" then .lean else .ts
+def tongue (file : String) : Tongue := if [".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx"].any (file.endsWith ·) then .c else if file.endsWith ".go" then .go else if file.endsWith ".lean" then .lean else .ts
 
 private def idChar (c : Char) : Bool := c.isAlphanum || c == '_' || c == '$' || c == '\'' || c.toNat > 127
 
@@ -88,6 +88,7 @@ private partial def take (t : Tongue) (code : Bool) (depth : Nat) (out : List Ch
     else if c == '{' then
       let isType := depth > 0 || match t with
         | .lean => true
+        | .c => false
         | .go => code && ["interface", "struct"].contains (lastWord out)
         | .ts => code && (before.any (":|&<,".contains ·) || ["extends", "keyof"].contains (lastWord out))
       if isType then take t code (depth + 1) (c :: out) cs else out
@@ -100,7 +101,8 @@ private partial def take (t : Tongue) (code : Bool) (depth : Nat) (out : List Ch
     else if c == ';' then out
     else if c == '\n' then
       let next := (cs.dropWhile Char.isWhitespace).head?
-      if t == .go then (if before.any ("=,|".contains ·) then on ' ' cs else out)
+      if t == .c then on ' ' cs
+      else if t == .go then (if before.any ("=,|".contains ·) then on ' ' cs else out)
       else if before.any ("=|&:,>".contains ·) || next.any ("|&.?:=".contains ·) then on ' ' cs else out
     else on c cs
 
@@ -115,7 +117,7 @@ def begins (said : List (List Char)) (most : Nat := 100) : String :=
   let l := match l.splitOn ". " with | a :: _ :: _ => if a.length > 8 then a ++ "." else l | _ => l
   if l.length > most then (l.take most).copy ++ " …" else l
 
-def modifiers : List String := ["private", "protected", "public", "meta", "noncomputable", "partial", "unsafe", "nonrec", "scoped", "local", "export", "default", "declare", "abstract", "async", "static", "readonly", "override"]
+def modifiers : List String := ["private", "protected", "public", "meta", "noncomputable", "partial", "unsafe", "nonrec", "scoped", "local", "export", "default", "declare", "abstract", "async", "static", "readonly", "override", "inline", "extern", "constexpr", "virtual"]
 
 def kindOf (t : Tongue) (text : String) (part : Bool) : String :=
   let ws := ((text.split fun c => c == ' ' || c == '<' || c == '{').toList.map (·.copy)).filter (· != "") |>.dropWhile modifiers.contains
@@ -125,6 +127,12 @@ def kindOf (t : Tongue) (text : String) (part : Bool) : String :=
     else if w == "type" then (if ws.contains "struct" then "struct" else if ws.contains "interface" then "interface" else "type")
     else if ["const", "var", "import"].contains w then w else if part then "member" else ""
   | .lean => w
+  | .c =>
+    let named := ["struct", "class", "union", "enum"]
+    if w == "#define" then "macro" else if w == "typedef" || w == "using" then "type"
+    else if ((text.splitOn "=").headD "").contains '(' then "func"
+    else if named.contains w || w == "template" && ws.any named.contains then (ws.find? named.contains).getD w
+    else if part then "member" else "var"
   | .ts => if ["function", "class", "interface", "type", "enum", "const", "let", "var", "namespace", "module"].contains w then w else if part then "member" else "method"
 
 /-- The head of what these lines have. -/
@@ -136,9 +144,13 @@ def of (file : String) (part : Bool) (first : Nat) (ls : List String) (most : Na
   let whole := (String.ofList rest).trimAscii.copy
   let word := (oneLine (rest.take 200))
   let kind := kindOf t word part
-  let isType := ["type", "interface", "class", "enum", "struct", "namespace", "module"].contains kind
+  let isType := t == .c || ["type", "interface", "class", "enum", "struct", "namespace", "module"].contains kind
   -- A short one is its own head, with its value.
-  let text := if whole.length ≤ 110 && !whole.contains '\n' then whole else oneLine (take t (!isType) 0 [] rest).reverse
+  let text := if whole.length ≤ 110 && !whole.contains '\n' then whole
+    else if kind == "macro" then ((((whole.splitOn "\n").headD "").dropEndWhile fun c => c == '\\' || c.isWhitespace)).copy
+    -- The name of `typedef struct { … } name;` is behind the brackets.
+    else if word.startsWith "typedef" && whole.contains '{' then s!"{oneLine (take t false 0 [] rest).reverse} … {oneLine ((whole.splitOn "}").getLastD "").toList}"
+    else oneLine (take t (!isType) 0 [] rest).reverse
   let kind := kindOf t text part
   let text := if text.length > most then (text.take most).copy ++ " …" else text
   { line, kind, text, comment := begins said }
@@ -154,6 +166,11 @@ private def lean (ls : List String) := (of "a.lean" false 1 ls).text
 #guard ts ["export const f = (a: A): B => {", "  x", "}"] == "export const f = (a: A): B =>" && ts ["interface A extends B {", " a: 1", "}"] == "interface A extends B" && ts ["function g(a: A): { b: B } {", "}"] == "function g(a: A): { b: B }"
 #guard lean ["/-- Doc. -/", "@[simp, grind =]", "theorem foo {a : Nat} -- why", "    (h : a = 1) : a ≤ 1 := by", "  omega"] == "theorem foo {a : Nat} (h : a = 1) : a ≤ 1"
 #guard lean ["private def f : Nat → Nat", "  | 0 => 1", "  | n => n"] == "private def f : Nat → Nat" && lean ["structure A extends B where", "  a : Nat"] == "structure A extends B"
+
+private def c (ls : List String) := let h := of "a.cpp" false 1 ls; (h.kind, h.text)
+#guard c ["/* Gets it. */", "template <class T>", "static struct s *get(int a, // why", "    T b) {", "  return 0;", "}"] == ("func", "template <class T> static struct s *get(int a, T b)")
+#guard c ["#define MAX(a, b) \\", "  ((a) > (b) ? (a) : (b))"] == ("macro", "#define MAX(a, b)") && c ["typedef struct {", "  int a;", "} pair;"] == ("type", "typedef struct … pair;")
+#guard c ["class A : public B {", "  int a;", "}"] == ("class", "class A : public B") && c ["int f(void);"] == ("func", "int f(void);") && c ["static const int x[] = {", "  1", "}"] == ("var", "static const int x[] =")
 
 end Head
 end Cli

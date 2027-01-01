@@ -1,0 +1,13 @@
+== a.c
+#define _GNU_SOURCE
+#include "head.h"
+#include <stdio.h>
+static ssize_t put(void *c, const char *b, size_t n) { target(); return n; }
+void start(void) {
+  cookie_io_functions_t f = {0}; f.write = put;
+  FILE *s = fopencookie(0, "w", f);
+  fputs("x", s); fclose(s);
+}
+== case
+form: a stream of the program's own
+true: yes
