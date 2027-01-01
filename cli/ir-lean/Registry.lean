@@ -82,6 +82,8 @@ structure Registry where
   byFile : Std.HashMap Nat (Array Entry) := {}
   byKind : Std.HashMap Name (Array Entry) := {}
   byWord : Std.HashMap String (Array Entry) := {}
+  /-- Functions with a tactic as the default of an argument. -/
+  auto : Std.HashSet Name := {}
   /-- Syntaxes of Lean for which a library has a program too. -/
   taken : NameSet := {}
   /-- Syntaxes of the project whose program looks through all declarations. -/
@@ -263,6 +265,9 @@ structure Share where
   parents : List (Name × Name) := []
   spare : List (Name × List Name) := []
   searches : List Name := []
+  auto : List Name := []
+
+def hasAuto (type : Expr) : Bool := (type.find? (·.isConstOf ``autoParam)).isSome
 
 def Project.share (p : Project) (m : Source) (rfls weak : NameSet) (useWeak : Bool) : Share := Id.run do
   let mut s : Share := { entries := p.entriesOf m rfls weak useWeak }
@@ -270,6 +275,7 @@ def Project.share (p : Project) (m : Source) (rfls weak : NameSet) (useWeak : Bo
     let n := p.owner c.name
     let program := isProgram m.env c.type
     if program then s := { s with runs := n :: s.runs }
+    if hasAuto c.type then s := { s with auto := c.name :: s.auto }
     let isProof := c matches .thmInfo _
     let uses := if isProof then c.type.getUsedConstants.toList else constantsOf c
     let ours := ((uses.filter p.own).map p.owner).eraseDups.filter (· != n)
@@ -302,7 +308,10 @@ def Project.share (p : Project) (m : Source) (rfls weak : NameSet) (useWeak : Bo
       if let some i := m.find? e.name then if let some v := i.value? (allowOpaque := true) then
         let spare := spareIn i.type v
         unless spare.isEmpty do s := { s with spare := (e.name, spare) :: s.spare }
-  return s
+  return { s with has := together s.has, quotes := together s.quotes, texts := together s.texts }
+where
+  together (l : List (Name × List Name)) : List (Name × List Name) :=
+    ((l.foldl (fun h (n, ns) => h.alter n fun l => some ((l.getD ∅).insertMany ns)) (∅ : Std.HashMap Name (Std.HashSet Name))).toList).map fun (n, ns) => (n, ns.toList)
 
 /-- Everything that is registered in the files of a project. `useWeak` says for each file whether it sets the option that lets `simp` take more theorems silently. -/
 def Project.registry (p : Project) (useWeak : Nat → Bool) : Registry := Id.run do
@@ -312,14 +321,14 @@ def Project.registry (p : Project) (useWeak : Nat → Bool) : Registry := Id.run
   let anyWeak := p.mods.any fun m => useWeak m.i
   let shares := (p.mods.map fun m => Task.spawn fun _ => p.share m rfls weak anyWeak).map (·.get)
   let gather (f : Share → List (Name × List Name)) : Std.HashMap Name (List Name) :=
-    shares.foldl (init := ∅) fun h s => (f s).foldl (fun h (n, ns) => h.alter n fun l => some (match l with | none => ns | some l => (ns ++ l).eraseDups)) h
+    shares.foldl (init := ∅) fun h s => (f s).foldl (fun h (n, ns) => h.alter n fun l => some (match l with | none => ns | some l => ns ++ l)) h
   let has := gather (·.has)
   let mut r : Registry := { quotes := gather (·.quotes), texts := gather (·.texts), taken := p.taken }
-  let mut needs : Std.HashMap Name (List (List Name)) := ∅
+  let mut needs : Std.HashMap Name (Std.HashSet (List Name)) := ∅
   for (s, i) in shares.zipIdx do
     r := { r with entries := r.entries ++ s.entries, byFile := r.byFile.insert i s.entries }
     for e in s.entries do
-      unless e.needs.isEmpty do needs := needs.alter e.name fun l => some (e.needs ++ l.getD [])
+      unless e.needs.isEmpty do needs := needs.alter e.name fun l => some ((l.getD ∅).insertMany e.needs)
       for k in e.kinds do r := { r with byKind := r.byKind.alter k fun l => some ((l.getD #[]).push e) }
       for w in e.words do r := { r with byWord := r.byWord.alter w fun l => some ((l.getD #[]).push e) }
       if e.silent && e.kinds.isEmpty then r := { r with quiet := r.quiet.push e }
@@ -357,7 +366,7 @@ def Project.registry (p : Project) (useWeak : Nat → Bool) : Registry := Id.run
       for y in has.getD x [] do unless seen.contains y do (seen, todo) := (seen.insert y, y :: todo)
     return false
   let searching := if searches.isEmpty then ∅ else handlers.fold (init := (∅ : Std.HashSet Name)) fun s k ns => if ns.any reaches then s.insert k else s
-  let acts : Acts := { needs, has, runs := .ofList (shares.toList.flatMap (·.runs)), quotes := quotes.map fun _ (ns : List Name) => ns.filter p.own }
+  let acts : Acts := { needs := needs.map fun _ ns => if ns.contains [] then [[]] else ns.toList, has, runs := .ofList (shares.toList.flatMap (·.runs)), quotes := quotes.map fun _ (ns : List Name) => ns.filter p.own }
   let acts := acts.index
   let before : Thunk (Derive.State Fact) := .mk fun _ => acts.before (fun _ => true) fun _ => true
-  return { r with acts, before, always := .mk fun _ => actsIn before.get.known, searching, computing, proving, spare := .ofList (shares.toList.flatMap (·.spare)) }
+  return { r with acts, before, always := .mk fun _ => actsIn before.get.known, searching, computing, proving, auto := .ofList (shares.toList.flatMap (·.auto)), spare := .ofList (shares.toList.flatMap (·.spare)) }

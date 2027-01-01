@@ -89,7 +89,7 @@ def saySyntax : Say Unit := do
 /-- Whether a tactic can have run for it. A definition can have a proof inside, and an argument can have a tactic as its default. -/
 def canProve (w : Wrote) (terms : Std.HashSet Name) (foreign : Bool) : Bool :=
   foreign || w.kinds.any r.proving.contains || w.kinds.contains ``Parser.Term.byTactic || w.kinds.contains ``Parser.Term.byTactic' || terms.any fun t =>
-    t == ``GetElem.getElem || t == ``WellFounded.fix || (lastOf t).startsWith "_proof_" || (h.m.find? t).any fun c => (c.type.find? (·.isConstOf ``autoParam)).isSome
+    t == ``GetElem.getElem || t == ``WellFounded.fix || (lastOf t).startsWith "_proof_" || if p.own t then r.auto.contains t else (h.m.env.find? t).any fun c => hasAuto c.type
 
 /-- What is left of a coercion in a term: the constants in the function that it is, or nothing if that is not known. The types of its arguments are gone, as `Foo` in
 `⟨fun (x : Foo) => x.n⟩`. -/
@@ -124,7 +124,7 @@ def sayHidden (around : Around) : Say Unit := do
     let src := p.name i d
     let terms := h.terms.getD d {}
     let foreign := w.kinds.any (p.isForeign r h.m)
-    let prove := canProve r h w terms foreign
+    let prove := canProve p r h w terms foreign
     -- An option that is set for it, or for all below.
     for c in (h.within[d]?).toList do
       let isOption (o : Name) : Bool := p.own o && (h.m.find? o).any (·.type.getAppFn.isConstOf ``Lean.Option)
@@ -164,7 +164,7 @@ def sayHidden (around : Around) : Say Unit := do
       while more do
         let next := around.copied.foldl (init := asks) fun s n => if s.contains (r.classOf.getD n .anonymous) then s.insertMany (r.spare.getD n []) else s
         (asks, more) := (next, next.size > asks.size)
-      let asked := if asks.isEmpty then [] else around.copied.filter fun n => n != d && !names.contains n && asks.contains (r.classOf.getD n .anonymous) && acts n
+      let asked := if asks.isEmpty then [] else around.copied.filter fun n => asks.contains (r.classOf.getD n .anonymous) && n != d && acts n && !names.contains n
       gap p h.m src (names ++ asked) s!"{p.shown i d} can have an instance that Lean unfolds, and then nothing says so"
 
 /-- Code that Lean checked and forgot. -/

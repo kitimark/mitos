@@ -129,8 +129,8 @@ def Project.compiledRuns (p : Project) (code : Code) (m : Source) (terms : Std.H
     -- The compiler copies small functions into others, a few in each other. So what the terms lead to in some steps is no new link.
     let mut level := [src]
     seen := ∅
-    for _ in [0:6] do
-      if found.isEmpty || seen.size > 4000 then break
+    for _ in [0:4] do
+      if found.isEmpty || seen.size > 1000 then break
       let mut next := []
       for g in level do for h in code.values.getD g [] do unless seen.contains h do
         seen := seen.insert h
@@ -174,6 +174,7 @@ def Project.runs (p : Project) (native : Array (String × Std.HashSet String)) :
   let inits := Std.HashSet.ofList (all (·.first))
   let mut uses := #[]
   let mut ofLean : Std.HashSet Name := {}
+  let mut keeps : Std.HashMap Name Bool := {}
   for m in p.mods do
     for c in m.data.constants do
       if c matches .thmInfo _ then continue
@@ -182,7 +183,10 @@ def Project.runs (p : Project) (native : Array (String × Std.HashSet String)) :
         for t in replaced.getD d [] do
           if p.can m.i t && isAbove m t (p.owner c.name) then out := run m.i (link' m.i c.name t) out
         let some info := if made.contains d || !p.own d then m.find? d else none | continue
-        if made.contains d then if keepsCode m.env info.type then uses := uses.push (c.name, d, onlyReads d value)
+        if made.contains d then
+          let code := (keeps[d]?).getD (keepsCode m.env info.type)
+          keeps := keeps.insert d code
+          if code then uses := uses.push (c.name, d, onlyReads d value)
         else if isReference info.type then
           ofLean := ofLean.insert d
           uses := uses.push (c.name, d, onlyReads d value)
