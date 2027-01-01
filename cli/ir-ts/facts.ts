@@ -6,7 +6,8 @@ import { type Files } from "./files.ts"
 const K = ts.SyntaxKind
 /** A part by a text, `=run`, or by a name that stands for a text somewhere, `?KEY`. */
 type Key = `=${string}` | `?${string}` | undefined
-type Kind = "makes" | "hooks" | "writes" | "apart"
+/** `free`: a name that the file uses and does not declare. `shared`: a part that it gives to the prototype of a library. */
+type Kind = "makes" | "hooks" | "writes" | "apart" | "free" | "shared"
 /** What is exported as `name`: a thing with this word, the same export of another file, or that file as a whole. */
 type Export = { name: string; word: string; from?: string; whole?: boolean }
 export type Facts = {
@@ -35,7 +36,8 @@ export function bare(e: ts.Node): ts.Node {
 }
 /** Does this bring the parts of another object? */
 export const inherits = (p: ts.Node) => ts.isSpreadAssignment(p) || ts.isPropertyAssignment(p) && !ts.isComputedPropertyName(p.name) && p.name.getText().includes("__proto__")
-export const ways = { part: "a part =", key: "a part by its key =", object: "an object in an object" }
+/** What a file has of steps that others have to know. The first word is the one of `Ir/Mean.lean`, storeWord. */
+export const ways = { part: "a store", key: "a part by its key =" }
 
 export class Said {
   private all = new Map<string, Facts>()
@@ -63,7 +65,7 @@ export class Said {
   private *saysOf(u: string): Iterable<string> {
     const f = this.of(u)
     yield* f.ways
-    for (const kind of ["makes", "hooks", "writes", "apart"] as const) for (const k of f.says[kind]) for (const t of this.texts(k)) yield `${kind} ${t}`
+    for (const kind of ["makes", "hooks", "writes", "apart", "free", "shared"] as const) for (const k of f.says[kind]) for (const t of this.texts(k)) yield `${kind} ${t}`
   }
   /** Each text that this can be, also through other names. */
   private texts(k: Key): Iterable<string> {
@@ -146,7 +148,7 @@ export class Said {
 function read(files: Files, u: string, id: (w: string) => number): Facts {
   const c = files.code(u)
   const ws = new Set<number>(), see = (w: string) => { ws.add(id(w)) }
-  const out: Facts = { words: new Uint32Array(), says: { makes: new Set(), hooks: new Set(), writes: new Set(), apart: new Set() }, ways: new Set(), exports: [], stars: [], imports: [], specs: new Set(), consts: [], sets: new Set(), ambient: false, rest: c?.rest ?? "" }
+  const out: Facts = { words: new Uint32Array(), says: { makes: new Set(), hooks: new Set(), writes: new Set(), apart: new Set(), free: new Set(), shared: new Set() }, ways: new Set(), exports: [], stars: [], imports: [], specs: new Set(), consts: [], sets: new Set(), ambient: false, rest: c?.rest ?? "" }
   if (!c) { for (const w of files.read(u).match(word) ?? []) see(w); out.words = Uint32Array.from(ws); return out }
   for (const t of [c.text, c.rest]) for (const w of t.match(word) ?? []) see(w)
   for (const [w] of c.rest.matchAll(/[a-zA-Z]\w*(-\w+)+/g)) { const camel = w.replace(/-(\w)/g, (_, x: string) => x.toUpperCase()); see(camel); see(camel[0]!.toUpperCase() + camel.slice(1)) }
@@ -161,11 +163,14 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
     return ts.isIdentifier(e) ? `?${e.text}` : undefined
   }
   const key = (n: ts.PropertyName | ts.BindingName): Key => ts.isIdentifier(n) || ts.isPrivateIdentifier(n) ? `=${n.text}` : ts.isComputedPropertyName(n) ? keyText(n.expression) : ts.isStringLiteralLike(n) || ts.isNumericLiteral(n) ? `=${n.text}` : undefined
-  const free = out.sets, declared = new Set<string>()
+  const free = out.sets, declared = new Set<string>(), used = new Set<string>(), protos: [string, string][] = []
   const put = (t: ts.Node): void => {
     t = bare(t)
     if (ts.isIdentifier(t)) free.add(t.text)
-    else if (ts.isPropertyAccessExpression(t)) { out.ways.add(ways.part); says.writes.add(`=${t.name.text}`); name(`=${t.name.text}`) }
+    else if (ts.isPropertyAccessExpression(t)) {
+      const q = bare(t.expression), base = ts.isPropertyAccessExpression(q) && q.name.text === "prototype" ? bare(q.expression) : undefined
+      if (base && ts.isIdentifier(base)) protos.push([base.text, t.name.text])
+      out.ways.add(ways.part); says.writes.add(`=${t.name.text}`); name(`=${t.name.text}`) }
     else if (ts.isElementAccessExpression(t)) { out.ways.add(ways.part); out.ways.add(ways.key); const k = keyText(t.argumentExpression); says.writes.add(k); name(k) }
     else if (ts.isArrayLiteralExpression(t)) t.elements.forEach(put)
     else if (ts.isObjectLiteralExpression(t)) for (const p of t.properties) { if (ts.isPropertyAssignment(p)) put(p.initializer); else if (ts.isSpreadAssignment(p)) put(p.expression); else if (ts.isShorthandPropertyAssignment(p)) put(p.name) }
@@ -177,8 +182,8 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
   const spec = (e: ts.Node | undefined): string | undefined => { if (!e || !ts.isStringLiteralLike(e)) return; out.specs.add(e.text); return e.text }
   const bound = (n: ts.BindingName): string[] => ts.isIdentifier(n) ? [n.text] : n.elements.flatMap(e => ts.isOmittedExpression(e) ? [] : bound(e.name))
   const go = (n: ts.Node): void => {
-    if ((ts.isVariableDeclaration(n) || ts.isParameter(n) || ts.isBindingElement(n)) && ts.isIdentifier(n.name)) declared.add(n.name.text)
-    if (inherits(n)) out.ways.add(ways.object)
+    if (ts.isIdentifier(n)) { const q = n.parent; if ((q as ts.NamedDeclaration).name === n && !ts.isPropertyAccessExpression(q) && !ts.isShorthandPropertyAssignment(q)) { if (!ts.isObjectLiteralElementLike(q) && !ts.isClassElement(q) && !ts.isTypeElement(q) && !ts.isInterfaceDeclaration(q) && !ts.isTypeAliasDeclaration(q)) declared.add(n.text) } else if (!(ts.isPropertyAccessExpression(q) && q.name === n) && !ts.isTypeReferenceNode(q) && !ts.isQualifiedName(q)) used.add(n.text); return }
+    if (ts.isVariableStatement(n) && (has(n, K.DeclareKeyword) || ts.findAncestor(n, x => ts.isModuleDeclaration(x) && (has(x, K.DeclareKeyword) || !!(x.flags & ts.NodeFlags.GlobalAugmentation))))) for (const d of n.declarationList.declarations) for (const w of bound(d.name)) says.free.add(`=${w}`)
     if ((ts.isClassElement(n) || ts.isObjectLiteralElementLike(n)) && n.name) { const k = key(n.name); name(k); if (ts.isAccessor(n) || has(n, K.AccessorKeyword)) says.hooks.add(k) }
     if (ts.isFunctionLike(n) && "asteriskToken" in n && n.asteriskToken) for (const m of ["next", "return", "throw", "@@iterator", "@@asyncIterator"]) name(`=${m}`)
     if (ts.isBinaryExpression(n) && isAssign(n.operatorToken.kind)) put(n.left)
@@ -190,6 +195,9 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
     else if (ts.isImportDeclaration(n)) {
       const s = spec(n.moduleSpecifier), c = n.importClause
       if (s === undefined || !c) return
+      const ns = c.namedBindings
+      if (c.name) declared.add(c.name.text)
+      if (ns && ts.isNamespaceImport(ns)) declared.add(ns.name.text); else if (ns) for (const e of ns.elements) declared.add(e.name.text)
       if (c.name) out.imports.push({ from: s, name: "default", as: c.name.text })
       const b = c.namedBindings
       if (b && ts.isNamespaceImport(b)) out.imports.push({ from: s, as: b.name.text })
@@ -217,6 +225,8 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
     ts.forEachChild(n, go)
   }
   go(f)
+  for (const w of used) if (!declared.has(w)) says.free.add(`=${w}`)
+  for (const [b, w] of protos) if (!declared.has(b)) { says.shared.add(`=${w}`); says.free.add(`=${w}`) }
   for (const w of free) if (!declared.has(w)) says.writes.add(`=${w}`) // `onload = f`, a part of the global object
   const jsx = /\.[jt]sx$/.test(u) ? /@jsxImportSource\s+(\S+)/.exec(c.text.slice(0, f.statements[0]?.getStart(f) ?? 0))?.[1] ?? files.confOf(u).options.jsxImportSource : undefined
   if (jsx) { out.specs.add(`${jsx}/jsx-runtime`); out.imports.push({ from: `${jsx}/jsx-runtime` }) }
