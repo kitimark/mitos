@@ -779,7 +779,7 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
       | _ => none
     let asked := Told.once (source.flatMap fun u => u.steps.filterMap fun | .call { callee := .method _ m, .. } => some m.word | _ => none)
     let given := (S.goes.toList.filterMap fun (a, b, w) => if Program.isBox a then none else
-        if w == Program.lent then some (a, place a b, some (wordOf.getD b "")) else if b == Program.dark && w.endsWith libraryGives then some (a, (w.dropEnd libraryGives.length).copy, none) else none) ++
+        if w == Program.lent then some (a, place a b, some ((wordOf[b]?).getD ((((b.splitOn " ").headD "").splitOn ".").getLastD ""))) else if b == Program.dark && w.endsWith libraryGives then some (a, (w.dropEnd libraryGives.length).copy, none) else none) ++
       empty.filterMap fun | .hole _ h => h.src.name?.map fun a => (a, (h.why.splitOn " ").headD "", (asked.find? fun m => h.dst == .group (Told.byName m)).or
           -- A method that a type has by a field is made by the compiler, and its name is that of the method that it calls.
           (if homeOf.contains a then none else some ((a.splitOn ".").getLastD ""))) | _ => none

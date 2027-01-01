@@ -64,9 +64,10 @@ def reach (text : String → Option (String × List String)) (units : HashMap St
       else todo := v.imports ++ todo
     return { unit := u.name, packages := seen, wide, net, text := own }
 
-/-- Whether this code can come to a function in one step. `valued`: it is somewhere as a value. -/
+/-- Whether this code can come to a function in one step. `valued`: it is somewhere as a value. What it writes as a method can be one of a type that it does not know, behind an
+interface. -/
 def Reach.has (r : Reach) (valued : Bool) (F : Fn) : Bool :=
-  F.name.unit == r.unit || (r.wide || r.packages.contains F.name.unit) &&
+  F.method && r.text.contains F.name.word || F.name.unit == r.unit || (r.wide || r.packages.contains F.name.unit) &&
     (valued || ((F.name.word.toList.head?.any (·.isUpper)) && (F.method || r.text.contains F.name.word)))
 
 /-- Whether this code can have a type with the method: it writes one, or it puts another type into one of its own. -/
