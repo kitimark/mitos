@@ -44,6 +44,7 @@ def withDecls (mods : List (String × String)) (u : Unit) : Unit :=
       { name := F.name, shown := goName mods F.name.text, file, first := line, last := line, kind := "inner", test := false, registered := false, note := "" } }
 
 def goRules : Only.Rules where
+  typed := true
   forgets f := ["sort.", "slices.", "maps.", "fmt.", "log.Print", "log.Fatal", "log.Panic", "strings.", "bytes.", "strconv.", "errors.", "os.", "time.", "runtime", "io.", "encoding/binary."].any (f.startsWith ·)
   dark f := ["reflect.New", "reflect.NewAt", "reflect.Zero", "reflect.MakeFunc", "reflect.Copy"].contains f
   opens f :=
@@ -52,6 +53,9 @@ def goRules : Only.Rules where
     let dirs := p.splitOn "/"
     let pkg := String.intercalate "/" (dirs.dropLast ++ [((dirs.getLast!).splitOn ".").head!])
     s!"set {pkg}." :: if t == "" then [] else [s!"set {t}"]
+
+/-- What each language promises. If more than one is here, only what all of them promise. -/
+def rulesOf (readers : List String) : Only.Rules := { goRules with typed := readers.all (· == "go") }
 
 def goWild (f : String) : Bool := ["(reflect.Value).Set", "(reflect.Value).SetPointer", "(reflect.Value).SetMapIndex", "(reflect.Value).Call"].contains f
 
@@ -65,5 +69,8 @@ def protocols (shown : String → String) (us : List Unit) : List Cli.Fact :=
              Told.hole u.name "serves" .any .any s!"{c.site.text} calls {f.text}, and nobody says what that serves"] else []
         | none => []
       | _ => []).eraseDups
+
+/-- Whether this reader says which declaration names which. -/
+def hasRefs (reader : String) : Bool := reader == "ts"
 
 end Ir.Trial

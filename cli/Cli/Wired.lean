@@ -37,7 +37,7 @@ def readAll (root : String) (use : List String) (direct : Bool := false) : IO Ga
   let some rs := c.readers.mapM fun name => readers.find? (·.name == name)
     | throw (.userError s!"no reader is named {", ".intercalate (c.readers.filter fun n => readers.all (·.name != n))}")
   -- Each language is read by a program of its own, so they run side by side.
-  let (core, rs) := (← (rs.filter fun r => onDisk.any (named r)).mapM fun r => return (r, ← r.core)).partition (·.2.isSome)
+  let (core, rs) := (← (rs.filter fun r => onDisk.any (named r)).mapM fun r => return (r, ← r.core direct)).partition (·.2.isSome)
   let solved ← if core.isEmpty then pure [] else do
     let (rels, found) ← readCore (core.filterMap fun (r, p) => p.map (r, ·)) root onDisk direct
     pure [(⟨rels, found⟩ : Said)]

@@ -78,10 +78,10 @@ theorem facts_gap {u v g rel F H} (hu : u ∈ P.units) (hg : g ∈ u.gaps) (hr :
   refine told_hole (of_unit hu (List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨g, hg, List.mem_flatMap.2 ⟨rel, hr, List.mem_map.2 ⟨r, hr', rfl⟩⟩⟩)))) (by_src hu hF at') c
 
 /-- **A name that the compiler does not resolve is a hole to each function with this word.** -/
-theorem facts_written {u v r rel F H} (hu : u ∈ P.units) (hg : r ∈ u.refs) (hr : rel ∈ P.rels) (hF : F ∈ u.fns) (at' : r.src.text = "" ∨ r.src = F.name)
+theorem facts_written {u v r rel F H} (hu : u ∈ P.units) (hg : r ∈ u.refs) (hr : P.refs r.how = some rel) (hF : F ∈ u.fns) (at' : r.src.text = "" ∨ r.src = F.name)
     (hv : v ∈ P.units) (hH : H ∈ v.fns) (own : v.name = H.name.unit) (t : H.name.text ≠ "") (e : r.dst.text = "") (w : r.dst.word ≠ "") (same : r.dst.word = H.name.word) :
     Told P.facts rel (P.shown F.name.text) (P.shown H.name.text) := by
-  refine told_hole (of_unit hu (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨r, hg, by rw [ref, ite_eq_left e]; exact List.mem_map.2 ⟨rel, hr, rfl⟩⟩))))) (by_src hu hF at') ?_
+  refine told_hole (of_unit hu (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨r, hg, by rw [ref, ite_eq_left e]; rw [hr]; exact List.mem_singleton.2 rfl⟩))))) (by_src hu hF at') ?_
   refine by_end hv hH own (.inr ⟨e, .inl ⟨w, same⟩⟩) t fun _ _ => ?_
   exact mem_once.2 (List.mem_flatMap.2 ⟨u, hu, List.mem_filterMap.2 ⟨r.dst, List.mem_append_right _ (List.mem_map_of_mem hg), by simp [e, w]⟩⟩)
 

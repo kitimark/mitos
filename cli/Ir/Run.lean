@@ -139,4 +139,9 @@ def solved (L : Only.Rules) (wild : String → Bool) (shown : String → String)
   let facts ← timed "facts" (fun fs => s!"{fs.length}") fun _ => P.facts
   return { facts, ok }
 
+/-- The facts for a question about who names a thing. Nothing runs in it, so nothing is solved. `by_` resolved the names, if nobody can know more than that. -/
+def named (shown : String → String) (rels : List String) (who : String) (refs : String → Option String) (by_ : Option String) (us : List Unit) : List Cli.Fact :=
+  let P : Program := { rules := {}, units := us, ans := default, shown, rels, who, refs }
+  P.facts ++ (by_.map Cli.Fact.resolves).toList
+
 end Ir
