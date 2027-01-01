@@ -617,18 +617,28 @@ func (r *eye) Ref() (x Ref) {
 
 type Gap struct {
 	Src Name
+	Dst []Name
 	Why string
 	At  string
 }
 
 func (p *pen) Gap(x Gap) {
 	p.Name(x.Src)
+	p.nat(len(x.Dst))
+	for _, y := range x.Dst {
+		p.Name(y)
+	}
 	p.text(x.Why)
 	p.text(x.At)
 }
 
 func (r *eye) Gap() (x Gap) {
 	x.Src = r.Name()
+	for n := r.nat(); n > 0 && r.err == nil; n-- {
+		var y Name
+		y = r.Name()
+		x.Dst = append(x.Dst, y)
+	}
 	x.Why = r.text()
 	x.At = r.text()
 	return

@@ -92,6 +92,8 @@ structure Ref where
 /-- What the reader could not say. With no text in `src` it can be anywhere in this unit. -/
 structure Gap where
   src : Name
+  /-- What it can lead to. None: anything. A name with no text: anything in its unit, or, with only a word, anything with this word. -/
+  dst : List Name := []
   why : String
   at' : String
   deriving DecidableEq, Repr, Inhabited
@@ -168,7 +170,7 @@ namespace Sch
 @[expose] def impl := named "Impl" (label "Type" text ** label "Word" text ** label "Fn" name)
 @[expose] def decl := named "Decl" (label "Name" name ** label "Shown" text ** label "File" text ** label "First" nat ** label "Last" nat ** label "Kind" text ** label "Test" bool ** label "Registered" bool ** label "Note" text)
 @[expose] def ref := named "Ref" (label "Src" name ** label "Dst" name ** label "How" text ** label "At" text)
-@[expose] def gap := named "Gap" (label "Src" name ** label "Why" text ** label "At" text)
+@[expose] def gap := named "Gap" (label "Src" name ** label "Dst" (list name) ** label "Why" text ** label "At" text)
 @[expose] def question := named "Question" (either (label "File" text) (either (label "There" text) (either (label "Folder" (named "Folder" (label "Path" text ** label "Ends" (list text)))) (either (label "Beside" text) (either (label "Real" text) (either (label "Variable" text) (label "Command" (named "Command" (label "Run" (list text) ** label "Dir" text)))))))))
 @[expose] def symbol := named "Symbol" (label "Is" text ** label "Fn" name)
 @[expose] def unit' := named "Unit" (label "Name" text ** label "Fns" (list fn) ** label "Impls" (list impl) ** label "Steps" (list step) ** label "Decls" (list decl) ** label "Refs" (list ref) ** label "Gaps" (list gap) ** label "Asked" (list question) ** label "Symbols" (list symbol) ** label "Needs" (list text) ** label "Rests" (list text))
@@ -198,7 +200,7 @@ end Sch
 @[expose] def decl : Codec Decl := (pair name (pair text (pair text (pair nat (pair nat (pair text (pair bool (pair bool text)))))))).of
   (fun d => (d.name, d.shown, d.file, d.first, d.last, d.kind, d.test, d.registered, d.note)) (fun (n, s, f, a, b, k, t, r, o) => ⟨n, s, f, a, b, k, t, r, o⟩) fun _ => rfl
 @[expose] def ref : Codec Ref := (pair name (pair name (pair text text))).of (fun r => (r.src, r.dst, r.how, r.at')) (fun (s, d, h, a) => ⟨s, d, h, a⟩) fun _ => rfl
-@[expose] def gap : Codec Gap := (pair name (pair text text)).of (fun g => (g.src, g.why, g.at')) (fun (s, w, a) => ⟨s, w, a⟩) fun _ => rfl
+@[expose] def gap : Codec Gap := (pair name (pair (list name) (pair text text))).of (fun g => (g.src, g.dst, g.why, g.at')) (fun (s, d, w, a) => ⟨s, d, w, a⟩) fun _ => rfl
 @[expose] def question : Codec Question := (either text (either text (either (pair text (list text)) (either text (either text (either text (pair (list text) text))))))).of
   (fun | .file p => .inl (p) | .there p => .inr (.inl (p)) | .folder p e => .inr (.inr (.inl (p, e))) | .beside p => .inr (.inr (.inr (.inl (p)))) | .real p => .inr (.inr (.inr (.inr (.inl (p))))) | .variable p => .inr (.inr (.inr (.inr (.inr (.inl (p)))))) | .command r d => .inr (.inr (.inr (.inr (.inr (.inr ((r, d))))))))
   (fun | .inl (p) => .file p | .inr (.inl (p)) => .there p | .inr (.inr (.inl (p, e))) => .folder p e | .inr (.inr (.inr (.inl (p)))) => .beside p | .inr (.inr (.inr (.inr (.inl (p))))) => .real p | .inr (.inr (.inr (.inr (.inr (.inl (p)))))) => .variable p | .inr (.inr (.inr (.inr (.inr (.inr ((r, d))))))) => .command r d) (by intro v; cases v <;> rfl)
