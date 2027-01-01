@@ -131,7 +131,7 @@ inductive Ask where
   deriving Repr
 
 inductive Say where
-  | units (us : List String)
+  | units (us : List String) (asked : List Question)   -- and what the list itself rests on
   | having (rows : List (String × List String))
   | read (us : List Unit)
   | failed (why : String)
@@ -183,7 +183,7 @@ namespace Sch
 @[expose] def unit' := named "Unit" (label "Name" text ** label "Fns" (list fn) ** label "Impls" (list impl) ** label "Steps" (list step) ** label "Decls" (list decl) ** label "Refs" (list ref) ** label "Gaps" (list gap) ** label "Asked" (list question) ** label "Symbols" (list symbol) ** label "Needs" (list text) ** label "Rests" (list text) ** label "Imports" (list text) ** label "Test" bool)
 @[expose] def row := named "Row" (label "Unit" text ** label "Words" (list text))
 @[expose] def ask := named "Ask" (either (label "Index" (list text)) (either (label "Having" (list text)) (either (label "Read" (list text)) (label "Stop" unit))))
-@[expose] def say := named "Say" (either (label "Units" (list text)) (either (label "Having" (list row)) (either (label "Read" (list unit')) (label "Failed" text))))
+@[expose] def say := named "Say" (either (label "Units" (named "Index" (label "Names" (list text) ** label "Asked" (list question)))) (either (label "Having" (list row)) (either (label "Read" (list unit')) (label "Failed" text))))
 end Sch
 
 /-! ### The Lean types have the form of the schema. Each `rfl` is a proof that nothing is lost. -/
@@ -216,9 +216,9 @@ end Sch
 @[expose] def ask : Codec Ask := (either (list text) (either (list text) (either (list text) unit))).of
   (fun | .index p => .inl p | .having w => .inr (.inl w) | .read u => .inr (.inr (.inl u)) | .stop => .inr (.inr (.inr ())))
   (fun | .inl p => .index p | .inr (.inl w) => .having w | .inr (.inr (.inl u)) => .read u | .inr (.inr (.inr _)) => .stop) (by intro v; cases v <;> rfl)
-@[expose] def say : Codec Say := (either (list text) (either (list (pair text (list text))) (either (list unitc) text))).of
-  (fun | .units u => .inl u | .having r => .inr (.inl r) | .read u => .inr (.inr (.inl u)) | .failed w => .inr (.inr (.inr w)))
-  (fun | .inl u => .units u | .inr (.inl r) => .having r | .inr (.inr (.inl u)) => .read u | .inr (.inr (.inr w)) => .failed w) (by intro v; cases v <;> rfl)
+@[expose] def say : Codec Say := (either (pair (list text) (list question)) (either (list (pair text (list text))) (either (list unitc) text))).of
+  (fun | .units u a => .inl (u, a) | .having r => .inr (.inl r) | .read u => .inr (.inr (.inl u)) | .failed w => .inr (.inr (.inr w)))
+  (fun | .inl (u, a) => .units u a | .inr (.inl r) => .having r | .inr (.inr (.inl u)) => .read u | .inr (.inr (.inr w)) => .failed w) (by intro v; cases v <;> rfl)
 
 /-- The bytes of the contract lose nothing: what a Lean writer sends, a Lean reader gets. -/
 theorem say_back (x : Say) : decode say (encode say x) = some x := decode_encode _ x

@@ -1,0 +1,55 @@
+import Run
+import Lines
+
+/-!
+# What the compiled files of a Lean project say about who uses what
+
+The compiled files have each name in each type, value and proof, also those that a tactic put there. The index has the names that the source writes. Lean parses each source
+again, so the syntax of a declaration is known. A file without a fresh build is a gap. `mitos` builds this with the Lean of the project, because another Lean cannot read its files.
+-/
+
+set_option autoImplicit false
+
+open Lean
+
+/-- The signs of each syntax of the project, to find it in a source that is not built. -/
+def signsOf (p : Project) : List (Name × List String) := p.mods.toList.flatMap fun m => m.data.constants.toList.filterMap fun c =>
+  if !isParserType c.type then none else (c.value? (allowOpaque := true)).map fun v => (c.name, ((dataIn v).2.map (·.trimAscii.copy)).filter (· != ""))
+
+def useBackward : String := "useBackward"
+
+unsafe def main (args : List String) : IO Unit := do
+  let root := (← IO.FS.realPath (args.headD ".")).toString
+  let timed := (← IO.getEnv "IR_TIME").isSome
+  let last ← IO.mkRef (← IO.monoMsNow)
+  let step (what : String) : IO Unit := do
+    let now ← IO.monoMsNow
+    if timed then IO.eprintln s!"{what}: {now - (← last.get)} ms"
+    last.set now
+  -- Lean without a module: its own signs are there.
+  let bare ← mkEmptyEnvironment
+  let l ← load root step
+  step "sources"
+  let p ← Project.of bare root l
+  step "project"
+  let mut always := false
+  for f in l.files do if f.endsWith "lakefile.toml" || f.endsWith "lakefile.lean" then always := always || ((← textOf root f).getD "" |>.splitOn useBackward).length > 1
+  let weak := p.mods.map fun m => always || (m.text.splitOn useBackward).length > 1
+  let r := p.registry fun i => weak.getD i false
+  step s!"registry, {r.entries.size} entries"
+  let registered := Std.HashSet.ofArray (r.entries.map (·.name))
+  let said := (p.mods.map fun m => Task.spawn fun _ => p.said r registered m).map (·.get)
+  step "said"
+  let runs := p.runs (← nativeWords root) said
+  step "runs"
+  let signs := signsOf p
+  let units := (said.zip runs).map fun (s, (refs, gaps)) => { s.unit with refs := s.unit.refs ++ refs, gaps := s.unit.gaps ++ gaps }
+  let units := (units.zip p.mods).map fun (u, m) => { u with of := m.of }
+  let bad := ((Array.range p.bad.size).map fun k => Task.spawn fun _ => p.saidBad r signs k).map (·.get)
+  step "bad"
+  let asked := (← asked.get).toList
+  Lines.all (units ++ bad) asked
+  step "written"
+  (← IO.getStdout).flush
+  -- The environments are never freed, so there is nothing to wait for.
+  IO.Process.exit 0

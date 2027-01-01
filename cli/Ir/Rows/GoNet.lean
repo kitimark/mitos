@@ -1,0 +1,205 @@
+module
+
+public import Ir.Rows.Go
+
+public section
+
+/-!
+# HTTP and gRPC in Go
+
+What a row tells of a protocol is a call of a function with the name of the fact, and `Protocol.lean` says what the arguments mean:
+
+- `sends HTTP`: method, address, base address, options
+- `serves HTTP`: the way in which the router writes a path, method, path, what runs, router
+- `sends gRPC`: connection, operation
+- `serves gRPC`: server, description, implementation; and `serves one gRPC`: operation, what runs
+
+A router is an object. ` at` is its path below the router in ` up`, ` root` is there if a server has it, and ` around` is what it runs around each handler.
+-/
+
+namespace Ir.Rows.Go
+open Ir.Rows
+
+/-- A new router. `root`: nothing can stand above it. -/
+def router (d : Own) (root := false) : List Do := .make d "router" :: if root then [.text (l "root") "", to d " root" (v "root")] else []
+/-- `c` stands in `r` at this path. -/
+def below (c r : At) (path : Option At) : List Do :=
+  [to c " up" r] ++ match path with | some p => [to c " at" p] | none => [.text (l "empty") "", to c " at" (v "empty")]
+/-- All routers above `r`, and `r`. -/
+def line (r : At) : List Do := [.put (l "line") r, at' (l "line") (v "line") " up"]
+/-- It is known that requests come to this handler at the root. -/
+def atRoot (h : At) : List Do := [.text (l "root") "", to h " root" (v "root")]
+
+/-- Somebody hands a request to this router itself, as a test does. It can come to each route. -/
+def asked (h : At) : List Do := atRoot h ++ [at' (l "routes") h " routes", run (v "routes")]
+
+/-- Runs a handler with a request: a function, or a value of the project with `ServeHTTP`. A router below has its own routes with their whole paths. -/
+def handle (h : At) (args : List At) : List Do := [run h args, .method h (ofProject "ServeHTTP") (h :: args) []]
+
+/-- The fact of a route. `runs` is what a request starts. -/
+def route (dialect : String) (self : At) (method path : At) (runs : List Do) : List Do × List Made :=
+  ([.text (l "dialect") dialect, .give (l "route") "route", .tell "serves HTTP" [v "dialect", method, path, v "route", self]] ++
+    line self ++ [to (v "line") " routes" (v "route")],
+   [{ name := "route", params := 0, outs := 0, body := .foreign (l "w") :: runs }])
+
+def request : List At := [v "w", v "w"]
+/-- Middleware that gets a handler and gives one: `func(http.Handler) http.Handler`. -/
+def wrapped (self h : At) : List Do :=
+  line self ++ [at' (l "around") (v "line") " around", .put (l "h") h, run (v "around") [v "h"] [l "h"]] ++ handle (v "h") request
+/-- Middleware that gets the same as the handler. -/
+def beside (self h : At) : List Do := line self ++ [at' (l "around") (v "line") " around", at' (l "each") h "[*]", run (v "around") [v "w"], run (v "each") [v "w"], run h [v "w"]]
+
+def verbs : List (String × String) := ["Get", "Head", "Post", "Put", "Patch", "Delete", "Options", "Connect", "Trace", "Query"].map fun n => (n, n.toUpper)
+
+/-- A row for a method that adds a route. `at' 1` is the first argument. -/
+def adds (type : String) (name : String) (dialect : String) (method : Option String) (m path h : Nat) (how : At → At → List Do) (more : List Do := []) : Row :=
+  let (b, made) := route dialect (a 0) (match method with | some _ => v "method" | none => if m == 0 then no else a m) (a path) (how (a 0) (a h))
+  row s!"(*{type}).{name}" ((match method with | some t => if t == "" then [] else [.text (l "method") t] | none => []) ++ b ++ more) made
+
+/-! ### The server of Go's library -/
+
+def netServer : List Row :=
+  let mux := "net/http.ServeMux"
+  let shared : At := v "mux"
+  let top (name : String) : Row :=
+    let (b, made) := route "go" shared no (a 0) (wrapped shared (a 1))
+    row s!"net/http.{name}" ([.shared (l "mux") "net/http.DefaultServeMux"] ++ atRoot shared ++ b ++ below (a 1) shared (some (a 0))) made
+  -- A router in a router of this kind sees the whole path, so it stands at the same place.
+  [row "net/http.NewServeMux" (router out), adds mux "Handle" "go" (some "") 0 1 2 wrapped (below (a 2) (a 0) none), adds mux "HandleFunc" "go" (some "") 0 1 2 wrapped, top "Handle", top "HandleFunc",
+   row "net/http.StripPrefix" [.put out (a 1), to (a 1) " at" (a 0), .give out "strip"],
+   row "(net/http.HandlerFunc).ServeHTTP" [run (a 0) [a 1, a 2]], row "(*net/http.ServeMux).ServeHTTP" (asked (a 0)),
+   { row "(net/http.Handler).ServeHTTP" (asked (a 0) ++ [run (a 0) [a 1, a 2]]) with more := true },
+   { row "net/http.ListenAndServe" (atRoot (a 1)) with more := true }, { row "net/http.ListenAndServeTLS" (atRoot (a 3)) with more := true }, { row "net/http.Serve" (atRoot (a 1)) with more := true },
+   { row "net/http/httptest.NewServer" (atRoot (a 0)) with more := true }, { row "net/http/httptest.NewUnstartedServer" (atRoot (a 0)) with more := true },
+   { row "(*net/http.Server).ListenAndServe" ([at' (l "h") (a 0) ".net/http.Server.Handler"] ++ atRoot (v "h")) with more := true },
+   { row "(*net/http.Server).Serve" ([at' (l "h") (a 0) ".net/http.Server.Handler"] ++ atRoot (v "h")) with more := true },
+   { callee := "set net/http.Server", word := "", body := atRoot (a 0), more := true }].map fun r =>
+    if r.callee == "net/http.StripPrefix" then { r with made := [{ name := "strip", params := 2, outs := 0, body := .foreign (l "w") :: handle (a 1) request }] } else r
+
+def netClient : List Row :=
+  let send (name : String) (method : Option String) (m url : Nat) : List Row :=
+    let body : List Do := (match method with | some t => [.text (l "method") t] | none => []) ++ [.tell "sends HTTP" [if method.isSome then v "method" else a m, a url, no, no]]
+    [{ row name body with more := true, results := 2 }]
+  [("Get", "GET"), ("Head", "HEAD"), ("Post", "POST"), ("PostForm", "POST")].flatMap (fun (n, t) => send s!"net/http.{n}" (some t) 0 0 ++ send s!"(*net/http.Client).{n}" (some t) 0 1) ++
+  send "net/http.NewRequest" none 0 1 ++ send "net/http.NewRequestWithContext" none 1 2
+
+/-! ### Routers of others -/
+
+def chi : List Row :=
+  ["Mux", "Router"].flatMap fun t =>
+    let T := s!"github.com/go-chi/chi.{t}"
+    let A (n : String) (m : Option String) (k p h : Nat) (more : List Do := []) := adds T n "brace" m k p h wrapped more
+    let part (path : Option At) : List Do := router out ++ below out (a 0) path
+    let rs := verbs.map (fun (n, m) => A n (some m) 0 1 2) ++
+      [A "Handle" (some "") 0 1 2, A "HandleFunc" (some "") 0 1 2, A "Method" none 1 2 3, A "MethodFunc" none 1 2 3, A "NotFound" (some "") 0 9 1,
+       let m := A "Mount" (some "") 0 1 2; { m with body := [.text (l "rest") "/*", .join (l "all") (a 1) (v "rest")] ++ m.body.map (fun | .tell w [d, x, _, r, s] => .tell w [d, x, v "all", r, s] | d => d) ++ below (a 2) (a 0) (some (a 1)) },
+       row s!"(*{T}).Route" (part (some (a 1)) ++ [run (a 2) [out]]), row s!"(*{T}).Group" (part none ++ [run (a 1) [out]]),
+       row s!"(*{T}).With" (part none ++ [at' (l "f") (a 1) "[*]", to out " around" (v "f")]), row s!"(*{T}).Use" [at' (l "f") (a 1) "[*]", to (a 0) " around" (v "f")],
+       row s!"(*{T}).ServeHTTP" (asked (a 0))]
+    if t == "Mux" then rs else rs.map fun r => { r with callee := r.callee.replace "(*" "(", more := true }
+def chiNew : List Row := [row "github.com/go-chi/chi.NewRouter" (router out), row "github.com/go-chi/chi.NewMux" (router out)]
+
+def gorilla : List Row :=
+  let P := "github.com/gorilla/mux."
+  let R (n : String) (b : List Do) := row s!"(*{P}Router).{n}" b
+  let R' (n : String) (b : List Do) (m : List Made) := row s!"(*{P}Router).{n}" b m
+  let T (n : String) (b : List Do) := row s!"(*{P}Route).{n}" b
+  -- A route gets its method, its path and its handler one after the other, so the fact is told where it is made.
+  let made (path : At) (h : Option At) (self : At) : List Do × List Made :=
+    let (b, m) := route "brace" self (v "method") path (at' (l "handler") out " handler" :: wrapped self (v "handler"))
+    ([.make out "route", to out " path" path, to out " router" self] ++ (match h with | some h => [to out " handler" h] | none => []) ++ [at' (l "method") out " method"] ++ b, m)
+  let (h2, m2) := made (a 1) (some (a 2)) (a 0)
+  let (p1, m1) := made (v "path") none (a 0)
+  let path : Do := at' (l "path") out " path"
+  [row s!"{P}NewRouter" (router out), R' "HandleFunc" h2 m2, R' "Handle" h2 m2, R' "Path" (p1 ++ [to out " path" (a 1), path]) m1, R' "PathPrefix" (p1 ++ [.text (l "rest") "/{rest:.*}", .join (l "all") (a 1) (v "rest"), to out " path" (v "all"), to out " prefix" (a 1), path]) m1,
+   R' "Methods" (p1 ++ [at' (l "ms") (a 1) "[*]", to out " method" (v "ms"), path]) m1, R' "NewRoute" (p1 ++ [path]) m1, R' "Name" (p1 ++ [path]) m1, R "Use" [at' (l "f") (a 1) "[*]", to (a 0) " around" (v "f")], R "ServeHTTP" (asked (a 0)),
+   T "Methods" [at' (l "ms") (a 1) "[*]", to (a 0) " method" (v "ms"), .put out (a 0)], T "Path" [to (a 0) " path" (a 1), .put out (a 0)], T "PathPrefix" [to (a 0) " prefix" (a 1), .put out (a 0)],
+   T "Handler" [to (a 0) " handler" (a 1), .put out (a 0)], T "HandlerFunc" [to (a 0) " handler" (a 1), .put out (a 0)], T "Name" [.put out (a 0)], T "Queries" [.put out (a 0)], T "Host" [.put out (a 0)], T "Schemes" [.put out (a 0)], T "Headers" [.put out (a 0)],
+   T "Subrouter" (router out ++ [at' (l "up") (a 0) " router", at' (l "pre") (a 0) " prefix"] ++ below out (v "up") (some (v "pre")))]
+
+def gin : List Row :=
+  let P := "github.com/gin-gonic/gin."
+  ["Engine", "RouterGroup"].flatMap (fun t =>
+    let T := P ++ t
+    let A (n : String) (m : Option String) (k p h : Nat) := adds T n "colon" m k p h beside [.put out (a 0)]
+    verbs.map (fun (_, m) => A m (some m) 0 1 2) ++
+    [A "Handle" none 1 2 3, let m := A "Match" none 1 2 3; { m with body := at' (l "ms") (a 1) "[*]" :: m.body.map (fun | .tell w [d, _, p, r, s] => .tell w [d, v "ms", p, r, s] | d => d) }, A "Any" (some "") 0 1 2, A "NoRoute" (some "") 0 9 1, A "NoMethod" (some "") 0 9 1,
+     row s!"(*{T}).Group" (router out ++ below out (a 0) (some (a 1)) ++ [at' (l "f") (a 2) "[*]", to out " around" (v "f")]), row s!"(*{T}).Use" [at' (l "f") (a 1) "[*]", to (a 0) " around" (v "f"), .put out (a 0)],
+     row s!"(*{T}).ServeHTTP" (asked (a 0))]) ++
+  ["IRouter", "IRoutes"].flatMap (fun t => verbs.map fun (_, m) => { adds (P ++ t) m "colon" (some m) 0 1 2 beside [.put out (a 0)] with callee := s!"({P}{t}).{m}", more := true }) ++
+  [row s!"{P}New" (router out true), row s!"{P}Default" (router out true), row s!"{P}WrapF" [.give out "wrap"] [{ name := "wrap", params := 1, outs := 0, body := .foreign (l "w") :: handle (a 0) request }],
+   row s!"{P}WrapH" [.give out "wrap"] [{ name := "wrap", params := 1, outs := 0, body := .foreign (l "w") :: handle (a 0) request }]]
+
+def echo : List Row :=
+  let P := "github.com/labstack/echo."
+  -- `func(next HandlerFunc) HandlerFunc`, for the router and for this route only.
+  let how (self h : At) : List Do := line self ++ [at' (l "around") (v "line") " around", at' (l "around") (a 3) "[*]", at' (l "around") (a 4) "[*]", .put (l "h") h, run (v "around") [v "h"] [l "h"], run (v "h") [v "w"]]
+  ["Echo", "Group"].flatMap (fun t =>
+    let T := P ++ t
+    let A (n : String) (m : Option String) (k p h : Nat) := adds T n "colon" m k p h how
+    verbs.map (fun (_, m) => A m (some m) 0 1 2) ++
+    [A "Add" none 1 2 3, let m := A "Match" none 1 2 3; { m with body := at' (l "ms") (a 1) "[*]" :: m.body.map (fun | .tell w [d, _, p, r, s] => .tell w [d, v "ms", p, r, s] | d => d) }, A "Any" (some "") 0 1 2, A "RouteNotFound" (some "") 0 1 2,
+     row s!"(*{T}).Group" (router out ++ below out (a 0) (some (a 1)) ++ [at' (l "f") (a 2) "[*]", to out " around" (v "f")]), row s!"(*{T}).Use" [at' (l "f") (a 1) "[*]", to (a 0) " around" (v "f")],
+     row s!"(*{T}).Pre" [at' (l "f") (a 1) "[*]", to (a 0) " around" (v "f")], row s!"(*{T}).ServeHTTP" (asked (a 0))]) ++
+  [row s!"{P}New" (router out true), row s!"{P}WrapHandler" [.give out "wrap"] [{ name := "wrap", params := 1, outs := 1, body := .foreign (l "w") :: handle (a 0) request }]]
+
+/-- The gateway of gRPC. Its path is a small program, and a name is made of it where the facts are read. -/
+def gateway : List Row :=
+  let P := "github.com/grpc-ecosystem/grpc-gateway/runtime."
+  let pattern : List Do := [.put (l "ops") (a 1), at' (l "words") (a 2) "[*]"]
+  let M (n : String) (path : At) : Row :=
+    let (b, made) := route "gateway" (a 0) (a 1) path [run (a 3) [v "w", v "w", no]]
+    row s!"(*{P}ServeMux).{n}" b made
+  [row s!"{P}NewServeMux" (router out), M "Handle" (v "text"), M "HandlePath" (a 2), row s!"(*{P}ServeMux).ServeHTTP" (asked (a 0)), row s!"{P}NewPattern" pattern, row s!"{P}MustPattern" [.put out (a 0)]]
+
+/-! ### gRPC -/
+
+/-- More methods than this in one service are an open place, since the steps below name each element of the list. -/
+def methodsAtMost : Nat := 64
+/-- What the server does with a description: it runs each handler with the implementation, and with what runs around it. Who asks for an operation is told. -/
+def serve : Made :=
+  let G := ".google.golang.org/grpc."
+  let D (i : Nat) (kind : String) (h : At → List Do) : List Do := [at' (l s!"{kind} {i}") (v kind) s!"[{i}]{G}{if kind == "Methods" then "MethodDesc" else "StreamDesc"}.Handler"] ++ h (v s!"{kind} {i}")
+  { name := "serve", params := 0, outs := 0
+    body := [.foreign (l "lib"), .give (l "dec") "dec", .give (l "intercept") "intercept", at' (l "around") (a 0) " stream", at' (l "Methods") (a 1) s!"{G}ServiceDesc.Methods", at' (l "Streams") (a 1) s!"{G}ServiceDesc.Streams"] ++
+      (List.range methodsAtMost).flatMap fun i => D i "Methods" (fun h => [run h [a 2, v "lib", v "dec", v "intercept"]]) ++ D i "Streams" fun h => [run h [a 2, v "lib"], run (v "around") [a 2, v "lib", v "lib", h]] }
+/-- The one that a generated handler gets: all of this server, one in the other. -/
+def intercept : Made :=
+  { name := "intercept", params := 4, outs := 2
+    body := [at' (l "f") (a 0) " unary", run (v "f") [p "intercept" 0, p "intercept" 1, p "intercept" 2, p "intercept" 3] [.res "intercept" 0, .res "intercept" 1], run (p "intercept" 3) [p "intercept" 0, p "intercept" 1] [.res "intercept" 0, .res "intercept" 1]] }
+
+def grpc : List Row :=
+  let G := "google.golang.org/grpc."
+  let conn := ["client unary", "client stream", "client stats"]
+  let serv := ["unary", "stream", "stats"]
+  let option (n : String) (field : String) (many : Bool) : Row := row s!"{G}{n}" [.make out "option", if many then at' (l "f") (a 0) "[*]" else .put (l "f") (a 0), to out s!" {field}" (v "f")]
+  let built (i : Nat) (fields : List String) : List Do := [.make out "peer", at' (l "option") (a i) "[*]", .put (l "option") (a i)] ++ fields.flatMap fun f => [at' (l f) (v "option") s!" {f}", to out s!" {f}" (v f)]
+  -- An interceptor gets the function that goes on. Where it goes is the operation, and that is told.
+  let send (callee : String) (op : Nat) (field : String) (more : Bool) : Row :=
+    { row callee ([.tell "sends gRPC" [a 0, a op], at' (l "f") (a 0) s!" {field}", .give (l "go on") "go on", .foreign (l "lib")] ++
+        (if field == "client unary" then [run (v "f") [a 1, a op, a 3, a 4, v "lib", v "go on", no] []] else [run (v "f") [a 1, a 2, v "lib", a op, v "go on", no] []]) ++
+        [at' (l "s") (a 0) " client stats"] ++ ["TagRPC", "HandleRPC", "TagConn", "HandleConn"].map fun m => .method (v "s") m [v "s", v "lib", v "lib"] [])
+      [{ name := "go on", params := 7, outs := 2, body := [.foreign (.res "go on" 0)] }] with more, results := 2 }
+  [option "UnaryInterceptor" "unary" false, option "ChainUnaryInterceptor" "unary" true, option "StreamInterceptor" "stream" false, option "ChainStreamInterceptor" "stream" true, option "StatsHandler" "stats" false,
+   option "WithUnaryInterceptor" "client unary" false, option "WithChainUnaryInterceptor" "client unary" true, option "WithStreamInterceptor" "client stream" false, option "WithChainStreamInterceptor" "client stream" true, option "WithStatsHandler" "client stats" false,
+   row s!"{G}NewServer" (built 0 serv), { row s!"{G}NewClient" (built 1 conn) with results := 2 }, { row s!"{G}Dial" (built 1 conn) with results := 2 }, { row s!"{G}DialContext" (built 2 conn) with results := 2 }] ++
+  ["WithTransportCredentials", "WithInsecure", "WithPerRPCCredentials", "WithDefaultCallOptions", "WithKeepaliveParams", "WithResolvers", "WithDefaultServiceConfig", "WithBlock", "WithUserAgent", "WithAuthority", "WithMaxMsgSize", "WithInitialWindowSize",
+   "WithInitialConnWindowSize", "WithReturnConnectionError", "Creds", "MaxRecvMsgSize", "MaxSendMsgSize", "MaxConcurrentStreams", "KeepaliveParams", "KeepaliveEnforcementPolicy", "ConnectionTimeout", "NumStreamWorkers", "ReadBufferSize", "WriteBufferSize",
+   "InitialWindowSize", "InitialConnWindowSize", "SharedWriteBuffer", "WaitForHandlers"].map (fun f => row (G ++ f) [.make out "option"]) ++
+  [send s!"({G}ClientConnInterface).Invoke" 2 "client unary" true, send s!"(*{G}ClientConn).Invoke" 2 "client unary" false, send s!"({G}ClientConnInterface).NewStream" 3 "client stream" true, send s!"(*{G}ClientConn).NewStream" 3 "client stream" false] ++
+  -- What generated code writes into these is only read there, and the rows above say what the server does with it.
+  ["ServiceDesc", "MethodDesc", "StreamDesc", "UnaryServerInfo", "StreamServerInfo"].map (fun t => { callee := s!"set {G}{t}", word := "", body := [] }) ++
+  ["Serve", "Stop", "GracefulStop", "GetServiceInfo", "ServeHTTP"].map (fun m => row s!"(*{G}Server).{m}" []) ++ ["Close", "Connect", "GetState", "Target"].map (fun m => row s!"(*{G}ClientConn).{m}" []) ++
+  [(s!"({G}ServiceRegistrar).RegisterService", true), (s!"(*{G}Server).RegisterService", false)].map fun (c, more) => { row c ([.tell "serves gRPC" [a 0, a 1, a 2], .give (l "serve") "serve"]) [serve, intercept, { name := "dec", params := 1, body := [] }] with more }
+
+/-- Connect, version 1. A client is made for one operation, with its address. -/
+def connect : List Row :=
+  let P := "connectrpc.com/connect."
+  let C (n : String) := row s!"(*{P}Client[Req, Res]).{n}" [at' (l "op") (a 0) " op", .tell "sends gRPC" [a 0, v "op"]]
+  let H (n : String) : Row := row s!"{P}{n}" [.give (l "serve") "serve", .tell "serves one gRPC" [a 0, v "serve"], .make out "handler"] [{ name := "serve", params := 0, outs := 0, body := [.foreign (l "w"), run (a 1) [v "w", v "w", v "w"]] }]
+  row s!"{P}NewClient" [.make out "client", to out " op" (a 1)] :: ["CallUnary", "CallClientStream", "CallServerStream", "CallBidiStream", "CallClientStreamSimple", "CallBidiStreamSimple"].map (fun n => { C n with results := 2 }) ++
+  ["NewUnaryHandler", "NewUnaryHandlerSimple", "NewClientStreamHandler", "NewClientStreamHandlerSimple", "NewServerStreamHandler", "NewServerStreamHandlerSimple", "NewBidiStreamHandler"].map H
+
+def net : List Row := netServer ++ netClient ++ chi ++ chiNew ++ gorilla ++ gin ++ echo ++ gateway ++ grpc ++ connect
+
+end Ir.Rows.Go

@@ -1,0 +1,10 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+class X { toJSON() { target(); return 1 } }
+export function start() { return JSON.stringify({ x: new X() }) }
+on = true
+start()
+== case
+form: the language makes the call: JSON
+true: yes

@@ -1,0 +1,13 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+let g = () => {};
+function put(t: object) { g = () => (t as { f(): void }).f() }
+export function set() { put({ f: target }) }
+export function start() { g() }
+set()
+on = true
+start()
+== case
+form: a function gets somewhere in another way: any object
+true: yes

@@ -1,0 +1,10 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+class D { [Symbol.dispose]() { target() } }
+export function start() { using d = new D(); void d }
+on = true
+start()
+== case
+form: the language makes the call: using
+true: yes

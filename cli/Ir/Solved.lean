@@ -160,19 +160,11 @@ def copies (us : List Unit) : HashMap Name Name := Id.run do
   let mut one : HashMap Name Name := ∅
   for (d, x) in wrote do if let some x := x then if d.word == "" && !(d.text.endsWith "]" || d.text.endsWith "}") then one := one.insert d x
   return one
-def origin' (one : HashMap Name Name) (d : Name) : Name := Id.run do
-  let mut d := d
-  for _ in [0:50] do
-    match one[d]? with
-    | some x => d := x
-    | none => break
-  return d
-
-def solved (L : Rules) (K : Code) (us : List Unit) (one : HashMap Name Name) (stop : Nat) : Ans × Nat := runST fun σ => do
+def solved (L : Rules) (K : Code) (us : List Unit) (stop : Nat) : Ans × Nat := runST fun σ => do
   let N : Net σ := { place := ← ST.mkRef ∅, valId := ← ST.mkRef ∅, val := ← ST.mkRef #[], actId := ← ST.mkRef ∅, act := ← ST.mkRef #[], up := ← ST.mkRef #[],
                      vals := ← ST.mkRef #[], new := ← ST.mkRef #[], acts := ← ST.mkRef #[], to := ← ST.mkRef #[], goes := ← ST.mkRef ∅, work := ← ST.mkRef #[],
                      todo := ← ST.mkRef #[], tried := ← ST.mkRef ∅, rings := ← ST.mkRef #[], facts := ← ST.mkRef 0 }
-  for (d, x) in one do N.one (← N.idOf x) (← N.idOf d)
+  for (d, x) in copies us do N.one (← N.idOf x) (← N.idOf d)
   for c in start L K us do
     N.todo.modify (·.push c)
     N.take L K

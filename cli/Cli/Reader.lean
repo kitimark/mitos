@@ -4,7 +4,7 @@ public import Cli.Found
 public import Cli.Passed
 public import Cli.Store
 public import Cli.Found.Kept
-public import Ir.Run
+public import Cli.Units
 import Ir.Trial
 -- The reader for Lean has the text of these, so a change of one has to build this file again.
 import Cli.Registered.Needs
@@ -246,26 +246,44 @@ def Reader.read (r : Reader) (root : String) (onDisk : List String) (calls : Lis
   catch e => r.failed root (((toString e).take 600).copy)
 
 /-- The program of a reader that speaks the contract of `Ir/Basic.lean`, for a trial: `MITOS_CORE_go=<program>`. -/
-def Reader.core (r : Reader) : IO (Option String) := IO.getEnv s!"MITOS_CORE_{r.name}"
+def Reader.core (r : Reader) (names : Bool) : IO (Option String) := if names && !Ir.Trial.hasRefs r.name then pure none else IO.getEnv s!"MITOS_CORE_{r.name}"
+
+/-- It changes with each change of the contract. -/
+def contract : UInt64 := hash [include_str ".." / "Ir" / "Basic.lean", include_str "Codec.lean"]
+
+/-- A walk follows what runs, and the values say that. So a name that is only written is no step of one, but for a language without steps. -/
+def walkRefs (how : String) : Option String := if ["uses", "can-be", "gives", "imports", "type", "written", "text", "markup"].contains how then none else some how
+/-- Who has to change something looks at each place that names it. -/
+def directRefs (how : String) : Option String := if ["gives", "imports", "type", "written", "text", "markup"].contains how then some "uses" else some how
 
 /-- What all of these found, solved as one program. A value can go from one language to another one. -/
-def readCore (rs : List (Reader × String)) (root : String) (onDisk : List String) (direct : Bool := false) : IO (List String × Found) := do
-  let rels := unique (rs.flatMap (·.1.rels))
+def readCore (rs : List (Reader × String)) (root : String) (onDisk : List String) (direct names : Bool) : IO (List String × Found) := do
+  let rels := unique (rs.flatMap (·.1.rels)) 
   let name := " and ".intercalate (rs.map (·.1.name))
   try
     let mods ← (onDisk.filter fun f => (f.splitOn "/").getLast! == "go.mod").filterMapM fun f => do
       let text ← IO.FS.readFile s!"{root}/{f}"
       return (((lines text).map (·.replace "\t" " ")).find? (·.startsWith "module ")).map fun l => (((l.drop 7).toString.splitOn "//").headD "" |>.trimAscii.copy |>.replace "\"" "", ((f.dropSuffix? "go.mod").map (·.copy)).getD "" |> fun d => ((d.dropSuffix? "/").map (·.copy)).getD d)
-    let running ← rs.mapM fun (_, prog) => IO.asTask (prio := .dedicated) do
-      let p ← Ir.start prog [root] root
-      try p.all finally p.stop
-    let us ← running.mapM fun t => do return (← IO.ofExcept (← IO.wait t)).2
-    let us := us.flatten.map (Ir.Trial.withDecls mods)
-    let names := Std.HashMap.ofList (us.flatMap fun u => u.decls.map fun d => ((d.name.unit, d.name.text), d.shown))
-    let shown (n : Ir.Name) : String := names.getD (n.unit, n.text) (Ir.Trial.goName mods n.unit n.text)
-    let s := Ir.solved { name := "", packages := [] } {} Ir.Trial.goOuter shown rels name (fun how => if direct || how != "uses" then some how else none) us
-    unless s.ok do throw (.userError "the check refuses the solution")
-    return (rels, ← IO.ofExcept (Found.ofFacts (grounded s.program.facts)))
+    let running ← rs.mapM fun (r, prog) => IO.asTask (prio := .dedicated) do
+      let exe ← System.FilePath.metadata prog
+      unitsOf root s!"{r.name}-{hash (prog, exe.byteSize, exe.modified.sec, exe.modified.nsec, contract)}" (Ir.start prog [root] root)
+    let kept ← running.mapM fun t => do IO.ofExcept (← IO.wait t)
+    let facts ← keptFacts root s!"{if names then "names" else "walk"}{if direct then "-tests" else ""}" (kept.flatMap (·.keys)) do
+      let us := (← kept.mapM (·.load)).flatten.map (Ir.Trial.withDecls mods)
+      -- A walk from a program must not come to a test.
+      let us := if direct then us else us.filter (!·.test)
+      let typed := Std.HashMap.ofList (us.flatMap fun u => u.decls.map fun d => (d.name.text, d.shown))
+      let shown (t : String) : String := typed.getD t (Ir.Trial.goName mods t)
+      -- Without the rows of a protocol nobody knows what is sent or served.
+      let known := rels.filter fun r => !["sends", "serves", "forwards"].contains r
+      if names then
+        -- What JavaScript gets to by a name that only a run knows, no checker says.
+        let by_ := if rs.any (·.1.name == "ts") then some "TypeScript" else none
+        return Ir.named shown known name directRefs by_ us ++ Ir.Trial.protocols shown us
+      let s ← Ir.solved (Ir.Trial.rulesOf (rs.map (·.1.name))) Ir.Trial.goWild shown (known ++ Ir.Program.libraryRels) name walkRefs us
+      unless s.ok do throw (.userError "the check refuses the answer")
+      return s.facts ++ Ir.Trial.protocols shown us
+    return (rels, ← IO.ofExcept (Found.ofFacts (grounded facts)))
   catch e => return (rels, .fail "reader" name rels (((toString e).take 600).copy))
 
 end Cli

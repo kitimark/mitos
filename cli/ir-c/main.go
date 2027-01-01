@@ -88,7 +88,7 @@ func (r *reader) answer(q Ask) (Say, error) {
 	switch q.IsAsk {
 	case AskIndex:
 		us, err := r.index()
-		return Say{IsSay: SayUnits, Units: us}, err
+		return Say{IsSay: SayUnits, Units: Index{Names: us}}, err
 	case AskHaving:
 		rows := []Row{}
 		for _, u := range sorted(r.mods) {

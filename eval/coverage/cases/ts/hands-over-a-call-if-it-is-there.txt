@@ -1,0 +1,12 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+export function other() {}
+function run(f?: () => void) { if (f) f(); f?.(); f && f(); if (typeof f === "function" && f !== undefined) f.call(null); }
+export function start() { run(() => { target() }) }
+export function two() { run(() => { other() }) }
+on = true
+start()
+== case
+form: a function gets a function: a call if it is there
+true: yes

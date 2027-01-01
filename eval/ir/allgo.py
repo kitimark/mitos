@@ -1,7 +1,7 @@
 import re,os,sys,subprocess,concurrent.futures as cf,collections,shutil
-P=os.environ['IR_WORK']; C=os.environ.get('CASES',P+'/build/next/eval/coverage/cases/go'); D=P+'/poc/gocase'; M=P+'/build/next/cli/.lake/build/bin/mitos-ir'
+P=os.environ['IR_WORK']; C=os.environ.get('CASES',os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))+'/eval/coverage/cases/go'); D=P+'/poc/gocase'; M=os.environ.get('IR') or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))+'/cli/.lake/build/bin/mitos-ir'
 os.makedirs(D,exist_ok=True)
-today={l.split('\t')[0]:l.split('\t')[1] for l in open(P+'/build/next/eval/coverage/today.tsv') if l.startswith('go/')}
+today={l.split('\t')[0]:l.split('\t')[1] for l in open(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))+'/eval/coverage/today.tsv') if l.startswith('go/')}
 def run(f):
     n=f[:-4]; d=f'{D}/{n}'; shutil.rmtree(d,ignore_errors=True); os.makedirs(d)
     files={'go.mod':'module a\n\ngo 1.23\n'}; case={}
@@ -12,7 +12,7 @@ def run(f):
     for h,b in files.items(): os.makedirs(os.path.dirname(f'{d}/{h}') or d,exist_ok=True); open(f'{d}/{h}','w').write(b)
     a,b=case.get('start','start'),case.get('target','target')
     if a[0]=='*' or ' /' in a: return n,'http',case['true'],''
-    try: r=subprocess.run([M,'reach',P+'/poc/ir-go-27',d,a,b],capture_output=True,text=True,timeout=60); o=(r.stdout.strip() or 'ERROR '+r.stderr.strip()[-200:])
+    try: r=subprocess.run([M,'reach',os.environ.get('GOREADER',P+'/poc/ir-go-27'),d,a,b],capture_output=True,text=True,timeout=60); o=(r.stdout.strip() or 'ERROR '+r.stderr.strip()[-200:])
     except subprocess.TimeoutExpired: o='ERROR timeout'
     return n,o.split()[0],case['true'],o[:230]
 fs=sorted(os.listdir(C)); k=int(sys.argv[1]) if len(sys.argv)>1 else 0

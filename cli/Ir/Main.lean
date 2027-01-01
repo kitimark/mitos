@@ -165,6 +165,7 @@ def wild : List String := ["(reflect.Value).Set", "(reflect.Value).SetPointer", 
 /-- Functions of Go's library that run what they get at once and keep nothing. A person checks each row. -/
 def goRules : Only.Rules where
   typed := true
+  inside f := f.unit == Rows.factUnit
   forgets f := ["sort.", "slices.", "maps.", "fmt.", "log.Print", "log.Fatal", "log.Panic", "strings.", "bytes.", "strconv.", "errors.", "os.", "time.", "runtime", "io.", "encoding/binary."].any (f.startsWith ·)
   dark f := ["reflect.New", "reflect.NewAt", "reflect.Zero", "reflect.MakeFunc", "reflect.Copy"].contains f
   opens f :=
@@ -183,8 +184,8 @@ def reach (prog root a b : String) : IO UInt32 := do
   let only ← IO.getEnv "ONLY"
   let mut whose : List (Pipe × List String) := []
   for (p, _) in pipes do
-    let .units ns ← p.send (.index []) | throw (.userError "no index")
-    whose := (p, match only with | some w => ns.filter fun n => (w.splitOn ",").any (n.startsWith ·) | none => ns) :: whose
+    let .units ns _ ← p.send (.index []) | throw (.userError "no index")
+    whose := (p, match only with | some w => ns.filter fun n => (w.splitOn ",").any (n.startsWith ·) | none => ns.filter (!·.endsWith " [test]")) :: whose
   let all := whose
   let names := whose.flatMap (·.2)
   let noRows := (← IO.getEnv "NOROWS").isSome
@@ -210,11 +211,9 @@ def reach (prog root a b : String) : IO UInt32 := do
   let lib' := (← IO.getEnv "API").isSome
   let rules : Only.Rules := { goRules with typed := (← IO.getEnv "TYPED") != some "0", api := fun F => lib' && (F.name.word.toList.head?.any Char.isUpper) && !(F.name.unit.splitOn "/").any (· == "internal") }
   let us := (s.units.toList).map (·.quiet)
-  let one := Only.copies us
-  let rules := { rules with as := Only.origin' one }
   let code := Only.Code.of us
   let stop := ((← IO.getEnv "STOP").bind String.toNat?).getD 1000000000
-  let (X, n) := if exact then Only.solved rules code us one stop else default
+  let (X, n) := if exact then Only.solved rules code us stop else default
   let (S, facts, net) := if exact then ({ vals := fun _ => [], need := fun _ => true, loose := false }, n, {}) else whole {} false s.units
   if facts == 1 then IO.eprintln ""
   let t2 ← IO.monoMsNow
@@ -298,7 +297,8 @@ def reach (prog root a b : String) : IO UInt32 := do
   let shown (n : String) := typed.filterMap fun (s, t) =>
     let s := (s.takeWhile (· != '@')).copy
     if s == n || s.endsWith s!".{n}" || s.endsWith s!"/{n}" then some t else none
-  let named (n : String) := if !(shown n).isEmpty then shown n else (all ++ abs).filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}" || ((bare t).replace "(*" "" |>.replace "(" "" |>.replace ")" "").endsWith s!".{n}"
+  let named (n : String) := if let [base, more] := n.splitOn "(of " then (all ++ abs).filter fun t => (shown base).any (· ++ "(of " ++ more == t) else
+    (if !(shown n).isEmpty then shown n else (all ++ abs).filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}" || ((bare t).replace "(*" "" |>.replace "(" "" |>.replace ")" "").endsWith s!".{n}") |> fun ts => ts ++ abs.filter fun t => t.contains "(of " && ts.contains (t.splitOn "(of ").head!
   if let some w := ← IO.getEnv "SHOW" then
     for u in s.units do for x in u.steps do if ((repr x).pretty 100000).contains w then IO.println ((repr x).pretty 100000)
     for i in [0:net.names.size] do if net.names[i]!.text.contains w then IO.println s!"{net.names[i]!.text} = {(net.has[i]!.toList.map fun v => (repr net.valOf[v]!).pretty 100000)}"
@@ -349,7 +349,7 @@ public def main (args : List String) : IO UInt32 := do
     let t0 ← IO.monoMsNow
     let T := if flags.contains "--http" then http else grpc
     let (pipe, stop) ← start prog root
-    let .units names ← pipe.send (.index T.packages) | throw (.userError "no index")
+    let .units names _ ← pipe.send (.index T.packages) | throw (.userError "no index")
     let E : Ends := {
       limit := if flags.contains "--all" then 1000000 else 60
       having := fun ws => do

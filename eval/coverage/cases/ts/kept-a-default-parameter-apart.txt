@@ -1,0 +1,15 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+export function other() {}
+interface S { m(): void }
+export const s = { i: {} } as { i: S }
+export function set() { target(); s.i.m = (f = () => other()) => f(); }
+export function start() { s.i.m() }
+
+set()
+on = true
+start()
+== case
+form: what puts a function into an object uses another one, which does not run later: a default parameter
+true: no

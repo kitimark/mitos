@@ -34,6 +34,7 @@ func (w *writer) function(f *ssa.Function) {
 		}
 	}
 	w.unit.Fns = append(w.unit.Fns, d)
+	w.shownFn(f)
 	if f.Blocks == nil {
 		w.elsewhere(f, d)
 		return
@@ -124,7 +125,12 @@ func (w *writer) val(v ssa.Value) Name {
 				if c.star != nil && w.unsafe { // with the address of one element it can go to the next one
 					c.at.Text, c.size = strings.TrimSuffix(c.star.Text, "[*]"), c.len
 				}
-				return w.object(c.at, c.size)
+				x := w.object(c.at, c.size)
+				if n := named(elemOf(v)); c.field != nil && n != nil && structOf(n) != nil && n.Obj().Pkg() != nil && !w.own(n.Obj().Pkg()) {
+					// Only a library knows what is in it, so who has it by an address that is not known has to find the same object.
+					w.is(x, Val{IsVal: ValObj, Obj: Obj{w.field(c.field, c.of, "any").sub(c.sub), 0}})
+				}
+				return x
 			}
 		}
 	}
@@ -458,7 +464,11 @@ func (w *writer) call(i ssa.CallInstruction) {
 			w.copy(on, y)
 			w.typeParam(on, x.Type())
 		}
-		s.Callee = Callee{IsCallee: CalleeMethod, Method: Method{on, funcName(m)}}
+		n, ok := w.r.instance(m)
+		if !ok {
+			n = funcName(m)
+		}
+		s.Callee = Callee{IsCallee: CalleeMethod, Method: Method{on, n}}
 		s.Args = append(s.Args, on)
 	}
 	f := c.StaticCallee()

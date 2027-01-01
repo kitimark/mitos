@@ -1,0 +1,12 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+export function other() {}
+function run(...fs: (() => void)[]) { fs[0](); }
+export function start() { run(() => { target() }) }
+export function two() { run(() => { other() }) }
+on = true
+start()
+== case
+form: a function gets a function: the rest of the parameters
+true: yes
