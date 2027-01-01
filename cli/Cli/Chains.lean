@@ -1,6 +1,7 @@
 module
 
 public import Cli.Ask
+meta import Cli.RuleBook
 
 public section
 
@@ -14,6 +15,15 @@ sends it, where, the operation, and who serves it. The answer has them before al
 namespace Cli
 open Mitos
 
+/-- One who calls, and where. -/
+structure Caller where
+  name : Name
+  at_ : String
+  grade : Book.Grade
+  /-- Whether this is in a test. Of those there is only a count. -/
+  test : Bool := false
+  deriving DecidableEq, Hashable
+
 /-- A request in the code and the route with the same path. -/
 structure Chain where
   sender : Name
@@ -21,6 +31,11 @@ structure Chain where
   client : Name
   route : Name
   handlers : List Name
+  /-- How sure the way between the sender and the start is. -/
+  grade : Book.Grade := .written
+  /-- Who calls the sender on this walk, and who calls those of them that are only on the way. -/
+  callers : List Caller := []
+  through : List Caller := []
   deriving DecidableEq
 
 /-- The requests of these links, each with every one of these routes that it writes (`Route.Op.likely`). -/
@@ -53,8 +68,33 @@ def Wired.servers (w : Wired) (route : Name) : List Name :=
     match real ++ own ++ by_ l.dst with | [] => [l.dst] | hs => hs
   unique (by_ route ++ through)
 
-/-- The chains of this walk, the nearest first, and those in tests last. -/
-def Wired.chains (w : Wired) (a : Walked) : List Chain :=
+/-- A name like `queries.clusterQueries.list` or `Api.get` is not what a person calls a page, and a component has a capital letter. So who calls it is told too. -/
+def onTheWay (n : Name) : Bool := (((n.splitOn "(").headD "").splitOn ".").getLast?.any fun s => s.front.isLower
+
+/-- Who calls these, as far as the walk has been there: the surest first, and tests last. Left out is a function inside one that is there or is asked for, and a field or a parameter,
+which calls nothing. The lists below have them. -/
+def Walked.callers (w : Walked) (into : Std.HashMap Name (List Hop)) (test : Link → Bool) (names : List Name) (but : List Name) : List Caller :=
+  let found := (names.flatMap (into.getD · [])).filterMap fun h =>
+    let s := if w.back then h.after else h.before
+    if Cli.overHttp s.name || s.point != "code" || s.name.contains '@' || s.name.contains '(' || names.any (fun n => s.name.startsWith (n ++ ".func")) || but.contains s.name || names.contains s.name then none else some ((test h.link, (w.grade h.link).rank), ({ name := s.name, at_ := h.link.at_, grade := w.grade h.link, test := test h.link } : Caller))
+  let found := (found.mergeSort fun a b => a.1.1 == b.1.1 && a.1.2 ≤ b.1.2 || !a.1.1 && b.1.1).map (·.2)
+  let inner (c : Caller) := found.any fun d => d.at_ == c.at_ && c.name.startsWith (d.name ++ ".func")
+  let first := found.foldl (init := (∅ : Std.HashMap Name Caller)) fun m c => m.insertIfNew c.name c
+  (unique (found.map (·.name))).filterMap (first[·]?) |>.filter (!inner ·)
+
+/-- The steps of the walk by the one that is nearer to the route. The other end is who calls it. -/
+def Walked.callsOf (a : Walked) : Std.HashMap Name (List Hop) :=
+  (a.hops.foldl (init := (∅ : Std.HashMap Name (List Hop))) fun m h => let n := (if a.back then h.before else h.after).name; m.insert n (h :: m.getD n [])).map fun _ hs => hs.reverse
+
+/-- The links from the callers of these, and from theirs. -/
+def Walked.callLinks (a : Walked) (cs : List Chain) : List Link :=
+  let into := a.callsOf
+  let one := (unique (cs.map (·.sender))).flatMap (into.getD · [])
+  let two := (unique (one.map fun h => (if a.back then h.after else h.before).name)).flatMap (into.getD · [])
+  unique ((one ++ two).map (·.link))
+
+/-- The chains of this walk, the nearest first, and those in tests last. `near` is the walk that says how sure the way to a sender is: the one without HTTP. -/
+def Wired.chains (w : Wired) (a near : Walked) : List Chain :=
   let steps := Std.HashMap.ofList (a.answer.nearest.map fun (s, d) => (s.name, d)).reverse
   let sends := unique ((a.hops.map (·.link)).filter fun l => l.rel == "sends" && overHttp l.dst)
   -- What a function hands on to its parameter is at the caller too.
@@ -64,9 +104,13 @@ def Wired.chains (w : Wired) (a : Walked) : List Chain :=
   -- Backward the walk also comes to clients whose name is that of another route. Only a route that it came from leads to the start.
   let from_ := Std.HashSet.ofList (a.start.name :: served (a.hops.map (·.link)))
   let here := routes.filter fun r => if a.back then from_.contains r else steps.contains r
-  let test (l : Link) := w.inTest l.src || [".test.", ".spec.", "_test."].any fun x => (l.place.path.splitOn x).length > 1
+  let test (l : Link) := w.inTest l.src || [".test.", ".spec.", "_test.", "__tests__/"].any fun x => (l.place.path.splitOn x).length > 1
   let far (l : Link) := (if test l then 1000000 else 0) + steps.getD l.src 1000000
-  (calls (sends.mergeSort fun k l => far k ≤ far l) here routes).map fun (l, r) => { sender := l.src, at_ := l.at_, client := l.dst, route := r, handlers := w.servers r }
+  let into := a.callsOf
+  (calls (sends.mergeSort fun k l => far k ≤ far l) here routes).map fun (l, r) =>
+    let callers := if l.src == a.start.name || test l then [] else a.callers into test [l.src] []
+    let through := (callers.filter fun c => onTheWay c.name && c.name != a.start.name).map (·.name)
+    { sender := l.src, at_ := l.at_, client := l.dst, route := r, handlers := w.servers r, grade := if near.start.name == l.src then .written else (near.best ⟨"code", l.src⟩).1, callers, through := a.callers into test through (l.src :: callers.map (·.name)) }
 
 /-- So many of them have a line. Far behind a route there can be hundreds, and then the first ones only show where to ask on. -/
 def chainsShown (near : Bool) : Nat := if near then 10 else 3
@@ -105,14 +149,42 @@ def rowLine (all : Bool) : List Chain → String
     let most := if all then others.length else 3
     c.line ++ if others.isEmpty then "" else s!"  (also {", ".intercalate (others.take most)}{if others.length > most then s!" and {others.length - most} more" else ""})"
 
-/-- The first lines of an answer that has some. Forward the question is what is called, so an operation has one line. Backward it is who calls, so a sender has one for each. -/
+/-- How many of these have room in one line, and at least one. -/
+def inLine (most room : Nat) (xs : List String) : Nat :=
+  max 1 ((List.range (min most xs.length + 1)).foldl (fun k n => if ((xs.take n).map (·.length + 2)).sum ≤ room then n else k) 0)
+
+/-- At most five of them that have room in a line, and how many more. Of those in tests there is a count. -/
+def callersLine (all : Bool) (head : String) (cs : List Caller) : List String :=
+  let (tests, cs) := if all then ([], cs) else cs.partition (·.test)
+  let tests := if tests.isEmpty then [] else [s!"{tests.length} in tests"]
+  let cs := cs.map fun c => s!"{(c.name.splitOn "/").getLastD ""}  {c.at_}{if c.grade == .written then "" else s!" [{c.grade.word}]"}"
+  let most := if all then inLine cs.length 1900 cs else inLine 5 550 cs
+  let more := (if cs.length > most then [s!"{cs.length - most} more"] else []) ++ tests
+  if cs.isEmpty && tests.isEmpty then [] else [s!"      {head} " ++ " and ".intercalate ((if cs.isEmpty then [] else [", ".intercalate (cs.take most)]) ++ more)]
+
+#guard inLine 5 10 ["abc", "abc", "abc"] == 2 && inLine 1 10 ["abc", "abc"] == 1 && inLine 5 1 ["abc"] == 1
+
+/-- The line of a row, and backward who calls it. Who starts at a page knows the page. -/
+def rowLines (all back : Bool) (cs : List Chain) : List String :=
+  ("  " ++ rowLine all cs) :: if back then callersLine all "called by" (unique (cs.flatMap (·.callers))) ++ callersLine all "and these by" (unique (cs.flatMap (·.through))) else []
+
+/-- The first lines of an answer that has some. Forward the question is what is called, so an operation has one line, and there are only those that the code surely comes to, and a count of
+the others. If there is no sure one, the nearest of the others are there. Backward it is who calls, so a sender has one for each. -/
 def chainLines (cs : List Chain) (all back : Bool) (near : Bool := true) : List String :=
   if cs.isEmpty then [] else
     let rows := rowsBy (fun c => (if back then c.sender else "", c.route)) cs
-    s!"same path: {many rows.length "call"} that {if rows.length == 1 then "writes" else "write"} the path of a route. Not certain: it can be another server, a prefix can change the path, a router can take another route first, or a step to the call only fits." ::
-      cutTo (if all then rows.length else chainsShown near) (rows.map ("  " ++ rowLine all ·))
+    let (sure, rest) := if back then (rows, []) else rows.partition (·.any (·.grade == .written))
+    let less := "only through an interface, a stored function or another request"
+    let cut (most : Nat) (rows : List (List Chain)) :=
+      let most := if all then rows.length else most
+      (rows.take most).flatMap (rowLines all back) ++ if rows.length > most then [s!"  … and {rows.length - most} more (--all)"] else []
+    let first := if sure.isEmpty then rest else sure
+    s!"same path: {many first.length "call"} that {if first.length == 1 then "writes" else "write"} the path of a route{if sure.isEmpty then s!", reached {less}" else ""}. Not certain: it can be another server, a prefix can change the path, a router can take another route first, or a step to the call only fits." ::
+      (if back || sure.isEmpty then cut (chainsShown near) first else cut 25 sure) ++
+      if sure.isEmpty || rest.isEmpty then [] else s!"  and {rest.length} more, reached {less}{if all then ":" else " (--json, or ask about the object that the code names)"}" :: if all then cut 0 rest else []
 
 def Chain.json (c : Chain) : Lean.Json :=
-  .mkObj [("sender", c.sender), ("at", c.at_), ("client", c.client), ("route", c.route), ("handlers", .arr (c.handlers.map Lean.Json.str).toArray)]
+  .mkObj [("sender", c.sender), ("at", c.at_), ("client", c.client), ("route", c.route), ("handlers", .arr (c.handlers.map Lean.Json.str).toArray), ("grade", c.grade.word),
+    ("callers", .arr ((c.callers ++ c.through).map fun k => .mkObj [("name", k.name), ("at", k.at_), ("grade", k.grade.word)]).toArray)]
 
 end Cli
