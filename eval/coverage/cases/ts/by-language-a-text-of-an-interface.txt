@@ -1,0 +1,12 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+interface T { a: number }
+class X implements T { a = 1; toString() { target(); return 'x' } }
+function show(t: T) { return t.toString() }
+export function start() { return show(new X()) }
+on = true
+start()
+== case
+form: the language makes the call: a text of an interface
+true: yes

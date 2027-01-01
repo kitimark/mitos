@@ -1,5 +1,6 @@
 module
 
+public import Ir.Rows.Rules
 public import Ir.Facts
 public import Ir.Only
 
@@ -34,6 +35,7 @@ def goName (mods : List (String × String)) (text : String) : String :=
 #guard goName [("x/m", "")] "x/m.start$1" == "m.start" && goName [("m", "")] "(io.Closer).Close" == "io.Closer.Close"
 
 def withDecls (mods : List (String × String)) (u : Unit) : Unit :=
+  if !u.decls.isEmpty then u else
   let calls := u.fns.filterMap fun F => if F.name.text == u.name ++ ".main" then u.fns.findSome? fun (G : Fn) =>
     if G.name.text == u.name ++ ".init" then some (Step.call { site := ⟨u.name, F.name.text, F.line⟩, callee := .known G.name, args := [], outs := [] }) else none else none
   { u with
@@ -43,27 +45,12 @@ def withDecls (mods : List (String × String)) (u : Unit) : Unit :=
       let (file, line) := match F.line.splitOn ":" with | [f, n] => (f, n.toNat?.getD 0) | _ => ("", 0)
       { name := F.name, shown := goName mods F.name.text, file, first := line, last := line, kind := "inner", test := false, registered := false, note := "" } }
 
-def goRules : Only.Rules where
-  forgets f := ["sort.", "slices.", "maps.", "fmt.", "log.Print", "log.Fatal", "log.Panic", "strings.", "bytes.", "strconv.", "errors.", "os.", "time.", "runtime", "io.", "encoding/binary."].any (f.startsWith ·)
-  dark f := ["reflect.New", "reflect.NewAt", "reflect.Zero", "reflect.MakeFunc", "reflect.Copy"].contains f
-  opens f :=
-    let t := if f.startsWith "(" then ((f.splitOn ").").head!.replace "(*" "").replace "(" "" else ""
-    let p := if t == "" then f else t
-    let dirs := p.splitOn "/"
-    let pkg := String.intercalate "/" (dirs.dropLast ++ [((dirs.getLast!).splitOn ".").head!])
-    s!"set {pkg}." :: if t == "" then [] else [s!"set {t}"]
+/-- What each language promises. If more than one is here, only what all of them promise. -/
+def rulesOf (readers : List String) : Only.Rules := { Rows.Rules.go with typed := readers.all (· == "go") }
 
-def goWild (f : String) : Bool := ["(reflect.Value).Set", "(reflect.Value).SetPointer", "(reflect.Value).SetMapIndex", "(reflect.Value).Call"].contains f
+def goWild : String → Bool := Rows.Rules.wild
 
-/-- Without the rows of a protocol, what code sends or serves is open in each function that calls the library of one. -/
-def protocols (shown : String → String) (us : List Unit) : List Cli.Fact :=
-  us.flatMap fun u =>
-    ["sends", "serves", "forwards"].map (.read u.name · "go") ++ (u.steps.flatMap fun
-      | .call c => match (match c.callee with | .known f => some f | .method _ m => some m | _ => none) with
-        | some f => if ["net/http", "google.golang.org/grpc", "connectrpc.com"].any (f.unit.startsWith ·) then
-            [Told.hole u.name "sends" (.name (shown c.site.word)) .any s!"{c.site.text} calls {f.text}, and nobody says what that sends",
-             Told.hole u.name "serves" .any .any s!"{c.site.text} calls {f.text}, and nobody says what that serves"] else []
-        | none => []
-      | _ => []).eraseDups
+/-- Whether this reader says which declaration names which. -/
+def hasRefs (reader : String) : Bool := ["go", "ts"].contains reader
 
 end Ir.Trial

@@ -1,0 +1,11 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+class N { next() { target(); return { done: true as const, value: 1 } } }
+class I { [Symbol.iterator]() { return new N() } }
+export function start() { for (const _ of new I()); }
+on = true
+start()
+== case
+form: the language makes the call: the next value
+true: yes

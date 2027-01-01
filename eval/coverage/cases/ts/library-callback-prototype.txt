@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+const o = Object.create([1])
+function start() { o.forEach(() => target()) }
+start()
+== case
+form: an object whose prototype is of the library, and a method of that one gets a function
+true: yes

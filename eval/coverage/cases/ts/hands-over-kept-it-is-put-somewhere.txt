@@ -1,0 +1,13 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+export function other() {}
+const kept = {} as { f: () => void };
+function run(f: () => void) { kept.f = f; kept.f(); }
+export function start() { run(() => { target() }) }
+export function two() { run(() => { other() }) }
+on = true
+start()
+== case
+form: a function gets a function: it is put somewhere
+true: yes

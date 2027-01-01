@@ -260,6 +260,16 @@ def emitter : List Row :=
   adds.map (fun m => E m (put (a 0) (a 1) (a 2) ++ [ret (a 0)])) ++ ["off", "removeListener", "removeAllListeners", "setMaxListeners"].map (fun m => E m [ret (a 0)]) ++
   [E "listenerCount" [], E "getMaxListeners" [], E "eventNames" [], E "listeners" ([.load (l "f") (a 0) (on (a 1))] ++ list out [v "f"]), E "rawListeners" ([.load (l "f") (a 0) (on (a 1))] ++ list out [v "f"])]
 
+/-- `EventEmitter.prototype.on.call(e, …)`: the same with one argument more in front. -/
+def called (r : Row) : Row :=
+  let at' : At → At := fun | .arg i => .arg (i + 1) | .from i => .from (i + 1) | p => p
+  let part : Part → Part := fun | .key pre k => .key pre (at' k) | .prop k => .prop (at' k) | p => p
+  let go : Do → Do := fun
+    | .put d s => .put d (at' s) | .without i d s => .without (i + 1) d (at' s) | .given i d s => .given (i + 1) d (at' s) | .load d p x => .load d (at' p) (part x) | .store p x s => .store (at' p) (part x) (at' s)
+    | .join d a b => .join d (at' a) (at' b) | .call f as os => .call (at' f) (as.map at') os | .method p w as os => .method (at' p) w (as.map at') os | .tell w as => .tell w (as.map at') | d => d
+  let (front, last) := ((r.callee.splitOn ".").dropLast, (r.callee.splitOn ".").getLast!)
+  { r with callee := ".".intercalate (front ++ ["prototype", last, "call"]), body := r.body.map go }
+
 /-- The events of a page. A listener can be an object with `handleEvent`. -/
 def targets : List Row :=
   let run (self ev : At) : List Do := [at' (l "f") self " on*", .call (v "f") [self, ev] [], at' (l "h") (v "f") ".handleEvent", .call (v "h") [v "f", ev] []]
@@ -306,29 +316,21 @@ def console : List Row :=
     .method (v "x") "get @@toStringTag" [v "x"] []] ++ texted (v "x")
   rows "Console" ["log", "error", "warn", "info", "debug", "trace", "dir", "table", "group", "assert"] print ++ nothing "Console" ["time", "timeEnd", "count", "groupEnd"]
 
-def all : List Row := array ++ iterator ++ tables ++ promises ++ objects ++ old ++ functions ++ emitter ++ targets ++ timers ++ errors ++ texts ++ console
+def all : List Row := array ++ iterator ++ tables ++ promises ++ objects ++ old ++ functions ++ emitter ++ (emitter.drop 2).map called ++ targets ++ timers ++ errors ++ texts ++ console
 
-/-- One name for what has more than one: the module with and without `node:`, a list that is only read, and a package by its name and not by its folder. -/
+/-- One name for what has more than one. A reader writes `library <package>.<symbol>`, and `js` for what each program has. So `js Array.push` is a row for the
+language, and `js axios.Axios.get` one for a package. A list that is only read is a list. -/
 def canon (t : String) : String := Id.run do
-  let (how, t) := if t.startsWith "set " then ("set ", t.drop 4 |>.toString) else if t.startsWith "get " then ("get ", t.drop 4 |>.toString) else ("", t)
+  let (how, t) := if t.startsWith "set " then ("set ", (t.drop 4).toString) else if t.startsWith "get " then ("get ", (t.drop 4).toString) else ("", t)
   if !t.startsWith "library " then return "js " ++ how ++ t
   let mut t := (t.drop 8).toString
-  if let _ :: _ :: _ := t.splitOn "/node_modules/" then
-    let inside := (t.splitOn "/node_modules/").getLast!
-    let dirs := inside.splitOn "/"
-    let isScoped := inside.startsWith "@" && !inside.startsWith "@types/"
-    let dirs' := if inside.startsWith "@types/" then dirs.drop 1 else dirs
-    let pkg := if isScoped then String.intercalate "/" (dirs'.take 2) else dirs'.head!
-    let file := dirs'.getLast!.splitOn "."
-    t := pkg ++ "." ++ String.intercalate "." (file.drop 1)
-  if t.startsWith "node:" then t := (t.drop 5).toString
-  for (x, y) in [("global.", ""), ("ReadonlyArray.", "Array."), ("ConcatArray.", "Array."), ("ReadonlyMap.", "Map."), ("ReadonlySet.", "Set."), ("PromiseLike.", "Promise."), ("events.internal.", "events.EventEmitter.")] do
+  for (x, y) in [("js.", ""), ("node:", ""), ("global.", ""), ("ReadonlyArray.", "Array."), ("ConcatArray.", "Array."), ("ReadonlyMap.", "Map."), ("ReadonlySet.", "Set."), ("PromiseLike.", "Promise."), ("events.internal.", "events.EventEmitter.")] do
     if t.startsWith x then t := y ++ (t.drop x.length).toString
   for x in ["IteratorObject", "Generator", "IterableIterator", "ArrayIterator", "MapIterator", "SetIterator", "StringIterator", "RegExpStringIterator"] do
     if t.startsWith (x ++ ".") then t := "Iterator." ++ (t.drop (x.length + 1)).toString
   return "js " ++ how ++ t
 
-#guard canon "library ReadonlyArray.map" == "js Array.map" && canon "library node:events.EventEmitter" == "js events.EventEmitter" && canon "set library AbortSignal.onabort" == "js set AbortSignal.onabort"
-#guard canon "library /x/node_modules/@connectrpc/connect/dist/esm/router.ConnectRouter.service" == "js @connectrpc/connect.ConnectRouter.service" && canon "library /x/node_modules/@types/express/index.Router.get" == "js express.Router.get"
+#guard canon "library js.ReadonlyArray.map" == "js Array.map" && canon "library node:events.EventEmitter" == "js events.EventEmitter" && canon "set library js.AbortSignal.onabort" == "js set AbortSignal.onabort"
+#guard canon "library @connectrpc/connect.ConnectRouter.service" == "js @connectrpc/connect.ConnectRouter.service" && canon "library js.global.IteratorObject.map" == "js Iterator.map"
 
 end Ir.Rows.Script

@@ -77,7 +77,7 @@ def lists : List Row :=
   S ["BinarySearchFunc"] [each "e" (a 0), run (a 2) [v "e", a 1]] ++ S ["IndexFunc", "ContainsFunc"] [each "e" (a 0), run (a 1) [v "e"]] ++
   S ["DeleteFunc"] [each "e" (a 0), run (a 1) [v "e"], .put out (a 0)] ++ S ["CompactFunc"] (compares (a 1) (a 0) ++ [.put out (a 0)]) ++
   S ["EqualFunc", "CompareFunc"] [each "x" (a 0), each "y" (a 1), run (a 2) [v "x", v "y"]] ++
-  S ["Clone", "Compact", "Clip", "Grow", "Delete"] [.put out (a 0)] ++ S ["Insert", "Replace", "Concat", "Repeat"] ([each "e" (.from 0)] ++ list out [v "e"] ++ [.put out (a 0)]) ++
+  S ["Clone", "Compact", "Clip", "Grow", "Delete"] [.put out (a 0)] ++ S ["Concat"] ([each "l" (a 0), each "e" (v "l")] ++ list out [v "e"]) ++ S ["Insert", "Replace", "Repeat"] ([each "e" (.from 0)] ++ list out [v "e"] ++ [.put out (a 0)]) ++
   S ["Sort", "Reverse", "Contains", "Index", "Equal", "Compare", "IsSorted", "BinarySearch"] [] ++ S ["Min", "Max"] [each "e" (a 0), .put out (v "e")] ++
   (S ["Values", "All", "Backward"] [each "e" (a 0), .give out "walk"] [walk true (v "e")]) ++
   (S ["Collect"] (list out [v "e"] ++ [.give (l "take") "take", run (a 0) [v "take"]]) [taken "take" (l "e")]) ++
@@ -102,7 +102,7 @@ def lists : List Row :=
 
 /-- A context stands for the one that it is made from too. The functions that wait for its end run when somebody ends it. -/
 def context : List Row :=
-  let under : List Do := [.put out (a 0), .make out "context", to out " parent" (a 0)]
+  let under : List Do := ["Value", "Done", "Err", "Deadline"].map (fun m => .method (a 0) m [a 0, no] []) ++ [.put out (a 0), .make out "context", to out " parent" (a 0)]
   let ends : Made := { name := "cancel", params := 1, outs := 0, body := [at' (l "f") out " after", run (v "f")] }
   let withEnd := ["WithCancel", "WithTimeout", "WithDeadline", "WithCancelCause", "WithTimeoutCause", "WithDeadlineCause"]
   withEnd.map (fun f => row s!"context.{f}" (under ++ [.give (out 1) "cancel"]) [ends] 2) ++

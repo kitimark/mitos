@@ -1,0 +1,10 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+class X { toString() { target(); return 'x' } }
+export function start() { return `${new X()}` }
+on = true
+start()
+== case
+form: the language makes the call: a template
+true: yes

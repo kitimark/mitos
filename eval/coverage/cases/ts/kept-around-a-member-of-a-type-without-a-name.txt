@@ -1,0 +1,15 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+interface S { m(): void }
+export const s = { i: {} } as { i: S }
+function set(p: { f: () => void }) { s.i.m = () => p.f(); }
+export function start0() { set({ f: target }); }
+export function start() { s.i.m() }
+
+start0()
+on = true
+start()
+== case
+form: a function that is put into an object by another function: a member of a type without a name
+true: yes

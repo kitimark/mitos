@@ -93,6 +93,8 @@ structure Rules where
   dark : String → Bool := fun _ => false
   /-- A call of this can run what these got. -/
   opens : String → List String := fun _ => []
+  /-- A function of a library that has the steps of a row. -/
+  inside : Name → Bool := fun _ => false
   /-- Each object of the project that a method is called on stands beside its type (`inst`), and no object of it is a function. Then the object itself says
   nothing at a call. A promise of the reader: without it a method of a library on an object of the project would be a wrong "no". -/
   typed : Bool := false
@@ -140,6 +142,9 @@ variable (L : Rules) (K : Code)
   | [] => ext L c (some f)
   | Fs => .goes c.site.word f.text "" :: Fs.flatMap fun F => pairs c.args F.params ++ pairs F.outs c.outs
 
+/-- The methods of a type that code outside can run. What a library does with its own ones, which have the steps of a row, is not seen here. -/
+@[expose] def seen (t : String) : List Impl := (K.methods t).filter fun i => !L.inside i.fn
+
 /-- What fits in the box `o`, and in the boxes there, goes to `q`. -/
 @[expose] def into (o : Name) (word : String) (q : Name) : List Clause :=
   [.link (fitting o word) q, .link (fitting o " any") q, .on (kids o) (.nest word (fitting o word))]
@@ -152,6 +157,9 @@ variable (L : Rules) (K : Code)
     | os => holds b (.obj (gives f) 0) (gives f) os
 /-- A call of what is in a box. The callee has one more place, for what fits in all its boxes. -/
 @[expose] def asked (c : Call) (o p : Name) (word : String) : List Clause := .on (fitting p word) (.call c) :: into o word (fitting p word)
+
+/-- To read, write, ask for or delete a part of an object is no call of a method: `get size`. What runs for it has a type, or a row says it. -/
+@[expose] def ofPart (c : Call) : Bool := match c.callee with | .method _ m => ["get ", "set ", "has ", "delete "].any (m.word.startsWith ·) | _ => false
 
 /-- **The table.** -/
 @[expose] def react (w : Act) (v : Val) : List Clause :=
@@ -169,7 +177,7 @@ variable (L : Rules) (K : Code)
   | .blind f, .obj o _ => [.put (o.sub f) .any]
   | .blind _, _ => []
   | .call c, .any => .goes c.site.word "?" s!"{c.site.text} calls something that is not known" :: .on there (.away c) :: c.outs.map (.put · .any)
-  | .call c, .obj o _ => if L.typed = true ∧ o ≠ outside ∧ Name.isBox o = false then [] else .on there (.away c) :: -- an object of the project is called by its type
+  | .call c, .obj o _ => if (L.typed = true ∨ ofPart c = true) ∧ o ≠ outside ∧ Name.isBox o = false then [] else .on there (.away c) :: -- an object of the project is called by its type
       if o = outside then c.outs.map (.put · v) ++ match c.callee with
         | .value _ => [.goes c.site.word "?" s!"{c.site.text} calls a function that the library gives"]
         | .method _ m => [.on (lentBy m.word) (.lent c)]
@@ -185,12 +193,12 @@ variable (L : Rules) (K : Code)
   | .lent c, .func f => [.goes c.site.word f.text "a value of a library has it"]
   | .lent _, _ => []
   | .out, .func f => (K.fns f).flatMap fun F => F.params.map (.put · lib) ++ F.outs.map (.link · outside)
-  | .out, .inst t => (K.methods t).flatMap fun i => .put (lentBy i.word) (.func i.fn) :: (K.fns i.fn).flatMap fun F =>
+  | .out, .inst t => (seen L K t).flatMap fun i => .put (lentBy i.word) (.func i.fn) :: (K.fns i.fn).flatMap fun F =>
       (F.params.take 1).map (.put · v) ++ (F.params.drop 1).map (.put · lib) ++ F.outs.map (.link · outside)
   | .out, .obj o n => if o = outside then [] else ("{*}" :: parts "[*]" n).map fun x => .link (o.sub x) outside
   | .out, _ => []
   | .ran b, .func f => .put (fitting b "") v :: lends K b f
-  | .ran b, .inst t => (K.methods t).flatMap fun i => .put (fitting b i.word) v :: lends K b i.fn
+  | .ran b, .inst t => (seen L K t).flatMap fun i => .put (fitting b i.word) v :: lends K b i.fn
   | .ran b, .obj o n => if o = outside then [] else holds b v (asBox o) (if Name.isBox o = true then [all o] else ("" :: "{*}" :: parts "[*]" n).map (o.sub ·))
   | .ran b, .any => [.put (fitting b " any") v, .goes b.text "?" "gives a library something that is not known"]
   | .ran _, _ => []
