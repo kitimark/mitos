@@ -74,6 +74,8 @@ structure Unit where
   gaps : Array Gap := #[]
   symbols : List (String × Name) := []
   needs : List String := []
+  /-- The units that this one imports. -/
+  imports : List String := []
   deriving Inhabited
 
 /-! ## The bytes, in the order of the schema: numbers with seven bits in a byte, and each text once -/
@@ -143,15 +145,74 @@ def unit (asked : List Question) (u : Unit) : W := do
   each step u.steps.toList
   each (fun d => do name d.name; text d.name.text; text d.file; nat d.first; nat d.last; text d.kind; bool false; bool d.registered; text d.note) u.decls.toList
   each (fun r => do name r.src; name r.dst; text r.how; text r.at') u.refs.toList
-  each (fun g => do name g.src; text g.why; text g.at'; each name g.dst) u.gaps.toList
+  each (fun g => do name g.src; each name g.dst; text g.why; text g.at') u.gaps.toList
   each question asked
   each (fun (s, f) => do text s; name f) u.symbols
   each text u.needs
+  nat 0
+  each text u.imports
+  bool false
 
-/-- A message: its texts, and then what it says. -/
-def message (w : W) : ByteArray :=
-  let p := (w.run {}).2
-  let count (n : Nat) (b : ByteArray) : ByteArray := b ++ ((nat n).run {}).2.out
-  p.texts.foldl (fun b s => count s.toUTF8.size b ++ s.toUTF8) (count p.texts.size .empty) ++ p.out
+/-! ## The messages -/
+
+inductive Ask where
+  | index | having (words : List String) | read (units : List String) | stop
+
+inductive Say where
+  | units (names : List String) (asked : List Question)
+  | having (rows : List (String × List String))
+  | read (units : List (Unit × List Question))
+  | failed (why : String)
+
+def say : Say → W
+  | .units us qs => do which 0 4; each text us; each question qs
+  | .having rows => do which 1 4; each (fun (u, ws) => do text u; each text ws) rows
+  | .read us => do which 2 4; each (fun (u, qs) => unit qs u) us
+  | .failed why => do which 3 4; text why
+
+def number (n : Nat) : ByteArray := ((nat n).run {}).2.out
+
+/-- The bytes of a message: how many follow, its texts, and then what it says. -/
+def message (x : Say) : ByteArray :=
+  let p := ((say x).run {}).2
+  let b := p.texts.foldl (fun b s => b ++ number s.toUTF8.size ++ s.toUTF8) (number p.texts.size) ++ p.out
+  number b.size ++ b
+
+/-- A number, and where it ends. -/
+partial def natAt (b : ByteArray) (i : Nat) : Nat × Nat :=
+  let x := (b.get! i).toNat
+  if x < 128 then (x, i + 1) else let (n, j) := natAt b (i + 1); (x - 128 + 128 * n, j)
+
+def asked (b : ByteArray) : Ask := Id.run do
+  let (n, start) := natAt b 0
+  let mut (i, texts) := (start, #[])
+  for _ in [0:n] do
+    let (k, j) := natAt b i
+    (i, texts) := (j + k, texts.push ((String.fromUTF8? (b.extract j (j + k))).getD ""))
+  let mut which := 0
+  while which < 3 && b.get! i == 1 do (which, i) := (which + 1, i + 1)
+  if which == 3 then return .stop
+  let (count, first) := natAt b (i + 1)
+  i := first
+  let mut out := []
+  for _ in [0:count] do
+    let (k, j) := natAt b i
+    (i, out) := (j, texts.getD k "" :: out)
+  return match which with | 0 => .index | 1 => .having out.reverse | _ => .read out.reverse
+
+/-- The next message of `mitos`, or nothing if it has gone. -/
+partial def receive (h : IO.FS.Stream) : IO (Option Ask) := do
+  let rec size (n k : Nat) : IO (Option Nat) := do
+    let b ← h.read 1
+    if b.size == 0 then return none
+    let x := (b.get! 0).toNat
+    if x < 128 then return some (n + x * k) else size (n + (x - 128) * k) (k * 128)
+  let some n ← size 0 1 | return none
+  let mut b := ByteArray.empty
+  while b.size < n do
+    let c ← h.read (n - b.size).toUSize
+    if c.size == 0 then return none
+    b := b ++ c
+  return some (asked b)
 
 end Ir

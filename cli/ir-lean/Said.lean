@@ -70,7 +70,8 @@ def sayUses : Say Unit := do
 def saySyntax : Say Unit := do
   let i := h.m.i
   for n in h.named do
-    for k in ((h.wrote[n]?.map (·.kinds)).getD {}) do
+    let w : Wrote := (h.wrote[n]?).getD {}
+    for k in w.kinds do
       if p.own k && !(h.within[n]?.any fun c => (h.m.spans[p.owner k]?).any fun s => p.home i k == i && c.holds s.range.pos) then link p h.m "names" n k
   -- A command that declares nothing belongs to the file.
   let mine := Std.HashSet.ofList (h.within.toList.map fun (_, c) => (c.first.line, c.first.column))
@@ -269,7 +270,7 @@ def Project.said (p : Project) (r : Registry) (registered : Std.HashSet Name) (m
     if m.fresh then sayHidden p r h (p.around r h)
     sayCopies p h; sayExtensions p r h
   let (_, s) := steps.run {}
-  return { name := m.path, of := m.of, decls := p.decls r registered h, refs := s.refs ++ runs.1, gaps := s.gaps ++ runs.2 }
+  return { name := m.path, of := m.of, imports := ((p.imports.getD m.i none).getD #[]).toList.map p.pathOf, decls := p.decls r registered h, refs := s.refs ++ runs.1, gaps := s.gaps ++ runs.2 }
 
 /-- A file that Lean has not read. It can use the names that its text has, and those that act there. -/
 def Project.saidBad (p : Project) (r : Registry) (signs : List (Name × List String)) (k : Nat) : Ir.Unit := Id.run do
