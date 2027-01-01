@@ -26,6 +26,7 @@ type declarer struct {
 	test bool
 	done map[Ref]bool
 	out  map[Name]bool // of libraries
+	made bool          // the file is one that cgo makes: nobody edits it, so nothing there is a use
 	// the struct that declares a field
 	fields map[*types.Var]*types.TypeName
 	seen   map[*types.Package]bool
@@ -70,6 +71,7 @@ func (r *reader) declare(p *packages.Package, u *Unit, test bool) {
 		if strings.HasSuffix(name, "_test.go") != test {
 			continue
 		}
+		d.made = !slices.Contains(p.GoFiles, p.Fset.Position(f.Package).Filename)
 		inits := 0
 		for _, x := range f.Decls {
 			d.top(x, &inits)
@@ -336,7 +338,7 @@ func (d *declarer) types(t *types.TypeName, s *ast.TypeSpec) {
 }
 
 func (d *declarer) ref(from, to Name, how string, at token.Pos) {
-	if from.Text == "" || to.Text == "" {
+	if from.Text == "" || to.Text == "" || d.made {
 		return
 	}
 	if r := (Ref{from, to, how, d.at(at)}); !d.done[r] {
@@ -354,6 +356,10 @@ func (d *declarer) uses(from Name, node ast.Node, owner types.Object) {
 			how = "type"
 		}
 		n := d.name(o)
+		if s, ok := strings.CutPrefix(o.Name(), "_Cfunc_"); ok && how == "uses" { // `C.twice`: what the linker calls it
+			d.ref(from, Name{"", s, s}, how, at)
+			return
+		}
 		d.ref(from, n, how, at)
 		if n.Text != "" && (o.Pkg() == nil || d.r.units[o.Pkg().Path()] == nil) && !d.out[n] { // one of a library has no place, and a name all the same
 			d.out[n] = true
