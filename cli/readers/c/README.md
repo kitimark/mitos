@@ -78,7 +78,7 @@ what it hands over, which Go and TypeScript had before (`Ir/Handed.lean`).
 | The same: a way too many | 83.5% | 57.3% |
 | Programs by chance in C that get there: missed | 0 of 2,007 | 0 of 2,709 |
 | sqlite3: links between functions | 19,872 | 19,872 |
-| Lean's kernel and runtime: the same | 29,552 | 29,596 |
+| Lean's kernel and runtime: the same | 29,552 | 29,552 |
 | libuv with its tests: the same | 37,418 | 36,788 |
 | Programs by chance in C++ that do not get there: a plain no | 0 of 479 | 0 of 321 |
 | Calls that really ran, in sqlite3, Lean, libuv and LLVM | 37,187 right | 37,187 right |
@@ -88,7 +88,8 @@ The programs are of other seeds before and after. On the same 400 the plain no w
 
 - **On real code it changes little.** libuv has 1.7% fewer links. In sqlite3 a pointer can be followed at 947 of 17,198 places, and no link goes. Of 12 questions about functions of
   sqlite3, each had the same number of names before and after.
-- **The 44 links more in Lean** all lead to `segv_handler`. They are too many, and why they come is not known.
+- **44 links too many in Lean**, all to `segv_handler`, came up with it. The cause was an older guess: a class that no code seems to make can be any object behind a `void *`. Now a class
+  whose constructor is here counts as made, and the links are gone.
 - **In C++ the programs by chance gain nothing**, and two cases of 123 do. Each `std::function` goes through one function of the library, and that gets all of them. Only who knows which object called it could tell them apart.
 - **What is left in C**: functions that a library calls back, arguments without a name (`...`), and pointers in fields and lists.
 

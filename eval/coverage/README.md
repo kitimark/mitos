@@ -81,6 +81,21 @@ In Lean there is nothing to call, so a number goes from step to step, such as an
 
 The list of steps comes from a person, so a rate is about these steps, and not about real code. It is no part of CI, because 300 programs take 1 to 3 minutes, and about 10 in Lean.
 
+## Answers after an edit
+
+`mitos` keeps what its readers found, until something that they asked the disk has another answer. If a reader forgets a question, an old answer stays, and it can say that
+nothing is missing. `mitos-coverage stale` looks for that. It changes a small project by chance: a file gets another text, comes, goes or moves, also a `go.mod`, a
+`tsconfig.json`, a `compile_commands.json`, a `lakefile.toml`, or a file outside of the folder. Somebody builds, or goes to another branch. After each step the answers have
+to be those of a `mitos` that kept nothing.
+
+```bash
+lake --dir cli exe mitos-coverage stale ts --seed 100 --count 20 --steps 10
+```
+
+It makes each difference as small as it gets, and lists each edit once with the two answers. The places of a project and what can be there are in
+[`StaleWorlds.lean`](../../cli/Coverage/StaleWorlds.lean). So it finds only what one of these places shows. The suite `Stale` runs a few steps for each language, and a reader
+that forgets its questions, which has to be found.
+
 ## When `mitos` changes
 
 The suite `Coverage` of `lake --dir cli test` runs all cases with the `mitos` of the checkout. It fails if a result differs from `today.tsv`, also if it is

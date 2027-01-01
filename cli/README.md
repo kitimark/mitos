@@ -29,7 +29,7 @@ mitos doctor              # what it cannot read here, and which program it misse
 
 The download is for Linux (x64, arm64) and macOS (arm64). `cli/install.sh` builds it from a checkout. A question needs the tool of its language: Go, Node with npm, the Lean of the project,
 or Clang. Without one, only that language has no answer. A Lean project has to be built before `uses` and `ask`. A reader is built once on your machine, and what it found is kept under
-`.git`, so the first question is slow and the next ones are not.
+`.mitos`, so the first question is slow and the next ones are not.
 
 ## The names
 
