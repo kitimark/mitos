@@ -8,8 +8,8 @@ set_option autoImplicit false
 
 open Lean Parser
 
-/-- A source without its comments, and the parts of each name in it. -/
-partial def lex (env : Environment) (text : String) : String × Array String := Id.run do
+/-- A source without its comments, and the parts of each name in it. A plain text is no code, so it is left out too, unless `texts` keeps it. -/
+partial def lex (env : Environment) (text : String) (texts : Bool := false) : String × Array String := Id.run do
   let ictx := mkInputContext text "<text>"
   let pmctx : ParserModuleContext := { env, options := {} }
   let table := getTokenTable env
@@ -35,9 +35,8 @@ partial def lex (env : Environment) (text : String) : String × Array String := 
     let stx := s.stxStack.back
     words := words ++ namesIn stx
     if c == '"' && coded.errorMsg.isSome && (stx.isStrLit?.getD "").contains '{' then words := words ++ (lex env (stx.isStrLit?.getD "")).2
-    -- A plain text is no code.
     let raw := String.Pos.Raw.extract text pos s.pos
-    out := out ++ if c == '"' && !raw.contains '{' then "\"\"" else raw
+    out := out ++ if !texts && c == '"' && !raw.contains '{' then "\"\"" else raw
     pos := s.pos
   return (out, words)
 where
@@ -51,4 +50,4 @@ where
       | _ => pure ()
     return out
 
-def withoutComments (env : Environment) (text : String) : String := (lex env text).1
+def withoutComments (env : Environment) (text : String) : String := (lex env text (texts := true)).1
