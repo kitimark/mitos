@@ -1,0 +1,9 @@
+== a.go
+package main
+type T struct{ f func() }
+func start() { c := make(chan T, 1); c <- T{target}; t := <-c; t.f() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: struct from channel
+true: yes

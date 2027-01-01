@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+#include <thread>
+void start() { std::thread t([] { target(); }); t.join(); }
+== case
+form: std::thread
+true: yes

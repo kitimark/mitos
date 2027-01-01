@@ -1,0 +1,6 @@
+== a.c
+#include "head.h"
+void start(void) { ({ void (*f)(void) = target; f; })(); }
+== case
+form: a statement expression
+true: yes

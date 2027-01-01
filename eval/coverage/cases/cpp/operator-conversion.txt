@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+struct A { operator bool() const { target(); return true; } };
+void start() { A a; if (a) {} }
+== case
+form: a conversion by operator bool
+true: yes

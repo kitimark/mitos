@@ -4,6 +4,8 @@ public import Cli.Found
 public import Cli.Passed
 public import Cli.Store
 public import Cli.Found.Kept
+public import Ir.Run
+import Ir.Trial
 -- The reader for Lean has the text of these, so a change of one has to build this file again.
 import Cli.Registered.Needs
 import Cli.Registered.Quiet
@@ -242,5 +244,28 @@ def Reader.read (r : Reader) (root : String) (onDisk : List String) (calls : Lis
       IO.ofExcept (Fact.parse r.name r.rels (← sh (← built r root version onDisk).toString (root :: more ++ calls).toArray root))
     IO.ofExcept (Found.ofFacts (grounded (if direct then facts else forWalk facts)))
   catch e => r.failed root (((toString e).take 600).copy)
+
+/-- The program of a reader that speaks the contract of `Ir/Basic.lean`, for a trial: `MITOS_CORE_go=<program>`. -/
+def Reader.core (r : Reader) : IO (Option String) := IO.getEnv s!"MITOS_CORE_{r.name}"
+
+/-- What all of these found, solved as one program. A value can go from one language to another one. -/
+def readCore (rs : List (Reader × String)) (root : String) (onDisk : List String) (direct : Bool := false) : IO (List String × Found) := do
+  let rels := unique (rs.flatMap (·.1.rels))
+  let name := " and ".intercalate (rs.map (·.1.name))
+  try
+    let mods ← (onDisk.filter fun f => (f.splitOn "/").getLast! == "go.mod").filterMapM fun f => do
+      let text ← IO.FS.readFile s!"{root}/{f}"
+      return (((lines text).map (·.replace "\t" " ")).find? (·.startsWith "module ")).map fun l => (((l.drop 7).toString.splitOn "//").headD "" |>.trimAscii.copy |>.replace "\"" "", ((f.dropSuffix? "go.mod").map (·.copy)).getD "" |> fun d => ((d.dropSuffix? "/").map (·.copy)).getD d)
+    let running ← rs.mapM fun (_, prog) => IO.asTask (prio := .dedicated) do
+      let p ← Ir.start prog [root] root
+      try p.all finally p.stop
+    let us ← running.mapM fun t => do return (← IO.ofExcept (← IO.wait t)).2
+    let us := us.flatten.map (Ir.Trial.withDecls mods)
+    let names := Std.HashMap.ofList (us.flatMap fun u => u.decls.map fun d => ((d.name.unit, d.name.text), d.shown))
+    let shown (n : Ir.Name) : String := names.getD (n.unit, n.text) (Ir.Trial.goName mods n.unit n.text)
+    let s := Ir.solved { name := "", packages := [] } {} Ir.Trial.goOuter shown rels name (fun how => if direct || how != "uses" then some how else none) us
+    unless s.ok do throw (.userError "the check refuses the solution")
+    return (rels, ← IO.ofExcept (Found.ofFacts (grounded s.program.facts)))
+  catch e => return (rels, .fail "reader" name rels (((toString e).take 600).copy))
 
 end Cli

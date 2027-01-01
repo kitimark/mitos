@@ -1,0 +1,9 @@
+== a.go
+package main
+func run(fs ...func()) { fs[0]() }
+func start() { xs := []func(){target}; run(xs...) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: variadic spread
+true: yes

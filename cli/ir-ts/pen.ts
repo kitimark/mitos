@@ -8,9 +8,9 @@ export type Fn = { name: Name; line: string; method: boolean; params: Name[]; ou
 export type Impl = { type: string; word: string; fn: Name }
 export type Decl = { name: Name; shown: string; file: string; first: number; last: number; kind: string; test: boolean; registered: boolean; note: string }
 export type Ref = { src: Name; dst: Name; how: string; at: string }
-export type Gap = { src: Name; why: string; at: string }
+export type Gap = { src: Name; dst: Name[]; why: string; at: string }
 export type Question = { is: "file" | "there" | "beside" | "real" | "variable"; path: string } | { is: "folder"; path: string; ends: string[] } | { is: "command"; run: string[]; dir: string }
-export type Unit = { name: string; fns: Fn[]; impls: Impl[]; steps: Step[]; decls: Decl[]; refs: Ref[]; gaps: Gap[]; asked: Question[]; symbols: { is: string; fn: Name }[]; needs: string[] }
+export type Unit = { name: string; fns: Fn[]; impls: Impl[]; steps: Step[]; decls: Decl[]; refs: Ref[]; gaps: Gap[]; asked: Question[]; symbols: { is: string; fn: Name }[]; needs: string[]; rests: string[]; imports: string[]; test: boolean }
 export type Ask = { is: "index" | "having" | "read"; list: string[] } | { is: "stop" }
 export type Say = { is: "units"; units: string[] } | { is: "having"; rows: [string, string[]][] } | { is: "read"; units: Iterable<Unit> } | { is: "failed"; why: string }
 
@@ -67,13 +67,16 @@ class Pen {
     this.list(u.steps, s => this.step(s))
     this.list(u.decls, d => { this.name(d.name); this.text(d.shown); this.text(d.file); this.nat(d.first); this.nat(d.last); this.text(d.kind); this.bool(d.test); this.bool(d.registered); this.text(d.note) })
     this.list(u.refs, r => { this.name(r.src); this.name(r.dst); this.text(r.how); this.text(r.at) })
-    this.list(u.gaps, g => { this.name(g.src); this.text(g.why); this.text(g.at) })
+    this.list(u.gaps, g => { this.name(g.src); this.names(g.dst); this.text(g.why); this.text(g.at) })
     this.list(u.asked, q => {
       this.which(["file", "there", "folder", "beside", "real", "variable", "command"].indexOf(q.is), 7)
       if (q.is === "command") { this.texts_(q.run); this.text(q.dir) } else { this.text(q.path); if (q.is === "folder") this.texts_(q.ends) }
     })
     this.list(u.symbols, s => { this.text(s.is); this.name(s.fn) })
     this.texts_(u.needs)
+    this.texts_(u.rests)
+    this.texts_(u.imports)
+    this.bool(u.test)
   }
 }
 

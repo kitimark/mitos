@@ -1,0 +1,13 @@
+== a.cpp
+#include "head.h"
+struct A { struct I; I *i; A(); void go(); };
+void start() { A a; a.go(); }
+== b.cpp
+#include "head.h"
+struct A { struct I; I *i; A(); void go(); };
+struct A::I { void (*f)() = target; };
+A::A() : i(new I) {}
+void A::go() { i->f(); }
+== case
+form: a class behind a pointer, of another file
+true: yes

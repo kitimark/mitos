@@ -23,7 +23,7 @@ const asset = /\.(css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|
 /** What is missing in this file, and can use anything. */
 export function gaps(p: Project, u: string, f: ts.SourceFile): Gap[] {
   const out: Gap[] = [], src: Name = { unit: "", word: "", text: "" }
-  const put = (why: string, at: number) => { out.push({ src, why, at: `${u}:${f.getLineAndCharacterOfPosition(at).line + 1}` }) }
+  const put = (why: string, at: number) => { out.push({ src, dst: [], why, at: `${u}:${f.getLineAndCharacterOfPosition(at).line + 1}` }) }
   const conf = p.files.confOf(u)
   if (conf.error) put(`its settings are not understood: ${conf.error}`, 0)
   if (!p.files.code(u)) put("a tool wrote this file, and it is not read", 0)

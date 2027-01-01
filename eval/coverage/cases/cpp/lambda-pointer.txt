@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+static void run(void (*f)()) { f(); }
+void start() { run([] { target(); }); }
+== case
+form: a lambda as a pointer to a function
+true: yes

@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+struct Runner { void start() { target(); } };
+void start() { Runner().start(); }
+== case
+form: a method by its name
+true: yes
+start: Runner.start

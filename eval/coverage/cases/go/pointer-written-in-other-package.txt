@@ -1,0 +1,12 @@
+== lib/l.go
+package lib
+func Put(p *func(), f func()) { *p = f }
+== a.go
+package main
+import "a/lib"
+func start() { var g func(); lib.Put(&g, target); g() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: pointer written in other package
+true: yes

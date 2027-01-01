@@ -1,0 +1,9 @@
+== a.cpp
+#include "head.h"
+struct A { void f() { target(); } void g() {} void go(int i); };
+static void (A::*const table[])() = { &A::g, &A::f };
+void A::go(int i) { (this->*table[i])(); }
+void start() { A a; a.go(1); }
+== case
+form: a table of pointers to methods
+true: yes

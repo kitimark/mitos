@@ -1,0 +1,8 @@
+== a.c
+#include "head.h"
+void (*hook)(void);
+void set(void) { hook = target; }
+void start(void) { if (hook) hook(); puts("x"); }
+== case
+form: a hook that is set only elsewhere
+true: no

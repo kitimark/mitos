@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+template <class T> static void run(T t) { t.f(); }
+struct A { void f() { target(); } }; struct B { void f() {} };
+void start() { run(A()); }
+== case
+form: a template of a function
+true: yes

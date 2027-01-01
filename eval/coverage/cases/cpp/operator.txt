@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+struct A { A operator+(const A &) const { target(); return *this; } };
+void start() { A a; a + a; }
+== case
+form: an operator
+true: yes

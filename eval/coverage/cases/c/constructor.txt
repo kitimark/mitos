@@ -1,0 +1,8 @@
+== a.c
+#include "head.h"
+__attribute__((constructor)) static void early(void) { target(); }
+void start(void) { }
+== case
+form: a constructor does not run from start
+true: yes
+start: main

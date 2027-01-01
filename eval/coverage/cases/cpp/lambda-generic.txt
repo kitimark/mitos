@@ -1,0 +1,6 @@
+== a.cpp
+#include "head.h"
+void start() { auto run = [](auto f) { f(); }; run(target); }
+== case
+form: a lambda with auto
+true: yes

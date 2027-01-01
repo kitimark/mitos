@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+struct A { ~A() { target(); } };
+static void bad() { A a; throw 1; }
+void start() { try { bad(); } catch (...) {} }
+== case
+form: a destructor that runs because of an exception
+true: yes
