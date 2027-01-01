@@ -91,8 +91,10 @@ private def forgetOld (dir : System.FilePath) (who : String) : IO Unit := do
   catch _ => pure ()
 
 /-- All units of a project, by this reader. `who` names the reader with its version, and `start` runs it. -/
-def unitsOf (root who : String) (start : IO Ir.Pipe) : IO KeptUnits := do
-  let dir ← try pure (some ((← shelves root) / who)) catch _ => pure none
+partial def unitsOf (root who : String) (start : IO Ir.Pipe) : IO KeptUnits := do
+  let dir ← try pure (some ((← shelves root) / who)) catch e => do
+    IO.eprintln s!"mitos: what the reader found could not be kept: {e}"
+    pure none
   let some dir := dir | do
     let p ← start
     let us ← try p.all finally p.stop
@@ -111,7 +113,13 @@ def unitsOf (root who : String) (start : IO Ir.Pipe) : IO KeptUnits := do
       -- A reader looks for the units first, and can only then say more of them.
       return p
     try
-      let first ← try some <$> timeAt dir catch _ => pure none
+      -- To make `.mitos` gives the folder above a new time, and the clock of a disk is slow. Without a wait the first reading looks as if somebody had changed something while it ran.
+      let first ← try
+          for _ in [0:20] do
+            if (← (System.FilePath.mk root).metadata).modified < (← timeAt dir) then break
+            IO.sleep 5
+          some <$> timeAt dir
+        catch _ => pure none
       let index := Shelf.same old.asked at'
       let (names, asked) ← if index then pure (old.names, old.asked.map (·.1)) else (← run).index
       -- If each file is as it was, so is each word.
@@ -136,9 +144,10 @@ def unitsOf (root who : String) (start : IO Ir.Pipe) : IO KeptUnits := do
           let us ← good.mapM fun r => return (r, ← unitOf dir r)
           match us.find? (·.2.isNone) with
           | none => return us.filterMap (·.2)
-          | some (r, _) =>
-            IO.FS.removeFile (dir / "shelf")
-            throw (.userError s!"what is kept of {r.name} is damaged, so it is thrown away. Ask again")
+          | some _ =>
+            -- What is kept of one of them is damaged, so all of it is read again.
+            try IO.FS.removeFile (dir / "shelf") catch _ => pure ()
+            (← unitsOf root who start).load
         return { keys := good.map fun r => (r.name, r.key), load }
       let new ← if todo.isEmpty then pure [] else do
         let p ← run
