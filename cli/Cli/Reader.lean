@@ -216,7 +216,7 @@ def Reader.says (r : Reader) (version : String) (tests : Bool) : String :=
   let words := (version.trimAscii.copy.splitOn "\n").headD "" |>.splitOn " "
   match r.name with
   | "go" => s!"Go's type checker ({", ".intercalate (words.drop 2)}, with{if tests then "" else "out"} tests)"
-  | "ts" => "TypeScript's type checker"
+  | "ts" => s!"TypeScript's type checker (with{if tests then "" else "out"} tests)"
   | "c" => s!"Clang ({" ".intercalate words})"
   | n => n
 
