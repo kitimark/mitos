@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+struct S { virtual ~S() {} virtual void f() = 0; }; struct A : S { void f() override { target(); } };
+static S *make() { return new A; }
+void start() { S *s = make(); s->f(); delete s; }
+== case
+form: a virtual call on an object of new
+true: yes

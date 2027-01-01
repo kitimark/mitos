@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+#include <functional>
+void start() { long a[9] = {}; void (*g)() = target; std::function<void()> f = [=] { if (!a[1]) g(); }; f(); }
+== case
+form: std::function with a large lambda
+true: yes

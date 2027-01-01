@@ -1,0 +1,9 @@
+== a.cpp
+#include "head.h"
+#include <memory>
+#include <vector>
+struct S { virtual ~S() = default; virtual void f() = 0; }; struct A : S { void f() override { target(); } };
+void start() { std::vector<std::unique_ptr<S>> v; v.push_back(std::make_unique<A>()); for (auto &s : v) s->f(); }
+== case
+form: objects behind unique_ptr in a vector
+true: yes

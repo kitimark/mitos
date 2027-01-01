@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+template <class... F> static void all(F... f) { (f(), ...); }
+static void a() {}
+void start() { all(a, target); }
+== case
+form: a fold over arguments
+true: yes

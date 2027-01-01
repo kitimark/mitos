@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <functional>
+static void mid(int, void (*f)()) { f(); }
+void start() { auto f = std::bind(mid, std::placeholders::_1, target); f(1); }
+== case
+form: std::bind
+true: yes

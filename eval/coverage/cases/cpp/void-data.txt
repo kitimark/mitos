@@ -1,0 +1,9 @@
+== a.cpp
+#include "head.h"
+struct S { virtual void f() = 0; }; struct A : S { void f() override { target(); } };
+static void back(void *p) { static_cast<S *>(p)->f(); }
+static void run(void (*f)(void *), void *p) { f(p); }
+void start() { A a; run(back, static_cast<S *>(&a)); }
+== case
+form: an object behind a void pointer
+true: yes

@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+struct A { A() { target(); } };
+static A &the() { static A a; return a; }
+void start() { the(); }
+== case
+form: a variable in a function that is built at the first call
+true: yes

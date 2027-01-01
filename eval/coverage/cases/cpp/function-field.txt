@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <functional>
+struct Button { std::function<void(int)> on; void set(std::function<void(int)> f) { on = std::move(f); } void click() { on(1); } };
+void start() { Button b; b.set([](int) { target(); }); b.click(); }
+== case
+form: std::function in a field, set by another method
+true: yes

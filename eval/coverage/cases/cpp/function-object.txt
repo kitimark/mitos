@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+struct A { void operator()() const { target(); } };
+template <class F> static void run(const F &f) { f(); }
+void start() { run(A()); }
+== case
+form: an object with operator()
+true: yes

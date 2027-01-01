@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+#include <future>
+void start() { std::async(std::launch::async, [] { target(); }).get(); }
+== case
+form: std::async
+true: yes

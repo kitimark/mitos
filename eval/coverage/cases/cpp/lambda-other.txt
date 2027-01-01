@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+template <class F> static void run(F f) { f(); }
+void start() { auto a = [] {}; auto b = [] { target(); }; run(a); }
+== case
+form: one of two lambdas, and target is in the other one
+true: no

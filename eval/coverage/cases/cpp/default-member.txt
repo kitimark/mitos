@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+static int get() { target(); return 1; }
+struct A { int k = get(); };
+void start() { A a; }
+== case
+form: a default value of a field
+true: yes

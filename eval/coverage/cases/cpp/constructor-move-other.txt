@@ -1,0 +1,9 @@
+== a.cpp
+#include "head.h"
+#include <utility>
+struct A { A() {} A(const A &) { target(); } A(A &&) {} };
+static void take(A) {}
+void start() { A a; take(std::move(a)); }
+== case
+form: a move constructor, and target is in the copy
+true: no
