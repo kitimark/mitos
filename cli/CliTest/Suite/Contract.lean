@@ -116,7 +116,7 @@ def goSample : Sample where
     ("client/client.go", "package client\n\nimport \"google.golang.org/grpc\"\n\nfunc Send(c *grpc.ClientConn, name string) error { return c.Invoke(nil, \"/toy.v1.Toy/Get\", nil, nil) }\n")]
   use := { ask := ["shape.Price", "--back"], want := "code:shape.Total" }
   implementation := { ask := ["shape.Shape.Area"], want := "code:shape.Square.Area" }
-  computed := { ask := ["client.Send"], want := "sends an operation that is not known"
+  computed := { ask := ["client.Send"], want := "sends, and it is not known for which operation"
                 edit := (·.edit "client/client.go" "\"/toy.v1.Toy/Get\"" "\"/toy.v1.Toy/\"+name") }
   broken := { ask := ["shape.Price", "--back"], want := "does not compile"
               edit := (·.append "shape/shape.go" "\nfunc Broken() int { return missing }\n") }
@@ -176,8 +176,8 @@ def tsSample : Sample where
     ("web/shape.ts", tsShape)]
   use := { ask := ["shape.price", "--back"], want := "code:web/shape.total" }
   implementation := { ask := ["Shape.area"], want := "code:web/shape.Square.area" }
-  computed := { ask := ["shape.named"], want := "calls a function that the library gives"
-                edit := (·.edit "web/shape.ts" "{ return s.area(); }" "{ return s[name](); }") }
+  computed := { ask := ["shape.named"], want := "loads a module by a name that is not known"
+                edit := (·.edit "web/shape.ts" "{ return s.area(); }" "{ return import(name); }") }
   broken := { ask := ["shape.price", "--back"], want := "does not compile"
               edit := (·.append "web/shape.ts" "\nexport function broken( { return 1; }\n") }
   later := { ask := ["shape.price", "--back"], want := "code:web/shape.later"
@@ -198,6 +198,7 @@ const price = () => 2;
 
 exports.total = (n) => n * price();
 exports.named = function (s, name) { return s; };
+exports.measured = () => new Square(2).area();
 module.exports.Square = Square;
 exports.price = price;
 "
@@ -208,9 +209,9 @@ def jsSample : Sample where
   name := "js"
   files := [("mitos.toml", "use = [\"grpc\"]\n"), ("package.json", "{ \"name\": \"toy\" }\n"), ("lib/shape.js", jsShape)]
   use := { ask := ["shape.price", "--back"], want := "code:lib/shape.total" }
-  implementation := { ask := ["Shape.area"], want := "code:lib/shape.Square.area" }
-  computed := { ask := ["shape.named"], want := "calls a function that the library gives"
-                edit := (·.edit "lib/shape.js" "{ return s; }" "{ return s[name](); }") }
+  implementation := { ask := ["shape.measured"], want := "code:lib/shape.Square.area" }
+  computed := { ask := ["shape.named"], want := "loads a module by a name that is not known"
+                edit := (·.edit "lib/shape.js" "{ return s; }" "{ return require(name); }") }
   broken := { ask := ["shape.price", "--back"], want := "does not compile"
               edit := (·.append "lib/shape.js" "\nfunction broken( { return 1; }\n") }
   later := { ask := ["shape.price", "--back"], want := "code:lib/later.later"
@@ -254,7 +255,8 @@ def contract : Suite where
       let (_, bad) ← (c.muted s plain s!"{s.name}-cache" >>= fun p => s.holes p : CheckM Unit).run #[]
       let missed := (bad.filter fun x => !x.ok && has x.name "open because").map (·.name)
       expectEq "a reader that hides a hole fails" missed
-        #[s!"a name that is computed: open because {s.computed.want}", s!"a file that does not compile: open because {s.broken.want}"] : CheckM Unit).run #[]
+        -- In Go a row of gRPC finds the computed name, and no reader can hide that.
+        ((if s.reader == "go" then #[] else #[s!"a name that is computed: open because {s.computed.want}"]).push s!"a file that does not compile: open because {s.broken.want}") : CheckM Unit).run #[]
     for t in tasks do
       let more ← IO.ofExcept t.get
       modify (· ++ more)
