@@ -569,6 +569,8 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   let (cause, place) ← timed "places" (fun _ => "") fun _ => told us S
   let less ← timed "boxes" (fun f => s!"{f.few.length} ways") fun _ => fewer S
   let (ops, starts) ← timed "operations" (fun (fs, _) => s!"{fs.length}") fun _ => operations out shown S less grown
+  -- Not every language sends and serves here. A fact of a relation that nobody asked this reader for would refuse the whole answer.
+  let ops := ops.filter fun | .link _ l => rels.contains l.rel | .hole _ h => rels.contains h.rel | _ => true
   let vals := valsOf S
   let hands ← timed "handed" (fun h => s!"{h.only.size} ways, and {h.own.size} of callers") fun _ => Handed.of S vals starts us
   -- A variable that others can read has a place with its own name only in Go. Where it has none, nobody knows what is in it.
