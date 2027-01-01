@@ -67,7 +67,8 @@ export function route(pieces: readonly Piece[]): Route {
     // The name has each part as a server reads it. A sign that a name cannot have makes it a part that is not known.
     out.push(/[/{}*?#\s\\\u0000-\u001f]/.test(plain) ? "{}" : plain);
   }
-  if (open && !out.some((p) => p !== "{}")) return { hole: "no part of its path is known" };
+  if (out.length && !out.some((p) => p !== "{}")) return { hole: "no part of its path is known" };
+  if (open && !out.length) return { hole: "no part of its path is known" };
   return { path: "/" + (open ? ["{prefix}", ...out] : out).join("/") + (isFolder && (open || out.length) ? "/" : "") };
 }
 
