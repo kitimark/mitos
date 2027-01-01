@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+class C { #f = target; has() { return #f in this } }
+export function start(k: string) { const c: any = new C(); c.has(); if (c[k]) c[k]() }
+start("#f")
+== case
+form: a computed key does not get to a field `#f`
+true: no

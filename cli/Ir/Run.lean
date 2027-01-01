@@ -164,7 +164,7 @@ def fewer (S : Only.Ans) : Fewer := Id.run do
   let mut ids : HashMap String Nat := ∅
   let mut names : Array String := #[]
   let mut next : Array (Array Nat) := #[]
-  for (a, b, _) in S.goes do if Program.isBox a && Program.isBox b && a != b then
+  for (a, b, _) in S.goes do if Program.isLib a && Program.isLib b && a != b then
     for x in [a, b] do unless ids.contains x do ids := ids.insert x names.size; names := names.push x; next := next.push #[]
     next := next.modify ids[a]! (·.push ids[b]!)
   let n := names.size
@@ -248,7 +248,7 @@ def operations (out : HashSet String) (shown : String → String) (S : Only.Ans)
   let (sent, served) := (P.sent D, P.served D)
   if sent.isEmpty && served.isEmpty then ([], [], [], {}) else
   let ways := less.few ++ (S.goes.fold (init := (∅ : HashSet (String × String))) fun m (a, b, _) =>
-    if Program.isBox a != Program.isBox b && b != Program.dark then m.insert (less.rep a, less.rep b) else m).toList
+    if (Program.isBox a || Program.isBox b) && !(Program.isLib a && Program.isLib b) && b != Program.dark then m.insert (less.rep a, less.rep b) else m).toList
   let on := (group (·.1) ways).map fun _ xs => xs.map (·.2)
   let to := (group (·.2) ways).map fun _ xs => xs.map (·.1)
   let home := HashMap.ofList (us.flatMap fun u => u.fns.map fun F => (F.name.text, u.name))
@@ -356,7 +356,7 @@ def valsOf (S : Only.Ans) (p : Name) : List Val := ((S.place[p]?).map fun i => (
 said to send one that is not known, of those with this word. -/
 def unknownClients (shown : String → String) (S : Only.Ans) (us : List Unit) : List Cli.Fact :=
   let asked := us.flatMap fun u => u.steps.filterMap fun
-    | .load d p f => if f.startsWith "." && f.length > 1 && !(f.drop 1).contains '.' && (valsOf S p).contains .any then some (d.text, (f.drop 1).copy) else none
+    | .load d p f => if f.startsWith "." && f.length > 1 && !(f.drop 1).contains '.' && (valsOf S p).any (fun | .any => true | .obj o _ => o.text == "a value without a type" | _ => false) then some (d.text, (f.drop 1).copy) else none
     | _ => none
   if asked.isEmpty then [] else
   let copies := group (·.1) (us.flatMap fun u => u.steps.filterMap fun | .copy d s => some (s.text, d.text) | _ => none)
@@ -698,6 +698,10 @@ def solved (alone : Bool) (mine : String → Bool) (spells : String → String �
       let folder := ("/".intercalate (((g.at'.splitOn ":").headD "").splitOn "/").dropLast)
       let names := s!"names in {folder}/"
       .group { name := names, under := some (if folder == "" then [""] else [folder ++ "/", folder ++ "."]) } :: rels.map fun rel => Told.hole u.name rel (.group names) .any (saysGap g)
+  -- Two such files can be in one folder, and a group is described once.
+  let unread := (unread.foldl (init := ((∅ : HashSet String), #[])) fun (seen, fs) f => match f with
+    | .group g => if seen.contains g.name then (seen, fs) else (seen.insert g.name, fs.push f)
+    | f => (seen, fs.push f)).2.toList
   let facts := facts ++ unread
   -- What is not known here is no name that only another language has. An operation can be one, so those stay as they are.
   let facts := if alone then facts else facts.map fun

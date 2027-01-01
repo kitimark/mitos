@@ -10,7 +10,8 @@ import type { Name } from "./pen.ts"
 
 const K = ts.SyntaxKind, F = ts.SymbolFlags, T = ts.TypeFlags
 export type FnNode = ts.FunctionLikeDeclaration
-export type Key = { name: string } | { index: number } | { numeric: boolean } // the last one: which one is not known
+/** `hidden`: a part `#x`. No key that is computed, no list of the parts and no code outside of the class gets to it. */
+export type Key = { name: string, hidden?: true } | { index: number } | { numeric: boolean } // the last one: which one is not known
 export const isFn = (n: ts.Node | undefined): n is FnNode => !!n && ts.isFunctionLike(n) && "body" in n && !!n.body
 const keyed = (s: string): Key => /^(0|[1-9]\d{0,8})$/.test(s) ? { index: +s } : { name: s }
 
@@ -135,7 +136,8 @@ export class Project {
 
   // ---- names of parts
   keyOfName(n: ts.PropertyName | ts.BindingName): Key {
-    if (ts.isIdentifier(n) || ts.isPrivateIdentifier(n)) return { name: n.text }
+    if (ts.isPrivateIdentifier(n)) return { name: n.text, hidden: true }
+    if (ts.isIdentifier(n)) return { name: n.text }
     if (ts.isComputedPropertyName(n)) return this.key(n.expression)
     if (ts.isStringLiteralLike(n) || ts.isNumericLiteral(n)) return keyed(n.text)
     return { numeric: false }

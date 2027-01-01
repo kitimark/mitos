@@ -35,9 +35,9 @@ def usage : String := "mitos-coverage: what `mitos` can follow and what it canno
   mitos-coverage random <go|ts|lean|c|cpp> [--seed <number>] [--count <number>] [--keep <folder>] [--mitos <program>]
       Make programs that nobody chose, 300 of them if --count does not say another number, run each to see what is true, and ask mitos.
       The same seed gives the same programs. --keep writes each program with a wrong or open answer to a folder, as a case.
-  mitos-coverage stale <go|ts|lean|c> [--seed <number>] [--count <number>] [--steps <number>] [--mitos <program>]
+  mitos-coverage stale <go|ts|pnpm|yarn|lean|c> [--while] [--seed <number>] [--count <number>] [--steps <number>] [--mitos <program>]
       Change a project by chance, and ask after each step if the answers are those of a `mitos` that kept nothing. 20 projects with 10 steps each
-      if nothing else is said. Exits 1 if an old answer stayed.
+      if nothing else is said. Exits 1 if an old answer stayed. --while: somebody edits while `mitos` reads, and the answer has to be for one state or to say so.
   mitos-coverage compiled <go|lean> <checkout>
       Compare the links of the reader with the direct calls that the compiler wrote into its files. Exits 1 if the reader lacks one and has no hole for it.
   mitos-coverage ran <checkout> <folder>... --tests '<command>'
@@ -53,6 +53,7 @@ structure Options where
   mitos : String := "mitos"
   save : Option String := none
   gaps : Bool := false
+  during : Bool := false
   cases : Option String := none
   checkout : Option String := none
   seed : Nat := 1
@@ -64,6 +65,7 @@ structure Options where
 private def options (o : Options) : List String → Except String Options
   | [] => pure o
   | "--gaps" :: as => options { o with gaps := true } as
+  | "--while" :: as => options { o with during := true } as
   | a :: as => do
     if !a.startsWith "-" then return ← options { o with words := o.words ++ [a] } as
     let number (v : String) : Except String Nat := match v.toNat? with
@@ -214,10 +216,10 @@ private def random (o : Options) : IO UInt32 := do
 private def stale (o : Options) : IO UInt32 := do
   let some cli := (List.range 4).foldlM (fun (p : FilePath) _ => p.parent) (← IO.appPath) | throw (.userError "this program is not in a checkout")
   let all ← Stale.worlds cli
-  let [language] := o.words | throw (.userError "say one language: go, ts, lean or c")
-  let some w := all.find? (·.language == language) | throw (.userError s!"no project for {language}. There are {", ".intercalate (all.map (·.language))}")
+  let [language] := o.words | throw (.userError s!"say one project: {", ".intercalate (all.map (·.name))}")
+  let some w := all.find? (·.name == language) | throw (.userError s!"no project {language}. There are {", ".intercalate (all.map (·.name))}")
   let began ← IO.monoMsNow
-  let hs ← Stale.tryAll (← o.program) w o.seed (o.count.getD 20) o.steps
+  let hs ← Stale.tryAll (← o.program) w o.seed (o.count.getD 20) o.steps (during := o.during)
   IO.print (Stale.report language hs)
   IO.println s!"\nSeeds {o.seed} to {o.seed + hs.length - 1}, in {((← IO.monoMsNow) - began) / 1000} s."
   return if hs.all (·.found.isEmpty) then 0 else 1

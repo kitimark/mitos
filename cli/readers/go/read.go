@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
@@ -32,7 +33,7 @@ func (r *reader) read(units []string, done func(Unit)) error {
 			r.units[u] = &unit{failed: u + " is no package now"}
 		}
 		if why := r.units[u].failed; why != "" {
-			done(Unit{Name: u, Gaps: []Gap{{Why: why, At: u + ":1"}}, Asked: r.asked(u)})
+			done(Unit{Name: u, Gaps: []Gap{{Why: why, At: u + ":1"}}, Asked: r.asked(u), Rests: []string{r.fromWord(u)}})
 		}
 		if m := r.units[u].mod; r.units[u].failed == "" {
 			if byDir[m] == nil {
@@ -43,7 +44,10 @@ func (r *reader) read(units []string, done func(Unit)) error {
 	}
 	out := func(u Unit) {
 		x := r.units[u.Name]
-		u.Asked, u.Imports = r.asked(u.Name), x.imports
+		for _, f := range x.twice {
+			u.Gaps = append(u.Gaps, Gap{Why: u.Name + " is also in this folder, for another module, and only " + r.rel(filepath.Dir(x.files[0])) + " was read", At: r.rel(f) + ":1"})
+		}
+		u.Asked, u.Imports, u.Rests = r.asked(u.Name), x.imports, append(u.Rests, r.fromWord(u.Name))
 		done(u)
 	}
 	for _, m := range mods {

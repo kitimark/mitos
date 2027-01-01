@@ -130,22 +130,27 @@ def answers (root : String) (qs : List Question) : IO (List UInt64) := do
     for (i, x) in ← IO.ofExcept (← IO.wait t) do out := out.set! i x
   return out.toList
 
-/-- Whether something at one of these paths was written in this time, both ends included. A file that is put in the place of another one keeps its own
-time, and its folder has the new one. A path where nothing is counts as not written, and so does a folder if only its being there was asked for: it can be
-one like `/tmp`, where others write all the time. -/
-def writtenIn (root : String) (qs : List Question) (first last : IO.FS.SystemTime) : IO Bool := do
-  let mut seen : Std.HashSet String := {}
-  for q in qs do
-    let p := match q with | .file p | .there p | .folder p _ | .real p => some p | _ => none
-    let some p := p | continue
+/-- The questions whose answer can have been another one for a while in this time, both ends included.
+
+`before` has the answers of its start and `after` those of its end. If a question has both, two answers that differ say it, and the time of the file says if it only came back. Of
+another question nobody knows the answer at the start, so the folder of its path counts too: a file that is put in the place of another one keeps its own time, and its folder has
+the new one. A path where nothing is counts as not written, and so does a folder if only its being there was asked for: it can be one like `/tmp`, where others write all the time. -/
+def movedIn (root : String) (before after : Std.HashMap Question UInt64) (qs : List Question) (first last : IO.FS.SystemTime) : IO (List Question) := do
+  let known ← IO.mkRef (∅ : Std.HashMap String Bool)
+  let written (f : System.FilePath) : IO Bool := do
+    if let some b := (← known.get)[f.toString]? then return b
+    let b := (← quiet f.metadata).any fun m => first ≤ m.modified && m.modified ≤ last
+    known.modify (·.insert f.toString b)
+    return b
+  qs.filterM fun q => do
+    let old := before[q]?
+    if old.isSome && old != after[q]? then return true
+    let some p := (match q with | .file p | .there p | .folder p _ | .real p => some p | _ => none) | return false
     let at_ := inRoot root p
     for f in at_ :: (← quiet (IO.FS.realPath at_)).toList do
       let some m ← quiet f.metadata | continue
       if m.type == .dir && !(q matches .folder ..) then continue
-      for d in f :: f.parent.toList do
-        if seen.contains d.toString then continue
-        seen := seen.insert d.toString
-        if (← quiet d.metadata).any fun m => first ≤ m.modified && m.modified ≤ last then return true
-  return false
+      for d in f :: (if old.isSome then [] else f.parent.toList) do if ← written d then return true
+    return false
 
 end Cli

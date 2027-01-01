@@ -21,6 +21,8 @@ abbrev Texts := List (String × Option String)
 
 structure World where
   language : String
+  /-- One language can have more than one project. -/
+  name : String := language
   places : List (String × Texts)
   /-- Commands that a person runs, such as a build. They run at the start too, and the last one of them after each step of `small`. -/
   acts : List (String × List String) := []
@@ -133,10 +135,12 @@ private def place (dir : FilePath) (mitos : String) (w : World) (s : State) : IO
 
 abbrev Answers := List String
 
-private def Place.ask (p : Place) : IO Answers := p.world.questions.mapM fun q => do
+private def Place.one (p : Place) (q : List String) : IO String := do
   let env := p.world.env.map fun (k, v) => (k, v.map (·.replace "@" p.root.toString))
   let o ← IO.Process.output { cmd := p.mitos, args := (q ++ ["--all"]).toArray, cwd := some p.root, env }
   return s!"{o.stdout}{if o.stdout.isEmpty then o.stderr else ""}exit {o.exitCode}\n"
+
+private def Place.ask (p : Place) : IO Answers := p.world.questions.mapM p.one
 
 private def dropStore (p : FilePath) : IO Unit := do if ← p.pathExists then IO.FS.removeDirAll p
 
@@ -151,6 +155,16 @@ private def Place.both (p : Place) : IO (Answers × Answers) := do
     dropStore store
     if ← p.store.pathExists then IO.FS.rename p.store store
   return (kept, fresh)
+
+/-- Somebody edits while `mitos` reads: one question in this state, and the edit after so many milliseconds. Nothing, one reading back or all of it is kept. -/
+private def Place.while_ (p : Place) (q : List String) (edit : State) (wait : Nat) : IO (String × Nat) := do
+  let run ← IO.asTask (prio := .dedicated) do let t ← IO.monoMsNow; let a ← p.one q; return (a, (← IO.monoMsNow) - t)
+  IO.sleep wait.toUInt32
+  p.put edit
+  IO.ofExcept (← IO.wait run)
+
+/-- An answer that says itself that files changed is a right one. -/
+private def saysSo (answer : String) : Bool := ["while it was read", " could not be read"].any fun s => (answer.splitOn s).length > 1
 
 structure Difference where
   seed : Nat
@@ -199,6 +213,12 @@ private def small (mitos : String) (w : World) (seed : Nat) (before edit : State
 
 structure History where
   steps : Nat := 0
+  /-- Edits while `mitos` read. So many answers are the one of before, the one of after, and say that files changed. -/
+  before : Nat := 0
+  after : Nat := 0
+  says : Nat := 0
+  /-- And so many are old also if nobody edits while it reads, so the reader forgot a question. -/
+  forgot : Nat := 0
   /-- After how many of them an answer is another one than before. An edit that changes nothing tests less. -/
   mattered : Nat := 0
   found : List Difference := []
@@ -231,11 +251,54 @@ def follow (mitos : String) (w : World) (seed steps : Nat) (smaller : Bool) : IO
         h := { h with found := h.found ++ (one <|> differ w seed [] ("; ".intercalate did) false r).toList }
   return h
 
+/-- Each step is an edit that `mitos` has to read, and another one while it reads. The answer has to be the one of before the second edit or the one of after it, or to say that
+files changed. The next one has to be the one of after it. -/
+def followWhile (mitos : String) (w : World) (seed steps : Nat) : IO History := IO.FS.withTempDir fun dir => do
+  let p ← place dir mitos w w.start
+  let mut (dice, h) := (mkStdGen seed, ({ steps } : History))
+  let mut took := 1000
+  let store := p.root / ".mitos"
+  let old := dir / "old"
+  discard <| p.ask
+  for _ in List.range steps do
+    let start ← p.look
+    let (one, g) := (w.other start).run dice
+    let ((i, part, all), g) := (do return (← roll w.questions.length, ← roll 100, ← roll 2) : Dice _).run g
+    -- What was kept of the state before comes back for the question, so that it has to read only a part.
+    if ← store.pathExists then IO.FS.rename store old
+    p.put one
+    let first ← p.ask
+    dropStore store
+    if all == 0 && (← old.pathExists) then IO.FS.rename old store else dropStore old
+    let middle ← p.look
+    let (two, g) := (w.other middle).run g
+    dice := g
+    let q := w.questions[i]!
+    let (got, ms) ← p.while_ q two (took * part / 100)
+    took := (took + ms) / 2
+    let (kept, fresh) ← p.both
+    -- What the answer rests on in general comes from the list of files, which is made before the reader starts.
+    let content (a : String) := "\n".intercalate ((a.splitOn "\n").filter (!·.startsWith "basis:"))
+    let (got, was, is) := (content got, content (first.getD i ""), content (fresh.getD i ""))
+    let edit := s!"{State.text one}, and while it was read, after {took * part / 100} ms of {ms}: {State.text two}{if all == 0 then "" else ". Nothing was kept"}"
+    let bad := (if got == is || got == was || saysSo got then [] else [({ seed, before := [], edit, question := q, kept := got, fresh := is, small := true } : Difference)]) ++
+      (differ w seed [] s!"The next answer, after {edit}" true (kept, fresh)).toList
+    if !bad.isEmpty then dropStore store
+    -- The same edits, one after the other.
+    let plain ← if bad.isEmpty then pure none else do
+      if let some d ← try1 mitos w seed start one then pure (some d) else if let some d ← try1 mitos w seed middle two then pure (some d) else
+        try1 mitos w seed start (one.filter (fun x => two.all (·.1 != x.1)) ++ two)
+    if got == is then h := { h with after := h.after + 1 }
+    else if got == was then h := { h with before := h.before + 1 }
+    else if saysSo got then h := { h with says := h.says + 1 }
+    if plain.isSome then h := { h with forgot := h.forgot + 1 } else h := { h with found := h.found ++ bad }
+  return h
+
 /-- `count` projects with `steps` steps each. -/
-def tryAll (mitos : String) (w : World) (seed count steps : Nat) (smaller : Bool := true) : IO (List History) := do
+def tryAll (mitos : String) (w : World) (seed count steps : Nat) (smaller : Bool := true) (during : Bool := false) : IO (List History) := do
   needTools mitos [w.language]
   -- The first one builds the reader.
-  let one (n : Nat) := follow mitos w n steps smaller
+  let one (n : Nat) := if during then followWhile mitos w n steps else follow mitos w n steps smaller
   return (← one seed) :: (← pool 4 ((List.range (count - 1)).map (seed + 1 + ·)) one)
 
 /-- Each edit once, the worst first, with the steps to see it. -/
@@ -250,7 +313,11 @@ def report (language : String) (hs : List History) : String :=
       (if d.before.isEmpty then [] else [s!"Before: {d.before.text}"]) ++ ["```", s!"$ mitos {" ".intercalate d.question}"] ++
       ((only d.kept d.fresh).take 6).map ("old  " ++ ·) ++ ((only d.fresh d.kept).take 6).map ("new  " ++ ·) ++ ["```"]
   let unsteady := hs.flatMap (·.unsteady)
-  "\n".intercalate ([s!"## {language}\n", s!"{(hs.map (·.steps)).sum} steps in {Cli.many hs.length "project"}, and {(hs.map (·.mattered)).sum} of them changed an answer. \
+  let of (f : History → Nat) := (hs.map f).sum
+  let during := of (·.before) + of (·.after) + of (·.says)
+  "\n".intercalate ([s!"## {language}\n", if during > 0 then s!"{of (·.steps)} edits while `mitos` read, in {Cli.many hs.length "project"}. {of (·.before)} answers are the one of before, \
+    {of (·.after)} the one of after, {of (·.says)} say that files changed, and {all.length} are of two states, {all.countP (·.worst)} of them with the word that nothing is missing. \
+    {of (·.forgot)} more come of a question that the reader forgets, which `stale` without `--while` finds." else s!"{of (·.steps)} steps in {Cli.many hs.length "project"}, and {of (·.mattered)} of them changed an answer. \
     After {all.length} an old answer stayed ({all.countP (·.worst)} say that nothing is missing), from {Cli.many edits.length "edit"}."] ++
     unsteady.map (s!"Two new runs differ: {·}") ++ edits.flatMap one) ++ "\n"
 

@@ -521,7 +521,9 @@ func (w *writer) gaps() {
 	gap := func(why, at string) { w.unit.Gaps = append(w.unit.Gaps, Gap{Src: all, Why: why, At: at}) }
 	if m.failed != "" {
 		why := "it does not compile: " + m.failed
-		if w.r.guess != "" {
+		if strings.Contains(m.failed, "file not found") {
+			why += ". If the build of the project makes this file, build it once"
+		} else if w.r.guess != "" {
 			why += ". " + w.r.guess
 		}
 		gap(why, m.name+":1")

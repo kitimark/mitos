@@ -27,16 +27,21 @@ private def forgetful (c : Context) (mitos : String) : CheckM String := do
 
 def stale : Suite where
   name := "Stale"
-  run c := do
-    let mitos := (c.cli / ".lake" / "build" / "bin" / "mitos").toString
-    for w in ← worlds c.cli do
-      group w.language do
+  run ctx := do
+    let mitos := (ctx.cli / ".lake" / "build" / "bin" / "mitos").toString
+    -- A workspace needs pnpm or yarn, and not each machine has them.
+    for w in (← worlds ctx.cli).filter fun w => w.name == w.language do
+      group w.name do
         let hs ← tryAll mitos w 1 3 4 (smaller := false)
-        expect "most steps change an answer" ((hs.map (·.mattered)).sum * 3 > (hs.map (·.steps)).sum) (report w.language hs)
-        expect "no old answer stays" (hs.all fun h => h.found.isEmpty && h.unsteady.isEmpty) (report w.language hs)
+        expect "most steps change an answer" ((hs.map (·.mattered)).sum * 3 > (hs.map (·.steps)).sum) (report w.name hs)
+        expect "no old answer stays" (hs.all fun h => h.found.isEmpty && h.unsteady.isEmpty) (report w.name hs)
+    for w in [go, c] do
+      group s!"{w.name}, an edit while it reads" do
+        let hs ← tryAll mitos w 1 2 5 (during := true)
+        expect "the answer is of one state, or says that files changed" (hs.all (·.found.isEmpty)) (report w.name hs)
     group "a reader that forgets its questions" do
       let honest := (← tryAll mitos go 1 2 6 (smaller := false)).flatMap (·.found)
-      let hs ← tryAll (← forgetful c mitos) go 1 2 6
+      let hs ← tryAll (← forgetful ctx mitos) go 1 2 6
       let found := hs.flatMap (·.found)
       expect "has more old answers than the real one" (found.length > honest.length) (report "go" hs)
       expect "with the edit that shows it" (found.any fun d => d.small && !(d.edit.contains ';')) (report "go" hs)

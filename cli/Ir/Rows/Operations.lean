@@ -213,7 +213,8 @@ def Project.sentAll (P : Project) (D : Ways) : List Told :=
     -- A package of somebody else that gets an address can ask for it, and so can what nobody knows.
     let other := match c.callee with
       | .known f => foreign f
-      | .value p => (P.words.others p).any fun | .any => true | .func f => foreign f | _ => false
+      -- In JavaScript a value without a type can be a library that nobody read, `x.load(url)`. Go has a type there.
+      | .value p => (P.words.others p).any fun | .any => true | .func f => foreign f | .obj o _ => o == Only.outside && (c.site.text.splitOn ".go:").length == 1 && c.site.text != "" | _ => false
       | _ => false
     let addressed := c.args.any fun a => urls.contains (spot P.words.ans a) || (P.words.vals a).any isAddress
     if other && addressed && !servers.contains (c.site.word, c.site.text) then [{ op := none, who := c.site.word, at' := c.site.text, http := true }] else []
