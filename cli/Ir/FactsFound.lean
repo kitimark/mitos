@@ -50,15 +50,20 @@ theorem of_thin (t : P.thin = true) : ∀ n a c, P.rank a = n → (a, c) ∈ P.b
         exact .after l (ih _ (hn ▸ h3) b c rfl h2)
       · cases hx
 
-theorem of_way (closed : Only.closed P.rules (.of P.units) P.ans P.units = true) {a b w} (h : Only.Only P.rules (.of P.units) P.units (.goes a b w))
-    (k : (P.thin && isBox a && isBox b) = false) (o : P.through a b w = false) {f : String → Cli.Fact} (hf : ∀ unit, f unit ∈ ofWay P (sites P.units) unit a b w) : ∃ unit, f unit ∈ P.facts := by
-  refine ⟨P.unitOf P.homes a, List.mem_append_left _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨(a, b, w), HashSet.mem_toList.2 (HashSet.contains_iff_mem.1 (Only.only_found _ _ closed h)), ?_⟩)))⟩
+/-- What the answer has is in the facts, but for what stands apart. -/
+theorem of_goes {a b w} (g : (a, b, w) ∈ P.ans.goes)
+    (k : (P.thin && isBox a && isBox b) = false) (o : P.through a b w = false) {f : String → Cli.Fact} (hf : ∀ unit, f unit ∈ ofWay P P.near (sites P.units) unit a b w) : ∃ unit, f unit ∈ P.facts := by
+  refine ⟨P.unitOf P.homes a, List.mem_append_left _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨(a, b, w), HashSet.mem_toList.2 g, ?_⟩)))⟩
   simp only [k, o, Bool.false_eq_true, ite_false]
   exact List.mem_append_left _ (hf _)
 
+theorem of_way (closed : Only.closed P.rules (.of P.units) P.ans P.units = true) {a b w} (h : Only.Only P.rules (.of P.units) P.units (.goes a b w))
+    (k : (P.thin && isBox a && isBox b) = false) (o : P.through a b w = false) {f : String → Cli.Fact} (hf : ∀ unit, f unit ∈ ofWay P P.near (sites P.units) unit a b w) : ∃ unit, f unit ∈ P.facts :=
+  of_goes (HashSet.contains_iff_mem.1 (Only.only_found _ _ closed h)) k o hf
+
 /-- **Each way that can happen is a link, or some links from one box to the next.** Two functions with one name are one thing. So a walk over these facts comes to all that a
-walk over the program comes to. A way through a parameter is the one thing that stands apart (`through`): it is only for a question that starts there, and that each caller has a way
-of its own is what `Ir/Handed.lean` does, which tests check and no proof. The relation is `rel`, or `can-be` for a method that only code outside can have put there. -/
+walk over the program comes to. A way through a parameter is the one thing that stands apart (`through`): it is only for a question that starts there, and `facts_through` says what
+is left of it. The relation is `rel`, or `can-be` for a method that only code outside can have put there. -/
 theorem facts_way (closed : Only.closed P.rules (.of P.units) P.ans P.units = true) {a b w}
     (h : Only.Only P.rules (.of P.units) P.units (.goes a b w)) (d : b ≠ dark) :
     P.name a = P.name b ∨ P.through a b w = true ∨ (∃ unit at', link unit (how P.rels a b w) (P.name a) (P.name b) at' ∈ P.facts) ∨ (isBox a = true ∧ isBox b = true ∧ Kept P.facts (P.name a) (P.name b)) := by
@@ -78,14 +83,62 @@ theorem facts_way (closed : Only.closed P.rules (.of P.units) P.ans P.units = tr
     have := of_thin t _ (P.rep a) (P.rep b) rfl (List.mem_filterMap.2 ⟨(a, b, w), HashSet.mem_toList.2 hg, by simp [ba, bb]⟩)
     simpa [name, ba, bb] using this
 
-/-- **And one to something that is not known is a hole** from there. Where that is the call of a method, the hole leads to what has its name. -/
+/-- **A way through a parameter is not lost.** A question that starts at the function has it, and somebody else leads to the same thing in its own right, for each question. Which of the
+callers hands over what is the work of `Ir/Handed.lean`. Tests check that, and no proof. -/
+theorem facts_through (closed : Only.closed P.rules (.of P.units) P.ans P.units = true) {a b w}
+    (h : Only.Only P.rules (.of P.units) P.units (.goes a b w)) (o : P.through a b w = true) :
+    (isBox a = true ∨ P.name a = P.name b ∨ ∃ unit at', link unit "takes" (P.name a) (P.name b) at' ∈ P.facts) ∧
+    ∃ c, c ≠ a ∧ (P.name c = P.name b ∨ ∃ unit rel at', rel ≠ "takes" ∧ link unit rel (P.name c) (P.name b) at' ∈ P.facts) := by
+  have t : ∀ a b w, how P.rels a b w ≠ "takes" ∧ rel a b ≠ "takes" := by
+    intro a b w; constructor
+    · unfold how rel; split <;> (try split) <;> simp
+    · unfold rel; split <;> simp
+  constructor
+  · by_cases ba : isBox a = true
+    · exact .inl ba
+    by_cases e : P.name a = P.name b
+    · exact .inr (.inl e)
+    refine .inr (.inr ⟨P.unitOf P.homes a, P.place a b, List.mem_append_left _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_flatMap.2
+      ⟨(a, b, w), HashSet.mem_toList.2 (HashSet.contains_iff_mem.1 (Only.only_found _ _ closed h)), ?_⟩)))⟩)
+    simp [ba, o, handed, e]
+  · unfold through at o
+    simp only [Bool.and_eq_true] at o
+    obtain ⟨⟨⟨_, d⟩, _⟩, o⟩ := o
+    split at o
+    · rename_i c _
+      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.or_eq_true, Bool.not_eq_true'] at o
+      refine ⟨c, o.1, ?_⟩
+      by_cases e : P.name c = P.name b
+      · exact .inl e
+      rcases o.2 with own | ⟨⟨g, n⟩, k⟩
+      · obtain ⟨at', hat⟩ : ∃ at', ((c, b), at') ∈ P.own.toList := by
+          have hm := HashMap.mem_iff_contains.2 own
+          exact ⟨P.own[(c, b)], HashMap.mem_toList_iff_getElem?_eq_some.2 (HashMap.getElem?_eq_some_getElem hm)⟩
+        exact .inr ⟨P.unitOf P.homes c, rel c b, at', (t c b "").2, List.mem_append_right _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨_, hat, by simp [e]⟩))⟩
+      · have db : b ≠ dark := by simpa using d
+        obtain ⟨u, l⟩ := of_goes (HashSet.contains_iff_mem.1 g) (by rw [Bool.and_assoc, k, Bool.and_false]) (by simp [through, n])
+          (f := fun unit => link unit (how P.rels c b "") (P.name c) (P.name b) (P.place c b)) fun unit => by simp [ofWay, db, e]
+        exact .inr ⟨u, _, _, (t c b "").1, l⟩
+    · cases o
+
+/-- **And one to something that is not known is a hole** from there. Where that is the call of a method, the hole leads to what has its name. Where only few functions can be there
+(`near`), each of them is a link in place of the hole. -/
 theorem facts_open (closed : Only.closed P.rules (.of P.units) P.ans P.units = true) {a w}
-    (h : Only.Only P.rules (.of P.units) P.units (.goes a dark w)) : ∀ r ∈ ends (sites P.units) a w, ∃ unit why, hole unit (rel a dark) (.name (P.name a)) r why ∈ P.facts := by
+    (h : Only.Only P.rules (.of P.units) P.units (.goes a dark w)) : ∀ r ∈ ends (sites P.units) a w,
+      (∃ unit why, hole unit (rel a dark) (.name (P.name a)) r why ∈ P.facts) ∨
+      ∃ fs, nearOf P.near r = some fs ∧ ∀ f ∈ fs, ∃ unit at', link unit (how P.rels a f lent) (P.name a) (P.name f) at' ∈ P.facts := by
   intro r hr
-  have nb : isBox dark = false := by simp [isBox]
-  obtain ⟨u, h⟩ := of_way closed h (by simp [nb]) (by simp [through]) (f := fun unit => hole unit (rel a dark) (.name (P.name a)) r (P.says a w))
-    fun unit => by simp only [ofWay, ite_true]; exact List.mem_map_of_mem hr
-  exact ⟨u, _, h⟩
+  have nb : isBox dark = false := by decide
+  cases n : nearOf P.near r with
+  | none =>
+    obtain ⟨u, h⟩ := of_way closed h (by simp [nb]) (by simp [through]) (f := fun unit => hole unit (rel a dark) (.name (P.name a)) r (P.says a w))
+      fun unit => by simp only [ofWay, ite_true]; exact List.mem_flatMap.2 ⟨r, hr, by simp [n]⟩
+    exact .inl ⟨u, _, h⟩
+  | some fs =>
+    refine .inr ⟨fs, rfl, fun f hf => ?_⟩
+    obtain ⟨u, h⟩ := of_way closed h (by simp [nb]) (by simp [through]) (f := fun unit => link unit (how P.rels a f lent) (P.name a) (P.name f) (P.place a f))
+      fun unit => by simp only [ofWay, ite_true]; exact List.mem_flatMap.2 ⟨r, hr, by simp only [n]; exact List.mem_map.2 ⟨f, hf, rfl⟩⟩
+    exact ⟨u, _, h⟩
 
 theorem ends_some (T : Sites) (a w : String) : ends T a w ≠ [] := by unfold ends; split <;> simp_all
 
@@ -164,6 +217,8 @@ theorem facts_written {u v r rel F H} (hu : u ∈ P.units) (hg : r ∈ u.refs) (
 
 /-- info: 'Ir.Program.facts_way' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms facts_way
+/-- info: 'Ir.Program.facts_through' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms facts_through
 /-- info: 'Ir.Program.facts_gap' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms facts_gap
 /-- info: 'Ir.Program.facts_written' depends on axioms: [propext, Classical.choice, Quot.sound] -/

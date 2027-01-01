@@ -151,14 +151,15 @@ def unique {α : Type} [BEq α] [Hashable α] (xs : List α) : List α :=
 /-- Each file that a name was listed with. -/
 def Found.homesOf (f : Found) (n : String) : List String := (f.homes[n]?).toList ++ f.also.getD n []
 
-/-- A name whose file nobody listed could be in any file, and be registered. It has the word that a text needs, or not. -/
+/-- A name whose file nobody listed could be in any file, and be registered. It has the word that a text needs, or not. A list of names has those that are in it, and no other one:
+who gives a list says that it is whole (`Ir.Told.Covers`). -/
 def Found.inside (f : Found) (group : String) (n : Name) : Bool :=
   match f.groups[group]? with
   | none => true
   | some g => let homes := f.homesOf n
     !(g.own && f.strangers.contains n) && g.under.all (·.any (inFolder n)) && (homes.isEmpty || homes.any fun h => g.files.all (·.contains h)) &&
       (g.words.isNone && !g.registered && g.names.isNone || g.registered && (homes.isEmpty || f.registered.contains n) ||
-        g.names.any (fun ns => homes.isEmpty || ns.contains n) || g.words.any (·.contains (if g.loosely then spelling (lastPart n) else lastPart n)))
+        g.names.any (·.contains n) || g.words.any (·.contains (if g.loosely then spelling (lastPart n) else lastPart n)))
 
 /-- **A place of one language hides nothing of another one.** A group that has only names of its own language does not have a name that this reader does not list and another one
 does. So `x.check()` in TypeScript is no place where a `check` of Go can be used. Over HTTP or gRPC it can, and those groups have operations. -/

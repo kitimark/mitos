@@ -213,7 +213,10 @@ def unit (asked : List Question) (u : Unit) : W := do
   nat 0
   each text u.imports
   bool false
+  bool false
   each (fun (s, ns) => do text s; each name ns) u.sets.toList
+  nat 0
+  nat 0
 
 /-! ## The messages -/
 

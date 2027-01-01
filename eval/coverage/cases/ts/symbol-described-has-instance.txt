@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+class C {}
+Object.defineProperty(C, Symbol.hasInstance, { value: target })
+function start() { return ({}) instanceof C }
+start()
+== case
+form: instanceof asks a class for a described function
+true: yes

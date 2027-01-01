@@ -136,7 +136,32 @@ def addresses (D : Ways) : HashSet Spot := Id.run do
       todo := joins.getD s [] ++ (match s with | .nr i => (Only.at' X.to i).list.map .nr | _ => []) ++ todo
   return seen
 
-def Project.sent (P : Project) (D : Ways) : List Told :=
+/-- The functions of libraries that can get to gRPC and are not read, each as its package and its name. The reader for Go says for each unit which ones it mentions. -/
+def Project.speakers (P : Project) : HashSet String := .ofList (P.units.flatMap fun u => u.steps.filterMap fun
+  | .is d (.text p) => if d.text.endsWith " speaks" && !Go.isKnown (Go.canon ((p.splitOn " ").headD "")) then some p else none
+  | _ => none)
+
+/-- What goes out from, or is served by, a library that is not read: a call into it is an open place. -/
+def Project.spoken (P : Project) (D : Ways) (serves : Bool) : List Told :=
+  let units := P.speakers
+  if units.isEmpty then [] else P.calls.flatMap fun c =>
+    let into := (match c.callee with
+      | .known f | .method _ f => [f]
+      | .value p => (P.words.others p).filterMap fun | Val.func f => some f | _ => none).find? fun (f : Name) => units.contains s!"{f.unit} {((f.text.splitOn ".").getLast?).getD ""}" && !f.text.startsWith "set "
+    let server := c.args.any fun a => (P.words.others a).any fun | Val.obj o _ => o.text.endsWith "› peer" | _ => false
+    match into with
+    | some f => if serves && !server then [] else
+      [{ op := none, who := if serves then "" else c.site.word, at' := D.line c {}, http := false, why := s!"{D.line c {}} calls {f.text}, which uses gRPC and is not read" }]
+    | none => []
+
+/-- gRPC watches the health of a server by itself, if the package for that is there and a configuration asks for it. -/
+def Project.watched (P : Project) (D : Ways) : List Told :=
+  if !P.calls.any fun c => c.callee.static == some "google.golang.org/grpc/health.init" then [] else
+  P.calls.flatMap fun c => if !told c "asks for health" then [] else (((c.args[0]?.map P.words.texts).getD []).flatMap fun
+    | .text s => if (s.splitOn "healthCheckConfig").length > 1 then [some "grpc.health.v1.Health/Watch"] else []
+    | _ => [none]).eraseDups.map fun o => { op := o, who := c.site.word, at' := D.line c {}, http := false }
+
+def Project.sentAll (P : Project) (D : Ways) : List Told :=
   let urls := addresses D
   -- The address in `app.get("/a", f)` is one that it serves.
   let servers : HashSet (String × String) := .ofList (P.calls.filterMap fun c => if c.callee.static.any fun f => (Script.unreadServer f).isSome then some (c.site.word, c.site.text) else none)
@@ -156,6 +181,14 @@ def Project.sent (P : Project) (D : Ways) : List Told :=
       | _ => false
     let addressed := c.args.any fun a => urls.contains (spot P.words.ans a) || (P.words.vals a).any isAddress
     if other && addressed && !servers.contains (c.site.word, c.site.text) then [{ op := none, who := c.site.word, at' := c.site.text, http := true }] else []
+
+def Project.sent (P : Project) (D : Ways) : List Told :=
+  let all := P.sentAll D ++ P.spoken D false ++ P.watched D
+  -- At a call that says its operation, the client itself knows no more.
+  -- A member that is taken off the client has a function of its own, so the calls of that one say it too.
+  let known : HashSet (String × String) := .ofList (all.flatMap fun t => if t.http || t.op.isNone then [] else
+    if (t.who.splitOn " told ").length > 1 then ("", t.at') :: (D.callers.getD t.who []).map fun k => ("", k.site.text) else [(t.who, t.at')])
+  all.filter fun t => t.http || t.op.isSome || !t.through.any (·.endsWith "› member") || !known.contains (t.who, t.at') && !known.contains ("", t.at')
 
 /-- The functions of Go that look at the path of a request by themselves. A place begins with the name of its function. -/
 def Project.looks (P : Project) : List String :=
@@ -199,7 +232,7 @@ def Project.servedUnread (P : Project) : List Told := P.units.flatMap fun u =>
 
 def Project.served (P : Project) (D : Ways) : List Told :=
   let routes := servedRoutes P D
-  routes ++ P.servedWhole D (routes.map (·.who)) ++ P.servedUnread
+  routes ++ P.servedWhole D (routes.map (·.who)) ++ P.servedUnread ++ P.spoken D true
 where servedRoutes (P : Project) (D : Ways) : List Told :=
   let S : Sol := { vals := P.words.vals, need := fun _ => true, loose := false }
   P.calls.flatMap fun c =>
@@ -220,6 +253,9 @@ where servedRoutes (P : Project) (D : Ways) : List Told :=
     -- A place in a list that nobody fills has neither. With one of them something is served.
     let ops : List (Option String) := if vs.isEmpty then if hs.isEmpty then [] else [none] else (vs.map fun | .text s => grpcName s | _ => none).eraseDups
     ops.flatMap fun o => if o.isNone then [{ op := none, who := "", at', http := false }] else fs.map fun f => { op := o, who := f, at', http := false }
+  else if told c "serves gRPC by" then
+    let given := (c.args[0]?.map P.words.others).getD []
+    if given.isEmpty || strange given then [{ op := none, who := "", at', http := false }] else []
   else if told c "serves gRPC" then
     -- What runs around each operation of this server runs for this one too.
     let ops := grpcFacts.serves.flatMap fun r => (rows S r c).map fun (o, h) => (r, o, h.text)
@@ -274,9 +310,9 @@ def Project.links (P : Project) : HashMap String (List String) × HashMap String
 /-! ### What the bridge asks for besides -/
 
 /-- A function that nobody can name: what a row made, and a method that a struct only has by its field, if nothing calls it. So code outside does not call it either. -/
-def nobodys (X : Only.Ans) : String → Bool :=
-  let all := X.goes.fold (init := (∅ : HashSet String)) fun m (a, b, _) => if a == b then m else m.insert b
-  fun f => f.startsWith "‹" || f.endsWith " (by its field)" && !all.contains f
+def nobodys (called : HashSet String) (f : String) : Bool := f.startsWith "‹" || f.endsWith " (by its field)" && !called.contains f
+/-- What something else leads to. Made once: a function that gives a function makes it again at each call. -/
+def called (X : Only.Ans) : HashSet String := X.goes.fold (init := ∅) fun m (a, b, _) => if a == b then m else m.insert b
 
 /-- What makes a text of a value asks it for `toString`. If code outside gives the value, that is its own code, and nobody means it who reads `fetch(url)`. These are the reasons
 for an open place that say only that. -/

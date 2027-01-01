@@ -1,6 +1,8 @@
 // The files that are asked for, with TypeScript's checker. It is made for what is asked, and let go when it has grown.
+import { readFileSync, readdirSync } from "node:fs"
 import { dirname, join } from "node:path"
 import ts from "typescript"
+import { Runners } from "./alone.ts"
 import { Said, bare, loads } from "./facts.ts"
 import { type Conf, Files } from "./files.ts"
 import { Names, stem } from "./names.ts"
@@ -22,6 +24,7 @@ export class Project {
   checker!: ts.TypeChecker
   /** What was asked about all files, for the file that is written now. */
   rests = new Set<string>()
+  runners: Runners
   private conf?: Conf
   private roots = new Set<string>()
   private trees = new Map<string, ts.SourceFile | undefined>()
@@ -29,7 +32,7 @@ export class Project {
   private ambient?: string[]
   private limit = 0
 
-  constructor(root: string) { this.root = root; this.files = new Files(root); this.said = new Said(this.files) }
+  constructor(root: string) { this.root = root; this.files = new Files(root); this.said = new Said(this.files); this.runners = new Runners(this.files, this.said) }
 
   /** Gets ready to read these files, which have the same settings. */
   open(conf: Conf, us: string[]) {
@@ -173,9 +176,10 @@ export class Project {
   /** Has an object that each program has, such as a list, a method with this name? */
   ofLanguage(name: string): boolean {
     if (!this.language) {
-      this.language = new Set()
-      for (const f of this.program.getSourceFiles()) if (/\/lib\.es[^/]*\.d\.ts$/.test(f.fileName) && this.program.isSourceFileDefaultLibrary(f)) for (const d of f.statements)
-        if (ts.isInterfaceDeclaration(d)) for (const m of d.members) if (ts.isMethodSignature(m) && (ts.isIdentifier(m.name) || ts.isStringLiteral(m.name))) this.language.add(m.name.text)
+      this.language = new Set(["__lookupGetter__", "__lookupSetter__", "__defineGetter__", "__defineSetter__", "__proto__"]) // no description has these
+      // Of each version, since the program can run where there is more than its settings say.
+      const dir = dirname(ts.getDefaultLibFilePath({}))
+      for (const f of readdirSync(dir)) if (/^lib\.es.*\.d\.ts$/.test(f)) for (const m of readFileSync(join(dir, f), "utf8").matchAll(/^ {4}(\w+)[(<]/gm)) this.language.add(m[1]!)
     }
     return this.language.has(name)
   }

@@ -1,0 +1,28 @@
+== a.go
+package main
+
+import (
+	"fmt"
+	"os"
+	"text/template"
+)
+
+type A struct{}
+
+func (A) Next() string { return "" }
+
+type B struct{}
+
+func (B) Last() string { target(); return "" }
+
+func start() {
+	template.Must(template.New("").Parse("{{.Next}}")).Execute(os.Stdout, A{})
+	fmt.Println(B{})
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a template finds methods by their name, and another value only gets to fmt
+true: no

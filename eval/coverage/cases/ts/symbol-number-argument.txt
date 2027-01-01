@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+const o: any = { [Symbol.toPrimitive]: target }
+function start() { return [1, 2].slice(o) }
+start()
+== case
+form: a method of a list asks the object that it gets as a number
+true: yes

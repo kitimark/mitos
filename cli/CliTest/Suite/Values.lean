@@ -88,6 +88,7 @@ func result() {}
 func namedResult() {}" },
   { says := "a slice, a map and a channel", caller := "Many.Run", called := ["inSlice", "copied", "inMap", "inChan"], code := "
 type Many struct { s []func(); m map[string]func(); c chan func() }
+func NewMany() *Many { return &Many{m: map[string]func(){}, c: make(chan func(), 1)} }
 func (m *Many) add() {
 	m.s = append(m.s, inSlice); m.m[\"a\"] = inMap; m.c <- inChan
 	s := make([]func(), 1); m.s = s; copy(s, []func(){copied})

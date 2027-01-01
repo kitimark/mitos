@@ -186,12 +186,13 @@ def serve : Made :=
   let G := ".google.golang.org/grpc."
   let D (i : Nat) (kind : String) (h : At → List Do) : List Do := [at' (l s!"{kind} {i}") (v kind) s!"[{i}]{G}{if kind == "Methods" then "MethodDesc" else "StreamDesc"}.Handler"] ++ h (v s!"{kind} {i}")
   { name := "serve", params := 0, outs := 0
-    body := [.foreign (l "lib"), .give (l "dec") "dec", .give (l "intercept") "intercept", at' (l "around") (a 0) " stream", at' (l "Methods") (a 1) s!"{G}ServiceDesc.Methods", at' (l "Streams") (a 1) s!"{G}ServiceDesc.Streams"] ++
-      (List.range methodsAtMost).flatMap fun i => D i "Methods" (fun h => [run h [a 2, v "lib", v "dec", v "intercept"]]) ++ D i "Streams" fun h => [run h [a 2, v "lib"], run (v "around") [a 2, v "lib", v "lib", h]] }
-/-- The one that a generated handler gets: all of this server, one in the other. -/
-def intercept : Made :=
-  { name := "intercept", params := 4, outs := 2
-    body := [at' (l "f") (a 0) " unary", run (v "f") [p "intercept" 0, p "intercept" 1, p "intercept" 2, p "intercept" 3] [.res "intercept" 0, .res "intercept" 1], run (p "intercept" 3) [p "intercept" 0, p "intercept" 1] [.res "intercept" 0, .res "intercept" 1]] }
+    body := [.foreign (l "lib"), .give (l "dec") "dec", at' (l "around") (a 0) " stream", at' (l "Methods") (a 1) s!"{G}ServiceDesc.Methods", at' (l "Streams") (a 1) s!"{G}ServiceDesc.Streams"] ++
+      (List.range methodsAtMost).flatMap fun i => D i "Methods" (fun h => [.give (l s!"intercept {i}") s!"intercept {i}", run h [a 2, v "lib", v "dec", v s!"intercept {i}"]]) ++ D i "Streams" fun h => [run h [a 2, v "lib"], run (v "around") [a 2, v "lib", v "lib", h]] }
+/-- The one that a generated handler gets: all of this server, one in the other. Each handler has its own, so what goes on from it is this operation. -/
+def intercept (i : Nat) : Made :=
+  let n := s!"intercept {i}"
+  { name := n, params := 4, outs := 2
+    body := [at' (l "f") (a 0) " unary", run (v "f") [p n 0, p n 1, p n 2, p n 3] [.res n 0, .res n 1], run (p n 3) [p n 0, p n 1] [.res n 0, .res n 1]] }
 
 def grpc : List Row :=
   let G := "google.golang.org/grpc."
@@ -208,7 +209,7 @@ def grpc : List Row :=
   [option "UnaryInterceptor" "unary" false, option "ChainUnaryInterceptor" "unary" true, option "StreamInterceptor" "stream" false, option "ChainStreamInterceptor" "stream" true, option "StatsHandler" "stats" false,
    option "WithUnaryInterceptor" "client unary" false, option "WithChainUnaryInterceptor" "client unary" true, option "WithStreamInterceptor" "client stream" false, option "WithChainStreamInterceptor" "client stream" true, option "WithStatsHandler" "client stats" false,
    row s!"{G}NewServer" (built 0 serv), { row s!"{G}NewClient" (built 1 conn) with results := 2 }, { row s!"{G}Dial" (built 1 conn) with results := 2 }, { row s!"{G}DialContext" (built 2 conn) with results := 2 }] ++
-  ["WithTransportCredentials", "WithInsecure", "WithPerRPCCredentials", "WithDefaultCallOptions", "WithKeepaliveParams", "WithResolvers", "WithDefaultServiceConfig", "WithBlock", "WithUserAgent", "WithAuthority", "WithMaxMsgSize", "WithInitialWindowSize",
+  ["WithTransportCredentials", "WithInsecure", "WithPerRPCCredentials", "WithDefaultCallOptions", "WithKeepaliveParams", "WithResolvers", "WithBlock", "WithUserAgent", "WithAuthority", "WithMaxMsgSize", "WithInitialWindowSize",
    "WithInitialConnWindowSize", "WithReturnConnectionError", "Creds", "MaxRecvMsgSize", "MaxSendMsgSize", "MaxConcurrentStreams", "KeepaliveParams", "KeepaliveEnforcementPolicy", "ConnectionTimeout", "NumStreamWorkers", "ReadBufferSize", "WriteBufferSize",
    "InitialWindowSize", "InitialConnWindowSize", "SharedWriteBuffer", "WaitForHandlers"].map (fun f => row (G ++ f) [.make out "option"]) ++
   -- It runs this function to get a connection.
@@ -217,7 +218,7 @@ def grpc : List Row :=
   -- What generated code writes into these is only read there, and the rows above say what the server does with it.
   ["ServiceDesc", "MethodDesc", "StreamDesc", "UnaryServerInfo", "StreamServerInfo"].map (fun t => { callee := s!"set {G}{t}", word := "", body := [] }) ++
   ["Serve", "Stop", "GracefulStop", "GetServiceInfo", "ServeHTTP"].map (fun m => row s!"(*{G}Server).{m}" []) ++ ["Close", "Connect", "GetState", "Target"].map (fun m => row s!"(*{G}ClientConn).{m}" []) ++
-  [(s!"({G}ServiceRegistrar).RegisterService", true), (s!"(*{G}Server).RegisterService", false)].map fun (c, more) => { row c ([.tell "serves gRPC" [a 0, a 1, a 2], .give (l "serve") "serve"]) [serve, intercept, { name := "dec", params := 1, body := [] }] with more }
+  [(s!"({G}ServiceRegistrar).RegisterService", true), (s!"(*{G}Server).RegisterService", false)].map fun (c, more) => { row c ([.tell "serves gRPC" [a 0, a 1, a 2], .give (l "serve") "serve"]) (serve :: (List.range methodsAtMost).map intercept ++ [{ name := "dec", params := 1, body := [] }]) with more }
 
 /-- Connect, version 1. A client is made for one operation, with its address. -/
 def connect : List Row :=
@@ -242,6 +243,19 @@ def connect2 : List Row :=
   -- What is written into these only the rows above read.
   ["Spec", "Method"].map fun t => { callee := s!"set {P}{t}", word := "", body := [] }
 
-def net : List Row := netServer ++ netClient ++ chi ++ chiNew ++ prometheus ++ gorilla ++ gin ++ echo ++ gateway ++ grpc ++ connect ++ connect2
+/-- Packages that use gRPC and are written by hand, but what they do is known: they send nothing themselves, and serve only what a row says. Any other one that is not read is an
+open place where it is called. -/
+def known : List String := ["google.golang.org/grpc/credentials", "google.golang.org/grpc/metadata", "google.golang.org/grpc/status", "google.golang.org/grpc/codes", "google.golang.org/grpc/peer", "google.golang.org/grpc/keepalive",
+  "google.golang.org/grpc/encoding", "google.golang.org/grpc/connectivity", "google.golang.org/grpc/stats", "google.golang.org/grpc/tap", "google.golang.org/grpc/resolver", "google.golang.org/grpc/balancer", "google.golang.org/grpc/backoff",
+  "google.golang.org/grpc/mem", "google.golang.org/grpc/grpclog", "google.golang.org/grpc/test/bufconn", "google.golang.org/grpc/health", "google.golang.org/grpc/reflection", "google.golang.org/genproto",
+  "github.com/grpc-ecosystem/grpc-gateway/runtime", "github.com/grpc-ecosystem/go-grpc-middleware", "github.com/grpc-ecosystem/go-grpc-prometheus", "go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc",
+  "github.com/soheilhy/cmux"]
+def isKnown (u : String) : Bool := known.any fun k => u == k || u.startsWith (k ++ "/")
+#guard isKnown "github.com/grpc-ecosystem/grpc-gateway/runtime" && isKnown "google.golang.org/grpc/credentials/insecure" && !isKnown "google.golang.org/grpc/healthy"
+
+/-- gRPC asks a server for its health by itself if the program has the package for it and a configuration says so (`Project.watched`). -/
+def around : List Row := [row "google.golang.org/grpc.WithDefaultServiceConfig" [.make out "option", .tell "asks for health" [a 0]]]
+
+def net : List Row := netServer ++ netClient ++ chi ++ chiNew ++ prometheus ++ gorilla ++ gin ++ echo ++ gateway ++ grpc ++ connect ++ connect2 ++ around
 
 end Ir.Rows.Go

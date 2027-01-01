@@ -31,6 +31,8 @@ const given = new Set(w.unit.fns.flatMap(f => [...f.params, ...f.outs]).map(n =>
   w.unit.rests = [...p.rests].sort()
   w.unit.imports = [...new Set([...specs].flatMap(s => { const t = p.said.target(unit, s), c = t && p.files.beside(t); return [t, c].filter(x => !!x && x !== unit) as string[] }))]
   w.unit.test = isTest(unit, specs)
+  const alone = p.runners.alone(unit)
+  w.unit.alone = alone.yes; w.unit.asked.push(...alone.asked); for (const r of alone.rests) if (!w.unit.rests.includes(r)) w.unit.rests.push(r)
   return w.unit
 }
 
@@ -47,7 +49,7 @@ class Writer {
   seen = new Set<string>()
   constructor(p: Project, u: string, f: ts.SourceFile) {
     this.p = p; this.u = u; this.f = f; this.c = p.checker
-    this.unit = { name: u, fns: [], impls: [], steps: [], decls: [], refs: [], gaps: [], asked: [], symbols: [], needs: [], rests: [], imports: [], test: false, sets: [] }
+    this.unit = { name: u, fns: [], impls: [], steps: [], decls: [], refs: [], gaps: [], asked: [], symbols: [], needs: [], rests: [], imports: [], test: false, alone: false, sets: [] }
     this.library = this.local(" a value of a library")
     for (const x of ["{*}", "{?}", "[*]", "[?]", "<await>"]) this.is(this.sub(this.library, x), any)
   }
@@ -98,7 +100,8 @@ class Writer {
     if (!x.text) return none
     const d = this.fresh()
     this.part(d, x, k, lib)
-    if (!lib && "name" in k && !this.p.makes(k.name)) this.dark(d, `.${k.name}, and no code of the project makes such a part`)
+    // A list or a function of the project has this from the language, and no step says what it does. Any other part that no code makes is not there.
+    if (!lib && "name" in k && !this.p.makes(k.name) && this.p.ofLanguage(k.name)) this.dark(d, `.${k.name}, which a value of the language has`)
     if (!lib || "name" in k && this.p.hooks(k.name)) this.accessor(at, "get", x, k, [], d)
     return d
   }
@@ -376,6 +379,22 @@ class Writer {
     })
   }
 
+  /** How many arguments a class without a constructor hands on. A class that is only made in its own file gets as many as stand there, and a library can tell none from one. */
+  handsOn(k: ts.ClassLikeDeclaration): number {
+    const all = 6, s = k.name && this.c.getSymbolAtLocation(k.name)
+    if (!s || !ts.isClassDeclaration(k) || ts.getCombinedModifierFlags(k) & ts.ModifierFlags.Export || !ts.isExternalModule(this.f)) return all
+    let most = 0
+    const go = (n: ts.Node): void => {
+      if (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n)) return
+      if (ts.isIdentifier(n) && n.text === s.name && n !== k.name) {
+        const q = n.parent
+        most = Math.max(most, ts.isNewExpression(q) && q.expression === n && !q.arguments?.some(ts.isSpreadElement) ? q.arguments?.length ?? 0 : all)
+      }
+      ts.forEachChild(n, go)
+    }
+    go(this.f)
+    return Math.min(most, all)
+  }
   class_(k: ts.ClassLikeDeclaration) {
     const ext = k.heritageClauses?.find(h => h.token === K.ExtendsKeyword)?.types[0]?.expression
     const bs = ext && bare(ext)
@@ -436,10 +455,10 @@ class Writer {
     const made_ = this.later_
     // the constructor
     const c = k.members.find((m): m is ts.ConstructorDeclaration => ts.isConstructorDeclaration(m) && !!m.body)
-    const through = !c && ext ? 6 : 0 // what a class without a constructor hands on
+    const through = !c && ext ? this.handsOn(k) : undefined
     this.later.push(() => {
       const f = this.begin(c ?? k, this.ctor(k), made, false)
-      for (let i = 1; i <= through; i++) f.params.push({ ...f.name, text: `${f.name.text}(${i})` })
+      for (let i = 1; i <= (through ?? 0); i++) f.params.push({ ...f.name, text: `${f.name.text}(${i})` })
       const up = (args: Name[], at: ts.Node) => {
         if (base) this.call(at, { is: "known", f: this.ctor(base) }, args)
         else if (from) { const o = this.fresh(); this.call(at, { is: "value", p: from }, args, o); this.copy(made, o); this.copy(this.far("this", "class"), This) }
@@ -447,7 +466,7 @@ class Writer {
       }
       this.up = up
       if (from) { const s = this.fresh(); this.copy(s, from); this.copy(Static, s) }
-      if (through) up(f.params, k)
+      if (through !== undefined) up(f.params, k)
       for (const m of k.members) {
         if (!ts.isPropertyDeclaration(m) || isStatic(m)) continue
         const v = m.initializer ? this.expr(m.initializer) : none
@@ -646,12 +665,12 @@ class Writer {
     return async ? this.wait(at, d) : d
   }
   /** What stands for a text, a number or a key here. An object is asked for it. */
-  text(e: ts.Expression): Name { return this.asText(e, this.expr(e), this.type(bare(e))) }
-  asText(at: ts.Node, v: Name, t: ts.Type): Name {
-    if (!v.text || this.plain(t)) return v
+  text(e: ts.Expression): Name { return this.asText(e, this.expr(e)) }
+  asText(at: ts.Node, v: Name): Name {
+    if (!v.text) return v
     const d = this.both(v)
-    for (const m of ["@@toPrimitive", "toString", "valueOf"]) this.copy(d, this.own(at, v, m))
-    if (this.p.hooks("@@toStringTag")) this.accessor(at, "get", v, { name: "@@toStringTag" }, [], none)
+    for (const m of ["@@toPrimitive", "toString", "valueOf", "join"]) this.copy(d, this.own(at, v, m)) // a list is asked for `join`
+    for (const name of ["@@toStringTag", "name", "message"]) if (this.p.hooks(name)) this.accessor(at, "get", v, { name }, [], none) // the last two of an error
     if (this.p.makes("toString")) { const each = this.fresh(); this.load(each, v, "[*]"); this.own(at, each, "toString") } // the text of a list
     return d
   }
@@ -808,7 +827,9 @@ class Writer {
   expr(e: ts.Expression): Name {
     this.here = e
     switch (e.kind) {
-      case K.NumericLiteral: case K.BigIntLiteral: case K.TrueKeyword: case K.FalseKeyword: case K.NullKeyword: case K.OmittedExpression: case K.RegularExpressionLiteral: return none
+      case K.NumericLiteral: case K.BigIntLiteral: case K.TrueKeyword: case K.FalseKeyword: case K.NullKeyword: case K.OmittedExpression: return none
+      // It is an object, and that counts only if somebody gives one of these to such an object.
+      case K.RegularExpressionLiteral: return ["exec", "flags", "@@match", "@@matchAll", "@@replace", "@@search", "@@split"].some(m => this.p.makes(m)) ? this.object()[0] : none
       case K.StringLiteral: case K.NoSubstitutionTemplateLiteral: return this.value({ is: "text", text: (e as ts.StringLiteralLike).text })
       case K.Identifier: return this.name(e as ts.Identifier)
       case K.ThisKeyword: return this.this_(e)

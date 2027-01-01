@@ -17,8 +17,8 @@ const described = (f: string) => /\.d\.[cm]?ts$/.test(f)
 const isNoSource = (f: string, text: string) => /\.min\.[cm]?js$/.test(f) || isJs(f) && text.length > 20_000 && text.length / text.split("\n").length > 200 || f.endsWith(".ts") && /^\uFEFF?\s*<(\?xml|!DOCTYPE)/.test(text)
 
 type Json = { [k: string]: unknown }
-const isJson = (x: unknown): x is Json => typeof x === "object" && x !== null
-const json = (f: string): Json => { try { const x: unknown = JSON.parse(readFileSync(f, "utf8")); return isJson(x) ? x : {} } catch { return {} } }
+export const isJson = (x: unknown): x is Json => typeof x === "object" && x !== null
+export const json = (f: string): Json => { try { const x: unknown = JSON.parse(readFileSync(f, "utf8")); return isJson(x) ? x : {} } catch { return {} } }
 
 export class Files {
   root: string
@@ -70,7 +70,11 @@ export class Files {
     return ts.sys.readDirectory(this.root, [...ends, ".json"], ["**/node_modules", "**/dist", "**/build"], undefined).map(f => relative(this.root, f))
   }
   /** Of what Git knows, a file can be gone: `-d` lists those. */
-  private asksGit(which = "-co") { return ["ls-files", "-z", which, "--exclude-standard", "--", ...ends.map(e => `*${e}`), "*package.json", "*tsconfig*.json", "jsconfig.json"] }
+  private asksGit(which = "-co", of = [...ends.map(e => `*${e}`), "*package.json", "*tsconfig*.json", "jsconfig.json", "*jest.config.json", "*vitest.*.json"]) { return ["ls-files", "-z", which, "--exclude-standard", "--", ...of] }
+  /** All files with a name that ends so, and what the disk was asked for them. */
+  named(ends: string[], is: (f: string) => boolean): { files: string[]; asked: Question[] } {
+    return { files: this.listed.filter(f => is(f) && existsSync(join(this.root, f))), asked: this.git ? ["-co", "-d"].map(w => ({ is: "command", run: ["git", ...this.asksGit(w, ends.map(e => `*${e}*`))], dir: "" })) : this.asksIndex().filter(q => q.is === "folder") }
+  }
 
   private conf(at: string): void {
     if (ts.sys.directoryExists(at)) at = join(at, "tsconfig.json")
@@ -189,7 +193,8 @@ export class Files {
     for (const s of specs) {
       const r = this.ask(s, f)
       for (const m of r.missed) put({ is: "there", path: short(m) })
-      if (!r.file) { put({ is: "there", path: "node_modules/" + s }); continue }
+      // Nothing is found, so a package that is installed later is an answer. It can be in each folder above.
+      if (!r.file) { if (!/^[./]/.test(s)) for (let d = dirname(f); ; d = dirname(d)) { put({ is: "there", path: join(d, "node_modules", ...s.split("/").slice(0, s.startsWith("@") ? 2 : 1)) }); put({ is: "there", path: join(d, "node_modules") }); if (d === ".") break } continue }
       const i = r.file.lastIndexOf("/node_modules/")
       // A package of one version never changes.
       if (i >= 0) { const [a = "", b = ""] = r.file.slice(i + 14).split("/"); put({ is: "file", path: short(`${r.file.slice(0, i)}/node_modules/${a.startsWith("@") ? `${a}/${b}` : a}/package.json`) }) }

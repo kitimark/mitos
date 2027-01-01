@@ -249,6 +249,7 @@ private def noOtherWay (c : Context) : CheckM Unit := do
     expectEq s!"readers/ts/{f} reads through files.ts" (ways ["child_process", "node:fs/promises", "process.env", "fetch("] text) []
   let known : List (String × Nat × String) := [
     ("index.go", 9, "go.mod, go.sum and go.work, the list of each go.mod from Git, a folder that `walked` looks through, and `go list`"),
+    ("libs.go", 2, "the source of libraries, for which the list of them stands (`libWord`), and `go list` once more"),
     ("linked.go", 1, "assembly of a package"),
     ("read.go", 3, "`go list` once more, and the size of a file that is read"),
     ("unread.go", 3, "the files of a module that Go does not load")]

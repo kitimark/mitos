@@ -31,27 +31,6 @@ type declarer struct {
 	seen   map[*types.Package]bool
 }
 
-// form is the signature of a method with the whole name of each type. `?` is a type parameter.
-func form(f *types.Func) string {
-	s := f.Signature()
-	in := func(t *types.Tuple) string {
-		var out []string
-		for v := range t.Variables() {
-			if open(v.Type()) {
-				out = append(out, "?")
-			} else {
-				out = append(out, types.TypeString(v.Type(), nil))
-			}
-		}
-		return "(" + strings.Join(out, ", ") + ")"
-	}
-	more := ""
-	if s.Variadic() {
-		more = "..."
-	}
-	return in(s.Params()) + more + in(s.Results())
-}
-
 // methods says what a type has, or what an interface asks for. Which types fit is decided in Ir/Fits.lean, since the two can be in packages that know nothing
 // of each other. The place of the reference has the signature.
 func (d *declarer) methods(of Name, t types.Type) {
@@ -71,7 +50,7 @@ func (d *declarer) methods(of Name, t types.Type) {
 		if !ok {
 			n = d.name(f)
 		}
-		if r := (Ref{of, n, how, form(f)}); n.Text != "" && !d.done[r] {
+		if r := (Ref{of, n, how, written(f.Signature())}); n.Text != "" && !d.done[r] {
 			d.done[r] = true
 			d.unit.Refs = append(d.unit.Refs, r)
 		}
@@ -260,7 +239,11 @@ func (d *declarer) top(x ast.Decl, inits *int) {
 		if x.Recv != nil {
 			kind = "method"
 		}
-		d.uses(d.decl(f, x, kind), x, f)
+		n := d.decl(f, x, kind)
+		d.uses(n, x, f)
+		if x.Body != nil {
+			d.together(f, x.Body).done(n)
+		}
 	case *ast.GenDecl:
 		for _, s := range x.Specs {
 			switch s := s.(type) {
@@ -289,8 +272,10 @@ func (d *declarer) top(x ast.Decl, inits *int) {
 					if s.Type != nil {
 						d.uses(from, s.Type, o)
 					}
+					if i == 0 {
+						d.together(nil, s).done(from)
+					}
 					if len(s.Values) == len(s.Names) {
-						d.put(n, s.Values[i])
 						d.uses(from, s.Values[i], o)
 					} else if len(s.Values) == 1 {
 						d.uses(from, s.Values[0], o)
@@ -390,22 +375,8 @@ func (d *declarer) uses(from Name, node ast.Node, owner types.Object) {
 			if o := info.Uses[x]; o != nil {
 				named(o, x.Pos())
 			}
-		case *ast.AssignStmt:
-			if len(x.Lhs) == len(x.Rhs) {
-				for i, l := range x.Lhs {
-					d.put(l, x.Rhs[i])
-				}
-			}
-		case *ast.ValueSpec:
-			for i, v := range x.Values {
-				if len(x.Names) == len(x.Values) {
-					d.put(x.Names[i], v)
-				}
-			}
-		case *ast.KeyValueExpr:
-			if id, ok := x.Key.(*ast.Ident); ok {
-				d.put(id, x.Value)
-			}
+		case *ast.CallExpr:
+			d.converted(x, named)
 		case *ast.CompositeLit:
 			t := info.TypeOf(x)
 			if t == nil {
@@ -447,15 +418,6 @@ func (d *declarer) uses(from Name, node ast.Node, owner types.Object) {
 		}
 		return true
 	})
-}
-
-// put: a function goes into a variable of a package or a field under its name. Who calls that one can come to this function.
-func (d *declarer) put(to, value ast.Expr) {
-	o, _ := d.object(to).(*types.Var)
-	f, ok := d.object(value).(*types.Func)
-	if o != nil && ok {
-		d.ref(d.name(o), d.name(f), "can-be", value.Pos())
-	}
 }
 
 // object is what an expression names.

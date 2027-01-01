@@ -1,0 +1,82 @@
+module
+
+public import CliTest.Kit
+
+public section
+
+/-!
+# `outline`, `at`, the forms of an answer and the languages
+
+What another program reads is checked line by line. And what is only said, such as "a file changed", stands once.
+-/
+
+namespace CliTest.Suite
+
+private def files := [("go.mod", "module x.dev/shop\n\ngo 1.24\n"),
+  ("app/app.go", "package app\n\nimport \"fmt\"\n\n// Server serves. And more.\ntype Server struct {\n\taddr string\n\tn    int\n}\n\n// Get gets.\nfunc (s *Server) Get(\n\tid string,\n) string {\n\tif id == \"\" {\n\t\treturn load()\n\t}\n\treturn fmt.Sprint(s.addr, load())\n}\n\nfunc load() string { return \"\" }\n"),
+  ("app/app_test.go", "package app\n\nfunc helper() { load() }\n"),
+  ("web/page.ts", "/** Page shows. */\nexport class Page {\n  open(id: string): string { return draw(id); }\n}\nfunction draw(id: string) { return id; }\nexport const both = () => draw(\"a\") + draw(\"b\");\n"),
+  ("docs/a.md", "# load\n")]
+
+private def outs (r : Ran) : List String := (r.out.splitOn "\n").filter (· != "")
+
+def outline_ : Suite where
+  name := "Outline"
+  run c := do
+    let p ← c.project "outline" files
+    p.case "what is in a file" do
+      let r ← p.run ["outline", "app/app.go"]; r.code? 0
+      expectEq "each declaration once" (outs r) ["app/app.go  21 lines, 1 without a name not shown (--all)", "  5-9 type Server struct (2 members)  // Server serves.",
+        "  11-19 func (s *Server) Get(id string) string  // Get gets.", "  21 func load() string { return \"\" }"]
+      let r ← p.run ["outline", "app/app.go", "-o", "name"]; r.code? 0; expectEq "names" (outs r) ["app.Server", "app.Server.Get", "app.load"]; expectEq "nothing else" r.err ""
+      let r ← p.run ["outline", "app/app.go", "-o", "line"]; r.code? 0; expectEq "places" ((outs r).map fun l => ":".intercalate ((l.splitOn ":").take 2)) ["app/app.go:6", "app/app.go:12", "app/app.go:21"]
+      -- Each name can be asked for.
+      let all ← p.run ["show", "app.Server", "app.Server.Get", "app.load"]; all.code? 0 "shown"
+    p.case "a folder leaves its tests out and says so" do
+      let r ← p.run ["outline", "."]; r.code? 0; r.says ["app/app.go", "web/page.ts", "Tests, not shown", "app/app_test.go", "Not read: "]; r.silent "func helper"
+      let r ← p.run ["outline", ".", "--lang", "go"]; r.code? 0; r.says ["app/app.go"]; r.silent "class Page"
+      let r ← p.run ["outline", ".", "--max", "3"]; r.code? 0; r.says ["Not shown, for more than 3 lines"]
+      let r ← p.run ["outline", "gone.go"]; r.code? 1; r.says ["there is no file gone.go"]
+    p.case "a line has one declaration around it" do
+      let r ← p.run ["at", "app/app.go:15", "app/app.go:16", "app/app.go:21", "web/page.ts:3", "app/app.go:1"]; r.code? 0
+      expectEq "each once, with its lines" (outs r) ["app/app.go", "  11-19 Server.Get  @ 15 16", "  21 load  @ 21", "  in no declaration  @ 1", "web/page.ts", "  3 Page.open  @ 3"]
+      let r ← exec p.dir "sh" #["-c", s!"git grep -n load | '{p.mitos}' at -o name"]
+      r.code? 3 "a file that is no code"; r.says ["docs/a.md was not read, with the lines 1"]
+      let out ← must p.dir "sh" #["-c", s!"git grep -n load -- '*.go' | '{p.mitos}' at -o name"]
+      expectEq "names" ((out.splitOn "\n").filter (· != "")) ["app.Server.Get", "app.load", "app.helper"]
+    p.case "the forms of `uses`" do
+      let r ← p.run ["uses", "app.load", "-o", "name"]; r.code? 0; expectEq "each user once" (outs r).mergeSort ["app.Server.Get", "app.helper"]
+      let r ← p.run ["uses", "app.load", "-o", "line"]; r.code? 0
+      expectEq "each line once" (outs r).mergeSort ["app/app.go:16:\t\treturn load()", "app/app.go:18:\treturn fmt.Sprint(s.addr, load())", "app/app_test.go:3:func helper() { load() }"]
+      let r ← p.run ["uses", "web/page.draw", "-o", "name"]; r.code? 3 "TypeScript never says that it knows all"; r.says ["uses can be missing"]
+      let r ← p.run ["uses", "app.load", "gone.Name", "-o", "name"]; r.code? 1 "one of two"; r.says ["app.helper", "nothing is named gone.Name"]
+    p.case "one language" do
+      let r ← p.run ["uses", "draw", "--lang", "typescript"]; r.code? 0; r.says ["web/page.Page.open"]
+      let r ← p.run ["uses", "draw", "--lang", "go"]; r.code? 1; r.says ["web/page.ts has the word draw, and was not read"]
+      let r ← p.run ["uses", "draw", "--lang", "ruby"]; r.code? 1; r.says ["--lang takes go, typescript, lean or c, not ruby"]
+    p.case "a line of code is there once" do
+      p.write "app/two.go" "package app\n\nfunc a() string { return load() }; func b() string { return load() }\n"
+      let r ← p.run ["uses", "app.load"]; r.code? 0
+      expectEq "two names, one text" ((outs r).filter (has · "func a() string")).length 1; r.says ["app.a  app/two.go:3", "app.b  app/two.go:3"]
+    -- Each side alone says "none", and the other one has a use.
+    let q ← c.project "cgo" [("go.mod", "module x.test/app\n\ngo 1.25\n"), ("run.c", "extern void Save(void);\nint twice(int x) { return 2 * x; }\nint once(int x) { return x; }\nvoid run(void) { Save(); }\n"),
+      ("main.go", "package main\n\n// void run(void);\n// int twice(int);\nimport \"C\"\n\n//export Save\nfunc Save() {}\n\nfunc twice() int { return int(C.twice(2)) }\n\nfunc main() { C.run(); twice() }\n")]
+    q.case "Go and C name each other by a symbol" do
+      let r ← q.run ["uses", "app.Save"]; r.code? 0; r.says ["missing: can be", "run.c has the word Save, and no reader says anything of it", "run.c:4  void run(void) { Save(); }"]
+      let r ← q.run ["uses", "app.twice"]; r.code? 0 "no export"; r.says ["app.main", "missing: none"]
+      if (← exec q.dir "sh" #["-c", "command -v clang"]).code == 0 then
+        let r ← q.run ["uses", "twice", "--lang", "c"]; r.code? 0 "of C"; r.says ["missing: can be", "main.go:10  func twice() int { return int(C.twice(2)) }"]
+        let r ← q.run ["uses", "once", "--lang", "c"]; r.code? 0 "nobody"; r.says ["nobody", "missing: none"]
+    let lean := [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"), ("lakefile.toml", "name = \"toy\"\ndefaultTargets = [\"T\"]\n[[lean_lib]]\nname = \"T\"\n"),
+      ("T.lean", "import T.A\nimport T.B\nimport T.C\nimport T.D\n"), ("T/A.lean", "def two : Nat := 2\n"), ("T/B.lean", "import T.A\ntheorem is : two = 2 := rfl\n"), ("T/C.lean", "def other := 1\n"), ("T/D.lean", "def third := 1\n")]
+    let l ← c.project "stale" lean
+    l.case "files that changed and do not have the word are one reason" do
+      discard <| must l.dir "lake" #["build"]
+      for f in ["C", "D"] do l.append s!"T/{f}.lean" "def more := 2\n"
+      let r ← l.run ["uses", "two"]; r.code? 0
+      r.says ["missing: can be, for this reason", "files is not built as the source is now, and none of them has the word two. There only a macro", "is  T/B.lean:2"]; r.silent "T/C.lean"
+      l.append "T/D.lean" "def four := two + two\n"
+      let r ← l.run ["uses", "two"]; r.code? 0; r.says ["missing: can be, for 2 reasons", "? T/D.lean changed since it was built", "T/D.lean:3  def four := two + two"]
+      let r ← l.run ["uses", "two", "--json"]; r.says ["\"open_by\"", "\"rule\": \"not-built\"", "\"by\": \"lean: "]
+
+end CliTest.Suite

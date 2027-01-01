@@ -144,6 +144,13 @@ func (w *writer) field(f *types.Var, of, how string) Name {
 		if arrayOf(f.Type()) != nil {
 			w.copy(n.sub("[*]"), w.field(f, of, "far").sub("[*]"))
 		}
+		switch f.Type().Underlying().(type) {
+		case *types.Map, *types.Chan: // somebody can make it who is not read, such as a test: then what is put there comes out all the same
+			if carries(f.Type()) {
+				o := w.field(f, of, "far")
+				w.is(o, Val{IsVal: ValObj, Obj: Obj{o.sub(" made elsewhere"), 0}})
+			}
+		}
 		if f.Exported() && carries(f.Type()) { // reflection gives the address of it
 			w.copy(w.field(f, of, "far"), Name{"", "", "outside put " + someField(f.Type())})
 		}

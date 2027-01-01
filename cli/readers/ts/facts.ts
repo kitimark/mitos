@@ -1,5 +1,5 @@
 // What the text of each file says without types: its words, its imports, and which parts of objects it makes, writes and reads. No tree is kept.
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import ts from "typescript"
 import { type Files } from "./files.ts"
 import { isTest } from "./names.ts"
@@ -24,6 +24,8 @@ export type Facts = {
   consts: [string, Key][]
   /** What a member holds that the file declares or imports at its top under another name: `f` and `target` for `{ f: target }`. */
   also: [string, string][]
+  /** The names in quotes that look like a file of tests, as in `import("./orders.test")`. */
+  tests: string[]
   /** The same for a variable at the top. */
   holds: [string, string][]
   /** Variables that get another value later. */
@@ -50,7 +52,10 @@ const tag = /^[ \t/*]*(@\w+(?:[ \t]+\w+)*:?)[ \t]+([\w$]+(?:[./][\w$]+)+)[ \t]*(
 /** Does this bring the parts of another object? */
 export const inherits = (p: ts.Node) => ts.isSpreadAssignment(p) || ts.isPropertyAssignment(p) && !ts.isComputedPropertyName(p.name) && p.name.getText().includes("__proto__")
 /** What a file has of steps that others have to know. The first word is the one of `Ir/Mean.lean`, storeWord. */
-export const ways = { part: "a store", key: "a part by its key =", tag: "a tag with a name", accessor: "an accessor" }
+export const ways = { part: "a store", key: "a part by its key =", tag: "a tag with a name", accessor: "an accessor", loads: "loads what it does not say" }
+
+/** What the language asks an object for by itself. */
+const byLanguage = new Set(["then", "next", "return", "throw", "value", "done", "toString", "valueOf", "toJSON", "constructor", "exec", "flags", "length", "size", "has", "keys"])
 
 export class Said {
   private all = new Map<string, Facts>()
@@ -135,7 +140,9 @@ export class Said {
   }
   private outside?: Set<string>
   /** The files that this one imports, each with the code that it describes. */
-  private targets(u: string): string[] { return [...this.of(u).specs].flatMap(s => { const t = this.target(u, s), c = t && this.files.beside(t); return [t, c].filter(x => x !== undefined && x !== "") }) as string[] }
+  /** What a file says about a test with this name, and the same with all that it says. */
+  static test(f: Facts, name: string): string[] { return [`names the test ${name}`, `names the test ${name} = ${f.tests.filter(t => basename(t) === name).sort().join()}`] }
+  targets(u: string): string[] { return [...this.of(u).specs].flatMap(s => { const t = this.target(u, s), c = t && this.files.beside(t); return [t, c].filter(x => x !== undefined && x !== "") }) as string[] }
 
   private id(w: string): number { let i = this.ids.get(w); if (i === undefined) this.ids.set(w.length < 20 ? w : (w = ` ${w}`.slice(1)), i = this.ids.size); return i }
   private more = new Map<string, Set<string>[]>()
@@ -151,6 +158,7 @@ export class Said {
     this.any("way", "")
     const f = this.of(u), ws = new Set(this.saysOf(u)), all = [ws]
     const take = (from: string, name?: string) => { const t = this.target(u, from); if (t) { if (name === undefined) all.push(this.whole(t)); else this.exported(t, name, ws, new Set()) } }
+    for (const t of f.tests) for (const w of Said.test(f, basename(t))) ws.add(w)
     for (const t of this.targets(u)) { ws.add(`module ${t}`); if (this.isOutside(u)) ws.add(`outside ${t}`) }
     for (const [a, to] of this.othersOf(u)) { ws.add(`also ${a}`); ws.add(Said.also(a, to)) }
     for (const i of f.imports) take(i.from, i.name)
@@ -199,7 +207,7 @@ export class Said {
 function read(files: Files, u: string, id: (w: string) => number): Facts {
   const c = files.code(u)
   const ws = new Set<number>(), see = (w: string) => { ws.add(id(w)) }
-  const out: Facts = { words: new Uint32Array(), says: { makes: new Set(), hooks: new Set(), writes: new Set(), apart: new Set(), free: new Set(), shared: new Set(), names: new Set() }, ways: new Set(), exports: [], stars: [], imports: [], specs: new Set(), consts: [], also: [], holds: [], sets: new Set(), ambient: false, rest: c?.rest ?? "" }
+  const out: Facts = { words: new Uint32Array(), says: { makes: new Set(), hooks: new Set(), writes: new Set(), apart: new Set(), free: new Set(), shared: new Set(), names: new Set() }, ways: new Set(), exports: [], stars: [], imports: [], specs: new Set(), consts: [], also: [], holds: [], tests: [], sets: new Set(), ambient: false, rest: c?.rest ?? "" }
   if (!c) { for (const w of files.read(u).match(word) ?? []) see(w); out.words = Uint32Array.from(ws); return out }
   for (const t of [c.text, c.rest]) for (const w of t.match(word) ?? []) see(w)
   for (const [w] of c.rest.matchAll(/[a-zA-Z]\w*(-\w+)+/g)) { const camel = w.replace(/-(\w)/g, (_, x: string) => x.toUpperCase()); see(camel); see(camel[0]!.toUpperCase() + camel.slice(1)) }
@@ -252,6 +260,10 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
     }
   }
   const go = (n: ts.Node): void => {
+    // `defineProperty(o, Symbol.iterator, d)`, `defineProperty(o, "then", d)` and a helper that gets such a key make a part, and maybe with an accessor.
+    const asKey = ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "Symbol" ? !ts.isComputedPropertyName(n.parent) && !(ts.isElementAccessExpression(n.parent) && n.parent.argumentExpression === n) && !(ts.isCallExpression(n.parent) && n.parent.expression === n)
+      : ts.isStringLiteralLike(n) && ts.isCallExpression(n.parent) && byLanguage.has(n.text) && /(^|\.)(\w*[dD]efine\w*|set|getter|lazy\w*)$/.test(n.parent.expression.getText(f))
+    if (asKey) { const k = keyText(n); name(k); says.hooks.add(k); says.writes.add(k); out.ways.add(ways.accessor) }
     if (ts.isPropertyAssignment(n) || ts.isPropertyDeclaration(n)) also(out.also, n.name, n.initializer)
     else if (ts.isVariableDeclaration(n) && n.parent.parent.parent === f) also(out.holds, n.name, n.initializer)
     else if (ts.isBinaryExpression(n) && n.operatorToken.kind === K.EqualsToken && ts.isPropertyAccessExpression(n.left)) also(out.also, n.left, n.right)
@@ -261,13 +273,18 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
     else if (ts.isVariableStatement(n) && (n.parent === f || ts.isModuleBlock(n.parent))) for (const d of n.declarationList.declarations) for (const w of bound(d.name)) says.names.add(`=${w}`)
     if (ts.isVariableStatement(n) && (has(n, K.DeclareKeyword) || ts.findAncestor(n, x => ts.isModuleDeclaration(x) && (has(x, K.DeclareKeyword) || !!(x.flags & ts.NodeFlags.GlobalAugmentation))))) for (const d of n.declarationList.declarations) for (const w of bound(d.name)) says.free.add(`=${w}`)
     if ((ts.isClassElement(n) || ts.isObjectLiteralElementLike(n)) && n.name) { const k = key(n.name); name(k); if (ts.isAccessor(n) || has(n, K.AccessorKeyword)) { says.hooks.add(k); out.ways.add(ways.accessor) } }
+    // A field of a constructor, a property of an element and what stands in it, and a member of an enum are parts too.
+    if (ts.isParameter(n) && ts.isIdentifier(n.name) && ts.isParameterPropertyDeclaration(n, n.parent)) name(`=${n.name.text}`)
+    if (ts.isJsxAttribute(n)) name(`=${n.name.getText(f)}`)
+    if (ts.isJsxElement(n) || ts.isJsxFragment(n)) name("=children")
+    if (ts.isEnumMember(n)) name(key(n.name))
     if (ts.isFunctionLike(n) && "asteriskToken" in n && n.asteriskToken) for (const m of ["next", "return", "throw", "@@iterator", "@@asyncIterator"]) name(`=${m}`)
     if (ts.isBinaryExpression(n) && isAssign(n.operatorToken.kind)) put(n.left)
     else if ((ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) && (n.operator === K.PlusPlusToken || n.operator === K.MinusMinusToken)) put(n.operand)
     else if ((ts.isForOfStatement(n) || ts.isForInStatement(n)) && !ts.isVariableDeclarationList(n.initializer)) put(n.initializer)
     else if (ts.isPropertyAccessExpression(n) && !(ts.isCallExpression(n.parent) && n.parent.expression === n)) says.apart.add(`=${n.name.text}`)
     else if (ts.isBindingElement(n) && ts.isObjectBindingPattern(n.parent)) { const k = n.propertyName ?? n.name; if (ts.isIdentifier(k)) says.apart.add(`=${k.text}`) }
-    else if (ts.isCallExpression(n) && n.arguments.length >= 1 && (n.expression.kind === K.ImportKeyword || ts.isIdentifier(n.expression) && n.expression.text === "require")) { const s = spec(n.arguments[0]); if (s !== undefined) out.imports.push({ from: s }) }
+    else if (ts.isCallExpression(n) && n.arguments.length >= 1 && (n.expression.kind === K.ImportKeyword || ts.isIdentifier(n.expression) && n.expression.text === "require")) { const s = spec(n.arguments[0]); if (s !== undefined) out.imports.push({ from: s }); else out.ways.add(ways.loads) }
     else if (ts.isImportDeclaration(n)) {
       const s = spec(n.moduleSpecifier), c = n.importClause
       if (s === undefined || !c) return
@@ -301,6 +318,8 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
     ts.forEachChild(n, go)
   }
   go(f)
+  for (const e of out.exports) name(`=${e.name}`)
+  for (const [all, m = ""] of c.text.matchAll(/["'`]([^\s"'`]+\.(?:test|spec))(?:\.[cm]?[jt]sx?)?["'`]/g)) if (!m.includes("://") && (all[0] !== "`" || m.includes("/"))) out.tests.push(m) // no address, and no name in a comment
   if (c.text.includes("@") && tags(c.text).length) out.ways.add(ways.tag)
   for (const w of used) if (!declared.has(w)) says.free.add(`=${w}`)
   for (const [b, w] of protos) if (!declared.has(b)) { says.shared.add(`=${w}`); says.free.add(`=${w}`) }
