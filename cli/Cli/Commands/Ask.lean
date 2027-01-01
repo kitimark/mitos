@@ -232,6 +232,12 @@ private def Asking.lacking (a : Asking) (names : List (String × String)) (r : R
   let j := j.setObjVal! "open_by" (.arr (who.map fun (why, by_, rule) => .mkObj [("reason", why), ("by", by_), ("rule", rule)]).toArray)
   return (r, (j.setObjVal! "not_read" (rows "language" (if a.w.config.extensions.isEmpty then dark else a.w.lost.map (·.2)))).setObjVal! "files_not_read" (rows "file" missed))
 
+/-- What a name means, and `true` for a request or a route that no code names. One whose address nobody knows can be that one. -/
+private def Asking.orOpen (a : Asking) (n : String) : IO (Bool × String × List Mitos.State) := do
+  -- `* /a` is a route for each method, and no pattern.
+  if (requestOf n).isNone || ((n.dropPrefix? "* ").elim n (·.copy)).contains '*' || a.w.openWire.isEmpty || !(← a.named n).1.isEmpty then return (false, ← a.find n true)
+  return (true, n, [⟨"operation", n⟩])
+
 /-- Whether a file was made by a generator: the comment at its top says so, as Go asks for and as the plugins of `protoc` write it. -/
 def madeBy (text : String) : Bool :=
   let top := ((text.take 2000).copy.toLower.splitOn "\n").takeWhile fun l => let l := l.trimAscii.copy; l == "" || ["//", "/*", "*", "#", "--"].any (l.startsWith ·)
@@ -285,10 +291,7 @@ private def Asking.throughValues (a : Asking) (d : Direct) : IO Direct := do
 private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json) := do
   let (o, w, root) := (a.o, a.w, a.root)
   if let some goal := o.to then
-    -- A request whose address nobody knows can be this one, also if no code names it.
-    let orOpen (n : String) : IO (Bool × String × List Mitos.State) := do
-      if (requestOf n).isNone || n.contains '*' || w.openWire.isEmpty || !(← a.named n).1.isEmpty then return (false, ← a.find n true)
-      return (true, n, [⟨"operation", n⟩])
+    let orOpen := a.orOpen
     let ((open1, name, starts), (open2, goal, goals)) := (← orOpen name, ← orOpen goal)
     let known (l : Led) : IO Led := do
       for (isOpen, n) in [(open1, name), (open2, goal)] do
@@ -315,7 +318,10 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
       let r := { r with head := r.head.replace "? no" "? no without HTTP", more := s!"over HTTP: not known, for {many (unique ((a ++ b).map (·.why))).length "reason"}" :: r.more }
       return ← done r ((l.json full).setObjVal! "leads_but_http" (if near.lacks.word == .resolved then "unknown" else "no"))
     | _, _ => return ← done full (l.json full)
-  let (_, [s]) ← a.find name false | throw (.userError s!"{name} is not one thing")
+  let (isOpen, _, found) ← a.orOpen name
+  let (_, [s]) ← if isOpen && !o.direct then pure (name, found) else a.find name false | throw (.userError s!"{name} is not one thing")
+  -- Nothing that was read can be it, so nobody means it.
+  if isOpen && !o.direct then if (← w.walk s o.back).answer.holes.isEmpty then discard <| a.find name false
   -- Who names a folder asks about its code. If nobody reads that, the answer is no plain `none`.
   let w ← if o.within.isEmpty then pure w else do
     let has := Std.HashSet.ofList ((← a.missed s.name).map (·.1))
