@@ -270,10 +270,6 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
         let us := us.map fun u => { u with decls := u.decls.filter fun d => d.kind != "method" || used.contains d.name.text }
         let by_ := if rs.any (·.name == "ts") then some "TypeScript" else none
         return Ir.forTests shown read ++ Ir.named shown rels who directRefs by_ us ++ Ir.callsFor calls shown (fun _ => []) us
-      -- Nothing runs in a type, a field or a constant, so a walk has none. In Lean each declaration is one.
-      let us := us.map fun u =>
-        let runs := Std.HashSet.ofList (u.fns.map (·.name.text))
-        { u with decls := u.decls.filter fun d => !["type", "field", "const", "var"].contains d.kind || runs.contains d.name.text || d.file.endsWith ".lean" }
       let disk := Std.HashSet.ofList onDisk
       let s ← Ir.solved alone disk.contains shown (rels ++ Ir.Program.libraryRels) who walkRefs us
       unless s.ok do throw (.userError "the check refuses the answer")
