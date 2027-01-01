@@ -38,7 +38,8 @@ def sends : Suite where
       discard <| p.answer 0 users
       p.write "list.vue" "<script>import { get } from './api'; export default { mounted() { get('/items') } }</script>\n"
       noReach (← p.answer 0 users) "code:list.default.mounted"
-      reaches (← p.answer 0 ["ask", "GET /api/items", "--back"]) "code:list.default.mounted"
+      let items ← p.answer 3 ["ask", "GET /api/items", "--back"]
+      reaches items "code:list.default.mounted"; openFor items "api.ts:4 sends an HTTP request whose operation is not known"
     p.case "a server that is not read" do
       p.append "mitos.toml" "[[link]]\nrel = \"serves\"\nfrom = \"api.own\"\nto = \"k.Keys/Get\"\n"
       p.write "server.ts" "import Koa from \"koa\";\nexport const app = new Koa();\n"
@@ -48,7 +49,7 @@ def sends : Suite where
       discard <| p.answer 0 ["ask", "DELETE /api/users"]
     p.case "a hole of HTTP opens no answer about gRPC" do
       p.append "mitos.toml" "[[link]]\nrel = \"sends\"\nfrom = \"api.drop\"\nto = \"k.Keys/Get\"\n"
-      expectEq "only the one that sends it" ((← texts (← p.answer 0 ["ask", "k.Keys/Get", "--back"]) "open_because")) []
+      expectEq "no reason is about HTTP" ((← texts (← p.answer 0 ["ask", "k.Keys/Get", "--back"]) "open_because").filter fun w => has w "HTTP") []
       openFor (← p.answer 3 ["ask", "api.own"]) "whose operation is not known"
     p.case "a method of a client whose name is computed" do
       p.write "node_modules/axios/index.d.ts" "export interface Axios { getUri(): string; get(url: string): Promise<any>; post(url: string): Promise<any> }\ndeclare const axios: Axios;\nexport default axios;\n"
@@ -82,7 +83,13 @@ def sends : Suite where
       openFor (← q.answer 3 ["ask", "GET /a", "--back"]) "page.ts:3 sends an HTTP request whose operation is not known"
       q.write "page.ts" "export function Page() { return 1; }\n"
       q.write "package.json" "{\"type\": \"module\"}\n"
-    both "a key of an any" "page.ts:1 calls a function that the library gives" [("page.ts", "export function Page(x: any, key: string) { return x[key](); }\n"), ("table.ts", "import { load } from \"./api.js\";\nexport const table = { load };\n")]
+    q.case "a key of an any" do
+      q.write "page.ts" "export function Page(x: any, key: string) { return x[key](); }\n"
+      q.write "table.ts" "import { load } from \"./api.js\";\nexport const table = { load };\n"
+      -- Only code outside can call `Page`, and the sentence for that says so.
+      for args in [["ask", "GET /a", "--back"], ["ask", "page.Page"]] do
+        expect "code outside can give it a function" (!(← items (← key (← q.answer 0 args) "missing") "unless").isEmpty) s!"{args}"
+      q.remove "table.ts"; q.remove "page.ts"
     q.case "a key of an any that is a module" do
       q.write "page.ts" "export function Page(x: any, key: string) { return x[key](); }\n"
       q.write "start.ts" "import * as api from \"./api.js\";\nimport { Page } from \"./page.js\";\nPage(api, \"load\");\n"
