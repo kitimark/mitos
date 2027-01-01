@@ -28,7 +28,23 @@ macros, overloads, templates, conversions and layouts. Mitos builds the reader w
   miss one.
 - **What a lambda names** is named by the function that it is written in.
 - **`extern "C"` in C++** is there for other languages, so anybody can call it, also in a program with a `main`.
-- **A file that does not compile is a gap** with the error, and a symbol that it may have is open.
+- **A file that does not compile is a gap** with the error. Its functions and what they call come from its text, so a question can still start there, and each of them is open.
+- **A file that is compiled more than once** is read once if Clang makes the same text of it, as for a library that is built shared and static.
+
+## In a fresh clone
+
+Nothing has to be set up. The first question builds the reader and reads the project, the next ones take seconds. On 4 processors, one run each:
+
+| Project | First `ask` before | Now | What is not read before a build |
+|---|---|---|---|
+| libuv | 118 s | 41 s | nothing |
+| redis | no answer: it failed after more than 5 minutes | 119 s | 100 of 261 files: `make` has not put the headers of jemalloc there |
+| sqlite3 without `ext/wasm` | 34 s, and it did not know where `sqlite3_step` is | 40 s | 160 of 325 files: the build makes `parse.h` |
+
+- `outline` and `show` read only text and answer in less than 2 s. `uses` takes 3 to 45 s.
+- If a header is missing, the answer says so, and that the build of the project can make it. After one build the files are read.
+- Who wants only a part, such as a library without its tests, gives a `compile_commands.json` with only these files.
+- With `ext/wasm` the first `ask` in sqlite3 gave no answer in 9 minutes. That is its JavaScript, and not this reader.
 
 ## Names
 

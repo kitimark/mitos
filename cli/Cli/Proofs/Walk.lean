@@ -102,7 +102,58 @@ theorem Wired.walk_sound {ι : Type} {has : ι → Name → Prop} (w : Wired) (s
     refine ⟨List.mem_map.2 ⟨(shownState t, d), List.mem_filterMap.2 ⟨_, hd, ?_⟩, rfl⟩, by cases back <;> simp_all⟩
     exact (ite_eq_left hv).trans (congrArg (fun x => some (x, d)) (he.trans hy.shown))
 
+/-- What people see of an answer has a state if and only if the answer has one that they see as it. -/
+theorem seen_has {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) (hs : List Hole) {s : State} (h : shownState s = s) :
+    (a.seen hs).marks.contains s = true ↔ ∃ t ∈ a.states, shownState t = s := by
+  have folded (m : Marks) : (a.seen hs).marks.contains s = true ↔ ∃ x ∈ a.marks.toList, isShown a.marks x.1 = true ∧ shownState x.1 = s := by
+    simp only [Answer.seen, HashMap.fold_eq_foldl_toList]
+    suffices ∀ (xs : List (State × Mark)) (m : Marks), (xs.foldl (fun m x => if isShown a.marks x.1 = true then
+        m.insert (shownState x.1) { x.2 with parent := x.2.parent.map fun (p, l) => (shownState p, l) } else m) m).contains s = true ↔
+        m.contains s = true ∨ ∃ x ∈ xs, isShown a.marks x.1 = true ∧ shownState x.1 = s by
+      simpa using this a.marks.toList ∅
+    intro xs
+    induction xs with
+    | nil => simp
+    | cons x xs ih =>
+      intro m
+      simp only [List.foldl_cons, ih, List.mem_cons, exists_eq_or_imp]
+      split
+      · next hx => simp only [HashMap.contains_insert, Bool.or_eq_true, beq_iff_eq, hx, true_and]; grind
+      · next hx => simp [hx]
+  rw [folded ∅]
+  constructor
+  · rintro ⟨⟨t, k⟩, hx, -, he⟩
+    exact ⟨t, a.mem_states.2 ⟨k, HashMap.mem_toList_iff_getElem?_eq_some.1 hx⟩, he⟩
+  · rintro ⟨t, ht, rfl⟩
+    obtain ⟨k, hk⟩ := a.mem_states.1 ht
+    obtain ⟨u, k', hu, he, hv⟩ := exists_shown a.marks h hk
+    exact ⟨(u, k'), HashMap.mem_toList_iff_getElem?_eq_some.2 hu, hv, he⟩
+
+/-- **The names that the code comes to by itself, and those that only a library leads to.** Together they are all that is listed, no name is in both, and one is in the first if and
+only if a way of known links leads there that no library has to take with what it was given (`ofLibrary`). -/
+theorem Wired.walk_apart (w : Wired) (start : State) (back : Bool) : ∃ out : Walked, w.walk start back = pure out ∧
+    (∀ s, s ∈ out.reached ↔ s ∈ out.byItself ∨ s ∈ out.byLibrary) ∧ (∀ s ∈ out.byItself, s ∉ out.byLibrary) ∧
+    ∀ s ∈ out.reached, shownState s = s → (s ∈ out.byItself ↔ ∃ t, shownState t = s ∧
+      Reach (w.asks (w.from_ back [start]) [] back).query (fun l => l ∈ w.graph.ledger.links ∧ ofLibrary l = false) (w.asks (w.from_ back [start]) [] back).starts t) := by
+  obtain ⟨a, ha⟩ := Option.isSome_iff_exists.1 (ask_isSome w.graph (w.asks (w.from_ back [start]) [] back).query (w.asks (w.from_ back [start]) [] back).starts)
+  obtain ⟨b, hb⟩ := Option.isSome_iff_exists.1 (ask_isSome (a.strong (!ofLibrary ·)) (w.asks (w.from_ back [start]) [] back).query (w.asks (w.from_ back [start]) [] back).starts)
+  unfold Wired.walk
+  dsimp only
+  rw [ha]
+  dsimp only
+  rw [hb]
+  refine ⟨_, rfl, fun s => ?_, fun s h h' => ?_, fun s hr h => ?_⟩
+  · simp only [Walked.byItself, Walked.byLibrary, List.mem_filter]; grind
+  · simp only [Walked.byItself, Walked.byLibrary, List.mem_filter] at h h'; grind
+  · have := seen_has b [] h
+    simp only [a.strong_iff b, Bool.not_eq_eq_eq_not, Bool.not_true] at this
+    simp only [Walked.byItself, List.mem_filter, Option.map_some, Option.any_some, this]
+    grind
+
 /-- info: 'Cli.Wired.walk_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Wired.walk_sound
+
+/-- info: 'Cli.Wired.walk_apart' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Wired.walk_apart
 
 end Cli

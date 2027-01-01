@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+const o: any = { x: target }
+export function start() { "x".replace(/x/, m => { o[m](); return m }) }
+start()
+== case
+form: the function of `replace` gets a text, and that is a key
+true: yes

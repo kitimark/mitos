@@ -1848,6 +1848,9 @@ func (w *writer) calls(x *instr, to Name, has bool) {
 	}
 	for _, f := range w.symbol(fn.name) {
 		c := c
+		if lib && f.Text == "syscall" && len(x.args) > 0 && x.args[0].kind == 'c' { // each number is a function of its own
+			f.Text = fmt.Sprintf("syscall(%d)", x.args[0].num)
+		}
 		c.Callee, c.Outs = Callee{Known: f}, outs
 		if f.Unit == "" { // a library can write what it gets the address of
 			for _, a := range x.args {

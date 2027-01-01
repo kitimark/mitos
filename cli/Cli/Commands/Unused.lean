@@ -76,7 +76,7 @@ def unused (args : List String) : IO UInt32 := do
   IO.println text
   for l in cutTo (if o.all then 1000000 else 60) (rowsByFolder o.all (lone.map (·.1))) do IO.println l
   unless quiet.isEmpty do
-    IO.println s!"{many quiet.length "more name"} that only an interface or a value can come to, such as a method that a library calls:"
+    IO.println s!"{many quiet.length "more name"} that only an interface or a value can come to, such as a method of an interface that nobody calls:"
     for l in cutTo (if o.all then 1000000 else 10) (rowsByFolder o.all (quiet.map (·.1))) do IO.println l
   if max lone.length quiet.length > 40 && !o.all then IO.println "Each name: --all, or ask about one folder."
   unless dark.isEmpty do IO.println s!"Not known, since no reader has them: {many dark.length "name"}, such as {", ".intercalate ((dark.take 3).map (·.1.name))}"

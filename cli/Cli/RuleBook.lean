@@ -27,11 +27,13 @@ inductive Grade where
   | fits
   /-- One of many that fit, or only something general leads there. -/
   | wide
+  /-- Only a library leads there, if it runs what it was given. Nobody read what it does with that. -/
+  | given
   deriving DecidableEq, Repr, Inhabited, Hashable
 
-def Grade.word : Grade → String | .written => "written" | .fits => "fits" | .wide => "wide"
+def Grade.word : Grade → String | .written => "written" | .fits => "fits" | .wide => "wide" | .given => "only by a library"
 
-def Grade.rank : Grade → Nat | .written => 0 | .fits => 1 | .wide => 2
+def Grade.rank : Grade → Nat | .written => 0 | .fits => 1 | .wide => 2 | .given => 3
 
 /-- A way is as sure as its weakest step. -/
 def Grade.with (a b : Grade) : Grade := if a.rank ≤ b.rank then b else a
@@ -55,7 +57,7 @@ def many : Nat := 10
 
 def names : Rule := ⟨"names", "the code names it", .finds .written, ""⟩
 def fits : Rule := ⟨"fits", "it goes through an interface or a stored function, and this one fits", .finds .fits, ""⟩
-def handed : Rule := ⟨"handed", "the line does not write its name, as where a library gets the value and can call it", .finds .fits, ""⟩
+def handed : Rule := ⟨"handed", "the line does not write its name, as where a library is known to call the value", .finds .fits, ""⟩
 def oneOfMany : Rule := ⟨"one-of-many", s!"it is one of more than {many} that fit there", .finds .wide, ""⟩
 /-- `Route.clear_narrowest`. -/
 def route : Rule := ⟨"route", "the route takes each request that is sent there, and no narrower one is known", .finds .written, ""⟩
@@ -260,6 +262,12 @@ structure Weak where
   wide : Nat := 0
   /-- Whether one of them is a route that only can take a request. -/
   routes : Bool := false
+  /-- Whether a library got one of them, in an answer that has no list of its own for these. -/
+  library : Bool := false
+  /-- Steps that only a library can take. -/
+  given : Nat := 0
+  /-- Names that only a library leads to. They are apart in a list, and no part of `of_`. -/
+  apart : Nat := 0
 
 /-- Where a sure link stands. In Lean it is in a term, also if a tactic put it there and no line writes it, or in an attribute that the compiled file keeps, such
 as the C name of an `extern`, or only in the source. -/
@@ -268,14 +276,19 @@ def sureBy : (readers : List String) → String
   | ["lean"] => "the compiled files or the source have"
   | _ => "the code writes"
 
+/-- What is said of a way that only a library can go on. -/
+def onlyByLibrary : String := ", only if a library runs what it was given"
+
 /-- `what` is "names" or "steps". -/
 def Weak.text (w : Weak) (what : String := "names") : String :=
   let part (n : Nat) := if n == w.of_ && n > 1 then s!"all {n} {what}" else s!"{n} of {w.of_} {what}"
-  let fits := if w.fits == 0 then [] else [s!"can be for {part w.fits}: the code gets there only through an interface or a stored function, or a library gets the value{if w.routes then ", or a request can also go to another route" else ""}"]
+  let fits := if w.fits == 0 then [] else [s!"can be for {part w.fits}: the code gets there only through an interface or a stored function{if w.library then ", or a library gets the value" else ""}{if w.routes then ", or a request can also go to another route" else ""}"]
   let wide := if w.wide == 0 then [] else [s!"likely for {part w.wide}, each one of many that fit or behind something general"]
-  "wrong: " ++ if w.fits + w.wide == 0 then s!"none, {w.by_} {if w.of_ == 1 then "it" else s!"each of the {w.of_} {what}"}" else "; ".intercalate (fits ++ wide)
+  let given := if w.given == 0 then [] else [s!"can be for {part w.given}: only a library can take it"]
+  "wrong: " ++ (if w.fits + w.wide + w.given == 0 then s!"none, {w.by_} {if w.of_ == 1 then "it" else s!"each of the {w.of_} {what}"}" else "; ".intercalate (fits ++ wide ++ given)) ++
+    if w.apart == 0 then "" else s!"; the other {if w.apart == 1 then "one rests" else s!"{w.apart} rest"} on a library"
 
-#guard ({ of_ := 3, fits := 1 } : Weak).text == "wrong: can be for 1 of 3 names: the code gets there only through an interface or a stored function, or a library gets the value"
+#guard ({ of_ := 3, fits := 1 } : Weak).text == "wrong: can be for 1 of 3 names: the code gets there only through an interface or a stored function"
 
 /-- A way in the code is not a run. -/
 def conditions : String := ". Whether its conditions hold is not checked"

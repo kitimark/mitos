@@ -100,14 +100,16 @@ def Wired.lead (w : Wired) (asked goal : String) (A₀ B₀ : List State) (back 
            ruleOf := w.ruleOf, aside := w.unresolved, near, far
            through := match r with | .way _ steps => w.general (steps.map (·.1)) | _ => "" }
 
-/-- What a library got is a thing of its own for a walk, and no step that a person knows. So a way through some of these is one step, as unsure as the weakest of them. -/
+/-- What a library got is a thing of its own for a walk, and no step that a person knows. So a way through some of these is one step, as unsure as the weakest of them, and its
+place is where the library gets something. -/
 def Led.plain (l : Led) : Led := match l.result with
   | .way t steps =>
-    let worse (a b : Link) : Link := let rank (k : Link) : Nat := match l.grade k with | .written => 0 | .fits => 1 | .wide => 2
+    let worse (a b : Link) : Link := let rank (k : Link) : Nat := (l.grade k).rank
       if rank b > rank a || rank b == rank a && a.at_ == "" then b else a
-    let (out, _) := steps.foldl (init := (([] : List (State × Link)), (none : Option Link))) fun (out, open_) (s, k) =>
-      let k := (open_.map (worse · k)).getD k
-      if s.point == "library" then (out, some k) else ((s, k) :: out, none)
+    let (out, _, _) := steps.foldl (init := (([] : List (State × Link)), (none : Option Link), "")) fun (out, open_, got) (s, l) =>
+      let k := (open_.map (worse · l)).getD l
+      let got := if l.rel == "gives" && l.at_ != "" then l.at_ else got
+      if s.point == library then (out, some k, got) else ((s, if ofLibrary k && got != "" then { k with at_ := got } else k) :: out, none, "")
     { l with result := .way t out.reverse }
   | _ => l
 
@@ -121,12 +123,12 @@ def Led.sure (l : Led) (w : Wired) (root : String) (A B : List State) : IO Led :
   let links := a.hops.map (·.2.1)
   let code ← codeOf root w.spans (links.map (·.place.path))
   let grades := w.grades l.start links code.writes
-  let grade (l : Link) := grades.getD l .wide
+  let grade (l : Link) := if ofLibrary l then .given else grades.getD l .wide
   let try_ (ok : Book.Grade → Bool) : Option (State × List (State × Link)) := do
     let b ← ask (a.strong (ok ∘ grade)) q starts
     let t ← goals.find? (· ∈ b.states)
     return (b.first goals t, b.way (b.first goals t))
-  match try_ (· == .written) <|> try_ (· != .wide) with
+  match try_ (· == .written) <|> try_ (·.rank ≤ Book.Grade.fits.rank) <|> try_ (· != .given) with
   | none => return { l with grade }.plain
   | some (u, way) =>
     let shown := (ownPlaces way).map fun (s, k) => (shownState s, k)
@@ -167,15 +169,17 @@ def Led.report (l : Led) (conf : Config) (c : Code) : Report :=
   match l.result with
   | .way t steps =>
     let of (g : Book.Grade) := steps.countP fun (_, k) => l.grade k == g
-    let weak : Book.Weak := { by_ := Book.sureBy conf.readers, of_ := steps.length, fits := of .fits, wide := of .wide, routes := steps.any fun (_, k) => k.rel == meets && l.grade k == .fits }
+    let given := steps.filter fun (_, k) => l.grade k == .given
+    let weak : Book.Weak := { by_ := Book.sureBy conf.readers, of_ := steps.length, fits := of .fits, wide := of .wide, given := given.length, routes := steps.any fun (_, k) => k.rel == meets && l.grade k == .fits }
     let line : State × Link → List String := fun (s, k) =>
-      let mark := match l.grade k with | .written => "  " | .fits => "~ " | .wide => "≈ "
+      let mark := match l.grade k with | .written => "  " | .fits => "~ " | .wide => "≈ " | .given => "? "
       s!"{mark}{s.name}  {k.place.text}" :: ((c.line k.place).map ("      " ++ ·)).toList
-    { asks, head := s!"{ask}yes, in {many steps.length "step"}{if l.back then ", backwards" else ""}"
+    { asks, head := s!"{ask}yes{if given.isEmpty then "" else Book.onlyByLibrary}, in {many steps.length "step"}{if l.back then ", backwards" else ""}"
       weak := some (weak, weak.text "steps" ++ Book.conditions)
       more := (if l.through == "" then [] else [s!"This way goes through {l.through}."]) ++ s!"  {l.start.point} {l.start.name}" :: steps.flatMap line ++
         (if t.point == l.start.point then [] else [s!"The end is {t.point} {t.name}."]) ++
-        if weak.fits + weak.wide == 0 then [] else ["~ only fits, ≈ is one of many that fit or behind something general"] }
+        (if weak.fits + weak.wide == 0 then [] else ["~ only fits, ≈ is one of many that fit or behind something general"]) ++
+        if given.isEmpty then [] else ["? a library gets it there. Nobody read whether it runs that"] }
   | .no given =>
     let lacks := l.lacks
     { asks, head := s!"{ask}no{lacks.cited}", lacks := some lacks, basis := Book.basis (unique (given.flatMap (·.who))) false }
@@ -190,7 +194,7 @@ def Led.json (l : Led) (r : Report) : Lean.Json :=
   let s (s : State) : Lean.Json := .mkObj [("kind", s.point), ("name", s.name)]
   let strs (xs : List String) : Lean.Json := .arr ((unique xs).map Lean.Json.str).toArray
   .mkObj <| r.json ++ match l.result with
-    | .way t steps => [("complete", true), ("leads", "yes"), ("through", if l.through == "" then .null else l.through), ("start", s l.start), ("end", s t),
+    | .way t steps => [("complete", true), ("leads", "yes"), ("only_by_a_library", steps.any fun (_, k) => l.grade k == .given), ("through", if l.through == "" then .null else l.through), ("start", s l.start), ("end", s t),
         ("way", .arr (steps.map fun (u, k) => .mkObj [("rel", k.rel), ("to", s u), ("at", k.at_), ("grade", (l.grade k).word)]).toArray)]
     -- A program that reads this may not take it for a "no".
     | .no given => [("complete", l.settled), ("leads", if l.settled then "no" else "unknown"), ("given", strs (given.flatMap (·.who))), ("not_followed", strs l.limits)]

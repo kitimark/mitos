@@ -319,7 +319,12 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
         | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
         | .hole u h => if h.rel == "takes" then (h.src.name?.bind genericOf).map fun g => .hole u { h with src := .name g } else none
         | _ => none
-    return (rels, ← IO.ofExcept (Found.ofFacts (grounded facts)))
+    -- It is no word about a unit, so it is not kept with the facts.
+    let moved := kept.flatMap (·.moved)
+    let holes : List Fact := if moved.isEmpty then [] else
+      let why := s!"{", ".intercalate (moved.take 3)}{if moved.length > 3 then s!" and {moved.length - 3} more" else ""} changed each time while it was read, so this can be of two states. Ask again"
+      rels.map fun rel => .hole name ⟨rel, .any, .any, why⟩
+    return (rels, ← IO.ofExcept (Found.ofFacts (grounded facts ++ holes)))
   catch e => return (rels, .fail "reader" name rels (((toString e).take 600).copy))
 
 /-- What all of these found. In a question about names nothing runs, so each language stands for itself. -/
