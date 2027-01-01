@@ -35,6 +35,8 @@ structure Project where
   words : Words
 
 def told (c : Call) (what : String) : Bool := c.callee == .known (fact what)
+/-- A route, or middleware with a path. That can answer by itself, and most only look at the request. -/
+def servesHttp (c : Call) : Bool := told c "serves HTTP" || told c "can serve HTTP"
 /-- Is this of a package of JavaScript, and not of the language or the browser? -/
 def foreign (f : Name) : Bool := f.unit == "library" && !f.text.startsWith "library js."
 
@@ -51,7 +53,7 @@ def asksFor (X : Only.Ans) (units : List Unit) : List Name := Id.run do
       for a in c.args[r.table]?.toList do for o in objs a do
         out := out.push (o.sub r.service)
         for v in bare.others (o.sub r.list) do if let .obj l k := v then out := out ++ ((List.range k).map fun i => l.sub (elem i r.op)).toArray
-    if told c "serves HTTP" then
+    if servesHttp c then
       let mut todo := (c.args.drop 4).flatMap objs
       repeat
         let o :: more := todo | break
@@ -66,7 +68,7 @@ def Project.of (units : List Unit) (ans : Only.Ans) : Project := { units, ans, w
 
 /-- A method of a library that nobody in the project calls through an interface tells nothing: the router, the connection or the address has no value then. -/
 def Project.idle (P : Project) (c : Call) : Bool := c.site.unit == factUnit &&
-  let at' := if c.callee == .known (fact "serves HTTP") then 4 else if c.callee == .known (fact "sends HTTP") then 1 else 0
+  let at' := if servesHttp c then 4 else if c.callee == .known (fact "sends HTTP") then 1 else 0
   (c.args[at']?.map fun a => (P.words.others a).isEmpty && (P.words.texts a).isEmpty).getD true
 
 /-- An operation with who sends it, or what serves it. -/
@@ -101,7 +103,12 @@ def Told.reason (t : Told) (sends : Bool) : String := if t.why != "" then t.why 
 def Project.calls (P : Project) : List Call := P.units.flatMap fun u => u.steps.filterMap fun | .call c => if P.idle c then none else some c | _ => none
 
 /-- The functions that run if somebody runs a value of these. -/
-def handlersOf (P : Project) (vs : List Val) : List String := vs.flatMap fun
+def handlersOf (P : Project) (vs : List Val) : List String :=
+  -- What is in a list of a list, too: `get(path, [login, [show]])`.
+  let inner (v : Val) : List Val := match v with
+    | .obj o n => ((parts "[*]" n).flatMap fun x => P.words.others (o.sub x)).filter fun | .obj .. => true | _ => false
+    | _ => []
+  (vs ++ vs.flatMap inner).flatMap fun
   | .func f => [f.text]
   | .inst t => P.units.flatMap fun u => u.impls.filterMap fun i => if i.type == t && i.word == "ServeHTTP" then some i.fn.text else none
   | .obj o n => (parts "[*]" n).flatMap fun x => (P.words.others (o.sub x)).filterMap fun | .func f => some f.text | _ => none
@@ -301,8 +308,23 @@ def Project.inside (P : Project) (D : Ways) : Inside :=
   let serve := group (·.1) (P.units.flatMap fun u => u.impls.filterMap fun i => if i.word == "ServeHTTP" && !i.fn.text.startsWith "‹" then some (i.type, i.fn.text) else none)
   Inside.of D P.units fun t => (serve.getD t []).map (·.2)
 
+/-- Middleware with a path runs for the routes that a request for this path can come to. So each route leaves out what is for other paths. -/
+def Project.pathed (P : Project) (routes : List Told) : List Told :=
+  let S : Sol := { vals := made P.words.vals, need := fun _ => true, loose := false }
+  let ways := P.calls.flatMap fun c => if !told c "can serve HTTP" then [] else
+    let ops := (Web.serves S.vals { c with args := c.args.take 5 })
+    (handlersOf P ((c.args.drop 5).flatMap P.words.vals)).map (·, ops)
+  if ways.isEmpty then routes else
+  let by_ := (group (·.1) ways).map fun _ xs => xs.flatMap (·.2)
+  let meets (o : Cli.Route.Op) : Option Cli.Route.Op → Bool
+    | none => true
+    | some w => o.meets w != Cli.Route.Meets.no || w.meets o != Cli.Route.Meets.no
+  routes.map fun t => match t.op.bind Cli.Route.Op.of? with
+    | none => t
+    | some o => { t with not := t.not ++ by_.toList.filterMap fun (f, ops) => if t.handlers.contains f || t.makers.contains f || ops.any (meets o) then none else some f }
+
 def Project.served (P : Project) (D : Ways) : List Told :=
-  let routes := servedRoutes P D
+  let routes := P.pathed (servedRoutes P D)
   routes ++ P.servedWhole D (routes.map (·.who)) ++ P.servedUnread ++ P.spoken D true
 where servedRoutes (P : Project) (D : Ways) : List Told :=
   let inside := P.inside D
@@ -310,7 +332,8 @@ where servedRoutes (P : Project) (D : Ways) : List Told :=
   let S : Sol := { vals := made P.words.vals, need := fun _ => true, loose := false }
   P.calls.flatMap fun c =>
   let at' := D.line c {}
-  if told c "serves HTTP" then
+  -- Most middleware with a path only looks at the request. What a library made, such as `cors()`, would be an operation that leads nowhere, and without a path it is no operation.
+  if servesHttp c && !(told c "can serve HTTP" && ((handlersOf P ((c.args.drop 5).flatMap P.words.vals)).isEmpty || (c.args[2]?.map P.words.texts).all (·.isEmpty))) then
     let fs := ((c.args[3]?.map P.words.vals).getD []).filterMap fun | .func f => some f.text | _ => none
     -- The dialect and the route are of this call. The rest belongs together.
     let given := (c.args.drop 5)
