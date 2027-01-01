@@ -29,7 +29,7 @@ private def compare (p : Project) (links : Json → String → IO (List String))
   let said := (← must p.dir "go" (#["run", "."] ++ (requests.map (·.1)).toArray)).splitOn "\n"
   for (request, op) in requests do
     let some who := said.findSome? fun l => (l.dropPrefix? (request ++ "\t")).map (·.copy) | throw (.userError s!"nobody answered {request}: {said}")
-    let r ← p.run (ask op ++ ["--json"])
+    let r ← p.run (ask op ++ ["--json", "--all"])
     let .ok j := Json.parse r.out | throw (.userError r.show)
     -- `newHandler` gives the function that answers, which has its name from there: `newHandler.func1`.
     let makers := (who.dropSuffix? ".func1").toList.map (·.copy)
@@ -102,11 +102,11 @@ def routes : Suite where
       for (op, who) in [("plan", ["planHandler", "planHandler.func1"]), ("wrapped", ["planHandler", "planHandler.func1"]), ("name", ["byName", "store.serve"]),
           ("page", ["newPage", "page.ServeHTTP"]), ("exact", ["newExact", "page.ServeHTTP"]), ("made", ["inner", "inner.func1", "store.made"]), ("list", ["store.list"]),
           ("first", ["first.handler", "newPage", "page.ServeHTTP"]), ("second", ["planHandler", "planHandler.func1", "second.handler"])] do
-        let r ← k.run (ask s!"GET /api/{op}" ["--json"])
+        let r ← k.run (ask s!"GET /api/{op}" ["--json", "--all"])
         let .ok j := Json.parse r.out | throw (.userError r.show)
         expectEq s!"who serves /api/{op}" ((← servers j s!"GET /api/{op}").toArray.qsort (· < ·)).toList (who.map ("shop." ++ ·))
       for name in ["shop.planHandler", "shop.store.Rules"] do
-        let r ← k.run (ask name ["--back", "--json"])
+        let r ← k.run (ask name ["--back", "--json", "--all"])
         let .ok j := Json.parse r.out | throw (.userError r.show)
         reaches j "operation:GET /api/plan"; reaches j "operation:GET /api/wrapped"; reaches j "operation:GET /api/second"
       -- `main` sends requests to its own server, and which ones is not known.
@@ -145,16 +145,18 @@ def routes : Suite where
         let some who := said.findSome? fun l => (l.dropPrefix? s!"GET /{path}\t").map (·.copy) | throw (.userError s!"no answer for {path}: {said}")
         for (h, out) in handlers do
           let linked := (out.splitOn "\n").any fun l => has (l ++ " ") s!"operation * /{path} "
-          if ["bare", "pre/x", "sa/1", "sb/2", "e/a:b", "key"].contains path then expect s!"/{path} and {h}: Go says {who}" (linked == (h == who)) out
-          else expect s!"/{path} is not known, so it leads nowhere" (!linked) out
-      for (h, lines) in [("odd.h1", [62, 67, 77, 80, 85, 88]), ("odd.h2", [56, 62, 94])] do
-        let j ← odd.answer 3 (ask h ["--back"])
-        for n in lines do openFor j s!"main.go:{n} serves a path that is computed"
-      openFor (← odd.answer 3 (ask "odd.bySelf.ServeHTTP" ["--back"])) "looks at the path of a request by itself"
+          let wider := path.startsWith "old/" && has out "operation * /old/{**} "
+          let open' := has out "serves a path that is computed"
+          -- Who answers is said, or there is an open place, and nobody else is.
+          if h == who then expect s!"/{path}: Go says {h}" (linked || wider || open') out
+          else expect s!"/{path} and {h}: Go says {who}" (!linked) out
+      openFor (← odd.answer 3 (ask "odd.h1" ["--back"])) "main.go:26 serves a path that is computed"
+      reaches (← odd.answer 3 (ask "* /self")) "code:odd.h2"
     let q ← c.copy "others" (c.cli / "CliTest/testdata/routers")
     q.case "chi, gorilla, gin, echo and the router of Prometheus say the same" do compare q servers ask ofOthers
     q.case "what a router runs around each handler" do
-      let r ← q.run (ask "GET /chi/health"); r.says ["missing: none, unless a function that is put around a handler, such as one that checks a login, leads there"]
+      -- It is a step on the way, and the handler alone serves the operation.
+      let j ← q.answer 3 (ask "GET /chi/health"); reaches j "code:shop.log.func1"; expectEq "who serves" (← servers j "GET /chi/health") ["shop.health"]
     q.case "a router that is not known where the path is registered" do
       q.write "late.go" "package main\n\nimport (\n\t\"net/http\"\n\n\t\"github.com/go-chi/chi/v5\"\n)\n\nfunc late(http.ResponseWriter, *http.Request) {}\n\nfunc Late(r chi.Router) { r.Get(\"/late\", late) }\n"
       openFor (← q.answer 3 (ask "shop.late" ["--back"])) "late.go:11 serves a path in a router that is not known"

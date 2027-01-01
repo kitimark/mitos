@@ -36,10 +36,10 @@ private def using_ (p : Project) (args : List String := []) : CheckM (Option (Li
 /-- A coercion in a file of its own. Who takes it names only its types, and Lean leaves no trace of it. -/
 private def coercion : List (String × String) := [
   (".gitignore", ".lake/\nlake-manifest.json\n"),
-  ("mitos.toml", String.join (["Take", "Far"].map fun m => s!"[[check]]\nrun = \"lake build A.{m}\"\nwhen = \"every pull request\"\n")),
+  ("mitos.toml", String.join (["Take", "Plain", "Far"].map fun m => s!"[[check]]\nrun = \"lake build A.{m}\"\nwhen = \"every pull request\"\n")),
   ("lakefile.toml", "name = \"a\"\ndefaultTargets = [\"A\"]\n[[lean_lib]]\nname = \"A\"\nglobs = [\"A.+\"]\n"),
   ("A/Mid.lean", "structure Mid where\n  mid : Nat\n"), ("A/Coe.lean", "import A.Mid\ninstance natMid : Coe Nat Mid := ⟨Mid.mk⟩\n"),
-  ("A/Take.lean", "import A.Coe\ndef take (n : Nat) : Mid := n\n"), ("A/Far.lean", "import A.Coe\ndef far : Nat := 1\n")]
+  ("A/Take.lean", "import A.Coe\ndef take (n : Nat) : Mid := by exact (n : Mid)\n"), ("A/Plain.lean", "import A.Coe\ndef plain (n : Nat) : List Mid := [n]\n"), ("A/Far.lean", "import A.Coe\ndef far : Nat := 1\n")]
 
 def uses : Suite where
   name := "Uses"
@@ -94,6 +94,7 @@ def uses : Suite where
       q.edit "A/Coe.lean" "⟨Mid.mk⟩" "⟨fun n => ⟨n + 0⟩⟩"
       let j ← q.answer 0 ["checks"]
       expectEq "may use it" (← (← items j "checks").mapM (texts · "may_use")).flatten ["A/Take.lean"]
+      expectEq "uses it" (← (← items j "checks").mapM (texts · "uses")).flatten ["A/Plain.lean"]
     p.case "a changed file that is not built" do
       p.write "pkg/Toy/New.lean" "import Toy.Base\n"; p.write "pkg/Toy/Newer.lean" "import Toy.New\n"
       p.edit base "Nat := 7" "Nat := 8"
@@ -102,13 +103,15 @@ def uses : Suite where
       (".gitignore", ".lake/\nlake-manifest.json\n"),
       ("mitos.toml", "[[check]]\nrun = \"lake build\"\nwhen = \"every push\"\n"),
       ("W/Loop.lean", "def loop (n : Nat) : Nat := go n + 1\n  where\n  go : Nat → Nat\n    | 0 => 7\n    | n + 1 => go n\ndef loop.apart : Nat := 1\n"),
-      ("W/Spec.lean", "import W.Loop\ntheorem go_zero : loop.go 0 = loop.go 0 := rfl\n"), ("W/Turn.lean", "partial def turn (n : Nat) : Nat := go n\n  where\n  go (n : Nat) : Nat := if n = 0 then 0 else\n    turn (n - 1)\nstructure Plain where\n  one : Nat\n"), ("W/Caller.lean", "import W.Loop\ndef caller : Nat := loop 3\n"), ("W/Apart.lean", "import W.Loop\ndef far : Nat := loop.apart\n")]
+      ("W/Spec.lean", "import W.Loop\ntheorem go_zero : loop.go 0 = loop.go 0 := rfl\n"), ("W/Deep.lean", "def deep : Nat := 3\n"), ("W/Around.lean", "import W.Deep\ndef around : Nat := go\n  where\n  go :=\n    deep\n"), ("W/Turn.lean", "partial def turn (n : Nat) : Nat := go n\n  where\n  go (n : Nat) : Nat := if n = 0 then 0 else\n    turn (n - 1)\nstructure Plain where\n  one : Nat\n"), ("W/Caller.lean", "import W.Loop\ndef caller : Nat := loop 3\n"), ("W/Apart.lean", "import W.Loop\ndef far : Nat := loop.apart\n")]
     discard <| must w.dir "lake" #["build"]
     let using_ : CheckM (List String) := do
       return (← (← items (← w.answer 0 ["checks"]) "checks").mapM fun c => return (← texts c "uses") ++ (← texts c "may_use")).flatten.mergeSort
     w.case "a function after `where` that uses the one around it" do
       expectEq "turn" ((← items (← w.answer 0 ["uses", "turn", "--use", "lean"]) "itself").length) 1
       expectEq "Plain" ((← items (← w.answer 0 ["uses", "Plain", "--use", "lean"]) "itself").length) 0
+    w.case "a use in a function after `where` says so" do
+      (← w.run ["uses", "deep", "--use", "lean"]).says ["  around  W/Around.lean:5  in its go   deep"]
     w.case "an edit in a function after `where`, which a theorem speaks of" do
       w.edit "W/Loop.lean" "| 0 => 7" "| 0 => 8"
       expectEq "uses" (← using_) ["W/Caller.lean", "W/Spec.lean"]

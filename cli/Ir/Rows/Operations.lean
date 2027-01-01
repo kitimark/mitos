@@ -21,10 +21,11 @@ A copy would make one place of all that get the same. -/
 def aText : Name := ⟨"", "", "a text"⟩
 /-- The units for the exact rule, without what is only a text. A list of texts is left out too, but not in a program that sends or serves something: a path can come out of one. -/
 def heard (us : List Unit) : List Unit :=
-  if us.any unit' then us.map fun u => { u with steps := u.steps.filterMap fun
-    | .is d v => some (if v.words then .load d aText " text" else .is d v)
-    | .join d .. => some (.load d aText " text")
-    | s => some s } else us.map (·.quiet)
+  let written (u : Unit) : Unit := { u with steps := u.steps.map fun
+    | .is d v => if v.words then .load d aText " text" else .is d v
+    | .join d .. => .load d aText " text"
+    | s => s }
+  if us.any unit' then us.map written else us.map fun u => (written u).quiet
 where unit' (u : Unit) : Bool := u.steps.any fun | .call c => (match c.callee with | .known f => f.unit == factUnit | _ => false) | _ => false
 
 structure Project where
@@ -79,6 +80,8 @@ structure Told where
   not : List String := []
   /-- The functions that gave the handler, as in `HandleFunc("/a", newHandler(s))`. -/
   makers : List String := []
+  /-- What stands at the route as its handler, if that is known. What else runs there is middleware: it runs before the handler, and serves nothing. -/
+  handlers : List String := []
   /-- The methods that an operation without a name can have. Empty: each one. -/
   methods : List String := []
   /-- Why the operation has no name, if that is not because of a part that nobody knows. -/
@@ -213,9 +216,13 @@ def Project.looks (P : Project) : List String :=
     | .copy d s => if isPath s && !isPath d then some (".".intercalate ((d.text.dropWhile (· == '\'')).copy.splitOn ".").dropLast) else none
     | _ => none).eraseDups.filter fun f => P.units.any fun u => u.fns.any (·.name.text == f)
 
+/-- The paths that each function compares something with. -/
+def Project.compares (P : Project) : HashMap String (List String) :=
+  group (·.1) (P.units.flatMap fun u => u.steps.filterMap fun | .is d (.text s) => (d.text.dropSuffix? " compares").map fun f => (f.copy, s) | _ => none) |>.map fun _ xs => (xs.map (·.2)).eraseDups
+
 /-- All that these functions lead to, without them. -/
-def leadsTo (to' : HashMap String (List (String × String × String))) (fs : List String) : HashSet String := Id.run do
-  let next (f : String) := ((to'.getD f []).map (·.2.1)).filter (· != "?")
+def leadsTo (to' : HashMap String (List (String × String × String))) (fs : List String) (through : String → Bool := fun _ => true) : HashSet String := Id.run do
+  let next (f : String) := ((to'.getD f []).map (·.2.1)).filter fun g => g != "?" && through g
   let mut seen : HashSet String := ∅
   let mut todo := fs.flatMap next
   repeat
@@ -230,14 +237,19 @@ def leadsTo (to' : HashMap String (List (String × String × String))) (fs : Lis
 that no known route or server leads to, can serve each operation, so it is a hole. -/
 def Project.servedWhole (P : Project) (D : Ways) (routes : List String) : List Told :=
   let looks := P.looks
+  let paths := P.compares
   let to' := group (·.1) P.ans.goes.toList
   let own : HashSet String := .ofList (P.units.flatMap fun u => u.fns.map (·.name.text))
   let all := P.calls.flatMap fun c => if !told c "serves each HTTP" then [] else
     let byHand := match c.args with | [_, q] => (P.words.others q).any (fun | .obj o _ => !(P.words.vals (o.sub " root")).isEmpty | _ => false) | _ => true
-    if !byHand then [] else ((handlersOf P ((c.args[0]?.map P.words.vals).getD [])).eraseDups.filter fun f => own.contains f && !f.startsWith "‹").filterMap fun f =>
+    if !byHand then [] else ((handlersOf P ((c.args[0]?.map P.words.vals).getD [])).eraseDups.filter fun f => own.contains f && !f.startsWith "‹").flatMap fun f =>
       let on := leadsTo to' [f]
       let hands := on.toList.any fun g => g.endsWith "› route" || g.endsWith ".ServeHTTP"
-      if hands && !looks.any (fun g => g == f || on.contains g) then none else some { op := some "* /{**}", who := f, at' := D.line c {}, http := true, not := [""] }
+      if hands && !looks.any (fun g => g == f || on.contains g) then [] else
+        -- A path that it compares with is one that it serves. It can take others too, such as all with the same start.
+        -- What another handler compares is its own affair.
+        let near := leadsTo to' [f] fun g => !g.endsWith "› route" && !g.endsWith "ServeHTTP" && !g.startsWith "what "
+        ("/{**}" :: ((looks.filter fun g => g == f || near.contains g).flatMap (paths.getD · [])).eraseDups.filter fun p => !p.contains '{' && (Cli.Route.Op.of? ("* " ++ p)).isSome).map fun p => { op := some ("* " ++ p), who := f, at' := D.line c {}, http := true, not := [""] }
   let known := leadsTo to' (routes ++ all.map (·.who))
   all ++ (looks.filter fun f => !known.contains f && !all.any (·.who == f)).map fun f => { op := none, who := f, at' := "", http := true, not := [""], why := s!"{f} looks at the path of a request by itself" }
 
@@ -246,11 +258,17 @@ def Project.servedUnread (P : Project) : List Told := P.units.flatMap fun u =>
   let uses := u.steps.filterMap fun | .call c => c.callee.static.bind fun f => if f.startsWith "get " || f.startsWith "set " then none else (Script.unreadServer f).map fun p => (p, c) | _ => none
   (uses.take 1).map fun (p, c) => { op := none, who := c.site.word, at' := c.site.text, http := true, not := [""], why := s!"{c.site.text} has {p}, and what it serves is not read" }
 
+/-- As an interface, a router is also what reflection finds in its type, and that is one object for all of this type. A row made the router itself, and its routes are there. -/
+def made (V : Name → List Val) (p : Name) : List Val :=
+  let vs := V p
+  let own := vs.filter fun | .obj o _ => o.word != Only.viewWord | _ => true
+  if own.any (fun | .obj .. => true | _ => false) then own else vs
+
 def Project.served (P : Project) (D : Ways) : List Told :=
   let routes := servedRoutes P D
   routes ++ P.servedWhole D (routes.map (·.who)) ++ P.servedUnread ++ P.spoken D true
 where servedRoutes (P : Project) (D : Ways) : List Told :=
-  let S : Sol := { vals := P.words.vals, need := fun _ => true, loose := false }
+  let S : Sol := { vals := made P.words.vals, need := fun _ => true, loose := false }
   P.calls.flatMap fun c =>
   let at' := D.line c {}
   if told c "serves HTTP" then
@@ -260,8 +278,11 @@ where servedRoutes (P : Project) (D : Ways) : List Told :=
     let all := handlersOf P (given.flatMap P.words.vals)
     ((D.split c (c.args.drop 1 |>.eraseIdx 2)).flatMap fun (w, V) =>
       let hs := handlersOf P (given.flatMap V)
-      let makers := (given.flatMap fun g => (D.rests w c.site.word 24 [] 0 g {}).makers).eraseDups
-      (Web.serves V { c with args := c.args.take 5 }).flatMap fun o => fs.map fun f => { op := o.map Web.name, who := f, at' := D.line c w, http := true, not := all.filter (!hs.contains ·), makers }).eraseDups
+      -- What gives a router gives no handler: the routes of that one have theirs.
+      let vs := given.flatMap (made V)
+      let router := vs.any (fun | .obj .. => true | _ => false) && vs.all fun | .obj o _ => o.text.endsWith "› router" | .inst _ | .text _ | .mix _ => true | _ => false
+      let makers := if router then [] else (given.flatMap fun g => (D.rests w c.site.word 24 [] 0 g {}).makers).eraseDups
+      (Web.serves (made V) { c with args := c.args.take 5 }).flatMap fun o => fs.map fun f => { op := o.map Web.name, who := f, at' := D.line c w, http := true, not := all.filter (!hs.contains ·), makers, handlers := hs }).eraseDups
   else if told c "serves one gRPC" then
     let hs := (c.args[1]?.map P.words.vals).getD []
     let fs := hs.filterMap fun | .func f => some f.text | _ => none

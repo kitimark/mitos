@@ -41,6 +41,7 @@ run = "lake build"
 when = "never: the toolchain has the compiled files already"
 '''
 
+# A function after `where` counts as the declaration around it (cli/README.md), so `has` names that one. `whnfImp.whnfUncached` uses `whnfImp`: that is a use of itself, and no user.
 # truth = "run":      gdb stopped `lean -c T.c T.lean` at the function, and these are above it on the stack. T.lean has 10 lines with simp, omega and grind.
 # truth = "compiler": a Lean script asked the environment for the used constants. For `lacks` the compiled code (.ir, extern with export, init)
 #                     does not get there either.
@@ -203,7 +204,7 @@ lacks = ["Lean.Compiler.LCNF.Decl.check", "Lean.Compiler.LCNF.Decl.noinlineAttr"
 ask = "Lean.recordExtraModUseFromDecl --back --direct --use lean"
 why = "What has to change if the type of Lean.recordExtraModUseFromDecl changes?"
 truth = "compiler"
-has = ["Lean.Compiler.CSimp.replaceConstant?", "Lean.Compiler.LCNF.checkTemplateVisibility.go", "Lean.Meta.Grind.detectGeneralizedPatterns?", "Lean.Meta.Grind.getExtension?", "Lean.Meta.Grind.mkGrindAttr", "Lean.Meta.Simp.recordSimpUses", "Lean.Meta.Sym.Simp.getSymSimpExtension?", "Lean.Meta.expandCoe", "Lean.Meta.getSimpExtension?", "Lean.Meta.wrapInstance.go"]
+has = ["Lean.Compiler.CSimp.replaceConstant?", "Lean.Compiler.LCNF.checkTemplateVisibility", "Lean.Meta.Grind.detectGeneralizedPatterns?", "Lean.Meta.Grind.getExtension?", "Lean.Meta.Grind.mkGrindAttr", "Lean.Meta.Simp.recordSimpUses", "Lean.Meta.Sym.Simp.getSymSimpExtension?", "Lean.Meta.expandCoe", "Lean.Meta.getSimpExtension?", "Lean.Meta.wrapInstance"]
 lacks = ["Lean.mkFreshMVarId", "Lean.ImportedModule"]
 
 [[question]]
@@ -252,7 +253,7 @@ lacks = ["Lean.Meta.getUInt8Value?", "Lean.Meta.SimpExtensionMap"]
 ask = "Lean.Meta.whnfImp --back --direct --use lean"
 why = "What has to change if the type of Lean.Meta.whnfImp changes?"
 truth = "compiler"
-has = ["Lean.Meta.whnfImp.whnfUncached"]
+has = ["Lean.Meta.whnf"]
 lacks = ["Lean.Meta.unfoldTarget", "Lean.Meta.evalExpr'"]
 
 [[question]]

@@ -19,7 +19,17 @@ def isStart (programs : Std.HashSet String) (d : Decl) (line : String) : Bool :=
   let last := lastPart (plain d.name)
   inTest d.file || ["main", "init"].contains last ||
     if d.file.endsWith ".lean" then ["@[", "instance", "theorem", "lemma", "example", "initialize", "syntax", "macro", "elab", "notation", "simproc"].any fun w => (line.splitOn w).length > 1
-    else d.file.endsWith ".go" && !programs.contains (folderOf d.file) && !(d.file.splitOn "/").contains "internal" && last.toList.head?.any Char.isUpper
+    else d.file.endsWith ".go" && !programs.contains (folderOf d.file) && !(d.file.splitOn "/").contains "internal" && -- A method of a type that has a small letter is not exported.
+      ((((d.name.splitOn "/").getLastD "").splitOn ".").drop 1).all fun p => p.toList.head?.any Char.isUpper
+
+/-- These rows, or with more than 40 of them each folder with its count and its first names. -/
+def rowsByFolder (all : Bool) (ds : List Decl) : List String :=
+  if all || ds.length ≤ 40 then ds.map fun d => s!"  {d.name}  {Commands.placeOf d}" else
+    let folders := ds.foldl (init := (∅ : Std.HashMap String (List Decl))) fun m d => m.insert (folderOf d.file) (d :: m.getD (folderOf d.file) [])
+    let sizes := (folders.toList.map fun (f, ds) => (f, ds.reverse)).mergeSort fun a b => a.2.length > b.2.length || a.2.length == b.2.length && a.1 ≤ b.1
+    sizes.map fun (f, ds) =>
+      let shown := if ds.length ≤ 6 then ds else ds.take 3
+      s!"  {ds.length} in {if f == "" then "." else f}: {", ".intercalate (shown.map fun d => s!"{shortName d} {(d.file.splitOn "/").getLastD ""}:{d.first}")}{if ds.length > shown.length then ", …" else ""}"
 
 def unused (args : List String) : IO UInt32 := do
   let o ← options "unused" args
@@ -50,14 +60,25 @@ def unused (args : List String) : IO UInt32 := do
   let mine := all.filter fun (d, _) => inFolders folders d.file && !inTest d.file
   let (there, dark) := mine.partition fun (d, _) => k.listed.contains (nameOf d)
   let lone := there.filter fun (d, _) => !come.contains (nameOf d)
+  -- What goes with the type or the object around it needs no row of its own.
+  let names := Std.HashSet.ofList (lone.map (·.1.name))
+  let owner (d : Decl) := ".".intercalate (d.name.splitOn ".").dropLast
+  let alone := lone.filter fun (d, _) => !names.contains (owner d)
+  -- A library calls a method through an interface, and a loop the functions of an object. Then nobody writes the name.
+  let owners := Std.HashSet.ofList (all.map (·.1.name))
+  let (quiet, lone) := alone.partition fun (d, l) => if d.file.endsWith ".go" then l.startsWith "func (" else codeFor "ts" d.file && owners.contains (owner d)
   let open_ := unique (seen.holes.map (·.why))
   let text := s!"{lone.length} of {many there.length "name"} in {", ".intercalate o.names}: nobody was found who comes to them from {if o.from_.isEmpty then "a main, a test, a theorem, or what Go exports" else ", ".intercalate o.from_}"
   if o.json then
-    IO.println (Lean.Json.mkObj [("result", text), ("unused", .arr (lone.map fun (d, _) => Lean.Json.mkObj [("name", d.name), ("at", Commands.placeOf d), ("lines", (d.last + 1 - d.first : Nat))]).toArray), ("not_known", .arr (dark.map fun (d, _) => Lean.Json.str d.name).toArray),
+    IO.println (Lean.Json.mkObj [("result", text), ("unused", .arr (lone.map fun (d, _) => Lean.Json.mkObj [("name", d.name), ("at", Commands.placeOf d), ("lines", (d.last + 1 - d.first : Nat))]).toArray), ("only_by_a_value", .arr (quiet.map fun (d, _) => Lean.Json.mkObj [("name", d.name), ("at", s!"{d.file}:{d.first}")]).toArray), ("not_known", .arr (dark.map fun (d, _) => Lean.Json.str d.name).toArray),
       ("open_because", .arr ((unread ++ open_).map Lean.Json.str).toArray)]).pretty
     return 0
   IO.println text
-  for l in cutTo (if o.all then 1000000 else 100) (lone.map fun (d, _) => s!"  {d.name}  {Commands.placeOf d}") do IO.println l
+  for l in cutTo (if o.all then 1000000 else 60) (rowsByFolder o.all (lone.map (·.1))) do IO.println l
+  unless quiet.isEmpty do
+    IO.println s!"{many quiet.length "more name"} that only an interface or a value can come to, such as a method that a library calls:"
+    for l in cutTo (if o.all then 1000000 else 10) (rowsByFolder o.all (quiet.map (·.1))) do IO.println l
+  if max lone.length quiet.length > 40 && !o.all then IO.println "Each name: --all, or ask about one folder."
   unless dark.isEmpty do IO.println s!"Not known, since no reader has them: {many dark.length "name"}, such as {", ".intercalate ((dark.take 3).map (·.1.name))}"
   unless open_.isEmpty do IO.println s!"Something can still come to them, at {many open_.length "place"}: {(open_.headD "")}"
   IO.println "Not seen: a use by a name that only a run knows, by a library that asks for a method, or by code outside. Ask `mitos uses` before you delete one."

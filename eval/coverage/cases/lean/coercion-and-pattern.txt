@@ -1,0 +1,14 @@
+== A.lean
+structure Own where
+  n : Nat
+inductive At where
+  | own (o : Own) | none
+instance target : Coe Own At := ⟨.own⟩
+def start (o : Own) : At → At
+  | .own _ => o
+  | _ => .none
+== case
+form: a coercion, and what it leaves in a pattern
+true: yes
+truth: hand
+note: without target the definition fails. What the pattern writes is no term

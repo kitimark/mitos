@@ -1,4 +1,4 @@
-import Gaps
+import Left
 
 /-! # What this reader says of one file, but for what runs -/
 
@@ -94,18 +94,6 @@ def canProve (w : Wrote) (terms : Std.HashSet Name) (foreign : Bool) : Bool :=
   foreign || w.kinds.any r.proving.contains || w.kinds.contains ``Parser.Term.byTactic || w.kinds.contains ``Parser.Term.byTactic' || terms.any fun t =>
     t == ``GetElem.getElem || t == ``WellFounded.fix || (lastOf t).startsWith "_proof_" || if p.own t then r.auto.contains t else (h.m.env.find? t).any fun c => hasAuto c.type
 
-/-- What is left of a coercion in a term: the constants in the function that it is, or nothing if that is not known. The types of its arguments are gone, as `Foo` in
-`⟨fun (x : Foo) => x.n⟩`. -/
-def leftOf (m : Source) (n : Name) : List Name := Id.run do
-  let some v := (m.find? n).bind (·.value? (allowOpaque := true)) | return []
-  let mut v := v
-  while v.isLambda do v := v.bindingBody!
-  let some (.str _ "mk") := v.getAppFn.constName? | return []
-  if v.getAppNumArgs == 0 then return []
-  let mut f := v.appArg!
-  while f.isLambda do f := f.bindingBody!
-  return if (f.find? (·.isProj)).isSome then [] else f.getUsedConstants.toList
-
 /-- Names with an attribute for one file or section, or with one that Lean does not have: it can keep them where only this file finds them. No compiled file says that. -/
 def localNames : List (Name × Cmd) := Id.run do
   let mut out := []
@@ -126,6 +114,9 @@ def sayHidden (around : Around) : Say Unit := do
   let locals := localInstances p r h
   let coercions := around.coercions ++ (locals.filter (·.2)).map (·.1)
   let types := h.m.data.constants.toList.filterMap fun c => if c matches .inductInfo _ then (h.m.spans[c.name]?).map (·.range) else none
+  let left := Std.HashMap.ofList (coercions.map fun n => (n, leftOf h.m n))
+  let places : Thunk (NameMap (List Position)) := .mk fun _ => h.m.written (left.fold (fun s _ l => l.all.foldl (·.insert ·) s) {})
+  let parts : Thunk (Std.HashMap Name (List ConstantInfo)) := .mk fun _ => h.m.data.constants.foldl (init := {}) fun s c => s.alter (p.owner c.name) fun l => some (c :: l.getD [])
   for d in h.named do
     -- A later file can have a part of `f` that Lean made there, such as `f.eq_1`. What was hidden in `f` is said where `f` is.
     unless h.m.spans.contains d do continue
@@ -182,8 +173,18 @@ def sayHidden (around : Around) : Say Unit := do
         gap p h.m src [e.name] why inAll
     -- What a coercion leaves can only get lost in a proof, or in a type that is written for a term, as in `(x : t)`.
     let keeps := ![``Parser.Term.byTactic, ``Parser.Term.show, ``Parser.Term.typeAscription, `Lean.calc].any w.kinds.contains
-    let isGone (n : Name) : Bool := keeps && !isCopy && (let left := leftOf h.m n; !left.isEmpty && !left.any terms.contains)
+    let leftBy (n : Name) := (left.getD n {}).all
+    let isGone (n : Name) : Bool := keeps && !isCopy && !(leftBy n).isEmpty && !(leftBy n).any terms.contains
     let names := instances.filter fun n => !isGone n && (acts n || locals.any (·.1 == n))
+    -- In a plain declaration what they leave can be counted.
+    let text := (h.within[d]?).bind fun c => let s := Cmd.inner c.stx; if s.isOfKind ``Parser.Command.declaration && keeps && !isCopy && !derived && !foreign && !w.kinds.any p.own then some s else none
+    let used (n : Name) : Used := match text with
+      | some stx => if (leftBy n).isEmpty then .unknown else
+        usedIn p ((parts.get[d]?).getD []) h.map places.get r.defaults.get d stx (left.getD n {}) (coercions.all fun m => m == n || let l := leftBy m; !l.isEmpty && !l.any (leftBy n).contains)
+      | none => .unknown
+    let judged := names.map fun n => (n, used n)
+    for (n, u) in judged do if u == .yes then link p h.m "computes" d n
+    let names := (judged.filter (·.2 != .no)).map (·.1)
     unless names.isEmpty do
       -- What an instance asks for can be unfolded with it.
       let mut asks := Std.HashSet.ofList (names.flatMap fun n => r.spare.getD n [])
@@ -192,7 +193,7 @@ def sayHidden (around : Around) : Say Unit := do
         let next := around.copied.foldl (init := asks) fun s n => if s.contains (r.classOf.getD n .anonymous) then s.insertMany (r.spare.getD n []) else s
         (asks, more) := (next, next.size > asks.size)
       let asked := if asks.isEmpty then [] else around.copied.filter fun n => asks.contains (r.classOf.getD n .anonymous) && n != d && acts n && !names.contains n
-      gap p h.m src (names ++ asked) s!"{p.shown i d} {unfolds}" unfolds
+      gap p h.m src ((judged.filter (·.2 == .unknown)).map (·.1) ++ asked) s!"{p.shown i d} {unfolds}" unfolds
 
 /-- Code that Lean checked and forgot. -/
 def sayForgotten : Say Unit := do

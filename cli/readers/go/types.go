@@ -217,12 +217,9 @@ func (w *writer) through(s string, t types.Type, sel *types.Selection, f *types.
 		to = Callee{IsCallee: CalleeMethod, Method: Method{on, funcName(f)}}
 	case !have && (want || arrayOf(t) != nil):
 		w.is(x, Val{IsVal: ValObj, Obj: Obj{on, 0}})
-		w.addressed(on, t)
 		on = x
 	case have && !want && arrayOf(r) == nil:
-		for _, part := range w.pointed(r) {
-			w.load(x, on, part)
-		}
+		w.load(x, on, "")
 		on = x
 	}
 	w.wrap(n, f, 1, func(ps []Name) (Callee, []Name) { return to, append([]Name{on}, ps[1:]...) })
