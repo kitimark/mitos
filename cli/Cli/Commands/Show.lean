@@ -143,8 +143,8 @@ def showNamed (args : List String) : IO UInt32 := do
     | .ok (ds, more) => (found, notes) := (found ++ ds, notes ++ more)
     | .error e => lost := lost ++ [toString e]
   let most := if o.all then 100000000 else o.max.getD limit
-  -- One line can be longer than all that somebody reads, as in a file that a program made small. So 100 signs are a line at least.
-  let sizes := Std.HashMap.ofList (← found.mapM fun d => return (d.place, max (d.last + 1 - d.first) ((((d.text ((← IO.FS.readFile s!"{root}/{d.file}").splitOn "\n")).map (·.2.length + 1)).sum) / 100)))
+  -- One line can be longer than all that somebody reads, as in a file that a program made small. So 50 signs are a line at least, and 400 lines are 20,000 signs.
+  let sizes := Std.HashMap.ofList (← found.mapM fun d => return (d.place, max (d.last + 1 - d.first) ((((d.text ((← IO.FS.readFile s!"{root}/{d.file}").splitOn "\n")).map (·.2.length + 1)).sum) / 50)))
   let size (d : Decl) := sizes.getD d.place 0
   -- One inside of another that has no room is still shown.
   let (_, big) := fits size most (once [] found)
@@ -152,7 +152,7 @@ def showNamed (args : List String) : IO UInt32 := do
   let texts ← shown.mapM (print root)
   let without ← left.mapM fun d => do
     let h := Head.of d.file false d.first ((d.text ((← IO.FS.readFile s!"{root}/{d.file}").splitOn "\n")).map (·.2))
-    return s!"  {d.name}  {placeOf d}  {size d} lines  {h.text}"
+    return s!"  {d.name}  {placeOf d}  {d.last + 1 - d.first} lines  {h.text}"
   let rest := if left.isEmpty then [] else ["\n".intercalate (s!"Not shown, for more than {most} lines in all (--max {((shown ++ left).map size).sum} shows all):" :: without)]
   IO.println ("\n\n".intercalate ((if notes.isEmpty then [] else ["\n".intercalate (unique notes)]) ++ texts ++ rest ++ lost))
   return if lost.isEmpty then 0 else 1
