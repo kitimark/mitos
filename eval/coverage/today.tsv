@@ -91,6 +91,7 @@ c/setter	reached	reached
 c/sigaction	reached	reached
 c/signal	reached	reached
 c/slot-void	reached	reached
+c/sorted-list	reached	reached
 c/statement-expr	reached	reached
 c/strdup-copy	apart	apart
 c/strings	apart	apart
