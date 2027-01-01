@@ -1,0 +1,27 @@
+== go.mod
+module v
+
+go 1.27
+== a.go
+package main
+
+import "unsafe"
+
+type T struct{ n int; f func() }
+
+func target() { println("HIT") }
+
+// The address is another number for a while, so nobody knows which object is written. This one never leaves the program.
+//
+//go:noinline
+func put(at uintptr) { (*T)(unsafe.Pointer(at ^ 5)).f = target }
+
+func start() {
+	o := &T{}
+	put(uintptr(unsafe.Pointer(o)) ^ 5)
+	o.f()
+}
+func main() { start() }
+== case
+form: a store through an address that was a number, into an object that no library gets
+true: yes
