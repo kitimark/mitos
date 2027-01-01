@@ -19,7 +19,9 @@ structure Name where
   unit : String
   word : String
   text : String
-  deriving DecidableEq, Hashable, Repr, Inhabited
+  deriving DecidableEq, Repr, Inhabited
+/-- The text says almost all, and a hash is taken often. -/
+instance : Hashable Name := ⟨fun n => hash n.text⟩
 
 inductive Val where
   | any                                  -- the reader does not know it
@@ -41,7 +43,8 @@ structure Call where
   callee : Callee
   args : List Name
   outs : List Name
-  deriving DecidableEq, Hashable, Repr, Inhabited
+  deriving DecidableEq, Repr, Inhabited
+instance : Hashable Call := ⟨fun c => mixHash (hash c.site.word) (mixHash (hash c.site.text) (hash c.outs))⟩
 
 inductive Step where
   | is (d : Name) (v : Val)

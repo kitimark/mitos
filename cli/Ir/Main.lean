@@ -205,9 +205,11 @@ def reach (prog root a b : String) : IO UInt32 := do
   let lib' := (← IO.getEnv "API").isSome
   let rules : Only.Rules := { goRules with api := fun F => lib' && (F.name.word.toList.head?.any Char.isUpper) && !(F.name.unit.splitOn "/").any (· == "internal") }
   let us := (s.units.toList).map (·.quiet)
+  let one := Only.copies us
+  let rules := { rules with as := Only.origin' one }
   let code := Only.Code.of us
   let stop := ((← IO.getEnv "STOP").bind String.toNat?).getD 1000000000
-  let (X, n) := if exact then Only.solved rules code us stop else default
+  let (X, n) := if exact then Only.solved rules code us one stop else default
   let (S, facts, net) := if exact then ({ vals := fun _ => [], need := fun _ => true, loose := false }, n, {}) else whole {} false s.units
   if facts == 1 then IO.eprintln ""
   let t2 ← IO.monoMsNow
@@ -221,7 +223,7 @@ def reach (prog root a b : String) : IO UInt32 := do
       top := top.push (n, w.length, e, ((inv[i]?).getD default).text)
     for (t, a, b) in by'.toList do IO.eprintln s!"{t}: {a} acts, {b} times a value"
     IO.eprintln s!"{X.place.size} names, {inv.size} places, {X.val.size} values, {X.goes.size} ways, {X.vals.foldl (· + ·.size) 0} values at places"
-    for (n, w, e, t) in (top.qsort fun x y => x.1 * (x.2.1 + x.2.2.1) > y.1 * (y.2.1 + y.2.2.1)).toList.take 25 do IO.eprintln s!"{n} values, {w} acts, {e} out  {t}"
+    for (n, w, e, t) in (top.qsort fun x y => x.1 * (x.2.1 + x.2.2.1) > y.1 * (y.2.1 + y.2.2.1)).toList.take 12 do IO.eprintln s!"{n} values, {w} acts, {e} out  {t}"
   if loud then IO.eprintln s!"solved in {t2-t1} ms, {facts} facts"
   let B := s.read.tables
   let ok := if exact then Only.closed rules code X us else check T B S []
