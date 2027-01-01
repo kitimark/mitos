@@ -54,7 +54,7 @@ variable (P : Program)
 @[expose] def libraryRels : List String := ["gives", "keeps", "runs it"]
 
 /-- The name of an end. -/
-@[expose] def name (t : String) : String := if isBox t then t else P.shown t
+@[expose] def name (t : String) : String := if isBox t then "what a library got: " ++ (if t.endsWith " box" then (t.dropEnd 4).copy else t) else P.shown t
 
 /-! ### Groups of names -/
 
@@ -104,7 +104,7 @@ structure Sites where
 /-- A question can start at a method of an interface. What it can be is known from the calls. -/
 @[expose] def ofAsk (T : Sites) (wordOf : String → Option String) (unit a b : String) : List Cli.Fact :=
   ((T.asks.getD a []).filter fun m => b = dark ∨ b ≠ m.text ∧ wordOf b = some m.word).map fun m =>
-    if b = dark then hole unit "takes" (.name (P.shown m.text)) (.group (byName m.word)) s!"{P.shown a} calls it on something that is not known"
+    if b = dark then hole unit "takes" (.name (P.shown m.text)) (.group (byName m.word)) ((if isBox a then "a library" else P.shown a) ++ " calls it on something that is not known")
     else link unit "takes" (P.shown m.text) (P.shown b) (P.place a b)
 
 /-! ### What a reader could not say -/

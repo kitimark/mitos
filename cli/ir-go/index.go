@@ -205,8 +205,13 @@ func (r *reader) packages(m *module, ps []*packages.Package, through []string, d
 		}
 		own := p.Module != nil && p.Module.Main
 		if own {
-			found = true
 			done[p.Module.Dir] = true
+		} else if p.Module == nil && len(p.GoFiles) > 0 { // Go names no module for its own source, which can be the project
+			s, err := filepath.Rel(r.root, p.GoFiles[0])
+			own = err == nil && filepath.IsLocal(s)
+		}
+		if own {
+			found = true
 		}
 		for _, t := range through {
 			own = own || p.Imports[t] != nil

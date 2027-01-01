@@ -259,6 +259,8 @@ structure Share where
   texts : List (Name × List Name) := []
   /-- The class of each instance. -/
   classes : List (Name × Name) := []
+  /-- A class that has another one as its parent, and that parent. -/
+  parents : List (Name × Name) := []
   spare : List (Name × List Name) := []
   searches : List Name := []
 
@@ -294,7 +296,9 @@ def Project.share (p : Project) (m : Source) (rfls weak : NameSet) (useWeak : Bo
   for e in s.entries do
     -- Those that Lean makes for each type are a part of the type.
     if e.ext == Meta.instanceExtension.ext.name && !e.isPart then
-      s := { s with classes := (e.name, (((m.find? e.name).bind fun i => goalOf m.env i.type).map (·.1)).getD .anonymous) :: s.classes }
+      let c := (((m.find? e.name).bind fun i => goalOf m.env i.type).map (·.1)).getD .anonymous
+      s := { s with classes := (e.name, c) :: s.classes }
+      if (m.env.getProjectionFnInfo? e.name).isSome then s := { s with parents := (e.name.getPrefix, c) :: s.parents }
       if let some i := m.find? e.name then if let some v := i.value? (allowOpaque := true) then
         let spare := spareIn i.type v
         unless spare.isEmpty do s := { s with spare := (e.name, spare) :: s.spare }
@@ -321,13 +325,12 @@ def Project.registry (p : Project) (useWeak : Nat → Bool) : Registry := Id.run
       if e.silent && e.kinds.isEmpty then r := { r with quiet := r.quiet.push e }
   -- `class A extends Coe B C` has the coercion in its instances.
   let classes := shares.toList.flatMap (·.classes)
-  let used := Std.HashSet.ofList (classes.map (·.2))
+  let parents := shares.toList.flatMap (·.parents)
   let mut coes : Std.HashSet Name := .ofList coercions
   let mut more := true
   while more do
     more := false
-    for (n, c) in classes do
-      if coes.contains c && !coes.contains n.getPrefix && used.contains n.getPrefix then (coes, more) := (coes.insert n.getPrefix, true)
+    for (n, c) in parents do if coes.contains c && !coes.contains n then (coes, more) := (coes.insert n, true)
   r := { r with classOf := .ofList classes, instances := .ofList (classes.map fun (n, c) => (n, c.isAnonymous || coes.contains c)) }
   -- What a syntax of the project runs, for a source that gets to the syntax.
   let handlers := r.byKind.fold (init := (∅ : Std.HashMap Name (List Name))) fun h k es => if p.own k then h.insert k (es.toList.map (·.name)) else h
