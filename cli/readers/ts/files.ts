@@ -34,10 +34,16 @@ export class Files {
   git = false
   private chains = new Map<Conf, string[]>()
 
-  /** Each folder with a package.json, and whether that says what others can import. */
+  /** Each folder with a package.json that says whether others can import what is there. */
   private libraries = new Map<string, boolean>()
-  /** Whether code outside of the project can import this file, or one that gives its exports on. */
-  isLibrary(u: string): boolean { for (let d = dirname(u); ; d = dirname(d)) { const is = this.libraries.get(d); if (is !== undefined || d === "." || d === "/") return is ?? false } }
+  /** Whether code outside of the project can import this file, by the nearest package.json that says so. `exports` can hide a file, and its functions get out as values all the same. */
+  isLibrary(u: string): boolean { for (let d = dirname(u); ; d = dirname(d)) { const is = this.libraries.get(d); if (is !== undefined || d === ".") return is ?? false } }
+  /** What others can import has one of these. A package without a name belongs to the folder above, and nobody outside can install a private one. */
+  private says(dir: string, j: Json): boolean | undefined {
+    if (j["private"] === true) return false
+    if (["main", "module", "exports", "types", "typings", "files", "publishConfig"].some(k => k in j)) return true
+    return typeof j["name"] === "string" ? ends.some(e => this.has.has(join(dir, `index${e}`))) : undefined
+  }
 
   constructor(root: string) {
     this.root = root
@@ -47,7 +53,8 @@ export class Files {
     for (const f of all) {
       if (basename(f) === "package.json") {
         const j = json(join(root, f))
-        this.libraries.set(dirname(f), ["main", "module", "exports", "types", "typings"].some(k => k in j))
+        const is = this.says(dirname(f), j)
+        if (is !== undefined) this.libraries.set(dirname(f), is)
         if (typeof j["name"] === "string") this.packages.set(j["name"], { dir: dirname(f), exports: j["exports"] ?? { ".": [j["types"] ?? j["typings"], j["main"]] } })
       } else if (basename(f) === "tsconfig.json" || f === "jsconfig.json") this.conf(join(root, f))
     }
@@ -172,6 +179,11 @@ export class Files {
     const short = (p: string) => p.startsWith(this.root + "/") ? p.slice(this.root.length + 1) : p
     const seen = new Set<string>()
     const put = (q: Question & { path: string }) => { const k = `${q.is} ${q.path}`; if (!seen.has(k)) { seen.add(k); out.push(q) } }
+    for (let d = dirname(f); ; d = dirname(d)) {
+      put({ is: "file", path: join(d, "package.json") })
+      if (this.libraries.has(d)) for (const e of ends) put({ is: "there", path: join(d, `index${e}`) })
+      if (this.libraries.has(d) || d === ".") break
+    }
     const c = this.confOf(f)
     for (const f of this.chains.get(c) ?? this.chains.set(c, this.chain(c)).get(c)!) put({ is: "file", path: f })
     for (const s of specs) {

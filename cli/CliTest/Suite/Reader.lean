@@ -237,7 +237,7 @@ private def askedByLean (c : Context) : CheckM Unit := do
 
 /-- A read without a question would make an old answer possible, and nobody would see it. So all of Lean's go through one file, and TypeScript's through the one
 that stands in front of Node. Go does not say what it reads, so each place where the reader itself looks at the disk is listed here with the reason why
-`asked.go` has it. A new one fails until somebody looks. -/
+it is asked for (`asked` and `modules` in `index.go`). A new one fails until somebody looks. -/
 private def noOtherWay (c : Context) : CheckM Unit := do
   let texts (folder ending : String) : IO (List (String × String)) := do
     let es := (← (c.cli / "readers" / folder).readDir).toList.filter (·.fileName.endsWith ending)
@@ -248,19 +248,10 @@ private def noOtherWay (c : Context) : CheckM Unit := do
   for (f, text) in ← texts "ts" ".ts" do unless ["files.ts", "start.ts", "reader.test.ts"].contains f do
     expectEq s!"readers/ts/{f} reads through files.ts" (ways ["child_process", "node:fs/promises", "process.env", "fetch("] text) []
   let known : List (String × Nat × String) := [
-    ("asked.go", 4, "it is the list itself"),
-    ("broken.go", 1, "a file of a package, whose folder is a question"),
-    ("brokenends.go", 2, "the same"),
+    ("index.go", 9, "go.mod, go.sum and go.work, the list of each go.mod from Git, a folder that `walked` looks through, and `go list`"),
     ("linked.go", 1, "assembly of a package"),
-    ("load.go", 3, "a folder of a package, and where Go keeps its code"),
-    ("main.go", 3, "the root, and the list of each go.mod from Git"),
-    ("programs.go", 1, "the question `beside`"),
-    ("reachable.go", 2, "a folder of a module, and one of GOROOT"),
-    ("repair.go", 4, "go.mod, go.work, and what the cache of Go lacks"),
-    ("repository.go", 5, "go.mod and go.sum, the settings of Go, and the files of a module"),
-    ("testonly.go", 2, "the list of Go files from Git, and each of them"),
-    ("tests.go", 3, "`go list`, which is what asked.go follows"),
-    ("workspace.go", 1, "the go.work at the root")]
+    ("read.go", 3, "`go list` once more, and the size of a file that is read"),
+    ("unread.go", 3, "the files of a module that Go does not load")]
   for (f, text) in ← texts "go" ".go" do
     let found := (ways ["os.Read", "os.Open", "os.Stat", "os.Lstat", "exec.Command", "filepath.Walk", "filepath.Glob", "filepath.EvalSymlinks", "parser.ParseFile(token", "packages.Load("] text).length
     expectEq s!"readers/go/{f}: each look at the disk has a question, see `noOtherWay`" found ((known.find? (·.1 == f)).elim 0 (·.2.1))

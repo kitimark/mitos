@@ -102,8 +102,12 @@ func (r *reader) broken(p *packages.Package) (Gap, bool) {
 		if x := strings.Split(p.Errors[0].Pos, ":"); len(x) > 1 {
 			at = r.rel(x[0]) + ":" + x[1]
 		}
-		msg, _, _ := strings.Cut(p.Errors[0].Msg, "\n")
-		why += ": " + msg
+		for msg := range strings.Lines(p.Errors[0].Msg) {
+			if !strings.HasPrefix(msg, "# ") { // the name of the package
+				why += ": " + strings.TrimSpace(msg)
+				break
+			}
+		}
 	}
 	return Gap{Why: why, At: at}, true
 }
@@ -143,7 +147,13 @@ func (r *reader) unit(p *packages.Package) Unit {
 	}
 	if g, bad := r.broken(p); bad {
 		u.Gaps = append(u.Gaps, g)
-		return u
+		w := &writer{r: r, src: p, info: p.TypesInfo, said: map[said]bool{}, unit: u}
+		for _, path := range sorted(p.Imports) {
+			if q := p.Imports[path]; r.units[q.PkgPath] != nil && q.Types != nil {
+				w.unread(q.Types)
+			}
+		}
+		return w.unit
 	}
 	prog, sp := ssautil.Packages([]*packages.Package{p}, 0)
 	if sp[0] == nil {
@@ -161,6 +171,9 @@ func (r *reader) unit(p *packages.Package) Unit {
 		w.calls(Call{Site: Name{w.unit.Name, nameOf(m).Text, w.at(m.Pos())}, Callee: Callee{IsCallee: CalleeKnown, Known: nameOf(init)}})
 	}
 	w.leftOut()
+	if r.units[p.PkgPath].unread {
+		w.unread(p.Types)
+	}
 	if p.Name != "main" {
 		w.others()
 	}
@@ -169,7 +182,6 @@ func (r *reader) unit(p *packages.Package) Unit {
 
 // others: a program that imports this package can make a value of each exported type, and give it to whoever asks for an interface.
 func (w *writer) others() {
-	all := Name{w.unit.Name, "", w.unit.Name + " as others use it"}
 	for _, name := range w.pkg.Pkg.Scope().Names() {
 		t, ok := w.pkg.Pkg.Scope().Lookup(name).(*types.TypeName)
 		if !ok || !t.Exported() || t.IsAlias() || types.IsInterface(t.Type()) {
@@ -177,11 +189,10 @@ func (w *writer) others() {
 		}
 		for _, x := range []types.Type{t.Type(), types.NewPointer(t.Type())} {
 			if types.NewMethodSet(x).Len() > 0 {
-				w.inst(all, x)
+				w.inst(libVal.Obj.At, x)
 			}
 		}
 	}
-	w.calls(Call{Site: all, Callee: Callee{IsCallee: CalleeKnown, Known: Name{"", "", "code that imports the package"}}, Args: []Name{all}})
 }
 
 // tests gives the declarations and the references of tests, and no steps: a walk from a program must not go through the mock of a test.
