@@ -47,7 +47,7 @@ class Writer {
   seen = new Set<string>()
   constructor(p: Project, u: string, f: ts.SourceFile) {
     this.p = p; this.u = u; this.f = f; this.c = p.checker
-    this.unit = { name: u, fns: [], impls: [], steps: [], decls: [], refs: [], gaps: [], asked: [], symbols: [], needs: [], rests: [], imports: [], test: false }
+    this.unit = { name: u, fns: [], impls: [], steps: [], decls: [], refs: [], gaps: [], asked: [], symbols: [], needs: [], rests: [], imports: [], test: false, sets: [] }
     this.library = this.local(" a value of a library")
     for (const x of ["{*}", "{?}", "[*]", "[?]", "<await>"]) this.is(this.sub(this.library, x), any)
   }

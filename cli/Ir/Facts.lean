@@ -156,8 +156,17 @@ method with this word. -/
   if n.text ≠ "" then .name (P.shown n.text) else if n.word ≠ "" then .group (byWord n.word) else if P.units.any (·.name == n.unit) then .group (inUnit n.unit) else .any
 @[expose] def src' (u : Unit) (n : Name) : Mitos.Region := if n.text = "" then .group (inUnit u.name) else .name (P.shown n.text)
 
-@[expose] def gap (u : Unit) (g : Gap) : List Cli.Fact :=
-  P.rels.flatMap fun rel => (if g.dst = [] then [Mitos.Region.any] else g.dst.map P.end').map fun dst => hole u.name rel (P.src' u g.src) dst s!"{g.at'} {g.why}"
+/-- The sets of a unit, or none if one of them has a name without a text. Then the facts that say who is in them. -/
+@[expose] def whole (u : Unit) : List (String × List Name) := if u.sets.all fun s => s.2.all (·.text != "") then u.sets else []
+@[expose] def sets (u : Unit) : List Cli.Fact := (whole u).map fun (s, ns) => set (inSet u.name s) (ns.map (P.shown ·.text))
+/-- A side of a gap. `other` is for one that is no set. -/
+@[expose] def side (names : List String) (u : Unit) (n : Name) (other : Mitos.Region) : Mitos.Region :=
+  if n.isSet then if names.contains n.text then .group (inSet u.name n.text) else .any else other
+
+@[expose] def gap (names : List String) (u : Unit) (g : Gap) : List Cli.Fact :=
+  let src := side names u g.src (P.src' u g.src)
+  let dst := if g.dst = [] then [Mitos.Region.any] else g.dst.map fun n => side names u n (P.end' n)
+  P.rels.flatMap fun rel => dst.map fun dst => hole u.name rel src dst s!"{g.at'} {g.why}"
 
 /-- A name that the compiler does not resolve is a hole to all that have this word, and to anything without a word, in a question that is about names. -/
 @[expose] def ref (u : Unit) (r : Ref) : List Cli.Fact :=
@@ -186,7 +195,7 @@ method with this word. -/
     (if lined holds d then some ⟨d.shown, d.file, d.first, d.last, ""⟩ else none)
 
 @[expose] def ofUnit (u : Unit) : List Cli.Fact :=
-  P.rels.map (.read u.name · (P.who u.name)) ++ u.asked.map (.asked (some u.name) ·) ++ u.decls.map (let holds := inside u; P.decl u holds) ++ u.refs.flatMap (P.ref u) ++ u.gaps.flatMap (P.gap u) ++ u.steps.flatMap (P.loose u)
+  P.rels.map (.read u.name · (P.who u.name)) ++ u.asked.map (.asked (some u.name) ·) ++ u.decls.map (let holds := inside u; P.decl u holds) ++ u.refs.flatMap (P.ref u) ++ (let names := (whole u).map (·.1); P.sets u ++ u.gaps.flatMap (P.gap names u)) ++ u.steps.flatMap (P.loose u)
 
 /-- The unit of each function, and its word. -/
 @[expose] def homes : HashMap String (String × String) := .ofList (P.units.flatMap fun u => u.fns.map fun F => (F.name.text, (u.name, F.name.word)))

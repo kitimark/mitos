@@ -117,17 +117,42 @@ theorem by_src {n : Name} {u : Unit} {F : Fn} (hu : u ∈ P.units) (hF : F ∈ u
 
 theorem of_unit {u : Unit} {f} (hu : u ∈ P.units) (h : f ∈ P.ofUnit u) : f ∈ P.facts := List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨u, hu, h⟩)))
 
-/-- **A gap of a reader is a hole in each relation, from where it is to each function that it can lead to.** -/
-theorem facts_gap {u v g rel F H} (hu : u ∈ P.units) (hg : g ∈ u.gaps) (hr : rel ∈ P.rels) (hF : F ∈ u.fns) (at' : g.src.text = "" ∨ g.src = F.name)
+theorem by_set {n : Name} {u : Unit} {s ns m} (hu : u ∈ P.units) (e : n = .ofSet s) (hs : (s, ns) ∈ u.sets) (hm : m ∈ ns) (r : Mitos.Region) :
+    Covers P.facts (side ((whole u).map (·.1)) u n r) (P.shown m.text) := by
+  subst e
+  simp only [side, Name.isSet, Name.ofSet, beq_self_eq_true, Bool.and_self, ite_true]
+  by_cases c : ((whole u).map (·.1)).contains s = true
+  · simp only [c, ite_true]
+    have all : whole u = u.sets := by
+      by_cases k : (u.sets.all fun s => s.2.all (·.text != "")) = true
+      · simp only [whole, k, ite_true]
+      · simp only [whole, k] at c; simp at c
+    have f : set (inSet u.name s) (ns.map (P.shown ·.text)) ∈ P.sets u := List.mem_map.2 ⟨(s, ns), by rw [all]; exact hs, rfl⟩
+    exact ⟨_, of_unit hu (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ f))), mem_once.2 (List.mem_map.2 ⟨m, hm, rfl⟩)⟩
+  · simp only [c]; trivial
+
+/-- **A gap of a reader is a hole in each relation, from where it is to each function that it can lead to.** Each side can be a set of its unit. -/
+theorem facts_gap {u v g rel F H} (hu : u ∈ P.units) (hg : g ∈ u.gaps) (hr : rel ∈ P.rels) (hF : F ∈ u.fns)
+    (at' : g.src.isSet = false ∧ (g.src.text = "" ∨ g.src = F.name) ∨ ∃ s ns, g.src = .ofSet s ∧ (s, ns) ∈ u.sets ∧ F.name ∈ ns)
     (hv : v ∈ P.units) (hH : H ∈ v.fns) (own : v.name = H.name.unit) (t : H.name.text ≠ "")
-    (to : g.dst = [] ∨ ∃ n ∈ g.dst, n = H.name ∨ n.text = "" ∧ (n.word ≠ "" ∧ n.word = H.name.word ∨ n.word = "" ∧ n.unit = H.name.unit)) :
+    (to : g.dst = [] ∨ ∃ n ∈ g.dst, (n.isSet = false ∧ (n = H.name ∨ n.text = "" ∧ (n.word ≠ "" ∧ n.word = H.name.word ∨ n.word = "" ∧ n.unit = H.name.unit))) ∨
+      ∃ s ns, n = .ofSet s ∧ (s, ns) ∈ u.sets ∧ H.name ∈ ns) :
     Told P.facts rel (P.shown F.name.text) (P.shown H.name.text) := by
-  have ⟨r, hr', c⟩ : ∃ r ∈ (if g.dst = [] then [Mitos.Region.any] else g.dst.map P.end'), Covers P.facts r (P.shown H.name.text) := by
+  let names := (whole u).map (·.1)
+  have ⟨r, hr', c⟩ : ∃ r ∈ (if g.dst = [] then [Mitos.Region.any] else g.dst.map fun n => side names u n (P.end' n)), Covers P.facts r (P.shown H.name.text) := by
     rcases to with e | ⟨n, hn, e⟩
     · exact ⟨.any, by simp [e], trivial⟩
-    refine ⟨P.end' n, by rw [ite_eq_right (List.ne_nil_of_mem hn)]; exact List.mem_map_of_mem hn, by_end hv hH own e t fun t' w' => ?_⟩
-    exact mem_once.2 (List.mem_flatMap.2 ⟨u, hu, List.mem_filterMap.2 ⟨n, List.mem_append_left _ (List.mem_flatMap.2 ⟨g, hg, hn⟩), by simp [t', w']⟩⟩)
-  refine told_hole (of_unit hu (List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨g, hg, List.mem_flatMap.2 ⟨rel, hr, List.mem_map.2 ⟨r, hr', rfl⟩⟩⟩)))) (by_src hu hF at') c
+    refine ⟨side names u n (P.end' n), by rw [ite_eq_right (List.ne_nil_of_mem hn)]; exact List.mem_map_of_mem hn, ?_⟩
+    rcases e with ⟨no, e⟩ | ⟨s, ns, e, hs, hm⟩
+    · simp only [side, no, Bool.false_eq_true, ite_false]
+      refine by_end hv hH own e t fun t' w' => ?_
+      exact mem_once.2 (List.mem_flatMap.2 ⟨u, hu, List.mem_filterMap.2 ⟨n, List.mem_append_left _ (List.mem_flatMap.2 ⟨g, hg, hn⟩), by simp [t', w']⟩⟩)
+    · exact by_set hu e hs hm _
+  have s' : Covers P.facts (side names u g.src (P.src' u g.src)) (P.shown F.name.text) := by
+    rcases at' with ⟨no, e⟩ | ⟨s, ns, e, hs, hm⟩
+    · simp only [side, no, Bool.false_eq_true, ite_false]; exact by_src hu hF e
+    · exact by_set hu e hs hm _
+  refine told_hole (of_unit hu (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨g, hg, List.mem_flatMap.2 ⟨rel, hr, List.mem_map.2 ⟨r, hr', rfl⟩⟩⟩))))) s' c
 
 /-- **A name that the compiler does not resolve is a hole to each function with this word.** -/
 theorem facts_written {u v r rel F H} (hu : u ∈ P.units) (hg : r ∈ u.refs) (hr : P.refs r.how = some rel) (hF : F ∈ u.fns) (at' : r.src.text = "" ∨ r.src = F.name)
