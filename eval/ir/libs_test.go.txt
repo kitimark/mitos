@@ -1,0 +1,60 @@
+package main
+
+// The list of what libraries ask for, against the type checker on the whole source: copy this to cli/readers/go/zlibs_test.go, then
+//
+//	D=<folder of a module> go test -count=1 -v -run TestLibs .
+//
+// Each method of an interface in a library has to be in the list. etcd/server: 1,443 methods, none missing.
+
+import (
+	"go/ast"
+	"go/types"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"golang.org/x/tools/go/packages"
+)
+
+func TestLibs(t *testing.T) {
+	r := &reader{root: os.Getenv("D")}
+	if _, err := r.index(nil); err != nil {
+		t.Fatal(err)
+	}
+	has := map[string][]Want{}
+	for _, l := range r.libs().Libs {
+		has[l.Name] = l.Asks
+		if l.Finds {
+			t.Log("finds methods by reflection: ", l.Name)
+		}
+	}
+	ps, err := packages.Load(&packages.Config{Dir: r.root, Mode: packages.LoadAllSyntax}, "./...")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	packages.Visit(ps, nil, func(p *packages.Package) {
+		list, ok := has[p.PkgPath]
+		for _, f := range p.Syntax {
+			ast.Inspect(f, func(n ast.Node) bool {
+				x, isType := n.(*ast.InterfaceType)
+				if !ok || !isType {
+					return ok
+				}
+				i, _ := p.TypesInfo.Types[x].Type.(*types.Interface)
+				for k := range i.NumExplicitMethods() {
+					m := i.ExplicitMethod(k)
+					form := written(m.Signature())
+					if seen++; m.Exported() && !slices.ContainsFunc(list, func(w Want) bool {
+						return w.Word == m.Name() && (w.Form == form || strings.Contains(w.Form+form, "?"))
+					}) {
+						t.Errorf("%s: %s%s is not in the list", p.PkgPath, m.Name(), form)
+					}
+				}
+				return true
+			})
+		}
+	})
+	t.Log(seen, "methods, ", len(has), "libraries")
+}

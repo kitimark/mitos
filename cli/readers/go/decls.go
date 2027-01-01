@@ -31,27 +31,6 @@ type declarer struct {
 	seen   map[*types.Package]bool
 }
 
-// form is the signature of a method with the whole name of each type. `?` is a type parameter.
-func form(f *types.Func) string {
-	s := f.Signature()
-	in := func(t *types.Tuple) string {
-		var out []string
-		for v := range t.Variables() {
-			if open(v.Type()) {
-				out = append(out, "?")
-			} else {
-				out = append(out, types.TypeString(v.Type(), nil))
-			}
-		}
-		return "(" + strings.Join(out, ", ") + ")"
-	}
-	more := ""
-	if s.Variadic() {
-		more = "..."
-	}
-	return in(s.Params()) + more + in(s.Results())
-}
-
 // methods says what a type has, or what an interface asks for. Which types fit is decided in Ir/Fits.lean, since the two can be in packages that know nothing
 // of each other. The place of the reference has the signature.
 func (d *declarer) methods(of Name, t types.Type) {
@@ -71,7 +50,7 @@ func (d *declarer) methods(of Name, t types.Type) {
 		if !ok {
 			n = d.name(f)
 		}
-		if r := (Ref{of, n, how, form(f)}); n.Text != "" && !d.done[r] {
+		if r := (Ref{of, n, how, written(f.Signature())}); n.Text != "" && !d.done[r] {
 			d.done[r] = true
 			d.unit.Refs = append(d.unit.Refs, r)
 		}
