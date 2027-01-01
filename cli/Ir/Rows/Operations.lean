@@ -269,11 +269,6 @@ def leadHere (from' : HashMap String (List String)) (fs : List String) (through 
       if through f then for g in from'.getD f [] do if !seen.contains g then todo := g :: todo
   return seen
 
-/-- Does this function of a row run only what code outside gives? -/
-def Project.givenOutside (P : Project) (f : String) : Bool :=
-  let runs := P.calls.filterMap fun c => if c.site.word != f then none else match c.callee with | .value q | .method q _ => some (P.words.others q) | _ => none
-  !runs.isEmpty && runs.all fun vs => !vs.isEmpty && vs.all fun v => v == Only.lib || v == .any
-
 /-- `NewBankHandler(svc)` and `RegisterBankHandler(server, svc)` of generated code of Connect serve what somebody gives them. If nobody here names one, nobody here serves by it. -/
 def Project.unusedServers (P : Project) : HashSet String :=
   let named : HashSet String := .ofList (P.units.flatMap fun u => u.steps.flatMap fun
@@ -371,9 +366,7 @@ where servedRoutes (P : Project) (D : Ways) : List Told :=
     let vs := (c.args[0]?.map P.words.vals).getD []
     -- A place in a list that nobody fills has neither. With one of them something is served.
     let ops : List (Option String) := if vs.isEmpty then if hs.isEmpty then [] else [none] else (vs.map fun | .text s => grpcName s | _ => none).eraseDups
-    ops.flatMap fun o => if o.isNone then [{ op := none, who := "", at', http := false }] else fs.map (fun f => { op := o, who := f, at', http := false }) ++
-      -- `Serve(f)` serves it with what code outside gives.
-      if fs.any P.givenOutside then [{ op := o, who := "", at', http := false, why := s!"{at'} does not show which function serves" }] else []
+    ops.flatMap fun o => if o.isNone then [{ op := none, who := "", at', http := false }] else fs.map (fun f => { op := o, who := f, at', http := false })
   else if told c "serves gRPC by" then
     let given := (c.args[0]?.map P.words.others).getD []
     if given.isEmpty || strange given then [{ op := none, who := "", at', http := false }] else []
