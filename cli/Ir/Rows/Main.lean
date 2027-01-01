@@ -78,7 +78,7 @@ def askOne (P : Project) (links : HashMap String (List String) × HashMap String
   -- An operation that nobody here sends comes to routes too.
   let (next, holes) := if Cli.Route.isHttp a then
       let to := (routesFor a ((P.served P.ways).filter (·.http))).1.flatMap P.runs ++ next.getD a []
-      (next.insert a to, if to.isEmpty then holes.insert a (((P.served P.ways).filter fun t => t.http && t.op.isNone).map (fun t => s!"{t.at'} serves an operation that is not known") ++ holes.getD a []) else holes)
+      (next.insert a to, if to.isEmpty then holes.insert a (((P.served P.ways).filter fun t => t.http && t.op.isNone).map (·.reason false) ++ holes.getD a []) else holes)
     else (next, holes)
   let all := P.units.flatMap fun u => u.fns.map (·.name.text)
   let abs := (P.calls.filterMap fun c => match c.callee with | .method _ m => some m.text | _ => none).eraseDups

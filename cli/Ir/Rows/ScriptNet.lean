@@ -164,6 +164,13 @@ def unreadServer (f : String) : Option String :=
   (unreadServers.find? fun p => f.startsWith (p ++ ".") || f.startsWith (p ++ "/") || p.endsWith "/" && f.startsWith p).map fun p => (p.dropEndWhile (· == '/')).copy
 #guard unreadServer "library koa.default.use" == some "koa" && unreadServer "library @hono/node-server.serve" == some "@hono" && unreadServer "library koalas.x" == none
 
-def net : List Row := fetches ++ node ++ axios ++ superagent ++ keyed ++ given ++ protobufTs ++ connectEs ++ express ++ fastify ++ nodeServer
+/-- Options are plain objects: who writes a part of one runs nothing, and the part is in the step beside it. -/
+def options : List Row :=
+  let T (t : String) (ps : List String) : List Row := ps.map fun p => { row s!"{t}.{p}" [] with callee := s!"js set {t}.{p}" }
+  T "RequestInit" ["method", "headers", "body", "credentials", "mode", "cache", "redirect", "signal", "keepalive"] ++
+  ["axios.AxiosRequestConfig", "axios.InternalAxiosRequestConfig", "axios.RawAxiosRequestConfig", "axios.AxiosDefaults"].flatMap fun t =>
+    T t (["url", "method", "headers", "params", "data", "timeout", "responseType", "withCredentials", "auth", "proxy", "signal", "validateStatus", "maxRedirects"] ++ if t == "axios.AxiosDefaults" then [] else ["baseURL"])
+
+def net : List Row := options ++ fetches ++ node ++ axios ++ superagent ++ keyed ++ given ++ protobufTs ++ connectEs ++ express ++ fastify ++ nodeServer
 
 end Ir.Rows.Script

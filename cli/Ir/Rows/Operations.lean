@@ -75,7 +75,16 @@ structure Told where
   makers : List String := []
   /-- The methods that an operation without a name can have. Empty: each one. -/
   methods : List String := []
+  /-- Why the operation has no name, if that is not because of a part that nobody knows. -/
+  why : String := ""
   deriving Inhabited, BEq
+
+/-- What a person reads about an operation without a name. -/
+def Told.reason (t : Told) (sends : Bool) : String := if t.why != "" then t.why else (if t.at' == "" then "a library" else t.at') ++ " " ++ match t.http, sends with
+  | true, true => "sends an HTTP request whose operation is not known"
+  | true, false => "serves a path that is computed"
+  | false, true => "sends an operation that is not known"
+  | false, false => "serves an operation that is not known"
 
 def Project.calls (P : Project) : List Call := P.units.flatMap fun u => u.steps.filterMap fun | .call c => if P.idle c then none else some c | _ => none
 
@@ -133,7 +142,7 @@ def Project.sent (P : Project) (D : Ways) : List Told :=
   let servers : HashSet (String × String) := .ofList (P.calls.filterMap fun c => if c.callee.static.any fun f => (Script.unreadServer f).isSome then some (c.site.word, c.site.text) else none)
   P.calls.flatMap fun c =>
   if told c "sends HTTP" then sentBy D c (fun V => (Web.sends V c).map (·.map Web.name)) true fun V => match c.args with
-    | [m, _, _, options] => let ms := Web.methods V m options; if ms.all (·.isSome) then (ms.filterMap id).eraseDups else []
+    | [m, _, _, options] => let ms := Web.methods V m options; if ms.all fun m => m.any ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].contains then (ms.filterMap id).eraseDups else []
     | _ => []
   else if told c "sends gRPC" then
     let ops (V : Name → List Val) := let vs := (c.args[1]?.map V).getD []
@@ -181,12 +190,12 @@ def Project.servedWhole (P : Project) (D : Ways) (routes : List String) : List T
       let hands := on.toList.any fun g => g.endsWith "› route" || g.endsWith ".ServeHTTP"
       if hands && !looks.any (fun g => g == f || on.contains g) then none else some { op := some "* /{**}", who := f, at' := D.line c {}, http := true, not := [""] }
   let known := leadsTo to' (routes ++ all.map (·.who))
-  all ++ (looks.filter fun f => !known.contains f && !all.any (·.who == f)).map fun f => { op := none, who := f, at' := s!"{f} looks at the path of a request by itself, and", http := true, not := [""] }
+  all ++ (looks.filter fun f => !known.contains f && !all.any (·.who == f)).map fun f => { op := none, who := f, at' := "", http := true, not := [""], why := s!"{f} looks at the path of a request by itself" }
 
 /-- What a package serves that has no rows: one hole for each unit that uses it. -/
 def Project.servedUnread (P : Project) : List Told := P.units.flatMap fun u =>
   let uses := u.steps.filterMap fun | .call c => c.callee.static.bind fun f => if f.startsWith "get " || f.startsWith "set " then none else (Script.unreadServer f).map fun p => (p, c) | _ => none
-  (uses.take 1).map fun (p, c) => { op := none, who := c.site.word, at' := s!"{c.site.text} has {p}, which is not read, and", http := true, not := [""] }
+  (uses.take 1).map fun (p, c) => { op := none, who := c.site.word, at' := c.site.text, http := true, not := [""], why := s!"{c.site.text} has {p}, and what it serves is not read" }
 
 def Project.served (P : Project) (D : Ways) : List Told :=
   let routes := servedRoutes P D
@@ -252,8 +261,8 @@ def Project.links (P : Project) : HashMap String (List String) × HashMap String
       if !next.contains o then
         let to := (routesFor o (served.filter (·.http == f.http))).1.flatMap run
         next := next.insert o to
-        for s in (served.filter fun s => s.http == f.http && s.op.isNone).take 1 do holes := holes.insert o (s!"{s.at'} serves an operation that is not known" :: holes.getD o [])
-    | none => holes := holes.insert f.who (s!"{f.at'} sends an operation that is not known" :: holes.getD f.who [])
+        for s in (served.filter fun s => s.http == f.http && s.op.isNone).take 1 do holes := holes.insert o (s.reason false :: holes.getD o [])
+    | none => holes := holes.insert f.who (f.reason true :: holes.getD f.who [])
   for s in served do if let some o := s.op then
     next := next.insert o (run s ++ next.getD o [])
   return (next, holes)
