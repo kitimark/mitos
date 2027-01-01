@@ -764,6 +764,7 @@ class Writer {
   /** Which function a call means, and its arguments with `this` first. */
   callee(e: ts.Expression, args: Name[], spread: boolean): [Callee, Name[]] {
     const b = bare(e)
+    if (spread) args = this.each(args)
     const known = (g: FnNode, self: Name): [Callee, Name[]] => [{ is: "known", f: this.entry(g) }, this.fit(g, self, args, spread)]
     const inProject = (g: FnNode | undefined): g is FnNode => !!g && this.p.unitOf.has(g.getSourceFile())
     if (ts.isIdentifier(b)) {
@@ -811,6 +812,8 @@ class Writer {
     if (usesArguments(g)) out.push(this.both(...args))
     return out
   }
+  /** With a spread nobody knows which argument is which. */
+  each(as: Name[]): Name[] { return Array(8).fill(this.both(...as)) }
   args(as: readonly ts.Expression[] | undefined): [Name[], boolean] {
     let spread = false
     const out = (as ?? []).map(a => { if (!ts.isSpreadElement(a)) return this.expr(a); spread = true; return this.iterate(a, this.expr(a.expression), false) })
@@ -835,14 +838,20 @@ class Writer {
     const [as, s] = this.args(e.arguments)
     if (ts.isIdentifier(b) && b.text === "eval" && this.isLibrary(this.p.symbol(b))) return this.call(e, { is: "value", p: this.any("eval") }, as, out) // runs a text here
     const [c, xs] = this.callee(e.expression, as, s)
-    const lib = c.is === "known" && !this.p.units.has(c.f.unit)
-    this.call(e, c, xs, lib ? none : out)
-    return lib ? this.given(this.type(e)) : out
+    return this.ran(e, c, xs, out)
+  }
+  /** The call, and what it gives. Of a library only the type is known here, and that stands beside the result. */
+  ran(e: ts.Expression, c: Callee, args: Name[], out: Name): Name {
+    if (c.is !== "known" || this.p.units.has(c.f.unit)) return this.call(e, c, args, out)
+    const v = this.given(this.type(e))
+    if (!v.text) return this.call(e, c, args)
+    this.copy(this.sub(out, " by its type"), v)
+    return this.call(e, c, args, out)
   }
   runs(at: ts.Node, m: ts.SourceFile) { this.call(at, { is: "known", f: this.fn(m) }, []) }
 
   new_(e: ts.NewExpression): Name {
-    const [as, s] = this.args(e.arguments)
+    const [as0, s] = this.args(e.arguments), as = s ? this.each(as0) : as0
     const b = bare(e.expression)
     const sym = ts.isIdentifier(b) ? this.p.symbol(b) : ts.isPropertyAccessExpression(b) ? this.p.symbol(b.name) : undefined
     const k = ts.isClassExpression(b) ? b : this.classOf(sym)
@@ -854,7 +863,7 @@ class Writer {
       return this.call(e, { is: "known", f: this.ctor(k) }, c && c.parent === k ? this.fit(c, none, as, s) : [none, ...(s ? Array(6).fill(this.both(...as)) : as)], out)
     }
     const l = sym && this.isLibrary(sym) && (ts.isIdentifier(b) || this.ofLibrary(b)) ? this.outer(sym, sym.name) : this.unknownLibrary(b)
-    if (l) { this.call(e, { is: "known", f: l }, [none, ...as]); return this.given(this.type(e)) }
+    if (l) return this.ran(e, { is: "known", f: l }, [none, ...as], out)
     const [o] = this.object()
     this.call(e, { is: "value", p: this.expr(e.expression) }, [o, ...as], out)
     return this.both(o, out)
@@ -903,7 +912,11 @@ class Writer {
         const lib = s ? this.isLibrary(s) : !!this.unknownLibrary(a)
         const d = this.read(a, x, { name: a.name.text }, lib)
         if (a.expression.kind === K.SuperKeyword) this.above(a, s, x, d)
-        return lib ? this.both(d, this.given(this.type(a))) : d
+        if (!lib) return d
+        const part = this.libraryPart(a)
+        if (part && s && s.flags & (F.Method | F.Function)) return this.both(d, this.value({ is: "func", func: part })) // its method as a value
+        if (!part || ts.isCallExpression(a.parent) && a.parent.expression === a) return this.both(d, this.given(this.type(a)))
+        return this.both(d, this.ran(a, { is: "known", f: { ...part, text: `get ${part.text}` } }, [x], this.fresh()))
       }
       case K.ElementAccessExpression: {
         const a = e as ts.ElementAccessExpression
@@ -917,9 +930,7 @@ class Writer {
         const t = e as ts.TaggedTemplateExpression
         const as = ts.isTemplateExpression(t.template) ? t.template.templateSpans.map(s => this.expr(s.expression)) : []
         const [c, xs] = this.callee(t.tag, [this.value({ is: "obj", at: this.library, size: 0 }), ...as], false)
-        const lib = c.is === "known" && !this.p.units.has(c.f.unit), out = this.fresh()
-        this.call(t, c, xs, lib ? none : out)
-        return lib ? this.given(this.type(t)) : out
+        return this.ran(t, c, xs, this.fresh())
       }
       case K.TemplateExpression: {
         const t = e as ts.TemplateExpression
