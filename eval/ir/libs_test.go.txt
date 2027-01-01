@@ -22,12 +22,11 @@ func TestLibs(t *testing.T) {
 	if _, err := r.index(nil); err != nil {
 		t.Fatal(err)
 	}
+	u := r.libs()
+	t.Log("find methods by reflection: ", u.Finds)
 	has := map[string][]Want{}
-	for _, l := range r.libs().Libs {
-		has[l.Name] = l.Asks
-		if l.Finds {
-			t.Log("finds methods by reflection: ", l.Name)
-		}
+	for _, w := range u.Asks {
+		has[w.Word] = append(has[w.Word], w)
 	}
 	ps, err := packages.Load(&packages.Config{Dir: r.root, Mode: packages.LoadAllSyntax}, "./...")
 	if err != nil {
@@ -35,7 +34,7 @@ func TestLibs(t *testing.T) {
 	}
 	seen := 0
 	packages.Visit(ps, nil, func(p *packages.Package) {
-		list, ok := has[p.PkgPath]
+		ok := r.libraries[p.PkgPath] != nil
 		for _, f := range p.Syntax {
 			ast.Inspect(f, func(n ast.Node) bool {
 				x, isType := n.(*ast.InterfaceType)
@@ -46,8 +45,8 @@ func TestLibs(t *testing.T) {
 				for k := range i.NumExplicitMethods() {
 					m := i.ExplicitMethod(k)
 					form := written(m.Signature())
-					if seen++; m.Exported() && !slices.ContainsFunc(list, func(w Want) bool {
-						return w.Word == m.Name() && (w.Form == form || strings.Contains(w.Form+form, "?"))
+					if seen++; m.Exported() && !slices.ContainsFunc(has[m.Name()], func(w Want) bool {
+						return w.Form == form || strings.Contains(w.Form+form, "?")
 					}) {
 						t.Errorf("%s: %s%s is not in the list", p.PkgPath, m.Name(), form)
 					}
@@ -56,5 +55,5 @@ func TestLibs(t *testing.T) {
 			})
 		}
 	})
-	t.Log(seen, "methods, ", len(has), "libraries")
+	t.Log(seen, "methods in", len(r.libraries), "libraries,", len(u.Asks), "of them different")
 }

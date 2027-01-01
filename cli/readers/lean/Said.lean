@@ -160,9 +160,15 @@ def sayHidden (around : Around) : Say Unit := do
     let written := (h.uses.inside.toList.filter fun ((a, _), _) => a == d).map fun ((_, n), _) => p.owner n
     let also := r.also (start ++ written) []
     let acts (n : Name) : Bool := r.before.get.known.contains (.act n) || also.contains (.act n)
+    -- Only the project can have a handler for a class of its own. If it has one registration, and that names this class and no other one, it made the instance.
+    let cls := r.classOf.getD d .anonymous
+    let handler : Option Name := match (quiet.filter (·.ext == derivesBy)).toList with
+      | [e] => if derived && p.own cls && e.classes == [cls] then some e.name else none
+      | _ => none
+    if let some f := handler then link p h.m "runs" d f
     let outer := ((h.within[d]?).map fun c => if derived then wroteIn h.map (p.isForeign r h.m) c.stx else w).getD w
     for e in quiet do
-      if acts e.name || e.words.any outer.words.contains then
+      if some e.name != handler && (acts e.name || e.words.any outer.words.contains) then
         let t := p.shown i e.name
         gap p h.m src [e.name] <|
           if e.ext == derivesBy then s!"{p.shown i d} can be made by a deriving handler of the project, and Lean does not say by which"

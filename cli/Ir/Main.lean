@@ -108,7 +108,7 @@ def reach (prog root a b : String) : IO UInt32 := do
   if loud then IO.eprintln s!"read {s.units.size} units, {s.units.foldl (fun n u => n + u.steps.length) 0} steps in {t1-t0} ms"
   let exact := (← IO.getEnv "EXACT").isSome
   let lib' := (← IO.getEnv "API").isSome
-  let rules : Only.Rules := (Rows.Rules.of (s.units.toList.map (·.name))).with' (← withAsks s.units.toList)
+  let rules : Only.Rules := (Rows.Rules.of (s.units.toList.map (·.name))).with' s.units.toList
   let us := (s.units.toList).map (·.quiet)
   let used := HashSet.ofList (us.flatMap fun u => u.impls.map (·.fn) ++ u.steps.filterMap fun | .call { callee := .known f, .. } | .is _ (.func f) => some f | _ => none)
   let rules := if lib' then { rules with api := fun F => !used.contains F.name } else rules

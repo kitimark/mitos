@@ -57,6 +57,8 @@ structure Entry where
   /-- One of these syntaxes, or one of these words in a source, makes it act too. -/
   kinds : List Name := []
   words : List String := []
+  /-- The classes that a deriving handler is registered with, as far as the code says them. -/
+  classes : List Name := []
   isProof : Bool := false
   /-- The finished declaration does not say that it acted. -/
   silent : Bool
@@ -313,7 +315,7 @@ def Project.share (p : Project) (m : Source) (rfls weak : NameSet) (useWeak : Bo
     if uses.contains derivesBy then
       -- It acts for each type that derives one of the classes that it names.
       s := { s with entries := s.entries.push { name := n, file := m.i, needs := ((data.filter p.own).map fun x => [p.owner x]), kinds := [], silent := true, ext := derivesBy
-                                                words := (data.filter fun x => !p.own x).map lastOf } }
+                                                words := (data.filter fun x => !p.own x).map lastOf, classes := data.eraseDups.filter (isClass m.env ·) } }
   for (n, outer) in p.partsIn m do s := { s with parts := (n, outer) :: s.parts }
   for e in s.entries do
     -- Those that Lean makes for each type are a part of the type.

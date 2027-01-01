@@ -164,7 +164,9 @@ def library : Suite where
     w.case "a function in a field of a library" do
       reaches (← w.answer 0 ["ask", "code:w.Ask", "--use", "grpc"]) "code:w.taken"
       reaches (← w.answer 0 ["ask", "code:w.AskTurned", "--use", "grpc"]) "code:w.turned"
-      for f in ["Ask", "AskOther"] do noReach (← w.answer 0 ["ask", s!"code:w.{f}", "--use", "grpc"]) "code:w.kept"
+      noReach (← w.answer 0 ["ask", "code:w.Ask", "--use", "grpc"]) "code:w.kept"
+      -- `other.Give` calls `last.Kept.Go`, and that runs what `Fill` put there.
+      reaches (← w.answer 0 ["ask", "code:w.AskOther", "--use", "grpc"]) "code:w.kept"
     let t ← c.project "tagged" tagged
     let tells (tag : Bool) (args : List String) : CheckM Unit := do
       let r ← t.run (["ask"] ++ args ++ ["--use", "grpc"])

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/constant"
@@ -22,6 +23,14 @@ import (
 
 // libsUnit is the unit with this.
 const libsUnit = "libraries of Go"
+
+// spoken is what one package says.
+type spoken struct {
+	name    string
+	imports []string
+	asks    []Want
+	finds   bool // methods by reflection
+}
 
 type library struct {
 	mod     *module
@@ -96,9 +105,10 @@ func (r *reader) libs() Unit {
 			}
 		}
 	}
-	u := Unit{Name: libsUnit, Rests: []string{r.libWord()}, Libs: make([]Lib, len(all)), Asked: []Question{goEnv, driver}}
-	each(func(i int) { u.Libs[i] = all[i].says(alias) })
-	r.reflects(u.Libs)
+	libs := make([]spoken, len(all))
+	each(func(i int) { libs[i] = all[i].says(alias) })
+	r.reflects(libs)
+	u := Unit{Name: libsUnit, Rests: []string{r.libWord()}, Asked: []Question{goEnv, driver}, Asks: union(libs), Finds: finders(libs)}
 	for _, q := range r.list {
 		if q.IsQuestion == QuestionFile && !strings.HasSuffix(q.File, ".go") {
 			u.Asked = append(u.Asked, q)
@@ -112,13 +122,13 @@ func (r *reader) libs() Unit {
 
 // reflects looks with types at the few packages that have the word `Method` and import reflect: most of them have a field with this name. What does not
 // load stays as it is.
-func (r *reader) reflects(libs []Lib) {
-	byModule, at := map[*module][]string{}, map[string]*Lib{}
+func (r *reader) reflects(libs []spoken) {
+	byModule, at := map[*module][]string{}, map[string]*spoken{}
 	for i := range libs {
-		if l := &libs[i]; l.Finds {
-			at[l.Name] = l
-			m := r.libraries[l.Name].mod
-			byModule[m] = append(byModule[m], l.Name)
+		if l := &libs[i]; l.finds {
+			at[l.name] = l
+			m := r.libraries[l.name].mod
+			byModule[m] = append(byModule[m], l.name)
 		}
 	}
 	for m, paths := range byModule {
@@ -131,7 +141,7 @@ func (r *reader) reflects(libs []Lib) {
 			if l == nil || len(p.Errors) > 0 || p.TypesInfo == nil {
 				continue
 			}
-			l.Finds = false
+			l.finds = false
 			for _, f := range p.Syntax {
 				called := map[*ast.Ident]string{} // with a name that is written there
 				ast.Inspect(f, func(n ast.Node) bool {
@@ -148,9 +158,9 @@ func (r *reader) reflects(libs []Lib) {
 							break
 						}
 						if name := called[n]; name != "" {
-							l.Asks = append(l.Asks, Want{name, "?"})
+							l.asks = append(l.asks, Want{name, "?"})
 						} else {
-							l.Finds = true
+							l.finds = true
 						}
 					}
 					return true
@@ -158,6 +168,46 @@ func (r *reader) reflects(libs []Lib) {
 			}
 		}
 	}
+}
+
+// union: a library can hand a value to another one that it does not import, through an interface. So what one asks for, each can ask for.
+func union(libs []spoken) (out []Want) {
+	asks := map[Want]bool{}
+	for _, l := range libs {
+		for _, w := range l.asks {
+			asks[w] = true
+		}
+	}
+	for w := range asks {
+		out = append(out, w)
+	}
+	slices.SortFunc(out, func(a, b Want) int { return cmp.Or(strings.Compare(a.Word, b.Word), strings.Compare(a.Form, b.Form)) })
+	return
+}
+
+// finders are the packages that find methods by reflection, by themselves or through one that they import.
+func finders(libs []spoken) (out []string) {
+	by, finds := map[string][]string{}, map[string]bool{}
+	var in func(path string)
+	in = func(path string) {
+		if !finds[path] {
+			finds[path] = true
+			for _, p := range by[path] {
+				in(p)
+			}
+		}
+	}
+	for _, l := range libs {
+		for _, i := range l.imports {
+			by[i] = append(by[i], l.name)
+		}
+	}
+	for _, l := range libs {
+		if l.finds {
+			in(l.name)
+		}
+	}
+	return sorted(finds)
 }
 
 // typeSpecs gives the types that a file declares for its package.
@@ -230,14 +280,14 @@ func parse(path string, l *library) *parsed {
 	return p
 }
 
-func (p *parsed) says(alias map[string]bool) Lib {
-	l := Lib{Name: p.path}
+func (p *parsed) says(alias map[string]bool) spoken {
+	l := spoken{name: p.path}
 	for _, i := range p.lib.imports {
-		if !slices.Contains(l.Imports, i.PkgPath) {
-			l.Imports = append(l.Imports, i.PkgPath)
+		if !slices.Contains(l.imports, i.PkgPath) {
+			l.imports = append(l.imports, i.PkgPath)
 		}
 	}
-	slices.Sort(l.Imports)
+	slices.Sort(l.imports)
 	asks := map[Want]bool{}
 	if p.path == "runtime" { // the interface `error` is of the language
 		asks[Want{"Error", "()(string)"}] = true
@@ -271,16 +321,16 @@ func (p *parsed) says(alias map[string]bool) Lib {
 				}
 			case *ast.SelectorExpr:
 				if reflects && (n.Sel.Name == "Method" || n.Sel.Name == "MethodByName") {
-					l.Finds = true
+					l.finds = true
 				}
 			}
 			return true
 		})
 	}
 	for w := range asks {
-		l.Asks = append(l.Asks, w)
+		l.asks = append(l.asks, w)
 	}
-	slices.SortFunc(l.Asks, func(a, b Want) int { return strings.Compare(a.Word+a.Form, b.Word+b.Form) })
+	slices.SortFunc(l.asks, func(a, b Want) int { return strings.Compare(a.Word+a.Form, b.Word+b.Form) })
 	return l
 }
 

@@ -1,6 +1,7 @@
 module
 
 public import Cli.Commands.Ask
+public import Cli.Commands.At
 public import Cli.Commands.Rules
 public import Cli.Commands.Run
 public import Cli.Commands.Show
@@ -23,6 +24,8 @@ def main (args : List String) : IO UInt32 := do
       | "checks" => checks as
       | "ask" | "uses" => askNamed name as
       | "show" => showNamed as
+      | "outline" => outline as
+      | "at" => atLines as
       | "rules" => rules as
       | "run" => run as
       | "trial" => trial as
