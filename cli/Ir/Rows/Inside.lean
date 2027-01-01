@@ -134,13 +134,14 @@ def Inside.given (I : Inside) (p : Name) : Bool := Id.run do
       | _ => pure ()
   return true
 
-/-- Does this function give the request that it gets to somebody else, as somebody gave it to this one? Then that one is at these places. The second part is the method that it asks for. -/
-def Inside.next (I : Inside) (f : String) : List (Name × Option Name) :=
+/-- Does this function give the request that it gets to somebody else, as somebody gave it to this one? Then that one is at these places. The second part is the method that it asks for. `loose`: the other one can have
+other parameters, as the handler of an interceptor has. -/
+def Inside.next (I : Inside) (f : String) (loose : Bool := false) : List (Name × Option Name) :=
   -- What a row makes has it from who called the row, as `http.StripPrefix(path, h)`.
   let given (q : Name) : Bool := f.startsWith "‹" || I.given q
   let mine (a : Name) : Bool := (I.params.getD f []).contains a || (I.ways.defs.getD a []).any fun | .copy b => (I.params.getD f []).contains b | _ => false
   ((I.calls.getD f []).filterMap fun c => match c.callee with
-    | .value q => if c.args.length == I.arity.getD f 0 && c.args.any mine && given q then some (q, none) else none
+    | .value q => if (loose || c.args.length == I.arity.getD f 0) && c.args.any mine && given q then some (q, none) else none
     | .method q m => if (m.word == "ServeHTTP" || m.word == ofProject "ServeHTTP") && (c.args.drop 1).any mine && given q then some (q, some m) else none
     | _ => none).eraseDups
 
@@ -178,9 +179,20 @@ def Inside.handlers (I : Inside) (scope : List Frame) (places : List Name) (rout
     | none => (some hs, [])
     | some more => (some (hs ++ more.flatMap (·.1)), (through ++ more.flatMap (·.2)).eraseDups)
 
+/-- Does this function call nobody but the one that it got in this very call? Then each caller says by itself where it goes on. A handler that it keeps in a variable can be the one
+of another call. -/
+def Inside.relays (I : Inside) (f : String) : Bool :=
+  let rec own (p : Name) : Nat → Bool
+    | 0 => false
+    | n + 1 => match I.ways.params[p]? with
+      | some (g, _) => g == f
+      | none => I.owner p == some f && (let ds := I.ways.defs.getD p []; !ds.isEmpty && ds.all fun | .copy a => own a n | _ => false)
+  let on := I.next f true
+  !on.isEmpty && on.all fun (q, _) => own q 20
+
 /-- What this middleware only leads to because it hands the request on. What it calls or names besides is not here. -/
-def Inside.handed (I : Inside) (f : String) : List String :=
-  let on := I.next f
+def Inside.handed (I : Inside) (f : String) (loose : Bool := false) : List String :=
+  let on := I.next f loose
   let to (q : Name) : Option Name → List String
     | none => (I.ways.words.others q).filterMap fun | .func g => some g.text | _ => none
     | some m => m.text :: (I.ways.words.others q).flatMap fun | .inst t => (I.ways.impls.getD t []).filterMap fun i => if i.word == m.word then some i.fn.text else none | .func g => [g.text] | _ => []

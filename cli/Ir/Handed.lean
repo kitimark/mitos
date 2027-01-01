@@ -203,6 +203,15 @@ def of (L : Only.Rules) (S : Only.Ans) (vals' : Name → List Val) (starts : Lis
   let mut escapes : HashSet String := S.goes.fold (init := ∅) fun m (a, b, w) => if !m.contains b && W.fns.contains b && (w != "" || Program.isBox a && !W.fns.contains a) then m.insert b else m
   -- An operation leads to these, and no caller is on that way.
   escapes := escapes.insertMany starts
+  -- Nor on the way to a function inside one of these, which has what that one got.
+  let begins := HashSet.ofList starts
+  let within (f : String) (c : Char) : Bool := Id.run do
+    let mut front := ""
+    for part in f.splitOn c.toString do
+      if begins.contains front then return true
+      front := if front == "" then part else front ++ c.toString ++ part
+    return false
+  if !starts.isEmpty then for (f, _) in W.fns do if within f '$' || within f '.' then escapes := escapes.insert f
   let mut w := W.ways escapes
   let mut inner := w.inner
   repeat

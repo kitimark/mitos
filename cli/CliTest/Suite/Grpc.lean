@@ -173,6 +173,28 @@ func serveWatch(s *grpc.Server) { s.RegisterService(&watchDesc, watch{}) }\n")
       p.write "checkout/cmd/checkout/proxy.go" only
       let j ← p.answer 0 ["ask", "checkout.seen", "--back", "--use", "grpc"]
       noReach j "p.Proxy/Open"; noReach j "Status/Check"
+    p.case "an interceptor of a server with many operations" do
+      let code ← IO.FS.readFile (c.cli / "CliTest/testdata/interceptors/main.go")
+      let here := "checkout/cmd/around/main.go"
+      p.write here code
+      let all := ["got", "put", "watched", "saw", "done"]
+      let leads (op : String) (fs : List String) : CheckM Unit := do
+        let j ← p.answer 0 ["ask", op, "--use", "grpc"]
+        for f in fs do reaches j s!"code:checkout/cmd/around.{f}"
+        for f in all do unless fs.contains f do noReach j s!"cmd/around.{f}"
+      -- Each operation goes through the interceptor to its own handler, and the second server has none.
+      for (op, fs) in [("f.Feed/Get", ["got", "seen"]), ("f.Feed/Put", ["put", "seen"]), ("f.Feed/Watch", ["watched", "streamed"]), ("f.Feed/See", ["saw", "streamed"]), ("o.Other/Do", ["done"])] do leads op fs
+      let r ← p.run ["ask", "f.Feed/Get", "--use", "grpc"]; r.silent "interceptor of gRPC"
+      -- Who asks about the interceptor itself gets what it hands on to.
+      let j ← p.answer 0 ["ask", "around.logs", "--use", "grpc"]; for f in ["got", "put", "seen"] do reaches j s!"code:checkout/cmd/around.{f}"
+      -- One that keeps the handler can have the one of another operation of its server, and the answer says by what.
+      for (kind, old, type, op, other) in [("unary", "return h(ctx, req)", "grpc.UnaryHandler", "f.Feed/Get", "put"), ("stream", "return h(srv, s)", "grpc.StreamHandler", "f.Feed/Watch", "saw")] do
+        group kind do
+          p.write here (code.replace old ("kept = h\n\t" ++ old.replace "h(" "kept(") ++ s!"\nvar kept {type}\n")
+          let j ← p.answer 0 ["ask", op, "--use", "grpc"]; reaches j s!"code:checkout/cmd/around.{other}"; noReach j "cmd/around.done"
+          (← p.run ["ask", op, "--use", "grpc"]).says ["of these only through an interceptor of gRPC"]
+          (← p.run ["ask", op, "--to", s!"around.{other}", "--use", "grpc"]).says ["? yes, in ", "This way goes through an interceptor of gRPC"]
+          leads "o.Other/Do" ["done"]
     p.case "an operation that also has another way" do
       p.write "checkout/cmd/checkout/proxy.go" (proxy "grpc.UnaryInterceptor(logs)); (serves{}).Check(nil, nil" (unary ++
         "type serves struct { statusv1.UnimplementedStatusServer }\nfunc (serves) Check(context.Context, *statusv1.CheckRequest) (*statusv1.CheckResponse, error) { return nil, nil }\n"))

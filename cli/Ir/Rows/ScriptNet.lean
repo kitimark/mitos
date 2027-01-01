@@ -25,7 +25,7 @@ def option (d : Own) (o : At) (name : String) : List Do := [at' d o s!".{name}",
 def send (method url base options : At) : Do := .tell "sends HTTP" [method, url, base, options]
 
 def fetches : List Row :=
-  let body (url options : Nat) : List Do := address (l "url") (a url) ++ option (l "method") (a options) "method" ++ [at' (l "method") (a url) " method", send (v "method") (v "url") no (a options)]
+  let body (url options : Nat) : List Do := address (l "url") (a url) ++ option (l "method") (a options) "method" ++ [at' (l "method") (a url) " method", send (v "method") (v "url") no (a options), .make out "response"]
   ["fetch", "undici.fetch", "undici-types.fetch", "node-fetch.default", "node-fetch.fetch", "cross-fetch.default", "cross-fetch.fetch", "isomorphic-fetch.default", "@microsoft/fetch-event-source.fetchEventSource"].map (row · (body 1 2)) ++
   [row "EventSource" (address (l "url") (a 1) ++ [send no (v "url") no no]), row "eventsource.EventSource" (address (l "url") (a 1) ++ [send no (v "url") no no]),
    -- A socket begins with a request of HTTP that no route of a page has, so nobody knows what it comes to.
@@ -42,6 +42,16 @@ def fetches : List Row :=
   ["host", "hostname", "hash", "search", "port", "protocol", "origin", "username", "password"].map (fun p => { row s!"URL.{p}" [unknownText out] with callee := s!"js get URL.{p}" }) ++
   ["hash", "search", "username", "password"].map (fun p => { row s!"URL.{p}" (texted (a 1)) with callee := s!"js set URL.{p}" }) ++
   rows "URLSearchParams" ["get", "toString"] [unknownText out] ++ nothing "URLSearchParams" ["has", "delete", "sort"] ++ rows "URLSearchParams" ["append", "set"] (texted (a 1) ++ texted (a 2))
+
+/-- What `fetch` gives. Its parts are data. -/
+def answers : List Row :=
+  let T (types : List String) (names : List String) (b : List Do) : List Row := ["", "undici.", "undici-types."].flatMap fun p => types.flatMap fun t => rows (p ++ t) names b
+  let R := ["Body", "Response", "Request", "BodyReadable", "Dispatcher.ResponseData", "BodyMixin"]
+  T R ["json", "text", "formData"] (data out) ++ T R ["blob", "arrayBuffer", "bytes"] [.make out "bytes"] ++ T ["Response", "Request"] ["clone"] [ret (a 0)] ++
+  T ["Headers"] ["get", "getSetCookie"] [unknownText out] ++ T ["Headers"] ["has", "delete"] [] ++ T ["Headers"] ["set", "append"] (texted (a 1) ++ texted (a 2)) ++
+  -- A message of a project can be in it: `new Response(JSON.stringify(x))`.
+  T ["Response", "Headers"] [] [] ++ rows "ResponseConstructor" ["json", "error", "redirect"] [.make out "response"] ++
+  (["ok", "status", "statusText", "type", "redirected"].map fun n => { row s!"Response.{n}" [unknownText out] with callee := s!"js get Response.{n}" })
 
 /-- `http.request(url, options)`, where the address can be in the options too, in parts. -/
 def node : List Row := ["http.request", "https.request", "http.get", "https.get"].map fun n =>
@@ -93,15 +103,17 @@ def given : List Row :=
 
 /-! ### gRPC -/
 
-/-- protobuf-ts. A generated client hands the description of a method on, and that one knows its service. -/
+/-- protobuf-ts. A generated client hands the description of a method on, and that one knows its service. Who calls a member of a client sends too, by the comment of that member:
+of a client that is only declared there is no more. An object that fits the type of a client is a double, and sends nothing. -/
 def protobufTs : List Row :=
   let R (n : String) := "@protobuf-ts/runtime-rpc." ++ n
   let op (m : At) : List Do := [at' (l "service") m ".service", at' (l "type") (v "service") ".typeName", at' (l "name") m ".name", .text (l "slash") "/", .join (l "front") (v "type") (v "slash"), .join (l "op") (v "front") (v "name")]
-  [row (R "ServiceType") (born "service" ++ [to self ".typeName" (a 1), to self ".methods" (a 2), at' (l "method") (a 2) "[*]", to (v "method") ".service" self]),
+  [row "doc @generated from protobuf rpc:" [.text (l "mark") dotted, .join (l "op") (v "mark") (a 1), .tell "sends gRPC" [a 0, v "op"]], row "doc given @generated from protobuf rpc:" [],
+   row (R "ServiceType") (born "service" ++ [to self ".typeName" (a 1), to self ".methods" (a 2), at' (l "method") (a 2) "[*]", to (v "method") ".service" self]),
    row (R "stackIntercept") (op (a 3) ++ [.tell "sends gRPC" [a 2, v "op"], at' (l "ones") (a 4) ".interceptors", at' (l "one") (v "ones") "[*]", .foreign (l "next")] ++
      ["interceptUnary", "interceptServerStreaming", "interceptClientStreaming", "interceptDuplex"].flatMap fun n => [at' (l "f") (v "one") s!".{n}", .call (v "f") [v "one", v "next", a 3, a 5, a 4] []])] ++
   ["typeName", "methods"].map (fun n => { row (R s!"*.{n}") [at' out (a 0) s!".{n}"] with callee := s!"js get @protobuf-ts/runtime-rpc.*.{n}" }) ++
-  ["unary", "serverStreaming", "clientStreaming", "duplex"].map fun n => row s!"@protobuf-ts/runtime-rpc.*.{n}" (op (a 1) ++ [.tell "sends gRPC" [a 0, v "op"]])
+  ["runtime-rpc", "grpc-transport", "grpcweb-transport", "grpc-backend", "twirp-transport"].flatMap fun p => ["unary", "serverStreaming", "clientStreaming", "duplex"].map fun n => row s!"@protobuf-ts/{p}.*.{n}" (op (a 1) ++ [.tell "sends gRPC" [a 0, v "op"]])
 
 /-- Connect for JavaScript. The types of a service come from its description, and there the code that was generated says at each method which operation it is. The reader gives
 what a comment says with `@generated from rpc`: at a call of such a member, and at an object that has one. -/
@@ -221,6 +233,6 @@ def options : List Row :=
   ["axios.AxiosRequestConfig", "axios.InternalAxiosRequestConfig", "axios.RawAxiosRequestConfig", "axios.AxiosDefaults"].flatMap fun t =>
     T t (["url", "method", "headers", "params", "data", "timeout", "responseType", "withCredentials", "auth", "proxy", "signal", "validateStatus", "maxRedirects"] ++ if t == "axios.AxiosDefaults" then [] else ["baseURL"])
 
-def net : List Row := options ++ fetches ++ node ++ axios ++ superagent ++ keyed ++ given ++ protobufTs ++ connectEs ++ express ++ fastify ++ hono ++ nodeServer
+def net : List Row := options ++ fetches ++ answers ++ node ++ axios ++ superagent ++ keyed ++ given ++ protobufTs ++ connectEs ++ express ++ fastify ++ hono ++ nodeServer
 
 end Ir.Rows.Script

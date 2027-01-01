@@ -185,6 +185,18 @@ export class Project {
     }
     return this.language.has(name)
   }
+  private values?: Map<string, string[]>
+  /** The types of the language with a method of this name that a value without a type can have: `map` of a list, `get` of a map. Without one, only the name is known. */
+  languageTypes(name: string): string[] {
+    if (!this.values) {
+      this.values = new Map()
+      const of = new Set(["Array", "String", "Map", "Set", "WeakMap", "WeakSet", "WeakRef", "Promise", "RegExp", "Date", "Function", "CallableFunction", "IteratorObject", "Generator", "Object", "Number", "Symbol", "Error"])
+      const dir = dirname(ts.getDefaultLibFilePath({}))
+      for (const f of readdirSync(dir)) if (/^lib\.es.*\.d\.ts$/.test(f)) for (const t of readFileSync(join(dir, f), "utf8").matchAll(/^ *interface (\w+)[^\n]*\{\r?\n([^]*?)^ *\}/gm)) if (of.has(t[1]!))
+        for (const m of t[2]!.matchAll(/^ {4,8}(\w+)[(<]/gm)) { const l = this.values.get(m[1]!) ?? []; if (!l.includes(t[1]!)) this.values.set(m[1]!, [...l, t[1]!]) }
+    }
+    return this.values.get(name) ?? []
+  }
   /** The name of something of a library: the package and the symbol, `react.useState`. What each program has is in `js`, as `js.ObjectConstructor.assign`. */
   outer(s: ts.Symbol, word: string): Name {
     const q = this.checker.getFullyQualifiedName(s), file = s.declarations?.[0]?.getSourceFile().fileName ?? "", i = file.lastIndexOf("/node_modules/")
