@@ -188,14 +188,15 @@ def programs (shown : String → String) (rels : List String) (us : List Unit) :
 
 /-- Functions that nobody in the project calls or hands on. Somebody else does, such as a program that uses this library, or nobody yet: then the answer says what would run.
 What they get comes from outside. -/
-def alone (us : List Unit) : Fn → Bool :=
+def alone (used : HashSet Name) (F : Fn) : Bool := !used.contains F.name
+/-- What somebody in the project calls or hands on. It is one table for all functions, so it stands apart from the question. -/
+def called (us : List Unit) : HashSet Name :=
   let used := us.foldl (init := (∅ : HashSet Name)) fun m u =>
     let m := u.impls.foldl (·.insert ·.fn) m
     u.steps.foldl (init := m) fun m s => match s with
       | .call { callee := .known f, .. } | .is _ (.func f) => m.insert f
       | _ => m
-  let used := us.foldl (fun m u => u.symbols.foldl (·.insert ·.2) m) used
-  fun F => !used.contains F.name
+  us.foldl (fun m u => u.symbols.foldl (·.insert ·.2) m) used
 
 /-- The calls that an extension asked for, as they are written. A function without a name belongs to the one around it. Who keeps one of these functions as a value can
 call it somewhere else, and nobody says with what, so such a call can be missing. -/
@@ -242,7 +243,8 @@ def solved (shown : String → String) (rels : List String) (who : String) (refs
     -- What only the core made rests on all that was read.
     (if sym.fns.isEmpty then us else us ++ [sym]).map fun u => if u.asked.isEmpty && !own.contains u.name then { u with asked := asked.take 1 } else u
   let us := grown.map (·.quiet)
-  let far := alone us
+  let known := called us
+  let far := alone known
   let L := { Rows.Rules.of own.toList with api := far }
   let K := Only.Code.of us
   let (S, _) ← timed "solve" (fun (S, n) => s!"{n} facts, {S.goes.size} ways") fun _ => Only.solved L K us 1000000000
