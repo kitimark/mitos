@@ -67,6 +67,8 @@ private def margin (s : String) : Bool := !blank s && !s.startsWith " "
 the text that the compiled file was made from and `other` the text on the other side of the difference. -/
 def touched (spans : List Span) (built other : List String) (hunks : List ((Nat × Nat) × (Nat × Nat))) : Option (List String) := do
   let part (t : List String) (x : Nat × Nat) := (t.drop (x.1 - 1)).take x.2
+  -- A function after `where` has lines in those of another one. The one around it has the signature.
+  let spans := spans.mergeSort fun a b => b.last - b.first ≤ a.last - a.first
   let mut out := []
   for (here, there) in hunks do
     let lines := part built here

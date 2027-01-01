@@ -242,10 +242,10 @@ func (w *writer) global(n string) []*root {
 				r.typ = (&typ{kind: 'a', n: 1, elem: r.typ.elem}).lay()
 			}
 			w.made[s.Unit+"\x00"+s.Text] = r
-			if r.out {
+			if r.out && !w.gathered(r, n) {
 				for _, p := range r.all() {
 					if !p.num {
-						w.is(w.exact(r, p.off), anyVal)
+						w.is(w.exact(r, p.off), outer(n))
 					}
 				}
 			}
@@ -253,6 +253,55 @@ func (w *writer) global(n string) []*root {
 		out = append(out, r)
 	}
 	return out
+}
+
+// outer is what is in a variable without code here. What the library of C or C++ has in its own is its own, and any other can have all that a file has
+// which was not read.
+func outer(n string) Val {
+	if strings.HasPrefix(n, "_ZSt") || strings.HasPrefix(n, "_ZNSt") || slices.Contains([]string{"stdin", "stdout", "stderr", "environ", "__environ", "optarg"}, n) {
+		return Val{IsVal: ValObj, Obj: Obj{Name{"", "", "outside"}, 0}}
+	}
+	return anyVal
+}
+
+// gathered says for `__start_x` that it is the list of all variables in the section `x`. The linker puts it together.
+func (w *writer) gathered(r *root, n string) bool {
+	sec, ok := strings.CutPrefix(n, "__start_")
+	if !ok || r.typ.kind != 'a' {
+		return false
+	}
+	some := false
+	for _, u := range sorted(w.r.mods) {
+		m := w.r.mods[u]
+		for _, k := range sorted(m.globals) {
+			if g := m.globals[k]; g.section == sec && g.init != nil {
+				x := &writer{r: w.r, m: m, made: map[string]*root{}, did: map[string]bool{}, unit: &Unit{}}
+				from := x.global(k)[0]
+				in, _ := w.each(from, 0, true)
+				for _, p := range r.all() {
+					w.copy(w.exact(r, p.off), in)
+				}
+				some = true
+			}
+		}
+	}
+	return some
+}
+
+// text gives a text that stands in the code.
+func (w *writer) text(v value) string {
+	for len(v.sub) > 0 {
+		v = v.sub[0]
+	}
+	if g := w.m.globals[v.name]; v.kind == 'g' && g != nil && g.local && g.init != nil && g.init.kind == 's' {
+		return strings.TrimSuffix(g.init.text, "\x00")
+	}
+	return ""
+}
+
+// isOwn says that the program has a function with this symbol.
+func (w *writer) isOwn(n string) bool {
+	return slices.ContainsFunc(w.r.defs[n], func(d def) bool { return d.isFun })
 }
 
 func (t *typ) key() string {
@@ -714,6 +763,9 @@ func (w *writer) function(f *fun) {
 			w.regs[x.out] = x
 		}
 	}
+	if w.r.first {
+		w.constructs(f)
+	}
 	for i := range f.code {
 		if x := &f.code[i]; x.op == "getelementptr" && x.src.name == "struct.__va_list_tag" {
 			w.list = true
@@ -728,6 +780,16 @@ func (w *writer) function(f *fun) {
 				n := initOf(m)
 				w.call(Call{Site: Name{w.m.name, w.name.Text, d.Line}, Callee: Callee{Known: n}})
 			}
+		}
+	}
+}
+
+// constructs says that the program makes objects of a class, if the code of a constructor is here. Such an object can be in memory that came from a `void *`.
+func (w *writer) constructs(f *fun) {
+	n := w.m.info[f.dbg]
+	if c := w.m.info[n.scope]; w.m.cpp && c.kind == "structure_type" && c.name != "" && plainName(c.name) == plainName(n.name) {
+		if t := w.m.signature(f, 1); t != nil && t.kind == 's' {
+			w.makes(t)
 		}
 	}
 }
@@ -1727,6 +1789,13 @@ func (w *writer) calls(x *instr, to Name, has bool) {
 		if x.fn.text == "" {
 			return // it only keeps the compiler from moving code
 		}
+		for _, t := range tokens(x.fn.text) { // the names in the text are clear. What else it does is not
+			if t.word() && (w.isFun(t.text) || w.isOwn(t.text)) {
+				for _, s := range w.symbol(t.text) {
+					w.call(Call{Site: w.site(x), Callee: Callee{Known: s}})
+				}
+			}
+		}
 		p := w.fresh()
 		w.is(p, anyVal)
 		c.Callee, c.Outs = Callee{IsCallee: CalleeValue, Value: p}, outs
@@ -1762,6 +1831,13 @@ func (w *writer) calls(x *instr, to Name, has bool) {
 			}
 		}
 		return
+	}
+	if lib && has && (x.fn.name == "dlsym" || x.fn.name == "dlvsym") && len(x.args) > 1 {
+		if s := w.text(x.args[1]); s != "" && w.isOwn(s) {
+			for _, n := range w.symbol(s) { // it can be one of another library too, and the row says that
+				w.is(to, Val{IsVal: ValFunc, Func: n})
+			}
+		}
 	}
 	if lib {
 		if has && w.fresh_(x) {

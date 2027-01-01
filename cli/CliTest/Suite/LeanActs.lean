@@ -275,6 +275,16 @@ def leanActs : Suite where
       discard <| must p.dir "lake" #["build"]
       expect "who makes it" ((← opens "quietly").any (·.startsWith "scanned can run an elaborator"))
       for f in ["Acts/Scan.lean", "Acts/Scan2.lean"] do p.remove f
+    p.case "a command that looks through all declarations" do
+      p.write "Acts/Look.lean" ("import Lean\nopen Lean Elab Command\nsyntax (name := countCmd) \"#count_all\" : command\n" ++
+        "def countAll : CommandElabM Nat := return (← getEnv).constants.fold (fun k _ _ => k + 1) 0\n@[command_elab countCmd] def elabCount : CommandElab := fun _ => do logInfo m!\"{← countAll}\"\n")
+      p.write "Acts/Looked.lean" "import Acts.Look\nimport Acts.Quiet\n#count_all\n"
+      discard <| must p.dir "lake" #["build"]
+      expectEq "who looks" (← opens "quietly") ["Acts/Looked.lean has a command that looks through all declarations"]
+      p.write "Acts/Looked.lean" "import Acts.Look\nimport Acts.Quiet\n"
+      discard <| must p.dir "lake" #["build"]
+      expectEq "and only the command" (← opens "quietly") []
+      for f in ["Acts/Look.lean", "Acts/Looked.lean"] do p.remove f
     p.case "a command that is not at the margin" do
       p.write "Acts/Place.lean" "structure Spot where\n  at_ : Nat\ninstance spotAdd : Add Spot := ⟨fun a _ => a⟩\n"
       for (what, text) in [("below a section", "noncomputable section\n  variable (x : Spot) (h : x + x = x)\nend\n"), ("behind a section", "section variable (x : Spot) (h : x + x = x)\nend\n"),

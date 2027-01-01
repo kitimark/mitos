@@ -144,13 +144,16 @@ partial def unitsOf (root who : String) (start : IO Ir.Pipe) : IO KeptUnits := d
       -- A file that was cut or changed is as if it were not there.
       let good ← good.filterM fun r => (dir / s!"{r.key}").pathExists
       let has := HashSet.ofList (good.map (·.name))
+      -- As the reader gives them: an answer is the same, whatever was kept.
+      let place := HashMap.ofList names.zipIdx
+      let inOrder {α : Type} (xs : List α) (name : α → String) : List α := xs.mergeSort fun a b => place.getD (name a) 0 ≤ place.getD (name b) 0
       let todo := names.filter (!has.contains ·)
       if todo.isEmpty && index then
         let keys := good.map fun r => (r.name, r.key)
         let load := do
           let us ← good.mapM fun r => return (r, ← unitOf dir r)
           match us.find? (·.2.isNone) with
-          | none => return us.filterMap (·.2)
+          | none => return inOrder (us.filterMap (·.2)) (·.name)
           | some (r, _) => again r keys
         return { keys, load }
       let new ← if todo.isEmpty then pure [] else do
@@ -179,7 +182,7 @@ partial def unitsOf (root who : String) (start : IO Ir.Pipe) : IO KeptUnits := d
       return { keys, load := do
                 let us ← good.mapM fun r => return (r, ← unitOf dir r)
                 match us.find? (·.2.isNone) with
-                | none => return us.filterMap (·.2) ++ new
+                | none => return inOrder (us.filterMap (·.2) ++ new) (·.name)
                 | some (r, _) => again r keys }
     finally if let some p := ← pipe.get then p.stop
 
