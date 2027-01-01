@@ -10,7 +10,8 @@ import type { Name } from "./pen.ts"
 
 const K = ts.SyntaxKind, F = ts.SymbolFlags, T = ts.TypeFlags
 export type FnNode = ts.FunctionLikeDeclaration
-export type Key = { name: string } | { index: number } | { numeric: boolean } // the last one: which one is not known
+/** `hidden`: a part `#x`. No key that is computed, no list of the parts and no code outside of the class gets to it. */
+export type Key = { name: string, hidden?: true } | { index: number } | { numeric: boolean } // the last one: which one is not known
 export const isFn = (n: ts.Node | undefined): n is FnNode => !!n && ts.isFunctionLike(n) && "body" in n && !!n.body
 const keyed = (s: string): Key => /^(0|[1-9]\d{0,8})$/.test(s) ? { index: +s } : { name: s }
 
@@ -135,7 +136,8 @@ export class Project {
 
   // ---- names of parts
   keyOfName(n: ts.PropertyName | ts.BindingName): Key {
-    if (ts.isIdentifier(n) || ts.isPrivateIdentifier(n)) return { name: n.text }
+    if (ts.isPrivateIdentifier(n)) return { name: n.text, hidden: true }
+    if (ts.isIdentifier(n)) return { name: n.text }
     if (ts.isComputedPropertyName(n)) return this.key(n.expression)
     if (ts.isStringLiteralLike(n) || ts.isNumericLiteral(n)) return keyed(n.text)
     return { numeric: false }
@@ -182,6 +184,18 @@ export class Project {
       for (const f of readdirSync(dir)) if (/^lib\.es.*\.d\.ts$/.test(f)) for (const m of readFileSync(join(dir, f), "utf8").matchAll(/^ {4}(\w+)[(<]/gm)) this.language.add(m[1]!)
     }
     return this.language.has(name)
+  }
+  private values?: Map<string, string[]>
+  /** The types of the language with a method of this name that a value without a type can have: `map` of a list, `get` of a map. Without one, only the name is known. */
+  languageTypes(name: string): string[] {
+    if (!this.values) {
+      this.values = new Map()
+      const of = new Set(["Array", "String", "Map", "Set", "WeakMap", "WeakSet", "WeakRef", "Promise", "RegExp", "Date", "Function", "CallableFunction", "IteratorObject", "Generator", "Object", "Number", "Symbol", "Error"])
+      const dir = dirname(ts.getDefaultLibFilePath({}))
+      for (const f of readdirSync(dir)) if (/^lib\.es.*\.d\.ts$/.test(f)) for (const t of readFileSync(join(dir, f), "utf8").matchAll(/^ *interface (\w+)[^\n]*\{\r?\n([^]*?)^ *\}/gm)) if (of.has(t[1]!))
+        for (const m of t[2]!.matchAll(/^ {4,8}(\w+)[(<]/gm)) { const l = this.values.get(m[1]!) ?? []; if (!l.includes(t[1]!)) this.values.set(m[1]!, [...l, t[1]!]) }
+    }
+    return this.values.get(name) ?? []
   }
   /** The name of something of a library: the package and the symbol, `react.useState`. What each program has is in `js`, as `js.ObjectConstructor.assign`. */
   outer(s: ts.Symbol, word: string): Name {

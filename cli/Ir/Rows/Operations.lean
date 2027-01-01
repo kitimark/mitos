@@ -49,9 +49,9 @@ def asksFor (X : Only.Ans) (units : List Unit) : List Name := Id.run do
   for u in units do for s in u.steps do if let .call c := s then
     if match c.callee with | .known f => f.unit == factUnit || foreign f | _ => true then out := out ++ c.args.toArray
     if told c "sends HTTP" then for a in c.args.drop 3 do for o in objs a do out := out.push (o.sub Web.has)
-    for r in grpcFacts.serves do if told c r.callee then
-      for a in c.args[r.table]?.toList do for o in objs a do
-        out := out.push (o.sub r.service)
+    if told c "serves gRPC" then for a in c.args[1]?.toList do for o in objs a do
+      out := out.push (o.sub serviceName)
+      for r in grpcServes do
         for v in bare.others (o.sub r.list) do if let .obj l k := v then out := out ++ ((List.range k).map fun i => l.sub (elem i r.op)).toArray
     if servesHttp c then
       let mut todo := (c.args.drop 4).flatMap objs
@@ -213,7 +213,8 @@ def Project.sentAll (P : Project) (D : Ways) : List Told :=
     -- A package of somebody else that gets an address can ask for it, and so can what nobody knows.
     let other := match c.callee with
       | .known f => foreign f
-      | .value p => (P.words.others p).any fun | .any => true | .func f => foreign f | _ => false
+      -- In JavaScript a value without a type can be a library that nobody read, `x.load(url)`. Go has a type there.
+      | .value p => (P.words.others p).any fun | .any => true | .func f => foreign f | .obj o _ => o == Only.outside && (c.site.text.splitOn ".go:").length == 1 && c.site.text != "" | _ => false
       | _ => false
     let addressed := c.args.any fun a => urls.contains (spot P.words.ans a) || (P.words.vals a).any isAddress
     if other && addressed && !servers.contains (c.site.word, c.site.text) then [{ op := none, who := c.site.word, at' := c.site.text, http := true }] else []
@@ -321,9 +322,9 @@ def Project.inside (P : Project) (D : Ways) : Inside :=
 
 /-- Middleware with a path runs for the routes that a request for this path can come to. So each route leaves out what is for other paths. -/
 def Project.pathed (P : Project) (routes : List Told) : List Told :=
-  let S : Sol := { vals := made P.words.vals, need := fun _ => true, loose := false }
+  let V := made P.words.vals
   let ways := P.calls.flatMap fun c => if !told c "can serve HTTP" then [] else
-    let ops := (Web.serves S.vals { c with args := c.args.take 5 })
+    let ops := (Web.serves V { c with args := c.args.take 5 })
     (handlersOf P ((c.args.drop 5).flatMap P.words.vals) true).map (·, ops)
   if ways.isEmpty then routes else
   let by_ := (group (·.1) ways).map fun _ xs => xs.flatMap (·.2)
@@ -340,7 +341,7 @@ def Project.served (P : Project) (D : Ways) : List Told :=
 where servedRoutes (P : Project) (D : Ways) : List Told :=
   let inside := P.inside D
   let unused := P.unusedServers
-  let S : Sol := { vals := made P.words.vals, need := fun _ => true, loose := false }
+  let V := made P.words.vals
   P.calls.flatMap fun c =>
   let at' := D.line c {}
   -- Most middleware with a path only looks at the request. What a library made, such as `cors()`, would be an operation that leads nowhere, and without a path it is no operation.
@@ -373,12 +374,23 @@ where servedRoutes (P : Project) (D : Ways) : List Told :=
     if given.isEmpty || strange given then [{ op := none, who := "", at', http := false }] else []
   else if told c "serves gRPC" then
     -- What runs around each operation of this server runs for this one too.
-    let ops := grpcFacts.serves.flatMap fun r => (rows S r c).map fun (o, h) => (r, o, h.text)
+    let ops := grpcServes.flatMap fun r => ((c.args[1]?.map (r.rows V)).getD []).map fun (o, h) => (r, o, h.text)
     let around (r : Serves) := r.around.flatMap fun f => ((c.args[0]?.map P.words.vals).getD []).flatMap fun
       | .obj o _ => (P.words.vals (o.sub f)).flatMap fun | .func f => [f.text] | .inst t => P.units.flatMap fun u => u.impls.filterMap fun i => if i.type == t then some i.fn.text else none | _ => []
       | _ => []
     if ops.isEmpty then [{ op := none, who := "", at', http := false }] else ops.flatMap fun (r, o, h) => (h :: around r).map fun h => { op := grpcName o, who := h, at', http := false }
   else []
+
+/-- The interceptors of servers of gRPC. Each operation goes on to its own handler by itself, as the row says. So one that only calls what it got leads nowhere else, if nobody but the
+library calls it. The others keep a handler, and then it can be the one of each operation. -/
+def Project.interceptors (P : Project) (D : Ways) : List (String × Bool) :=
+  let I := P.inside D
+  let kinds := ["› interceptor", "› interceptor of streams"]
+  let fs := (P.calls.flatMap fun c => if c.site.unit != factUnit && !c.site.word.startsWith "‹" then [] else match c.callee with
+    | .value q => if kinds.any (q.text.endsWith ·) then (P.words.others q).filterMap fun | .func f => if f.text.startsWith "‹" then none else some f.text | _ => none else []
+    | _ => []).eraseDups
+  fs.filterMap fun f => if (I.next f true).isEmpty then none else
+    some (f, I.relays f && (D.callers.getD f []).all fun c => c.site.word.startsWith "‹" && match c.callee with | .value q => kinds.any (q.text.endsWith ·) | _ => false)
 
 /-- The routes that a request of this client can come to. A narrower one takes it from a wider one. -/
 def routesFor (o : String) (served : List Told) : List Told × Bool :=

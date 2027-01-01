@@ -7,6 +7,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/fnv"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -154,11 +156,13 @@ func (r *reader) index() ([]string, error) {
 	})
 	seen, first := map[string]int{}, map[string]*module{}
 	r.mods = map[string]*module{}
+	same := map[string]*module{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	slots := make(chan bool, min(8, runtime.NumCPU()))
 	for _, c := range cs {
-		name := r.nameOf(c)
+		file := r.nameOf(c)
+		name := file
 		if seen[name]++; seen[name] > 1 {
 			name = fmt.Sprintf("%s (%d)", name, seen[name])
 		}
@@ -172,10 +176,21 @@ func (r *reader) index() ([]string, error) {
 			defer mu.Unlock()
 			if err != nil { // the unit is there, and says that it was not read
 				m = newModule(name)
-				m.failed = err.Error()
+				m.failed = strings.ReplaceAll(err.Error(), r.root+"/", "")
+				m.dir, m.cpp = c.Directory, filepath.Ext(r.fileOf(c)) != ".c"
+				m.deps = r.headers(c)
 				if b, err := os.ReadFile(r.fileOf(c)); err == nil {
 					m.words = wordsIn(string(b))
 				}
+			}
+			if m.hash != "" { // the flags are other ones, and Clang makes the same of it, as for a library that is there shared and static
+				k := file + "\n" + m.hash
+				if old := same[k]; old != nil && old.name < m.name {
+					return
+				} else if old != nil {
+					delete(r.mods, old.name)
+				}
+				same[k] = m
 			}
 			r.mods[m.name] = m
 			for n, f := range m.funcs { // a function that each file has is read from the first one, and the code of the others goes at once
@@ -425,8 +440,10 @@ func (r *reader) compileWith(c command, name string, flags []string) (*module, e
 	if err := x.Start(); err != nil {
 		return nil, err
 	}
-	m, err := parse(name, p)
+	text := fnv.New128a()
+	m, err := parse(name, io.TeeReader(p, text))
 	if m != nil {
+		m.hash = string(text.Sum(nil))
 		m.dir = c.Directory
 	}
 	defer func() {
@@ -446,6 +463,27 @@ func (r *reader) compileWith(c command, name string, flags []string) (*module, e
 		return nil, fmt.Errorf("%w: %s", e, errs.String())
 	}
 	return m, err
+}
+
+// headers gives the source and the headers of a file that does not compile. One that is missing stays away.
+func (r *reader) headers(c command) []string {
+	clang := os.Getenv("CLANG")
+	if clang == "" {
+		clang = "clang"
+	}
+	x := exec.Command(clang, append(flagsOf(c), "-w", "-MM", "-MG", r.fileOf(c))...)
+	x.Dir = c.Directory
+	b, _ := x.Output()
+	out := []string{r.nameOf(c)}
+	for _, f := range madeOf(string(b)) {
+		if !filepath.IsAbs(f) {
+			f = filepath.Join(c.Directory, f)
+		}
+		if _, err := os.Stat(f); err == nil && !slices.Contains(out, r.rel(f)) {
+			out = append(out, r.rel(f))
+		}
+	}
+	return out
 }
 
 // wordsOf gives the words of all places that a unit speaks of. So "who writes it has its word" holds by how it is made.

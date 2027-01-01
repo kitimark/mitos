@@ -2,7 +2,7 @@ module
 
 public import Cli.Route
 import all Cli.Route
-public import Ir.Mean
+public import Ir.Text
 
 public section
 

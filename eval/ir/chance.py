@@ -213,7 +213,7 @@ def one(ir, reader, seed, n, keep):
         r = subprocess.run(['./x'], cwd=d, capture_output=True, text=True, timeout=60)
         if r.returncode: return None, r.stderr[-1500:]
         ran = {tuple(l.split()) for l in r.stderr.split('\n') if re.fullmatch(r'p\d+ f\d', l)}
-        r = subprocess.run([ir, 'reach', reader, '.', '--links', 'x'], cwd=d, capture_output=True, text=True, env={**os.environ, 'EXACT': '1'})
+        r = subprocess.run([ir, 'reach', reader, '.', '--links', 'x'], cwd=d, capture_output=True, text=True)
         if 'check' not in r.stderr or ': true' not in r.stderr: return None, r.stderr[-800:]
         to, hole = collections.defaultdict(list), collections.defaultdict(list)
         for l in r.stdout.split('\n'):
