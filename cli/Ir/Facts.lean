@@ -140,12 +140,15 @@ structure Sites where
   let blank : HashSet Name := .ofList (us.flatMap fun u => u.steps.filterMap fun | .dark d _ | .is d .any => some d | _ => none)
   us.foldl (init := ⟨∅, ∅⟩) fun t u => u.steps.foldl (init := t) fun t s => match s with
     | .call c =>
-      let add (r : Mitos.Region) := [(" calls something that is not known", r), (" calls a function that the library gives", if r = .group byHand then .group (away c.args.length) else r)].foldl (init := t.ends) fun m (w, r) =>
+      let add (ws : List (String × Mitos.Region)) := ws.foldl (init := t.ends) fun m (w, r) =>
         m.alter (c.site.word, c.site.text ++ w) fun o => let rs := o.getD []; some (if rs.contains r then rs else r :: rs)
+      let unknown := " calls something that is not known"
       match c.callee with
       | .known _ => t
-      | .value p => { t with ends := add (if blank.contains p then .any else .group byHand) }
-      | .method _ m => { ends := add (.group (byName m.word)), asks := t.asks.alter c.site.word fun o => let ms := o.getD []; some (if ms.contains m then ms else m :: ms) }
+      | .value p => let r : Mitos.Region := if blank.contains p then .any else .group byHand
+        { t with ends := add [(unknown, r), (" calls a function that the library gives", if r = .group byHand then .group (away c.args.length) else r)] }
+      -- What a library gives has its methods from somebody who gave it to the library, and those are links.
+      | .method _ m => { ends := add [(unknown, .group (byName m.word))], asks := t.asks.alter c.site.word fun o => let ms := o.getD []; some (if ms.contains m then ms else m :: ms) }
     | _ => t
 
 @[expose] def ends (T : Sites) (a w : String) : List Mitos.Region := match T.ends.getD (a, w) [] with | [] => [if isBox a then .group byHand else .any] | rs => rs
@@ -162,8 +165,8 @@ structure Sites where
 
 /-- A question can start at a method of an interface. What it can be is known from the calls. `behind` says whether a function can stand behind a
 method with this word. -/
-@[expose] def ofAsk (T : Sites) (behind : String → String → Bool) (unit a b : String) : List Cli.Fact :=
-  ((T.asks.getD a []).filter fun m => b = dark ∨ b ≠ m.text ∧ behind m.word b).map fun m =>
+@[expose] def ofAsk (T : Sites) (behind : String → String → Bool) (unit a b w : String) : List Cli.Fact :=
+  ((T.asks.getD a []).filter fun m => b = dark ∧ !w.endsWith " calls a function that the library gives" ∨ b ≠ m.text ∧ behind m.word b).map fun m =>
     if b = dark then hole unit "takes" (.name (P.shown m.text)) (.group (byName m.word)) ((if isBox a then "a library" else P.shown a) ++ " calls it on something that is not known")
     else link unit "takes" (P.shown m.text) (P.shown b) (P.place a b)
 
@@ -227,7 +230,7 @@ method with this word. -/
   -- In C++ the word of a method is its place in the table of a class, and its function has the word of its symbol.
   let fits : HashSet (String × String) := .ofList (P.units.flatMap fun u => u.impls.map fun i => (i.word, i.fn.text))
   P.groups ++ P.units.flatMap P.ofUnit ++ ((if less then P.few.map fun (a, b) => link P.home "keeps" (boxName a) (boxName b) "" else []) ++ P.ans.goes.toList.flatMap fun (a, b, w) =>
-    if less && isBox a && isBox b then [] else if P.through a b w then P.handed (P.unitOf H a) a b else P.ofWay N T (P.unitOf H a) a b w ++ P.ofAsk T (fun m b => (H[b]?).any (·.2 == m) || fits.contains (m, b)) (P.unitOf H a) a b) ++
+    if less && isBox a && isBox b then [] else if P.through a b w then P.handed (P.unitOf H a) a b else P.ofWay N T (P.unitOf H a) a b w ++ P.ofAsk T (fun m b => (H[b]?).any (·.2 == m) || fits.contains (m, b)) (P.unitOf H a) a b w) ++
   ((P.own.toList.flatMap fun ((a, b), at') => if P.name a = P.name b then [] else [link (P.unitOf H a) (rel a b) (P.name a) (P.name b) at']) ++
   P.starts.flatMap fun (a, b, at') => if isBox a || P.name a = P.name b then [] else [link (P.unitOf H a) "takes" (P.name a) (P.name b) at'])
 
