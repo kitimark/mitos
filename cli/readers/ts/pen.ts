@@ -6,7 +6,7 @@ export type Call = { site: Name; callee: Callee; args: Name[]; outs: Name[] }
 export type Step = { is: "copy"; d: Name; s: Name } | { is: "is"; d: Name; v: Val } | { is: "call"; c: Call } | { is: "load"; d: Name; p: Name; path: string } | { is: "join"; d: Name; a: Name; b: Name } | { is: "store"; p: Name; path: string; s: Name } | { is: "dark"; d: Name; why: string }
 export type Fn = { name: Name; line: string; method: boolean; params: Name[]; outs: Name[] }
 export type Impl = { type: string; word: string; fn: Name }
-export type Decl = { name: Name; shown: string; file: string; first: number; last: number; kind: string; test: boolean; registered: boolean; note: string }
+export type Decl = { name: Name; shown: string; file: string; first: number; last: number; kind: string; test: boolean; registered: boolean; note: string; outside?: boolean }
 export type Ref = { src: Name; dst: Name; how: string; at: string }
 export type Gap = { src: Name; dst: Name[]; why: string; at: string }
 export type Question = { is: "file" | "there" | "beside" | "real" | "variable"; path: string } | { is: "folder"; path: string; ends: string[] } | { is: "command"; run: string[]; dir: string }
@@ -65,7 +65,7 @@ class Pen {
     this.list(u.fns, f => { this.name(f.name); this.text(f.line); this.out.push(f.method ? 1 : 0); this.names(f.params); this.names(f.outs) })
     this.list(u.impls, i => { this.text(i.type); this.text(i.word); this.name(i.fn) })
     this.list(u.steps, s => this.step(s))
-    this.list(u.decls, d => { this.name(d.name); this.text(d.shown); this.text(d.file); this.nat(d.first); this.nat(d.last); this.text(d.kind); this.bool(d.test); this.bool(d.registered); this.text(d.note) })
+    this.list(u.decls, d => { this.name(d.name); this.text(d.shown); this.text(d.file); this.nat(d.first); this.nat(d.last); this.text(d.kind); this.bool(d.test); this.bool(d.registered); this.text(d.note); this.bool(d.outside ?? false) })
     this.list(u.refs, r => { this.name(r.src); this.name(r.dst); this.text(r.how); this.text(r.at) })
     this.list(u.gaps, g => { this.name(g.src); this.names(g.dst); this.text(g.why); this.text(g.at) })
     this.questions(u.asked)

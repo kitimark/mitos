@@ -267,6 +267,21 @@ def Project.links (P : Project) : HashMap String (List String) × HashMap String
     next := next.insert o (run s ++ next.getD o [])
   return (next, holes)
 
+/-! ### What the bridge asks for besides -/
+
+/-- A function that nobody can name: what a row made, and a method that a struct only has by its field, if nothing calls it. So code outside does not call it either. -/
+def nobodys (X : Only.Ans) : String → Bool :=
+  let all := X.goes.fold (init := (∅ : HashSet String)) fun m (a, b, _) => if a == b then m else m.insert b
+  fun f => f.startsWith "‹" || f.endsWith " (by its field)" && !all.contains f
+
+/-- What makes a text of a value asks it for `toString`. If code outside gives the value, that is its own code, and nobody means it who reads `fetch(url)`. These are the reasons
+for an open place that say only that. -/
+def textAsks (us : List Unit) : HashSet String :=
+  let (asks, others) := (us.flatMap (·.steps)).foldl (init := ((∅ : HashSet String), (∅ : HashSet String))) fun (asks, others) s => match s with
+    | .call c => (match c.callee with | .value p => if p.text.endsWith "› as text" then (asks.insert c.site.text, others) else (asks, others.insert c.site.text) | .method .. => (asks, others.insert c.site.text) | .known _ => (asks, others))
+    | _ => (asks, others)
+  .ofList ((asks.toList.filter (!others.contains ·)).map (· ++ " calls a function that the library gives"))
+
 /-! ### The rows as a whole -/
 
 /-- One row for one name: of two the second would say nothing. -/

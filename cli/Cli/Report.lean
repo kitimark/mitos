@@ -184,7 +184,7 @@ def Report.body (r : Report) (all : Bool) : List String :=
         let n := placesIn (l.cites.flatMap (·.reasons))
         [s!"  ? and {n} {if n == 1 then "place" else "places"} that {" or ".intercalate l.by_} does not resolve"]
     | none => []
-  let doubt := if r.lacks.any (·.word != .canBe) && (match r.asks with | .leads _ => true | _ => false) then [] else (r.lacks.map (missingLine · r.over)).toList
+  let doubt := if r.lacks.any (fun l => l.word != .canBe && !l.free) && (match r.asks with | .leads _ => true | _ => false) then [] else (r.lacks.map (missingLine · r.over)).toList
   let groups := r.groups.flatMap fun g =>
     s!"  {g.word}{if g.through == "" then "" else s!", {g.through}"}" :: g.lines.map ("  " ++ ·)
   -- It comes first: "none" is about the names that the walk can come to.
