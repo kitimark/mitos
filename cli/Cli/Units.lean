@@ -137,15 +137,16 @@ partial def unitsOf (root who : String) (start : IO Ir.Pipe) (more : Nat := 2) (
       return p
     try
       let index := Shelf.same old.asked at'
-      let (names, asked) ← if index then pure (old.names, old.asked.map (·.1)) else (← run).index
-      -- If each file is as it was, so is each word.
-      let still := index && old.rows.length == names.length && old.rows.all fun r => Shelf.same r.asked at'
+      -- If each file is as it was, so is each word. If not, the reader runs, and has to look for the units first: that list is the newer one, since a file can
+      -- name another unit now.
+      let still := index && old.rows.length == old.names.length && old.rows.all fun r => Shelf.same r.asked at'
+      let (names, asked) ← if still then pure (old.names, old.asked.map (·.1)) else (← run).index
       let words := unique (old.rows.flatMap fun r => r.rests.map (·.1))
       let had := HashMap.ofList (old.rows.flatMap (·.rests))
       let ask (ws : List String) : IO (String → List String) := do
         if ws.isEmpty then return fun _ => []
         let p ← run
-        if index then discard p.index
+        if still then discard p.index
         let rows ← p.having ws
         let m := HashMap.ofList (ws.map fun w => (w, (rows.filter (·.2.contains w)).map (·.1)))
         return fun w => m.getD w []
@@ -153,22 +154,23 @@ partial def unitsOf (root who : String) (start : IO Ir.Pipe) (more : Nat := 2) (
       let good := old.good names at' having
       -- A file that was cut or changed is as if it were not there.
       let good ← good.filterM fun r => (dir / s!"{r.key}").pathExists
+      -- What was kept and what is new come in the order of the reader, or the same project has two answers.
+      let turn := HashMap.ofList names.zipIdx
+      let inTurn {α : Type} (name : α → String) (xs : List α) : List α := xs.mergeSort fun a b => turn.getD (name a) 0 ≤ turn.getD (name b) 0
+      let good := inTurn (·.name) good
       let has := HashSet.ofList (good.map (·.name))
-      -- As the reader gives them: an answer is the same, whatever was kept.
-      let place := HashMap.ofList names.zipIdx
-      let inOrder {α : Type} (xs : List α) (name : α → String) : List α := xs.mergeSort fun a b => place.getD (name a) 0 ≤ place.getD (name b) 0
       let todo := names.filter (!has.contains ·)
-      if todo.isEmpty && index then
-        let keys := inOrder (good.map fun r => (r.name, r.key)) (·.1)
+      if todo.isEmpty && still then
+        let keys := good.map fun r => (r.name, r.key)
         let load := do
           let us ← good.mapM fun r => return (r, ← unitOf dir r)
           match us.find? (·.2.isNone) with
-          | none => return inOrder (us.filterMap (·.2)) (·.name)
+          | none => return inTurn (·.name) (us.filterMap (·.2))
           | some (r, _) => again r keys
         return (({ keys, load } : KeptUnits), [])
       let new ← if todo.isEmpty then pure [] else do
         let p ← run
-        if index then discard p.index
+        if still then discard p.index
         p.read todo
       let rested ← ask (unique (new.flatMap (·.rests)))
       let files := new.map fun u => let b := Codec.encode Ir.unitc u; (u, hash b, b)
@@ -180,7 +182,7 @@ partial def unitsOf (root who : String) (start : IO Ir.Pipe) (more : Nat := 2) (
         | _, _ => pure [] -- and then nothing is kept
       let isMoved := HashSet.ofList moved
       let stays (qs : List Question) : Bool := !qs.any isMoved.contains
-      let keys := inOrder (good.map (fun r => (r.name, r.key)) ++ files.map fun (u, k, _) => (u.name, k)) (·.1)
+      let keys := inTurn (·.1) (good.map (fun r => (r.name, r.key)) ++ files.map fun (u, k, _) => (u.name, k))
       if first.isSome then
         try
           for (u, k, b) in files do if stays u.asked then IO.FS.writeBinFile (dir / s!"{k}") (Sealed.close b)
@@ -195,7 +197,7 @@ partial def unitsOf (root who : String) (start : IO Ir.Pipe) (more : Nat := 2) (
       return ({ keys, moved := unique (moved.map Question.name), load := do
                 let us ← good.mapM fun r => return (r, ← unitOf dir r)
                 match us.find? (·.2.isNone) with
-                | none => return inOrder (us.filterMap (·.2) ++ new) (·.name)
+                | none => return inTurn (·.name) (us.filterMap (·.2) ++ new)
                 | some (r, _) => again r keys }, all)
     finally if let some p := ← pipe.get then p.stop
   if units.moved.isEmpty || more == 0 then return units
