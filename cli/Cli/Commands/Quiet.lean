@@ -2,6 +2,7 @@ module
 
 public import Cli.Unread
 public import Cli.RuleBook
+public import Cli.Report
 public import Mitos.Direct
 meta import Cli.RuleBook
 
@@ -61,6 +62,46 @@ def quiet (w : Wired) (word : String) (inScope has : String → Bool) : Wired :=
     let text := staleText files word
     let words (why : String) := if of_.contains why then text else why
     { w with graph := rewordGraph words w.graph, still := w.still.map (rewordGraph words) }
+
+/-- Reasons that differ only in their name, if they are more than three: one line with the first names and how many there are. -/
+def gather (reasons : List String) : List String :=
+  let unfolds := " can have an instance that Lean unfolds, and then nothing says so"
+  let one (is : String → Bool) (name : String → String) (say : Nat → String → String) (rs : List String) : List String :=
+    let (mine, _) := rs.partition is
+    if mine.length ≤ 3 then rs else
+      let text := say mine.length (", ".intercalate ((mine.take 2).map name))
+      (rs.foldl (init := (false, #[])) fun (done, out) r => if !is r then (done, out.push r) else if done then (done, out) else (true, out.push text)).2.toList
+  let first (r : String) := (r.splitOn " ").headD ""
+  one (fun r => (staleFile r).any (·.endsWith ".lean")) first (fun n some_ => s!"{n} files of Lean are not built as the source is now: {some_}, … (--all)") <|
+    one (·.endsWith unfolds) first (fun n some_ => s!"{n} declarations{unfolds}: {some_}, … (--all)") reasons
+
+private def five (e : String) := (List.range 5).map fun i => s!"a{i}{e}"
+#guard gather (five ".lean is not built" ++ ["b"]) == ["5 files of Lean are not built as the source is now: a0.lean, a1.lean, … (--all)", "b"]
+#guard (gather ("b" :: five " can have an instance that Lean unfolds, and then nothing says so")).length == 2 && gather ((five ".lean is not built").take 3) == (five ".lean is not built").take 3
+
+/-- The same answer for people, with these reasons gathered. -/
+def gathered (r : Report) : Report := { r with lacks := r.lacks.map fun l => { l with opens := l.opens.map fun d => { d with reasons := gather d.reasons } } }
+
+/-! ### The answer for programs -/
+
+/-- Each step and each group: nobody asks for them by chance, and they are nine tenths of a large answer. -/
+def heavy : List String := ["hops", "groups", "files_not_read"]
+
+/-- The place of each name in `reached`, and without `all` nothing of `heavy`, which `left_out` then says. -/
+partial def forPrograms (w : Wired) (all : Bool) (j : Lean.Json) : Lean.Json :=
+  let places := Std.HashMap.ofList (w.spans.map fun s => (s.name, s!"{s.file}:{s.first}"))
+  go places j
+where
+  go (places : Std.HashMap String String) (j : Lean.Json) : Lean.Json := match j with
+    | .obj m =>
+      let fields := m.toList.map fun (k, v) => match k, v with
+        | "reached", .arr xs => (k, .arr (xs.map fun x => match (x.getObjValAs? String "name").toOption.bind (places[·]?) with | some p => x.setObjVal! "at" p | none => x))
+        | "over_http", v => (k, go places v)
+        | _, _ => (k, v)
+      let (big, rest) := fields.partition fun (k, _) => !all && heavy.contains k
+      let sizes := big.filterMap fun (k, v) => match v with | .arr xs => if xs.isEmpty then none else some s!"{k}: {xs.size} (--all)" | _ => none
+      .mkObj (rest ++ if sizes.isEmpty then [] else [("left_out", .arr (sizes.map Lean.Json.str).toArray)])
+    | j => j
 
 /-! ### One line of code once -/
 

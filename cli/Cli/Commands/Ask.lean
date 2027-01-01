@@ -435,7 +435,7 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   let scope := Scope.of folders
   let asking : Asking := { o, w, root, scope, homes := w.homes root, unsaid := took.isSome, reading := w.reading, found, tests := o.direct && o.back || inTests, apart := !only.isEmpty }
   -- What an answer always rests on is for `--all`. "missing" stays, and "wrong" if something is unsure.
-  let short (r : Report) : Report := let r := { r with groups := r.groups.map fun g => { g with lines := onceEach g.lines } }; if !uses || o.all then r else { r with basis := [], weak := r.weak.filter fun (w, _) => w.fits + w.wide > 0 }
+  let short (r : Report) : Report := let r := if o.all then r else gathered r; let r := { r with groups := r.groups.map fun g => { g with lines := onceEach g.lines } }; if !uses || o.all then r else { r with basis := [], weak := r.weak.filter fun (w, _) => w.fits + w.wide > 0 }
   let mut (means, heads) := ([], [])
   for n in unique o.names do
     let (each, said) ← asking.spread n
@@ -452,7 +452,7 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
       let (rows, why) ← rowsFor root o.form w.spans o.all name j
       for l in rows do IO.println l
       return ← sayOpen why
-    IO.println (if o.json then j.pretty else (short r).text o.all)
+    IO.println (if o.json then (forPrograms w o.all j).pretty else (short r).text o.all)
     return 0
   -- With several names, one that is not there takes no answer away from the others.
   if ["name", "line"].contains o.form then
@@ -468,7 +468,7 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   let mut (reports, all, lost) := (#[], #[], false)
   for name in names do
     match ← (asking.answer name).toBaseIO with
-    | .ok (r, j) => (reports, all) := (reports.push (.ok (short r)), all.push (j.setObjVal! "asked" name))
+    | .ok (r, j) => (reports, all) := (reports.push (.ok (short r)), all.push ((forPrograms w o.all j).setObjVal! "asked" name))
     | .error e => (reports, all, lost) := (reports.push (.error (toString e)), all.push (.mkObj [("asked", name), ("error", toString e)]), true)
   IO.println (if o.json then (Lean.Json.arr all).pretty else together reports.toList o.all)
   return if lost then 1 else 0

@@ -32,7 +32,7 @@ def commands : List Command := [
   { name := "uses", rows := [("mitos uses <name>... [--signature] [--in <folder>]... [--lang go|typescript|lean|c] [-o name|line|json] [--use grpc] [--json] [--all]",
 "      All that use it directly, in the project or in the folders and files after each --in, with the line of each. Ask this before you change it.
       With --signature: all that has to change with its signature, so also who uses the other functions and methods that need the same one.
-      `missing: none` means that no use is missing, so a search for the word adds nothing. A name can also be a place, a.go:12.
+      --json has more, and with --all each step and each file too. `missing: none` means that no use is missing, so a search for the word adds nothing. A name can also be a place, a.go:12.
       It reads only the language that declares the name. --lang says which one.
       -o name and -o line (file:line:text) are for other programs: what can be missing is on standard error.")] },
   { name := "ask", rows := [("mitos ask <name>... [--back] [--direct] [--in <folder>]... [--lang go|typescript|lean|c] [--use grpc] [--json] [--all]",
@@ -44,6 +44,9 @@ def commands : List Command := [
 "      Whether the first leads to the second, with each step of the surest way. It says `no` only if no link can be missing, and what
       that rests on, such as `no, unless …`. Else it says `not known`.
       A name with a * stands for all that it fits, also in a file that cannot be read.")] },
+  { name := "unused", rows := [("mitos unused <folder or file>... [--from <name>]... [--lang go|typescript|lean|c] [--json] [--all]",
+"      The names that nobody was found to come to, from each main, test, theorem and exported name of Go, or from the names after --from. It is no proof:
+      it says what it cannot see. An experiment.")] },
   { name := "checks", rows := [("mitos checks [<file>...] [--base <branch>] [--json] [--all]",
 "      The checks that the given files can affect. Without files: all that changed since the main branch.")] },
   { name := "run", rows := [("mitos run ['<command>'...] [--base <branch>] [--wait <minutes>]",

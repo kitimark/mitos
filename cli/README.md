@@ -216,6 +216,12 @@ Lean and the 61 of 112 about etcd that had no hole. All that the open ones did n
 **Checked again on 30 Dec 2026, each line and with tests,** against `gopls references` for 160 functions of raft, etcd and Prometheus: of 1,253 lines, 605 of
 them in tests, all are there but for the calls through an interface of a library, such as `io.Closer`, which the answer names and does not list.
 
+## What nobody uses
+
+`mitos unused <folder>` lists the names that nobody was found to come to, from each `main`, test, theorem and exported name of Go, or from the names after `--from`. It follows who names
+what, so what only a signature or the statement of a theorem has is used. It is an experiment and no proof. It does not see a use by a name that only a run knows, by a library that asks
+for a method, or by code outside, such as what a `package.json` exports. So ask `mitos uses` before you delete one.
+
 ## Read a function by its name
 
 ```bash

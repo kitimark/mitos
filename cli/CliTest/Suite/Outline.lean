@@ -63,6 +63,20 @@ def outline_ : Suite where
       let r ← p.run ["uses", "app.load"]; r.code? 0; r.says ["… and 8 more in app/many_test.go:7,8,9,10,11,12,13,14"]
       p.write "app/store.go" "package app\n\ntype Store interface{ Put() }\n\ntype Disk struct{}\n\nfunc (Disk) Put() {}\n\nfunc fill(s Store) { s.Put() }\n"
       let r ← p.run ["uses", "Store.Put"]; r.code? 0; r.says ["app.fill", "The same signature: app.Disk.Put  app/store.go:7"]
+    p.case "what nobody was found to come to" do
+      p.write "app/dead.go" "package app\n\ntype kind struct{}\n\nfunc dead(k kind) { deader() }\n\nfunc deader() {}\n\ntype held struct{}\n\nfunc Keep(h held) {}\n"
+      let r ← p.run ["unused", "app"]; r.code? 0
+      r.says ["3 of ", "  app.kind  app/dead.go:3", "  app.dead  app/dead.go:5", "  app.deader  app/dead.go:7", "Not seen: a use by a name that only a run knows"]
+      for n in ["app.held", "app.load", "app.Keep", "helper"] do r.silent s!"  {n}"
+      let r ← p.run ["unused", "app", "--from", "app.load"]; r.code? 0 "from one name"; r.says ["  app.Keep  app/dead.go:11"]; r.silent "  app.load "
+      let r ← p.run ["unused", "web"]; r.code? 0 "TypeScript"; r.says ["4 of 4 names", "  web/page.both  web/page.ts:6", "  web/page.draw  web/page.ts:5"]
+      -- Who imports one of them uses it, and all that it uses.
+      p.write "web/main.ts" "import { both } from \"./page\";\nboth();\n"
+      let r ← p.run ["unused", "web"]; r.code? 0 "with a start"; r.says ["2 of ", "  web/page.Page  "]; r.silent "  web/page.draw "
+      let r ← p.run ["unused", "gone"]; r.code? 1
+    p.case "JSON has the place of each name, and the large parts only on request" do
+      let r ← p.run ["ask", "app.Server.Get", "--json"]; r.says ["\"at\": \"app/app.go:21\"", "\"left_out\"", "hops: "]; r.silent "\"hops\":"
+      let r ← p.run ["ask", "app.Server.Get", "--json", "--all"]; r.says ["\"hops\":"]; r.silent "left_out"
     -- Each side alone says "none", and the other one has a use.
     let q ← c.project "cgo" [("go.mod", "module x.test/app\n\ngo 1.25\n"), ("run.c", "extern void Save(void);\nint twice(int x) { return 2 * x; }\nint once(int x) { return x; }\nvoid run(void) { Save(); }\n"),
       ("main.go", "package main\n\n// void run(void);\n// int twice(int);\nimport \"C\"\n\n//export Save\nfunc Save() {}\n\nfunc twice() int { return int(C.twice(2)) }\n\nfunc main() { C.run(); twice() }\n")]

@@ -248,7 +248,7 @@ private def help (c : Context) : CheckM Unit := do
   let run (args : List String) := do
     let r ← exec c.tmp (c.cli / ".lake/build/bin/mitos").toString args.toArray
     return { r with command := s!"mitos {" ".intercalate args}" }
-  let names := ["show", "outline", "at", "uses", "ask", "checks", "run", "rules", "setup", "doctor", "trial"]
+  let names := ["show", "outline", "at", "uses", "ask", "unused", "checks", "run", "rules", "setup", "doctor", "trial"]
   let all ← run ["--help"]; all.code? 0
   for n in names do group s!"{n} --help" do
     let r ← run [n, "--help"]; r.code? 0
