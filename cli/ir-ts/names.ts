@@ -24,6 +24,9 @@ export function memberName(n: ts.Node | undefined): string | undefined {
   return ts.isPropertyAccessExpression(e) && e.expression.getText() === "Symbol" ? `@@${e.name.text}` : undefined
 }
 
+/** Is this a member of something? Then `default` is its own name. */
+const held = (n: ts.Node) => ts.isClassElement(n) || ts.isTypeElement(n) || ts.isObjectLiteralElement(n) || ts.isEnumMember(n) || ts.isBindingElement(n)
+
 /** `["app", "use"]` for `app.use`. */
 function pathOf(e: ts.Node): string[] | undefined {
   if (ts.isIdentifier(e)) return [e.text]
@@ -66,7 +69,7 @@ export class Names {
 
   private put(node: ts.Node, shown: string, kind: string, name?: Name, lines = node): Named {
     const word = shown.slice(Math.max(shown.lastIndexOf("."), shown.lastIndexOf("/")) + 1)
-    const d = { name: name ?? { unit: this.u, word: word === "default" ? `default ${this.u}` : word, text: `${this.u} ${word}@${node.getStart(this.f)}` }, shown, kind, node, lines }
+    const d = { name: name ?? { unit: this.u, word: word === "default" && !held(node) ? `default ${this.u}` : word, text: `${this.u} ${word}@${node.getStart(this.f)}` }, shown, kind, node, lines }
     this.of.set(node, d); this.all.push(d)
     return d
   }
