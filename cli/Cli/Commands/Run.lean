@@ -13,7 +13,7 @@ public section
 namespace Cli.Commands
 
 def run (args : List String) : IO UInt32 := do
-  let o ← options ["--base", "--wait", "--stop", "--before"] args {}
+  let o ← options "run" args
   let root ← root
   if o.stop then
     IO.println (if (← stopRuns root) > 0 then "Stopped." else "Nothing runs.")
