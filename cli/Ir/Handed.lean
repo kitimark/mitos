@@ -186,10 +186,12 @@ structure Result where
   /-- More that is only for a question that starts there: a function in the middle hands on what it got. -/
   starts : List (String × String × String) := []
 
-def of (S : Only.Ans) (vals : Name → List Val) (us : List Unit) : Result := Id.run do
+def of (S : Only.Ans) (vals : Name → List Val) (starts : List String) (us : List Unit) : Result := Id.run do
   let W := World.of vals us
   -- A library can run these at any time.
   let mut escapes : HashSet String := S.goes.fold (init := ∅) fun m (a, b, w) => if w != "" || Program.isBox a && !W.fns.contains a then m.insert b else m
+  -- An operation leads to these, and no caller is on that way.
+  escapes := escapes.insertMany starts
   let mut w := W.ways escapes
   let mut inner := w.inner
   repeat

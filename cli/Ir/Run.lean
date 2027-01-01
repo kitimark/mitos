@@ -198,12 +198,12 @@ partial def beyond (next : HashMap String (List String)) (todo : List String) (s
   | t :: todo => if seen.contains t then beyond next todo seen out else
     if Program.isBox t then beyond next (next.getD t [] ++ todo) (seen.insert t) out else beyond next todo (seen.insert t) (t :: out)
 
-/-- Each operation that somebody sends or serves, as the rows say it. A function that a row made stands for those that it runs, and for those that lead to it. -/
-def operations (alone : Bool) (shown : String → String) (S : Only.Ans) (less : Fewer) (us : List Unit) : List Cli.Fact :=
+/-- Each operation that somebody sends or serves, as the rows say it, and the functions that one leads to. A function that a row made stands for those that it runs, and for those that lead to it. -/
+def operations (alone : Bool) (shown : String → String) (S : Only.Ans) (less : Fewer) (us : List Unit) : List Cli.Fact × List String :=
   let P := Rows.Project.of us S
   let D := P.ways
   let (sent, served) := (P.sent D, P.served D)
-  if sent.isEmpty && served.isEmpty then [] else
+  if sent.isEmpty && served.isEmpty then ([], []) else
   let ways := less.few ++ (S.goes.fold (init := (∅ : HashSet (String × String))) fun m (a, b, _) =>
     if Program.isBox a != Program.isBox b && b != Program.dark then m.insert (less.rep a, less.rep b) else m).toList
   let on := (group (·.1) ways).map fun _ xs => xs.map (·.2)
@@ -238,10 +238,11 @@ def operations (alone : Bool) (shown : String → String) (S : Only.Ans) (less :
       let routes := (Told.once (served.filterMap fun t => if t.http then t.op else none)).map fun o => ({ op := some o, who := "", at' := "", http := true } : Rows.Told)
       let lost := (Told.once (sent.filterMap fun t => if t.http then t.op else none)).filter fun o => (Rows.routesFor o routes).1.isEmpty
       if lost.isEmpty then [] else [Told.set "operations of HTTP without a route" lost, Told.hole top "serves" .any (.group "operations of HTTP without a route") w]
-  group :: (byHand ++ (one sent).flatMap (fun t => fact "sends" "sends" (who.getD t.who []) t ++ between t) ++ (one served).flatMap fun t =>
+  (group :: (byHand ++ (one sent).flatMap (fun t => fact "sends" "sends" (who.getD t.who []) t ++ between t) ++ (one served).flatMap fun t =>
     if t.who == "" then [Told.hole top "serves" .any (if t.http then .group httpGroup else .any) s!"{t.at'} serves operations that are not known"] else
       -- The code at the route calls `newHandler(s)`, and that is the name that people ask about.
-      fact "serves" "serves" (Told.once (run t ++ t.makers.filter (home.contains ·))) t)
+      fact "serves" "serves" (Told.once (run t ++ t.makers.filter (home.contains ·))) t),
+    served.flatMap run)
 
 /-! ### The answer -/
 
@@ -399,17 +400,17 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   let ok ← timed "check" toString fun _ => Only.closed L (Only.Code.of us) S us
   let (cause, place) ← timed "places" (fun _ => "") fun _ => told us S
   let less ← timed "boxes" (fun f => s!"{f.few.length} ways") fun _ => fewer S
+  let (ops, starts) ← timed "operations" (fun (fs, _) => s!"{fs.length}") fun _ => operations alone shown S less grown
   let vals (p : Name) := ((S.place[p]?).map fun i => (Only.at' S.vals i).list.filterMap (S.val[·]?)).getD []
-  let hands ← timed "handed" (fun h => s!"{h.only.size} ways, and {h.own.length} of callers") fun _ => Handed.of S vals us
+  let hands ← timed "handed" (fun h => s!"{h.only.size} ways, and {h.own.length} of callers") fun _ => Handed.of S vals starts us
   let P : Program := { rules := L, units := us, ans := S, only := hands.only, own := hands.own, starts := hands.starts, rep := less.rep, few := less.few, via := less.via, rank := less.rank, shown, place, cause, wild := Rows.Rules.wild, rels, who, refs }
   let facts ← timed "facts" (fun fs => s!"{fs.length}") fun _ => P.facts
-  -- What is not known here is no name that only another language has. An operation can be one.
+  -- What is not known here is no name that only another language has. An operation can be one, so those stay as they are.
   let facts := if alone then facts else facts.map fun
     | .hole u h => .hole u { h with src := if h.src == .any then .group ours else h.src, dst := if h.dst == .any then .group ours else h.dst }
     | .group g => .group { g with own := true }
     | f => f
   let facts := if alone then facts else .group { name := ours, own := true } :: facts
-  let ops ← timed "operations" (fun fs => s!"{fs.length}") fun _ => operations alone shown S less grown
   -- The other way round, who leads to one of these is not all.
   let why (F : Fn) := s!"{F.line} {Cli.Book.uncalled}"
   let calls := (us.filter (own.contains ·.name)).flatMap fun u => u.fns.filterMap fun F => if out.contains F.name.text then

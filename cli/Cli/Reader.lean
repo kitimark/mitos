@@ -46,8 +46,11 @@ structure Reader where
   /-- The build also needs the text of `file`, because the reader has to fit the project. -/
   fits : Bool := false
 
+/-- Between a declaration of Lean and a function of C. No reader has one by itself, and nobody has to miss it. -/
+def crossing : List String := ["calls", "calls Lean"]
+
 def readers : List Reader := [
-  { name := "go", file := "go.mod", rels := ["uses", "can-be", "takes", "sends", "serves", "forwards"]
+  { name := "go", file := "go.mod", rels := ["uses", "can-be", "takes", "sends", "serves", "forwards"] ++ crossing
     tool := some ("go", "version")
     source := [("decls.go", include_str ".." / "readers" / "go" / "decls.go"),
       ("go.mod", include_str ".." / "readers" / "go" / "go.mod"),
@@ -65,7 +68,7 @@ def readers : List Reader := [
     core := true
     build := ("go", ["build", "-o", "reader", "."]) },
   -- Clang says what each file does, and the reader is a program in Go that reads that. A project in C without Clang has no answer.
-  { name := "c", file := "compile_commands.json", endings := [".c", ".cc", ".cpp", ".cxx"], rels := ["uses", "can-be", "takes"]
+  { name := "c", file := "compile_commands.json", endings := [".c", ".cc", ".cpp", ".cxx"], rels := ["uses", "can-be", "takes"] ++ crossing
     tool := some ("clang", "--version"), compiled := false
     -- A few files of C next to a program in Go must not need Clang: Go says itself which symbols it needs, and those stay open. So a failure opens nothing else.
     meets := some "import \"C\""
@@ -85,7 +88,7 @@ def readers : List Reader := [
     core := true
     build := ("go", ["build", "-o", "reader", "."]) },
   -- Only the Lean that made a compiled file can read it, so the reader is built with the Lean of the project.
-  { name := "lean", file := "lean-toolchain", rels := ["states", "computes", "proves", "names", "runs", "uses", "takes"], fits := true
+  { name := "lean", file := "lean-toolchain", rels := ["states", "computes", "proves", "names", "runs", "uses", "takes"] ++ crossing, fits := true
     tool := some ("lean", "--version")
     source := [("Cli/Registered/Derive.lean", include_str "Registered" / "Derive.lean"),
       ("Cli/Registered/Needs.lean", include_str "Registered" / "Needs.lean"),
@@ -109,7 +112,7 @@ def readers : List Reader := [
     build := ("sh", ["-ec", "mv peek.c native.c; for m in Cli/Registered/Derive Cli/Registered/Needs Cli/Registered/Runs Say Lex Disk Peek Parse World Project Registry Gaps Said Run Steps Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; " ++
       "ls *.c Cli/Registered/*.c | xargs -P4 -I{} leanc -c -O3 -DNDEBUG -o {}.o {}; leanc -rdynamic -o reader *.o Cli/Registered/*.o; rm -r *.c *.o *.olean Cli"]) },
   -- The reader brings TypeScript 6, for a project that has none or version 7 (`readers/README.md`).
-  { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "takes", "sends", "serves"]
+  { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "takes", "sends", "serves"] ++ crossing
     tool := some ("node", "--version"), compiled := false
     endings := [".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".jsx"], meets := some "grpc|connectrpc|protobuf-ts"
     -- The packages that have a row in `Ir/Rows/ScriptNet.lean`, and others that send or serve.
@@ -261,7 +264,7 @@ is read, so what is not known can be anything. -/
 private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool) (root : String) (onDisk calls : List String) (direct names : Bool) : IO (List String × Found) := do
   let rs := told.map (·.1)
   let kept := told.map (·.2.2)
-  let rels := unique (rs.flatMap (·.rels)) ++ if rs.length > 1 && rs.any (·.name == "lean") then ["calls", "calls Lean"] else []
+  let rels := unique (rs.flatMap (·.rels))
   let name := " and ".intercalate (rs.map (·.name))
   let file := s!"{if names then "names" else "walk"}{if direct then "T" else ""}{if alone then "" else "+"}_{"_".intercalate (rs.map (·.name))}"
   try

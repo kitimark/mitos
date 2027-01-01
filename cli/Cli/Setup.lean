@@ -111,7 +111,8 @@ def doctorCode (root : String) (onDisk : List String) (reader language without :
   let size (xs : List String) := (Std.HashSet.ofList xs).size
   let (http, grpc) := ((f.links.filter fun l => l.rel == "sends" || l.rel == "serves").map (·.dst)).partition Route.isHttp
   IO.println s!"{read f}, {size (f.names.map (·.2))} functions and variables, {many (size grpc) "gRPC operation"}{if http.isEmpty then "" else s!", {many (size http) "HTTP operation"}"}"
-  let holes := alike (f.holes.map (·.why)).eraseDups
+  -- What a sentence says depends on who uses the code, and not on what was read.
+  let holes := alike ((f.holes.map (·.why)).filter (!f.sentences.contains ·)).eraseDups
   if holes.isEmpty then IO.println s!"All of the {language} code could be read{without}." else
     IO.println s!"This {language} code could not be read. An answer that can depend on it is open:"
     for h in holes.take 20 do IO.println s!"  ? {h}"
