@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -210,6 +212,18 @@ func (r *reader) index(through []string) ([]string, error) {
 	return sorted(r.units), nil
 }
 
+var byTool = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.$`)
+
+// generated: a tool wrote this file, and it says so before its package, as Go asks for.
+func generated(file string) bool {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return true // it is read, and then it is known why not
+	}
+	head, _, _ := bytes.Cut(b, []byte("\npackage "))
+	return byTool.Match(head)
+}
+
 func (r *reader) packages(m *module, ps []*packages.Package, through, dirs []string, done map[string]bool) (found bool) {
 	packages.Visit(ps, nil, func(p *packages.Package) {
 		if slices.Contains(through, p.PkgPath) {
@@ -227,12 +241,12 @@ func (r *reader) packages(m *module, ps []*packages.Package, through, dirs []str
 		if own {
 			found = true
 		}
-		for _, t := range through {
-			own = own || p.Imports[t] != nil
-		}
 		files := p.CompiledGoFiles
 		if len(files) == 0 {
 			files = p.GoFiles
+		}
+		for _, t := range through { // what a person wrote is a library like any other one
+			own = own || p.Imports[t] != nil && slices.ContainsFunc(p.GoFiles, generated)
 		}
 		if !own || len(files) == 0 || strings.HasSuffix(p.ID, ".test") {
 			return
