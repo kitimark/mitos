@@ -35,6 +35,8 @@ inductive At where
 /-- A part of an object. -/
 inductive Part where
   | fix (path : String)
+  /-- The entry with this name, in a table whose entries have `pre` in front. -/
+  | named (pre name : String)
   /-- The entry of a table with this key. All entries of one table have the word `pre` in front. -/
   | key (pre : String) (k : At)
   /-- The part of an object of JavaScript with this name. -/
@@ -43,7 +45,11 @@ inductive Part where
 
 inductive Do where
   | put (d : Own) (s : At)
+  /-- What is at `s`, if argument `i` is not given. -/
+  | without (i : Nat) (d : Own) (s : At)
   | text (d : Own) (s : String)
+  /-- A text with a part that is not known between each two pieces. -/
+  | words (d : Own) (pieces : List String)
   | make (d : Own) (o : String)          -- a new object with this name
   | give (d : Own) (f : String)          -- the function `f` of this row
   | load (d : Own) (p : At) (at' : Part)
@@ -88,6 +94,11 @@ structure Row where
 /-- Words that a unit has if it has a call with this row. -/
 @[expose] def Row.adds (r : Row) : List String := (if r.dos.any (·.stores) then [storeWord] else []) ++ r.dos.flatMap (·.tells)
 
+/-- The names of what runs if a part of an object is read or written. -/
+@[expose] def isPart (w : String) : Bool := ["get ", "set ", "has ", "delete "].any (w.startsWith ·)
+/-- It stores nothing, tells nothing, and runs only what reads and writes parts. -/
+@[expose] def Row.quiet (r : Row) : Bool := r.dos.all fun | .store .. | .tell .. => false | .method _ w _ _ => isPart w | _ => true
+
 /-! ### The steps of a row at one call -/
 
 structure Here where
@@ -117,7 +128,10 @@ def sign : String := "‹"
 /-- A place without a text leads nowhere. -/
 @[expose] def real (n : Name) : Bool := n.text != ""
 @[expose] def Here.all (h : Here) (a : At) : List Name := (h.at' a).filter real
-@[expose] def Here.one (h : Here) (a : At) : Name := (h.at' a).head?.getD ⟨"", "", ""⟩
+/-- The arguments of a call. `from` stands for all of them. -/
+@[expose] def Here.given (h : Here) : At → List Name
+  | .from i => h.args.drop i
+  | a => [(h.at' a).head?.getD ⟨"", "", ""⟩]
 
 /-- `0`, `17`: the form of a number in a list. -/
 def isIndex (s : String) : Bool := s == "0" || s.length < 10 && s.toList.head?.any (fun c => '1' ≤ c && c ≤ '9') && s.all Char.isDigit
@@ -126,12 +140,14 @@ def isIndex (s : String) : Bool := s == "0" || s.length < 10 && s.toList.head?.a
 /-- The paths that a store to this part writes. What reads a part that it does not know looks at the one for all. -/
 @[expose] def Here.into (h : Here) : Part → List String
   | .fix p => [p]
+  | .named pre n => [pre ++ "." ++ n, pre ++ "*"]
   | .key pre k => match h.known k with | some s => [pre ++ "." ++ s, pre ++ "*"] | none => [pre ++ "?", pre ++ "*"]
   | .prop k => match h.known k with
     | some s => if isIndex s then ["[" ++ s ++ "]", "[*]"] else ["." ++ s, "{*}"]
     | none => ["{?}", "{*}", "[?]", "[*]"]
 @[expose] def Here.out (h : Here) : Part → List String
   | .fix p => [p]
+  | .named pre n => [pre ++ "." ++ n, pre ++ "?"]
   | .key pre k => match h.known k with | some s => [pre ++ "." ++ s, pre ++ "?"] | none => [pre ++ "*"]
   | .prop k => match h.known k with
     | some s => if isIndex s then ["[" ++ s ++ "]", "[?]"] else ["." ++ s, "{?}"]
@@ -140,16 +156,18 @@ def isIndex (s : String) : Bool := s == "0" || s.length < 10 && s.toList.head?.a
 /-- `who`: the function in which these steps run. -/
 @[expose] def Here.steps (h : Here) (who : String) : Do → List Step
   | .put d s => if real (h.own d) then (h.all s).map (.copy (h.own d)) else []
+  | .without i d s => if real (h.own d) && !(h.args[i]?.any real) then (h.all s).map (.copy (h.own d)) else []
   | .text d s => if real (h.own d) then [.is (h.own d) (.text s)] else []
+  | .words d s => if real (h.own d) then [.is (h.own d) (.mix s)] else []
   | .make d o => if real (h.own d) then [.is (h.own d) (.obj (h.its o) 0)] else []
   | .give d f => if real (h.own d) then [.is (h.own d) (.func (h.its f))] else []
   | .load d p x => if real (h.own d) then (h.all p).flatMap fun a => (h.out x).map fun f => .load (h.own d) a f else []
   | .store p x s => (h.all p).flatMap fun a => (h.into x).flatMap fun f => (h.all s).map fun v => .store a f v
   | .join d a b => if real (h.own d) then (h.all a).flatMap fun x => (h.all b).map fun y => .join (h.own d) x y else []
   | .dark d w => if real (h.own d) then [.dark (h.own d) w] else []
-  | .call f as os => (h.all f).map fun p => .call ⟨⟨h.unit, who, h.line⟩, .value p, as.map h.one, os.map h.own⟩
-  | .method p w as os => (h.all p).map fun p => .call ⟨⟨h.unit, who, h.line⟩, .method p ⟨"", w, w⟩, as.map h.one, os.map h.own⟩
-  | .tell w as => [.call ⟨⟨h.unit, who, h.line⟩, .known ⟨"", w, w⟩, as.map h.one, []⟩]
+  | .call f as os => (h.all f).map fun p => .call ⟨⟨h.unit, who, h.line⟩, .value p, as.flatMap h.given, os.map h.own⟩
+  | .method p w as os => (h.all p).map fun p => .call ⟨⟨h.unit, who, h.line⟩, .method p ⟨"", w, w⟩, as.flatMap h.given, os.map h.own⟩
+  | .tell w as => [.call ⟨⟨h.unit, who, h.line⟩, .known ⟨"", w, w⟩, as.flatMap h.given, []⟩]
 
 @[expose] def Here.fn (h : Here) (m : Made) : Fn :=
   { name := h.its m.name, line := h.line, method := false
@@ -169,13 +187,21 @@ structure Env where
 
 @[expose] def Callee.name : Callee → Option Name | .known f => some f | .method _ m => some m | .value _ => none
 
+/-- A call for which no row says all. -/
+@[expose] def leave (E : Env) (c : Call) : List Step :=
+  if c.outs.any E.typed then
+    let as := c.outs.map fun o => Step.copy o (byType o)
+    -- To read a part of a library runs nothing that is known here.
+    if c.callee.static.any (·.startsWith "get ") then as else .call { c with outs := [] } :: as
+  else [.call c]
+
 @[expose] def growOne (E : Env) (u : String) (s : Step) (nr : Nat) : List Step × List Fn :=
   match s with
   | .call c => match (Callee.name c.callee).bind E.find with
     | some r =>
       let x := r.at' ⟨u, nr, c.site.text, c.args, c.outs, E.text⟩ c.site.word
-      (if r.more then .call c :: x.1 else x.1, x.2)
-    | none => if c.outs.any E.typed then (.call { c with outs := [] } :: c.outs.map fun o => .copy o (byType o), []) else ([s], [])
+      (if r.more then leave E c ++ x.1 else x.1, x.2)
+    | none => (leave E c, [])
   | .is d (.func f) => match E.find f with
     | some r => -- a function of a library as a value: it gets a body here
       let h : Here := ⟨u, nr, "", [], [], E.text⟩
@@ -266,6 +292,12 @@ theorem fine {r : Row} {who : String} {d : Do} (hd : d ∈ r.dos) {s} (hs : s �
   case put d a =>
     split at hs <;> simp only [List.mem_map, List.not_mem_nil] at hs
     obtain ⟨a, -, rfl⟩ := hs; exact ⟨by simpa using own_any d, by simp, by simp, by simp, by simp, by simp⟩
+  case without i d a =>
+    split at hs <;> simp only [List.mem_map, List.not_mem_nil] at hs
+    obtain ⟨a, -, rfl⟩ := hs; exact ⟨by simpa using own_any d, by simp, by simp, by simp, by simp, by simp⟩
+  case words d a =>
+    split at hs <;> simp only [List.mem_singleton, List.not_mem_nil] at hs
+    subst hs; exact ⟨by simpa using own_any d, by simp, by simp, by simp, by simp, by simp⟩
   case text d a =>
     split at hs <;> simp only [List.mem_singleton, List.not_mem_nil] at hs
     subst hs; exact ⟨by simpa using own_any d, by simp, by simp, by simp, by simp, by simp⟩
@@ -312,6 +344,19 @@ theorem Row.fine_at {r : Row} {who s} (hs : s ∈ (r.at' h who).1) : Fine h r s 
   · exact fine (List.mem_append_left _ hd) hs
   · exact fine (List.mem_append_right _ (List.mem_flatMap.2 ⟨m, hm, hd⟩)) hs
 
+theorem quiet_adds {r : Row} (q : r.quiet = true) : r.adds = [] := by
+  have q := List.all_eq_true.1 q
+  have a : r.dos.any (·.stores) = false := by
+    rw [Bool.eq_false_iff]; intro h; obtain ⟨d, hd, h⟩ := List.any_eq_true.1 h
+    have := q d hd; cases d <;> simp_all [Do.stores]
+  have b : r.dos.flatMap (·.tells) = [] := by
+    rw [List.flatMap_eq_nil_iff]; intro d hd; have := q d hd; cases d <;> simp_all [Do.tells]
+  simp [Row.adds, a, b]
+theorem quiet_static {r : Row} (q : r.quiet = true) {w} (h : w ∈ r.dos.flatMap (·.static)) : isPart w = true := by
+  obtain ⟨d, hd, h⟩ := List.mem_flatMap.1 h
+  have := List.all_eq_true.1 q d hd
+  cases d <;> simp_all [Do.static]
+
 /-- What a function of a row is. -/
 structure FineFn (u : String) (F : Fn) : Prop where
   unit : F.name.unit = u
@@ -327,16 +372,17 @@ end Proof
 
 /-- What the reader promises about the names of a library. -/
 structure Named (find : Name → Option Row) (rs : List Row) (W : World) : Prop where
-  rows : ∀ n r, find n = some r → r ∈ rs
+  /-- A row that is not in the list, such as one for each name of a part, adds no word. -/
+  rows : ∀ n r, find n = some r → r ∈ rs ∨ r.quiet = true
   /-- Who calls a function of a library writes its word, and who uses it as a value. -/
-  called : ∀ u ∈ W.units, ∀ c, .call c ∈ u.steps → ∀ n, Callee.name c.callee = some n → ∀ r, find n = some r → W.words u.name r.word
-  valued : ∀ u ∈ W.units, ∀ d f, .is d (.func f) ∈ u.steps → ∀ r, find f = some r → W.words u.name r.word
+  called : ∀ u ∈ W.units, ∀ c, .call c ∈ u.steps → ∀ n, Callee.name c.callee = some n → ∀ r, find n = some r → r ∈ rs → W.words u.name r.word
+  valued : ∀ u ∈ W.units, ∀ d f, .is d (.func f) ∈ u.steps → ∀ r, find f = some r → r ∈ rs → W.words u.name r.word
   /-- No reader makes a name with the sign of a row. -/
   fresh : ∀ i, W.Meth i → marked i.fn = false
 
 /-- The rows speak of a protocol only by its own words. -/
 @[expose] def fits (T : Protocol) (rs : List Row) : Bool :=
-  (rs.all fun r => (r.dos.flatMap (·.tells)).all (· != "")) &&
+  (rs.all fun r => (r.dos.flatMap (·.tells)).all (· != "")) && (T.words.all fun t => !isPart t.1) &&
   T.words.all fun t => rs.all fun r => (r.dos.flatMap (·.static)).all fun s => s != t.1 || (t.2 == s && r.adds.contains s)
 
 /-- A step of a program with rows was there before, or stands in place of one that was. -/
@@ -348,6 +394,18 @@ inductive From (E : Env) (u : Unit) (s : Step) : Prop
   | less (c : Call) (hc : .call c ∈ u.steps) (e : s = .call { c with outs := [] })
   | typed (c : Call) (hc : .call c ∈ u.steps) (o : Name) (ho : o ∈ c.outs) (e : s = .copy o (byType o))
   | value (d f f' : Name) (hs : .is d (.func f) ∈ u.steps) (hu : f'.unit = u.name) (e : s = .is d (.func f'))
+
+theorem leave_from {E : Env} {u : Unit} {c : Call} (hc : .call c ∈ u.steps) {s} (hs : s ∈ leave E c) : From E u s := by
+  have as (h : s ∈ c.outs.map fun o => Step.copy o (byType o)) : From E u s := by
+    obtain ⟨o, ho, rfl⟩ := List.mem_map.1 h; exact .typed c hc o ho rfl
+  unfold leave at hs
+  split at hs
+  · simp only at hs; split at hs
+    · exact as hs
+    · rcases List.mem_cons.1 hs with rfl | hs
+      · exact .less c hc rfl
+      · exact as hs
+  · simp at hs; exact .old (hs ▸ hc)
 
 theorem from_of {E : Env} {u : Unit} {s} (hs : s ∈ (grownWith E u).steps) : From E u s := by
   simp only [grownWith, List.mem_flatMap, List.mem_map] at hs
@@ -364,15 +422,11 @@ theorem from_of {E : Env} {u : Unit} {s} (hs : s ∈ (grownWith E u).steps) : Fr
         .row _ r n rfl hr (Row.fine_at hs) (.inr (.inl ⟨c, ht, rfl⟩)) (.inl ⟨c, ht, hn⟩)
       simp only at hs
       split at hs
-      · rcases List.mem_cons.1 hs with rfl | hs
-        · exact .old ht
+      · rcases List.mem_append.1 hs with hs | hs
+        · exact leave_from ht hs
         · exact new hs
       · exact new hs
-    · split at hs
-      · rcases List.mem_cons.1 hs with rfl | hs
-        · exact .less c ht rfl
-        · simp only [List.mem_map] at hs; obtain ⟨o, ho, rfl⟩ := hs; exact .typed c ht o ho rfl
-      · simp at hs; exact .old (hs ▸ ht)
+    · exact leave_from ht hs
   · rename_i d f
     split at hs
     · rename_i r e
@@ -393,7 +447,7 @@ theorem fn_of {E : Env} {u : Unit} {F} (hF : F ∈ (grownWith E u).fns) : F ∈ 
   split at hF
   · rename_i c; split at hF
     · exact Row.fineFn_at (who := c.site.word) hF
-    · split at hF <;> simp at hF
+    · simp at hF
   · split at hF
     · rcases List.mem_cons.1 hF with rfl | hF
       · refine ⟨rfl, marked_its _, fun q hq => ?_⟩
@@ -406,17 +460,18 @@ theorem fn_of {E : Env} {u : Unit} {F} (hF : F ∈ (grownWith E u).fns) : F ∈ 
 theorem _root_.Ir.Promise.withRows {T W} (find : Name → Option Row) (rs : List Row) (pr : Promise T W) (na : Named find rs W) (ft : fits T rs = true)
     (kept : ∀ c p f, (W.withRows find rs).Has (.call c) → c.callee = .value p → Holds T (W.withRows find rs) (.can p (.func f)) →
       (∀ d, (W.withRows find rs).Has (.is d (.func f)) → Ir.kept T d = true) → False) : Promise T (W.withRows find rs) := by
-  rw [fits, Bool.and_eq_true] at ft
+  rw [fits, Bool.and_eq_true, Bool.and_eq_true] at ft
   have un {u} (h : u ∈ (W.withRows find rs).units) : ∃ v ∈ W.units, u = v.withRows find := by
     simp only [World.withRows, List.mem_map] at h; obtain ⟨v, h, e⟩ := h; exact ⟨v, h, e.symm⟩
   have up {v : Unit} {x} (h : May W v x) : May (W.withRows find rs) (v.withRows find) x := h.imp id fun ⟨a, b⟩ => ⟨a, .inl b⟩
   have word {v : Unit} (hv : v ∈ W.units) {r : Row} {n} (hr : find n = some r)
       (w : (∃ c, .call c ∈ v.steps ∧ Callee.name c.callee = some n) ∨ ∃ d, .is d (.func n) ∈ v.steps) {t} (ht : t ∈ r.adds) :
       (W.withRows find rs).words (v.withRows find).name t := by
-    refine .inr ⟨r, na.rows _ _ hr, ht, ?_⟩
+    have hm := (na.rows _ _ hr).resolve_right fun q => by rw [quiet_adds q] at ht; cases ht
+    refine .inr ⟨r, hm, ht, ?_⟩
     rcases w with ⟨c, hc, e⟩ | ⟨d, hd⟩
-    · exact na.called v hv c hc n e r hr
-    · exact na.valued v hv d n hd r hr
+    · exact na.called v hv c hc n e r hr hm
+    · exact na.valued v hv d n hd r hr hm
   -- each place that a step writes can be written by this unit
   have may {v : Unit} (hv : v ∈ W.units) {s} (hs : s ∈ (v.withRows find).steps) :
       ∀ x ∈ (match s with | .is d _ | .copy d _ | .load d _ _ | .join d _ _ | .dark d _ => [d] | .call c => c.outs | .store .. => []), May (W.withRows find rs) (v.withRows find) x := by
@@ -462,7 +517,11 @@ theorem _root_.Ir.Promise.withRows {T W} (find : Name → Option Row) (rs : List
     rcases from_of h with h | ⟨_, r, n, hu, hr, g, o, w⟩ | ⟨c', hc, e'⟩ | ⟨c, hc, o, ho, e'⟩ | ⟨d, f, f', hd, hu, e'⟩
     · exact up (pr.known v hv c f h e)
     · have b := g.known _ _ rfl e
-      have hw := List.all_eq_true.1 (List.all_eq_true.1 ft.1 r (na.rows _ _ hr)) _ b
+      have hm := (na.rows _ _ hr).resolve_right fun q => by
+        have := List.mem_append_right (if r.dos.any (·.stores) then [storeWord] else []) b
+        have e : r.adds = [] := quiet_adds q
+        rw [Row.adds] at e; rw [e] at this; cases this
+      have hw := List.all_eq_true.1 (List.all_eq_true.1 ft.1.1 r hm) _ b
       exact .inr ⟨by simpa using hw, word hv hr w (List.mem_append_right _ b)⟩
     · cases e'; exact up (pr.known v hv c' f hc e)
     all_goals cases e'
@@ -494,7 +553,9 @@ theorem _root_.Ir.Promise.withRows {T W} (find : Name → Option Row) (rs : List
     rcases from_of h with h | ⟨_, r, n, hu, hr, g, o, w⟩ | ⟨c', hc, e'⟩ | ⟨c, hc, o, ho, e'⟩ | ⟨d, f, f', hd, hu, e'⟩
     · exact rule hv h ht e
     · have hs := g.static _ _ rfl e
-      have := List.all_eq_true.1 (List.all_eq_true.1 (List.all_eq_true.1 ft.2 t ht) r (na.rows _ _ hr)) _ hs
+      have hm := (na.rows _ _ hr).resolve_right fun q => by
+        have a := List.all_eq_true.1 ft.1.2 t ht; rw [quiet_static q hs] at a; cases a
+      have := List.all_eq_true.1 (List.all_eq_true.1 (List.all_eq_true.1 ft.2 t ht) r hm) _ hs
       simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at this
       exact word hv hr w (this.1 ▸ this.2)
     · cases e'; exact rule hv hc ht e

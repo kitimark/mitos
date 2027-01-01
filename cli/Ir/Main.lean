@@ -5,6 +5,7 @@ import Ir.Symbol
 import Ir.Fast
 import Ir.Found
 import Ir.Go
+import Ir.Rows.All
 
 /-! # The program of the trial -/
 
@@ -219,11 +220,14 @@ def reach (prog root a b : String) : IO UInt32 := do
     whose := (p, match only with | some w => ns.filter fun n => (w.splitOn ",").any (n.startsWith ·) | none => ns) :: whose
   let all := whose
   let names := whose.flatMap (·.2)
+  let noRows := (← IO.getEnv "NOROWS").isSome
   let E : Ends := { limit := 100000
                     having := fun ws => return (← all.mapM fun (p, _) => do match ← p.send (.having ws) with | .having r => return r | _ => throw (.userError "no words")).flatten
                     read := fun us => do
                       let rs := (← all.mapM fun (p, ns) => do match ← p.send (.read (us.filter ns.contains)) with | .read r => return r | _ => throw (.userError "no units")).flatten
                       -- This question is not about texts, and a large program has thousands of them in one place.
+                      let own := HashSet.ofList names
+                      let rs := if noRows then rs else Rows.grown rs own.contains
                       return (rs ++ [bySymbol rs]).map (·.quiet) }
   let outsOf (s : State) : Name → List Name :=
     let t := group (·.name) (s.units.toList.flatMap (·.fns))
