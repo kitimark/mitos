@@ -827,6 +827,29 @@ func (r *eye) Symbol() (x Symbol) {
 	return
 }
 
+type Set struct {
+	Is    string
+	Names []Name
+}
+
+func (p *pen) Set(x Set) {
+	p.text(x.Is)
+	p.nat(len(x.Names))
+	for _, y := range x.Names {
+		p.Name(y)
+	}
+}
+
+func (r *eye) Set() (x Set) {
+	x.Is = r.text()
+	for n := r.nat(); n > 0 && r.err == nil; n-- {
+		var y Name
+		y = r.Name()
+		x.Names = append(x.Names, y)
+	}
+	return
+}
+
 type Unit struct {
 	Name    string
 	Fns     []Fn
@@ -842,6 +865,7 @@ type Unit struct {
 	Imports []string
 	Test    bool
 	Alone   bool
+	Sets    []Set
 }
 
 func (p *pen) Unit(x Unit) {
@@ -892,6 +916,10 @@ func (p *pen) Unit(x Unit) {
 	}
 	p.bool(x.Test)
 	p.bool(x.Alone)
+	p.nat(len(x.Sets))
+	for _, y := range x.Sets {
+		p.Set(y)
+	}
 }
 
 func (r *eye) Unit() (x Unit) {
@@ -953,6 +981,11 @@ func (r *eye) Unit() (x Unit) {
 	}
 	x.Test = r.bool()
 	x.Alone = r.bool()
+	for n := r.nat(); n > 0 && r.err == nil; n-- {
+		var y Set
+		y = r.Set()
+		x.Sets = append(x.Sets, y)
+	}
 	return
 }
 
