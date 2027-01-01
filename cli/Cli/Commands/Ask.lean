@@ -132,21 +132,30 @@ private def Asking.strays (a : Asking) (w : Wired) : IO Wired := do
   let files := (w.files.filter fun f => a.scope.hasFile f && meant a.tests f && !noCode f && !aside f && !told.contains f).filterMap fun f => (a.reading.why f).map (f, ·)
   return w.astray (Cli.strays ops (← files.filterMapM fun (f, why) => return (← textOf s!"{a.root}/{f}").map (f, why, ·)))
 
-/-- What a name means here. It comes back as `mitos` writes it, since a `*` in `(*T).M` is no pattern. -/
-private def Asking.find (a : Asking) (n : String) (several : Bool) : IO (String × List Mitos.State) := do
+/-- All that this name can mean: what has the name, and else what another way to write it stands for. The second is `true` for those. -/
+private def Asking.named (a : Asking) (n : String) : IO (List Mitos.State × Bool) := do
   -- A test has names of its own, and few questions are about them.
   let first (all : List Mitos.State) := withoutItsFile <| if !(a.o.direct && a.o.back) then all else match all.filter fun s => !a.w.inTest s.name with | [] => all | own => own
   match first (a.w.look n ++ if a.unsaid || !a.o.within.isEmpty then a.w.hidden n else []) with
   | [] =>
     let mods ← (a.w.files.filter fun f => (f.splitOn "/").getLast! == "go.mod").filterMapM fun (f : String) =>
       return (modulePath (← IO.FS.readFile (a.root / f))).map (·, folderOf f)
-    match first (a.w.others (← a.homes) mods n) with
-    | [] => do
-      throw (.userError (← nothing a.w a.root n (← if n.contains '*' then pure [] else a.missed n) (unique (a.w.files.filterMap a.reading.why))))
-    | [s] => return (s.name, [s])
-    | many => throw (.userError (which n many a.o.all))
-  | [s] => return (n, [s])
-  | many =>
+    return (first (a.w.others (← a.homes) mods n), true)
+  | found => return (found, false)
+
+/-- A name that means two or three things asks about each of them, so that nobody has to ask again. More are only listed, since their answers are long. -/
+private def Asking.spread (a : Asking) (n : String) : IO (List String) := do
+  if a.o.to.isSome || n.contains '*' then return [n]
+  let found := (← a.named n).1
+  return if found.length == 2 || found.length == 3 then found.map fun s => s!"{s.point}:{s.name}" else [n]
+
+/-- What a name means here. It comes back as `mitos` writes it, since a `*` in `(*T).M` is no pattern. -/
+private def Asking.find (a : Asking) (n : String) (several : Bool) : IO (String × List Mitos.State) := do
+  match ← a.named n with
+  | ([], _) => throw (.userError (← nothing a.w a.root n (← if n.contains '*' then pure [] else a.missed n) (unique (a.w.files.filterMap a.reading.why))))
+  | ([s], other) => return (if other then s.name else n, [s])
+  | (many, true) => throw (.userError (which n many a.o.all))
+  | (many, false) =>
     if several && n.contains '*' then return (n, many)
     let more ← a.missed n (a.reading.skipped.get.contains ·)
     throw (.userError ("\n".intercalate (which n many a.o.all :: more.map fun (f, why) => s!"  ? {f} has the word too, and was not read: {why}")))
@@ -346,7 +355,15 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   let asking : Asking := { o, w, root, scope, homes := w.homes root, unsaid := took.isSome, reading := w.reading, found, tests := o.direct && o.back || inTests, apart := !only.isEmpty }
   -- What an answer always rests on is for `--all`. "missing" stays, and "wrong" if something is unsure.
   let short (r : Report) : Report := if !uses || o.all then r else { r with basis := [], weak := r.weak.filter fun (w, _) => w.fits + w.wide > 0 }
-  if let [name] := o.names then
+  let mut (means, heads) := ([], [])
+  for n in unique o.names do
+    let each ← asking.spread n
+    means := means ++ each
+    if each.length > 1 then heads := heads ++ [s!"{each.length} things are named {n}, and here is the answer for each: {", ".intercalate each}"]
+  let names := unique means
+  let plain := !o.json && !["name", "line"].contains o.form
+  for h in heads do if plain then IO.println (h ++ "\n") else IO.eprintln s!"mitos: {h}"
+  if let [name] := names then
     let (r, j) ← asking.answer name
     if ["name", "line"].contains o.form then
       let (rows, why) ← rowsFor root o.form w.spans o.all name j
@@ -357,7 +374,7 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   -- With several names, one that is not there takes no answer away from the others.
   if ["name", "line"].contains o.form then
     let mut (rows, why, lost) := ([], [], false)
-    for name in unique o.names do
+    for name in names do
       match ← (asking.answer name).toBaseIO with
       | .ok (_, j) => let (a, b) ← rowsFor root o.form w.spans o.all name j; (rows, why) := (rows ++ a, why ++ b)
       | .error e => (why, lost) := (why ++ [toString e], true)
@@ -365,7 +382,7 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
     let code ← sayOpen why
     return if lost then 1 else code
   let mut (reports, all, lost) := (#[], #[], false)
-  for name in unique o.names do
+  for name in names do
     match ← (asking.answer name).toBaseIO with
     | .ok (r, j) => (reports, all) := (reports.push (.ok (short r)), all.push (j.setObjVal! "asked" name))
     | .error e => (reports, all, lost) := (reports.push (.error (toString e)), all.push (.mkObj [("asked", name), ("error", toString e)]), true)
