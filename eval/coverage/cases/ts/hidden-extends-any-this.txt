@@ -1,0 +1,8 @@
+== a.ts
+class C { target() { console.log("HIT") } }
+class D extends (C as any) { go() { this.target() } }
+function start() { new D().go() }
+start()
+== case
+form: the same, and this has no cast
+true: yes

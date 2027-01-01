@@ -1,0 +1,8 @@
+== a.ts
+class C { static target: any }
+C.target = () => { console.log("HIT") }
+function start() { C.target() }
+start()
+== case
+form: a static field of type any that the top of the file sets
+true: yes

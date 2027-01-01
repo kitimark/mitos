@@ -87,6 +87,11 @@ export class Imports {
 
   /** `names` are all names of the file. */
   read(sf: ts.SourceFile, names: Owner): void {
+    for (const s of sf.statements) {
+      if (!ts.isImportEqualsDeclaration(s) || s.isTypeOnly || !ts.isExternalModuleReference(s.moduleReference)) continue;
+      const module = s.moduleReference.expression;
+      if (ts.isStringLiteral(module) && !isAsset(module.text) && !this.p.checker.getSymbolAtLocation(module)) this.unread(sf, s, module.text, this.resolve(sf, module.text));
+    }
     for (const s of sf.statements) if ((ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && s.moduleSpecifier && ts.isStringLiteral(s.moduleSpecifier)) this.statement(sf, s, s.moduleSpecifier, names);
   }
 
@@ -103,12 +108,20 @@ export class Imports {
     // To import a file runs the code at its top.
     const to = module?.declarations?.find(ts.isSourceFile);
     if (to && !onlyTypes(s) && p.names.isInside(to)) p.out.link("uses", p.names.one(sf), p.names.one(to), p.at(s));
-    if (module || (isAsset(spec) && !found) || ts.isExportDeclaration(s)) return;
+    if (module || (isAsset(spec) && !found)) return;
+    this.unread(sf, s, spec, found);
+    if (ts.isExportDeclaration(s)) return;
     if (s.importClause) this.lose(s, s.importClause, spec, found);
     else if (!found) {
       const outside = this.outside(spec);
       p.unknown([p.names.one(sf)], outside === undefined ? { kind: "anything" } : { kind: "of package", name: outside }, this.notFound(s, spec), outside === undefined ? "module" : "package");
     }
+  }
+
+  /** What a file does that nobody can read is not known, whatever the import takes of it: `import { run } from "./gen"; run()` can use each name. */
+  private unread(sf: ts.SourceFile, node: ts.Node, spec: string, found: ts.ResolvedModuleFull | undefined): void {
+    if (((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && onlyTypes(node)) || this.lost(node, spec, found, undefined).kind !== "lost") return;
+    this.p.unknown([this.p.names.one(sf)], { kind: "anything" }, `${this.p.at(node)} loads ${spec}, and ${found ? "it is not read" : "it is not there"}, so nobody knows what its code uses`, "module", true);
   }
 
   private isOtherClient(s: ts.ImportDeclaration | ts.ExportDeclaration, spec: string, found: ts.ResolvedModuleFull | undefined): boolean {

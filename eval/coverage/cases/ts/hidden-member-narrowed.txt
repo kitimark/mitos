@@ -1,0 +1,7 @@
+== a.ts
+class C { target() { console.log("HIT") } }
+function start() { const f = (new C() as unknown as Record<string, unknown>).target; if (typeof f === "function") f() }
+start()
+== case
+form: a member of a record of unknown, and then typeof
+true: yes

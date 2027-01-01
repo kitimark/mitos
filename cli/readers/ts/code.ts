@@ -8,9 +8,10 @@ import { Library } from "./library.js";
 import { relations, type Argument, type Unknown } from "./lines.js";
 import { bare, isAssignment, isBody, isStore, isFunctionValue, memberName, storedName, whole } from "./names.js";
 import { lastPart, setOf } from "./out.js";
-import { isRequire, type Owner, type Program } from "./program.js";
+import { hasWhatItSays, isRequire, short, type Owner, type Program } from "./program.js";
 import { handsOn, inClient, operationAt, operationsOf, register, sendsAny, sentBy } from "./rpc.js";
 import { Values, isDeclared } from "./values.js";
+import { Written } from "./written.js";
 
 /** What Node gives to each file. Its types are often not there. */
 const ofNode = new Set(["require", "module", "exports", "process", "Buffer", "global", "__dirname", "__filename", "setImmediate", "clearImmediate"]);
@@ -32,6 +33,7 @@ export class Code {
   /** Getters that are put somewhere under a key that is not written there. */
   readonly accessors: Accessors;
   private readonly library: Library;
+  private readonly written: Written;
   private readonly factories = new Map<ts.SourceFile, ts.Symbol[]>();
   private readonly checker: ts.TypeChecker;
 
@@ -42,6 +44,7 @@ export class Code {
     this.accessors = new Accessors(p);
     this.flow = new Flow(p, (e) => this.isLibrary(e));
     this.library = new Library(p);
+    this.written = new Written(p, (e) => this.isLibrary(e), (e, name) => this.exported(e, name));
     this.checker = p.checker;
   }
 
@@ -60,6 +63,7 @@ export class Code {
     this.contained(sf);
     this.walk(sf);
     this.placed();
+    this.written.read(sf);
   }
 
   /** `export { a as b } from "./a"`, and `export { b }` after `import { a as b }`: who takes `b` of an `any` can mean `a`. */
@@ -95,6 +99,7 @@ export class Code {
     }
     if (isOnlyType(n)) return this.listType(n, names);
     add(n);
+    if (ts.isAccessor(n)) for (const x of this.p.names.of(n)) this.p.out.getters.add(x);
     ts.forEachChild(n, (c) => this.list(c, names));
   }
 
@@ -208,13 +213,22 @@ export class Code {
 
   /** `f: typeof get` has to change with `get`. */
   private typed(node: ts.Node, only: Owner | undefined): void {
+    const from = only ?? this.p.names.of(node);
+    const of = (s: ts.Symbol | undefined): void => {
+      for (const d of this.p.code(s)) if (this.p.names.isInside(d)) this.p.use(from, d, node);
+      this.p.member(from, s, node);
+    };
     if (ts.isTypeQueryNode(node)) {
       // `typeof users.get` names both.
       const visit = (n: ts.Node): void => {
-        if (ts.isIdentifier(n)) for (const d of this.p.code(this.p.meaning(n).symbol)) if (ts.isFunctionLike(d) || ts.isVariableDeclaration(d) || ts.isClassLike(d)) this.p.use(only ?? this.p.names.of(node), d, node);
+        if (ts.isIdentifier(n)) of(this.p.meaning(n).symbol);
         if (ts.isQualifiedName(n)) { visit(n.left); visit(n.right); }
       };
       visit(node.exprName);
+    }
+    // `Api["get"]` is the type of that member.
+    if (ts.isIndexedAccessTypeNode(node) && ts.isLiteralTypeNode(node.indexType) && ts.isStringLiteral(node.indexType.literal)) {
+      of(this.checker.getPropertyOfType(this.checker.getTypeFromTypeNode(node.objectType), node.indexType.literal.text));
     }
     ts.forEachChild(node, (c) => this.typed(c, only));
   }
@@ -331,15 +345,9 @@ export class Code {
     if (s && declared && this.p.reading && this.p.isUnknown(this.checker.getTypeAtLocation(node))) this.p.fromAround(from, node);
     if (declared || this.isLibrary(expression)) return;
     const isAny = this.p.isAny(this.checker.getTypeAtLocation(node));
-    if (!s && !isAny && !this.p.isAny(this.checker.getTypeAtLocation(expression))) return this.stowed(node, name.text, calls, from);
-    if (s && !isAny) this.stowed(node, name.text, calls, from);
+    if (!s && !isAny && !this.p.isAny(this.checker.getTypeAtLocation(expression))) return; // see `written.ts`
     this.p.unknown(from, { kind: "named", words: [name.text], how: calls ? "runs" : this.isHandedOn(node) ? "hands on" : "takes" },
       `${this.p.at(name)} ${calls ? "calls" : "takes"} ${name.text} of a value whose type is any`);
-  }
-
-  /** `x.get`, where the type of `x` allows each name: a value that somebody stored, and `x` can be anything that has a `get`. */
-  private stowed(node: ts.Expression, name: string, calls: boolean, from: Owner): void {
-    if (calls || this.p.callable(this.checker.getTypeAtLocation(node))) this.p.unknown(from, { kind: "named", words: [name], how: "takes" }, `${this.p.at(node)} takes ${name} of a value whose type allows each name`, "written", true);
   }
 
   /** `get` of `(users as any).get`, where `users` is a whole module. */
@@ -378,12 +386,17 @@ export class Code {
     const texts = keys.flatMap((x) => (x.isStringLiteral() ? [x.value] : []));
     const plain = texts.length === keys.length;
     const any = this.p.isAny(t);
-    const short = (ts.isElementAccessExpression(node) ? key : node).getText().replace(/\s+/g, " ").slice(0, 40);
+    const text = short(ts.isElementAccessExpression(node) ? key : node);
+    const isCast = bare(key) !== key;
     // A value can have more than its type says. Nobody but a question about direct uses asks for that.
-    if (!any && !keys.every((x) => x.flags & (ts.TypeFlags.NumberLike | ts.TypeFlags.Never)) && (calls || this.p.isUnknown(result) || this.p.callable(result) || result.flags & ts.TypeFlags.Instantiable)) {
+    if (!any && (isCast || !keys.every((x) => x.flags & ts.TypeFlags.NumberLike))) {
       const base = ts.isElementAccessExpression(node) ? node.expression : undefined;
-      if (plain && bare(key) === key) { if (this.checker.getIndexInfosOfType(t).length && ts.isExpression(node)) for (const x of texts) if (!this.checker.getPropertyOfType(t, x)) this.stowed(node, x, calls, from); }
-      else if (!base || bare(key) !== key || !isExact(base, t)) this.p.unknown(from, { kind: "anything" }, `${this.p.at(node)} takes a member by a name that the code makes, and the value can have more than its type says: ${short}`, "made", true);
+      if (plain && !isCast) {
+        for (const x of texts) if (!this.checker.getPropertyOfType(t, x)?.declarations?.length) this.p.unknown(from, { kind: "named", words: [x], how: "takes" }, `${this.p.at(node)} takes ${x}, and its type does not say of what`, "written", true);
+      } else if (!base || isCast || !hasWhatItSays(base, t)) {
+        const isPlainValue = !isCast && !calls && !this.p.isUnknown(result) && !this.p.callable(result) && !(result.flags & ts.TypeFlags.Instantiable);
+        this.p.unknown(from, { kind: isPlainValue ? "getter" : "anything" }, `${this.p.at(node)} takes a member by a name that the code makes, and the value can have more than its type says: ${text}`, "made", true);
+      }
     }
     if (keys.every((x) => x.flags & (ts.TypeFlags.NumberLike | ts.TypeFlags.Never))) {
       if (!any || !calls) return;
@@ -406,7 +419,6 @@ export class Code {
       if (word !== undefined) return this.p.unknown(from, { kind: "named", words: [word, ...(ts.isIdentifier(key) ? [key.text] : [])], how: calls ? "runs" : "takes" }, `${this.p.at(node)} takes ${key.getText()} of a value whose type does not have it`);
     }
     if (!any && !this.p.isAny(result) && this.checker.getIndexInfosOfType(t).length) return; // a value that somebody stored
-    const text = short;
     if (plain) return this.p.unknown(from, { kind: "named", words: texts, how: calls ? "runs" : "takes" }, `${this.p.at(node)} takes ${text} of a value whose type is any`);
     const why = `${this.p.at(node)} takes a member whose name is computed: ${text}`;
     const all = any ? [] : this.checker.getPropertiesOfType(t);
@@ -425,7 +437,7 @@ export class Code {
     const value = ts.isVariableDeclaration(node.parent) ? node.parent.initializer : undefined;
     if (value && this.p.isAny(t) && this.isLibrary(value)) return;
     for (const e of node.elements) {
-      if (e.dotDotDotToken) { this.p.allMembers(from, t, e); continue; }
+      if (e.dotDotDotToken) { this.p.allMembers(from, t, e); if (value) this.p.takesAll(from, value, e); continue; }
       const key = e.propertyName ?? e.name;
       if (ts.isComputedPropertyName(key)) {
         this.computed(key, key.expression, t, this.checker.getTypeAtLocation(e), true, from);
@@ -523,9 +535,9 @@ export class Code {
     if (!x) return;
     const t = this.checker.getNonNullableType(this.checker.getTypeAtLocation(x));
     if (key && /^(get|getOwnPropertyDescriptor)$/.test(by!)) this.computed(node, key, t, this.checker.getAnyType(), true, from);
-    else if (/^(values|entries|getOwnPropertyDescriptors)$/.test(by!) && !isExact(x, t)) {
-      this.p.unknown(from, { kind: "anything" }, `${this.p.at(node)} takes all that ${x.getText().replace(/\s+/g, " ").slice(0, 40)} has`, "made", true);
-    }
+    else if (/^(values|entries|getOwnPropertyDescriptors)$/.test(by!) && !hasWhatItSays(x, t)) {
+      this.p.unknown(from, { kind: "anything" }, `${this.p.at(node)} takes all that ${short(x)} has`, "made", true);
+    } else if (by === "assign" && ts.isCallExpression(node)) for (const a of node.arguments.slice(1)) this.p.takesAll(from, a, node);
   }
 
   /** `get` for `Reflect.get(x, k)`, also after `const { get } = Reflect`. */
@@ -594,7 +606,7 @@ export class Code {
     } else if (imports || (ts.isIdentifier(f) && f.text === "require")) {
       const module = ts.isTaggedTemplateExpression(node) ? undefined : node.arguments?.[0];
       if (!module || !ts.isStringLiteralLike(module)) {
-        this.p.unknown(from, { kind: "anything" }, `${this.p.at(node)} loads a module whose name is computed`, "path");
+        this.p.unknown(from, { kind: "anything" }, `${this.p.at(node)} loads a module whose name is computed`, "module");
         // `./${x}/index.ts` can be many files, and all have the name that the text has.
         if (!module || !ts.isTemplateExpression(module) || !module.templateSpans.at(-1)!.literal.text.includes("/")) this.p.out.computed.add(this.p.names.one(node.getSourceFile()));
       }
@@ -668,10 +680,6 @@ export class Code {
     return name === undefined ? {} : { name };
   }
 }
-
-/** Whether the value has nothing but what its type says: an object that is written in place, or a module. */
-const isExact = (e: ts.Expression, t: ts.Type): boolean =>
-  bare(e) === e && t.symbol !== undefined && (t.symbol.flags & (ts.SymbolFlags.ObjectLiteral | ts.SymbolFlags.ValueModule | ts.SymbolFlags.Enum)) !== 0;
 
 /** `x.get = f` puts something there, and calls nothing. */
 function isPut(node: ts.Node): boolean {

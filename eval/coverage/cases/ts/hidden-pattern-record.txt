@@ -1,0 +1,7 @@
+== a.ts
+class C { target() { console.log("HIT") } }
+function start() { const { target } = new C() as unknown as Record<string, () => void>; target!() }
+start()
+== case
+form: a pattern on a record
+true: yes

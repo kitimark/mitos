@@ -1,0 +1,9 @@
+== a.ts
+class B { a = 1 }
+class C extends B { target() { console.log("HIT") } }
+const k: string = ["tar", "get"].join("")
+function start(o: B = new C()) { const f = o[k as keyof B] as unknown; if (typeof f === "function") f() }
+start()
+== case
+form: a cast of the key where a plain value is asked for
+true: yes

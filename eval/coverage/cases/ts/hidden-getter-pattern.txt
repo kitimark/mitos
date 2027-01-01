@@ -1,0 +1,7 @@
+== a.ts
+class C { get target() { console.log("HIT"); return 1 } }
+function start() { const { target } = new C() as unknown as Record<string, number>; return target }
+start()
+== case
+form: a getter behind a record of numbers, in a pattern
+true: yes

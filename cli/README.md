@@ -107,10 +107,15 @@ basis: Go's type checker (go1.27.5, linux/amd64, with tests); walk proved, reade
 | `wrong: likely for …` | Some need one of more than 10 that fit, an interceptor or code for tests. They are in the group `wide` | They have no better way |
 
 **For TypeScript and JavaScript `mitos uses` never says a plain "none".** It says `missing: none that TypeScript resolves`: each reference that the type checker resolves is listed, with each of its lines.
-Then come the places that were not resolved and can reach the name, one line for each kind, with their number and the nearest one, such as `the path of a module is made there when the code runs (4 places): src/load.ts:9 …`.
-Code that looks a name up by a text, a script in a page and a file outside of the project are not seen, so nobody can say more. In the JSON the word is `resolved` and `complete` is false.
+Then come the places that were not resolved and can reach the name, one line for each kind, with their number and the nearest one, such as `a module is loaded there, and nobody knows which one or what is in it (4 places): src/load.ts:9 …`.
+A place is each one where the name is written as a member, in a pattern or as a text of its own and the checker does not say what it is, each key that the code makes, and each module that is not found.
+Not seen is a name inside of a longer text that runs, as in `setTimeout("run()")`, `globalThis.eval`, `vm`, a `Worker` with a text or `node -e`, a script in a page, and a file outside of the project. In the JSON the word is `resolved` and `complete` is false.
 An answer about Go says `none that Go resolves` in the same way if a file or a package is missing or has an error. Else a plain "none" has one limit: what a library finds by a name in a text, with `reflect`, `plugin.Lookup`,
 `json.Unmarshal` or a template, is followed only in [some forms](#how-good-the-grpc-reader-is).
+And if a file that somebody generates is not there and nothing asks for a name of it, such as one with only a `func init()`, Go gives no error, and nobody sees that it is gone.
+
+`mitos ask` leaves out the places that are for direct uses alone, or nearly each walk would be open. So it can say `no` past these: `o[k as keyof T]()` with a cast of the key, a member of a value that has more than its type says,
+such as `(x as unknown as Record<string, F>).run`, a getter where the type has a plain value, `Reflect.get`, `Object.getOwnPropertyDescriptors`, and `Object.values(x as any)`.
 
 `ends at HTTP, which is not followed` is the second line of `mitos ask X` if the walk comes to a client such as `fetch`, `axios` or `http.Client`, with the first place and its line of code.
 "None" is then about what the walk can come to. The clients are a [written list](Cli/RuleBook.lean), so one that is not on it is not seen.

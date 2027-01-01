@@ -317,8 +317,9 @@ import { show } from \"./ui\";
 export function Story(ctx: { tshd: IClient }) { ctx.tshd.getApp = () => 2; return 1 }
 export const meta = { component: Story };
 export function run() { return show(() => Story({ tshd: { getApp: () => 3 } })) }\n")]
-      let users (n : String) (more : List String := []) : CheckM (List String) := do return (← (← items (← q.answer 0 (["uses", n] ++ more)) "uses").mapM (text · "name")).eraseDups.mergeSort
-      expectEq "who uses it" (← users "Client.getApp") ["client.realCaller", "story.Story", "story.run"]
+      let users (n : String) (more : List String := []) (code : UInt32 := 0) : CheckM (List String) := do return (← (← items (← q.answer code (["uses", n] ++ more)) "uses").mapM (text · "name")).eraseDups.mergeSort
+      -- `{ getApp: () => 3 }` where an `IClient` is asked for is a place.
+      expectEq "who uses it" (← users "Client.getApp" (code := 3)) ["client.realCaller", "story.Story", "story.run"]
       expectEq "who uses a function that is put next to one without a name" (← users "ui.Button") ["ui.Other", "ui.Page", "ui.show"]
       expectEq "and what needs its signature" (← users "ui.Button" ["--signature"]) ["story.run", "ui.Other", "ui.Page", "ui.show"]
       let r ← q.run ["uses", "Client.getApp", "--signature"]
@@ -510,7 +511,8 @@ export function callN() { s.i.n(); }\n")]
     let app := "src/app.ts"
     let sends (op : String) : List String := ["uses", s!"operation:{op}"]
     let whoSends (op : String) : CheckM (List String) := do
-      return (← (← items (← q.answer 0 (sends op)) "uses").mapM (text · "name")).eraseDups.mergeSort
+      -- The description of the service has the name of each method as a text, and that is a place.
+      return (← (← items (← q.answer 3 (sends op)) "uses").mapM (text · "name")).eraseDups.mergeSort
     q.case "who calls an operation through a client of protobuf-ts" do
       for (op, client, users) in [
         -- By the class, and by a type that is made from its interface.
@@ -529,9 +531,9 @@ export function callN() { s.i.n(); }\n")]
       step (← q.answer 0 ["ask", "server.load", "--back"]) "src/app.Page.open" "src/app.ts:23"
       reaches (← q.answer 0 ["ask", "app.Page.open"]) "operation:k.v1.Keys/GetAPIKey"
       -- The class is asked for as before. The double implements a type that is made from the interface.
-      let j ← q.answer 0 ["uses", "gen/keys/keys.client.KeysClient.getAPIKey"]
+      let j ← q.answer 3 ["uses", "gen/keys/keys.client.KeysClient.getAPIKey"]
       expectEq "who uses the method" (← (← items j "uses").mapM (text · "name")).eraseDups.mergeSort ["src/app.Page.open", "src/app.byClass", "src/app.setsDouble"]
-      let j ← q.answer 0 ["uses", "gen/keys/keys.client.KeysClient.getAPIKey", "--signature"]
+      let j ← q.answer 3 ["uses", "gen/keys/keys.client.KeysClient.getAPIKey", "--signature"]
       -- The three generated classes have methods of one shape, so each fits the interfaces of the others.
       expectEq "with its signature" (← (← items j "uses").mapM (text · "name")).eraseDups.mergeSort ["src/app.Page.open", "src/app.byClass", "src/app.byDeclaration", "src/app.setsDouble"]
       expect "the double has the same signature" ((← (← items j "same_signature").mapM (text · "name")).contains "src/app.Double.getAPIKey") j.compress
@@ -550,7 +552,7 @@ export function callN() { s.i.n(); }\n")]
         q.write app old
       -- Another service is not in the hands of who has this one.
       q.append app "import { Keys as K } from \"../gen/keys/keys\";\nexport const kept = [K, K.typeName];\n"
-      discard <| q.answer 0 (sends "k.v2.Keys/Sync")
+      discard <| q.answer 3 (sends "k.v2.Keys/Sync")
     q.case "a generated client that is not understood" do
       q.edit "gen/keys/keys.client.ts" "methods = Keys.methods;" "methods = [...Keys.methods];"
       expectEq "by the comments" (← whoSends "k.v1.Keys/Upload2_part") ["gen/keys/keys.client.KeysClient.upload2Part", "src/app.upload"]
