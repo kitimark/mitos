@@ -49,6 +49,9 @@ def commands : List Command := [
 "      Whether the first leads to the second, with each step of the surest way. It says `no` only if no link can be missing, and what
       that rests on, such as `no, unless …`. Else it says `not known`.
       A name with a * stands for all that it fits, also in a file that cannot be read.")] },
+  { name := "show", rows := [("mitos show <name>... | <file>:<line>... [--all]",
+"      The whole code of a function, a type or a constant, with its comment and line numbers, also from a file that does not compile.
+      The end of a name is enough. With a line: the declaration around it. More than 400 lines or 20,000 signs are cut, and --all shows them.")] },
   { name := "rules", rows := [("mitos rules [--use grpc] [--all]",
 "      Whether the [[rule]] rows of mitos.toml hold.")] },
   { name := "trial", rows := [("mitos trial [check <folder or file> [--run]]",
