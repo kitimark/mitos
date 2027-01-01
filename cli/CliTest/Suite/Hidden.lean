@@ -106,7 +106,8 @@ private def Asked.wrong (a : Asked) : IO (Option String) := do
   let listed := users.any fun u => u == start || u.startsWith (start ++ ".")
   return if listed || places.any (·.startsWith "a.") then none else some s!"the use is not listed, and neither is its place\n{r.show}"
 
-/-- `mitos ask` is never surer than `mitos uses`: where this one says no plain "none", a walk says none either, and `--to` no plain "no". -/
+/-- `mitos ask` follows the values, so it can say that nothing is missing. Then the use that the form hides has to be in its list, and `--to` has to find it. Where nobody
+knows the user, as in code of Go that is not loaded, it says no plain "none". -/
 private def Asked.surer (a : Asked) : IO (Option String) := do
   let r ← a.project.run ["ask", a.target, "--back", "--json"]
   -- A field of Go has no name for a walk, and a file alone is no function.
@@ -115,8 +116,10 @@ private def Asked.surer (a : Asked) : IO (Option String) := do
   let word ← text (← key j "missing") "word"
   -- A walk through Go reads no tests, and its line `basis` says so. So a doubt that is only about tests is none of its own.
   if a.name.startsWith "a test that" && has r.out "without tests" then return none
-  if word == "none" || word == "unless" || (← flag j "complete") then return some s!"`--back` says {word}\n{r.show}"
-  let some start := a.start | return none
+  let sure := word == "none" || word == "unless" || (← flag j "complete")
+  let some start := a.start | return if sure then some s!"`--back` says {word}\n{r.show}" else none
+  let users ← (← items j "reached").mapM (text · "name")
+  if sure && !users.any fun u => u == start || u.startsWith (start ++ ".") then return some s!"`--back` says {word} and does not list {start}\n{r.show}"
   let r ← a.project.run ["ask", start, "--to", a.target, "--json"]
   if has r.err "is named" then return none
   let .ok j := Lean.Json.parse r.out | return some r.show

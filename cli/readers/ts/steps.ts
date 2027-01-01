@@ -103,7 +103,8 @@ class Writer {
     if (!x.text) return none
     const d = this.fresh()
     this.part(d, x, k, lib)
-    if (!lib && "name" in k && !this.p.makes(k.name)) this.dark(d, `.${k.name}, and no code of the project makes such a part`)
+    // A list or a function of the project has this from the language, and no step says what it does. Any other part that no code makes is not there.
+    if (!lib && "name" in k && !this.p.makes(k.name) && this.p.ofLanguage(k.name)) this.dark(d, `.${k.name}, which a value of the language has`)
     if (!lib || "name" in k && this.p.hooks(k.name)) this.accessor(at, "get", x, k, [], d)
     return d
   }
@@ -381,6 +382,22 @@ class Writer {
     })
   }
 
+  /** How many arguments a class without a constructor hands on. A class that is only made in its own file gets as many as stand there, and a library can tell none from one. */
+  handsOn(k: ts.ClassLikeDeclaration): number {
+    const all = 6, s = k.name && this.c.getSymbolAtLocation(k.name)
+    if (!s || !ts.isClassDeclaration(k) || ts.getCombinedModifierFlags(k) & ts.ModifierFlags.Export || !ts.isExternalModule(this.f)) return all
+    let most = 0
+    const go = (n: ts.Node): void => {
+      if (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n)) return
+      if (ts.isIdentifier(n) && n.text === s.name && n !== k.name) {
+        const q = n.parent
+        most = Math.max(most, ts.isNewExpression(q) && q.expression === n && !q.arguments?.some(ts.isSpreadElement) ? q.arguments?.length ?? 0 : all)
+      }
+      ts.forEachChild(n, go)
+    }
+    go(this.f)
+    return Math.min(most, all)
+  }
   class_(k: ts.ClassLikeDeclaration) {
     const ext = k.heritageClauses?.find(h => h.token === K.ExtendsKeyword)?.types[0]?.expression
     const bs = ext && bare(ext)
@@ -441,10 +458,10 @@ class Writer {
     const made_ = this.later_
     // the constructor
     const c = k.members.find((m): m is ts.ConstructorDeclaration => ts.isConstructorDeclaration(m) && !!m.body)
-    const through = !c && ext ? 6 : 0 // what a class without a constructor hands on
+    const through = !c && ext ? this.handsOn(k) : undefined
     this.later.push(() => {
       const f = this.begin(c ?? k, this.ctor(k), made, false)
-      for (let i = 1; i <= through; i++) f.params.push({ ...f.name, text: `${f.name.text}(${i})` })
+      for (let i = 1; i <= (through ?? 0); i++) f.params.push({ ...f.name, text: `${f.name.text}(${i})` })
       const up = (args: Name[], at: ts.Node) => {
         if (base) this.call(at, { is: "known", f: this.ctor(base) }, args)
         else if (from) { const o = this.fresh(); this.call(at, { is: "value", p: from }, args, o); this.copy(made, o); this.copy(this.far("this", "class"), This) }
@@ -452,7 +469,7 @@ class Writer {
       }
       this.up = up
       if (from) { const s = this.fresh(); this.copy(s, from); this.copy(Static, s) }
-      if (through) up(f.params, k)
+      if (through !== undefined) up(f.params, k)
       for (const m of k.members) {
         if (!ts.isPropertyDeclaration(m) || isStatic(m)) continue
         const v = m.initializer ? this.expr(m.initializer) : none
