@@ -85,9 +85,7 @@ makes an answer wrong.
 - **Not exported:** the same name. A module cannot have two things with one name at its top, so nothing tells them apart.
 - **No name:** `export default () => …` is `web/src/orders.default`. `export default function Page()` is `Page`. A callback, a
   function inside of a function, or one in an object that has no name, belongs to the named thing around it.
-- **No name, and put somewhere:** in `ctx.getApp = () => 2` in `Story`, `getApp` can be `story.Story.func1`, and not `Story`. This name
-  has the links of its own code, and `Story` has them too. Any other expression that is put somewhere, such as `make()`, has its place in
-  its name: `story.Story.func@7:12`.
+- **No name of its own:** a function inside of `Story` is `story.Story.func@7:12`, by its line and its column, or `story.Story.helper@7:12` if the code gives it a name.
 - **Members with a name of their own:** methods, accessors and fields that can hold a function, of a class at the top of a file, and
   such properties of a constant object, as in `web/src/server.orders.get`. A constructor and fields with plain values belong to the
   class. A static member has the name that one of an object would have. `[Symbol.iterator]` is `@@iterator`.
@@ -291,14 +289,14 @@ them after the others. The package `api_test` in the folder `api` has the names 
 
 A reader that cannot know all ways to a thing prints one line `{"resolves": "TypeScript"}`. `uses` then never says a plain "none" of a name of it: it lists what is resolved, and the holes that can reach the name.
 None of them opens the answer, so one picture that is not found does not take the rest away. Each reason gets its kind by a sentence with `direct`, and the answer has one line for each kind. The one for TypeScript has them in
-[`lines.ts`](ts/lines.ts). The one for Go prints this only in a module where a file or a package is missing or has an error.
+`lines.ts` of the old reader. The one for Go prints this only in a module where a file or a package is missing or has an error.
 
 With `"only": true` the holes with these reasons are places where a name can be used and nobody resolved it. `o[key]()` has one, since `o` can have more than its type says. They do not open a walk of `mitos ask`: with no other hole it says `none that TypeScript resolves` and names them.
 
 **What the checker resolves has to be printed, always, and with each line.** That is what `uses` promises ([`Wired.direct_resolved`](../Cli/Proofs/Uses.lean)). It is compared with `findReferences` of TypeScript, and with
 [`Suite/Hidden.lean`](../CliTest/Suite/Hidden.lean), where each program hides a use that has to be listed or named as a place.
 
-For TypeScript [`written.ts`](ts/written.ts) goes through all code once more, and names each place that has the text of a name and that the checker does not resolve, whatever the form of the code around it.
+For TypeScript `written.ts` of the old reader goes through all code once more, and names each place that has the text of a name and that the checker does not resolve, whatever the form of the code around it.
 
 ## The calls that an extension wants
 
@@ -364,7 +362,7 @@ Most parameters are `any` there, so a name can be missing from more answers: `x.
 another function. A value of a package without types counts as code of that package, as it would with types. `inherits(Dog, Animal)` and
 `Dog.prototype = Object.create(Animal.prototype)` give `can-be`. Mixins such as `Object.assign(X.prototype, …)` do not: the call is a hole.
 
-**Files of tests** that Vitest or Jest runs are in a line `alone`. [`alone.ts`](ts/alone.ts) decides which, from the files `package.json`, the configs and the text of
+**Files of tests** that Vitest or Jest runs are in a line `alone`. `alone.ts` of the old reader decides which, from the files `package.json`, the configs and the text of
 the code, and [the README of `mitos`](../README.md) says when it leaves one out.
 
 **When it runs.** If the repository has a `tsconfig.json` or a file of JavaScript, but not for one in `node_modules` or `testdata`. A program in Go can have a few such
@@ -382,7 +380,7 @@ it, also not through a library: Go would read a copy of that module, and its nam
 
 ## What `mitos show` asks
 
-`mitos show` has readers of its own, [`show/`](show) for Go and [`ts/show.ts`](ts/show.ts), since it asks for something else: where the declarations of some files are. They only parse. One gets the root and maybe a word, and on its
+`mitos show` has readers of its own, [`show/`](show) for Go and [`show/ts/`](show/ts), since it asks for something else: where the declarations of some files are. They only parse. One gets the root and maybe a word, and on its
 input the files, with a zero byte between them. With a word it can leave out each name that does not end with it. Lean needs none, because [`LeanText`](../Cli/LeanText.lean) is a part of `mitos`. The parser of Lean cannot do it: it
 needs what a file imports, built.
 
@@ -395,7 +393,7 @@ A line has six parts with a tab between them: kind, name, the number of the file
 | `unnamed` | A group such as `const (…)`, a test or a command. Only a question with a line means it |
 | `unread` | A file that cannot be read |
 
-The names are those of the reader for the same language. For TypeScript both get them from [`names.ts`](ts/names.ts).
+The names are those of the reader for the same language. For TypeScript the two have their own rules for it, [`ts/names.ts`](ts/names.ts) and [`show/ts/names.ts`](show/ts/names.ts), which differ in one thing: `show` also gives a constructor its name.
 
 ## The test that every reader passes
 

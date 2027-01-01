@@ -95,12 +95,13 @@ def calls (checkout : String) (folders : List String) (tests : String) : IO (IO.
 def compare (checkout : String) (folders : List String) (tests : String) : IO UInt32 := do
   let root := (← IO.FS.realPath checkout).toString
   let some r := Cli.readers.find? (·.name == "ts") | throw (.userError "no reader is named ts")
-  let found ← r.read root (← Cli.files root) []
+  let found ← r.found root (← Cli.files root)
   if let some why := found.failed then throw (.userError s!"the reader failed: {why}")
   let (out, all) ← calls root folders tests
   let next := table found rels id
   let known := (found.names.map (·.2)).foldl (·.insert ·) (next.fold (fun s a bs => (s.insert a).insertMany bs) (∅ : Std.HashSet String))
   let ran := unique (all.filterMap fun (a, b) => call known.contains a b)
+  if ran.isEmpty then throw (.userError s!"{Cli.many all.length "call"} ran, and none is between two functions that the reader knows, so nothing was compared")
   let fuel := next.fold (fun n _ bs => n + 1 + bs.length) (2 * ran.length)
   let gone := lost (next.getD · []) fuel ran
   -- A caller that gets to a hole has an answer that says so.
