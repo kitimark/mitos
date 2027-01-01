@@ -18,6 +18,9 @@ type note struct {
 	line             int
 	size             int
 	def              bool
+	full             bool   // a type that is not only declared
+	link             string // the name for the linker
+	virtual          int    // its place in the table of the class, or -1
 }
 
 // fields reads `a: 1, b: "x, y"`. A name can have a comma and a bracket in it.
@@ -57,15 +60,18 @@ func (m *module) line(s string) {
 	if !ok {
 		return
 	}
-	n := note{}
-	linked := false
+	n := note{virtual: -1}
 	switch head {
 	case "!DILocation":
+		n := note{kind: "place"}
 		fields(rest, func(f, v string) {
 			if f == "line" {
 				m.lines[k] = v
+			} else if f == "scope" {
+				n.scope = v
 			}
 		})
+		m.info[k] = n
 		return
 	case "!DIFile":
 		fields(rest, func(f, v string) {
@@ -104,6 +110,7 @@ func (m *module) line(s string) {
 	default:
 		return
 	}
+	fwd := false
 	num := func(v string) int { i, _ := strconv.Atoi(v); return i }
 	fields(rest, func(f, v string) {
 		switch f {
@@ -123,7 +130,9 @@ func (m *module) line(s string) {
 		case "name":
 			n.name = v
 		case "linkageName":
-			linked = true
+			n.link = v
+		case "virtualIndex":
+			n.virtual = num(v)
 		case "baseType", "type", "types", "var", "elements", "nodes":
 			if n.base == "" || f != "type" || head != "!DIMacro" {
 				n.base = v
@@ -145,6 +154,8 @@ func (m *module) line(s string) {
 			n.id = v
 		case "spFlags":
 			n.def = strings.Contains(v, "DISPFlagDefinition")
+		case "flags":
+			fwd = strings.Contains(v, "DIFlagFwdDecl")
 		case "isDefinition":
 			n.def = v == "true"
 		}
@@ -159,7 +170,7 @@ func (m *module) line(s string) {
 	if head == "!DISubprogram" {
 		m.lines[k] = n.file + ":" + strconv.Itoa(n.line)
 	}
-	_ = linked
+	n.full = head == "!DICompositeType" && !fwd
 	m.info[k] = n
 }
 
@@ -298,6 +309,9 @@ func (m *module) index() {
 		} else {
 			m.named[k] = append([]*typ{t}, m.named[k]...)
 		}
+	}
+	for _, k := range sorted(m.vars) { // the note of the variable itself, and not of where it is
+		m.vars[m.info[k].base] = m.vars[k]
 	}
 	// A struct with no name has the one of its typedef.
 	for _, n := range m.info {
@@ -450,6 +464,9 @@ func (m *module) vague(id string) bool {
 func (m *module) shown(id string) string {
 	n := m.info[id]
 	s := plainName(n.name)
+	if s == "" && n.tag != "" && m.bare != nil && m.bare[id] != n.tag+"." {
+		s = strings.TrimPrefix(m.bare[id], n.tag+".")
+	}
 	if s == "operator()" && m.info[n.scope].name == "" && m.info[n.scope].kind == "structure_type" { // a lambda
 		s = fmt.Sprintf("func@%d", n.line)
 		n = m.info[n.scope]
@@ -463,7 +480,7 @@ func (m *module) shown(id string) string {
 			}
 			s = plainName(o.name) + "." + s
 		case "namespace":
-			if o.name[0] != '(' {
+			if o.name[0] != '(' && o.name != "__cxx11" && o.name != "__1" {
 				s = o.name + "." + s
 			}
 		case "subprogram":

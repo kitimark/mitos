@@ -12,19 +12,20 @@ import (
 //   - a field of some object of a type, when nobody knows which object: `any T@8` is what is read, and `far T@8` what is written so;
 //   - a value behind an address of which nothing is known: `any *` and `far *`.
 type writer struct {
-	r    *reader
-	m    *module
-	unit *Unit
-	f    *fun
-	name Name
-	regs map[string]*instr
-	vals map[string]Name
-	n    int
-	from string // the file of the function
-	list bool   // the function reads arguments that have no name
-	did  map[string]bool
-	made map[string]*root
-	busy map[string]bool // registers that are being followed
+	r     *reader
+	m     *module
+	unit  *Unit
+	f     *fun
+	name  Name
+	regs  map[string]*instr
+	vals  map[string]Name
+	n     int
+	from  string // the file of the function
+	list  bool   // the function reads arguments that have no name
+	did   map[string]bool
+	made  map[string]*root
+	names *namer
+	busy  map[string]bool // registers that are being followed
 }
 
 // root is a variable.
@@ -63,6 +64,7 @@ const most = 2000 // more elements than this are one
 
 func (r *reader) write(m *module) *Unit {
 	w := &writer{r: r, m: m, unit: &Unit{Name: m.name}, did: map[string]bool{}, made: map[string]*root{}}
+	w.names = &namer{w, map[Ref]bool{}, map[string]bool{}}
 	for _, n := range m.order {
 		if g := m.globals[n]; strings.HasPrefix(n, "llvm.") {
 			if n == "llvm.global_ctors" || n == "llvm.global_dtors" {
@@ -91,6 +93,8 @@ func (r *reader) write(m *module) *Unit {
 	if !r.first {
 		w.join(m)
 		w.gaps()
+		w.declare()
+		w.words()
 	}
 	return w.unit
 }
@@ -655,7 +659,7 @@ func (w *writer) function(f *fun) {
 		w.name = Name{w.m.name, f.name, w.m.name + "/" + f.name + " (not taken)"} // the linker takes another one
 	}
 	file, line, _ := strings.Cut(w.m.lines[f.dbg], ":")
-	w.from = w.m.lines[file]
+	w.from = w.r.path(w.m, file)
 	d := Fn{Name: w.name, Line: w.from + ":" + line, Method: w.anyone(f)}
 	for i, p := range f.params {
 		q := w.nowhere()
@@ -672,7 +676,11 @@ func (w *writer) function(f *fun) {
 		d.Outs = []Name{w.local(" result")}
 	}
 	w.unit.Fns = append(w.unit.Fns, d)
-	w.decl(f)
+	defer func() {
+		if !w.r.first {
+			w.decl(f)
+		}
+	}()
 	if !f.local && w.name.Text[len(w.name.Text)-1] != ')' {
 		w.unit.Symbols = append(w.unit.Symbols, Symbol{f.name, w.name})
 	}
