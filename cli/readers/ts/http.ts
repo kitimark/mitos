@@ -6,16 +6,19 @@ import { Names, bare, isBody, isFunctionValue, memberName, whole } from "./names
 import type { Program } from "./program.js";
 import { setOf } from "./out.js";
 import { based, route, type Piece } from "./route.js";
-import { Texts, functionOf, idOf, isSlot, keyOf, known, replaces, unsure, type Call, type Option, type Slot } from "./texts.js";
+import { Texts, functionOf, idOf, isSlot, ifLoose, ifOnly, keyOf, known, replaces, unsure, type Call, type Option, type Slot } from "./texts.js";
 
 /** How many callers there can be one behind the other, and how many in all for one call of a client. */
 const deepest = 8;
 const most = 3000;
 
 /** A request that is followed: where it is now, and the functions that it came through, with their parameters. */
-interface State { at: ts.Node; option: Option; way: readonly Slot[]; depth: number; home?: { at: ts.Node; operations: readonly string[]; way: readonly Slot[] } }
+interface State { at: ts.Node; option: Option; way: readonly Slot[]; depth: number; home?: { at: ts.Node; answers: readonly Known[]; way: readonly Slot[] } }
 
-type Answer = { operation: string } | { hole: string; method: string | undefined } | undefined;
+/** An operation that is sent, or one that is only sent if a text is empty or missing, with the reason. `isOne` says that the hole surely is this operation and no other one with its
+ * method. */
+type Known = { operation: string } | { hole: string; method: string | undefined; op: string; isOne: boolean };
+type Answer = Known | { hole: string; method: string | undefined; op?: never } | undefined;
 
 /** Who calls a function: surely, and perhaps, with the reason. `unseen` is the first place from where somebody can call it that nobody sees. */
 interface Callers { calls: Call[]; perhaps: { at: ts.Node; why: string }[]; unseen: string | undefined }
@@ -113,7 +116,8 @@ export class Http {
   private settled(s: State): void {
     if (s.home || !this.slotsOf(s.option).length) return;
     const all = this.texts.settle([s.option]).map((o) => this.answer(o));
-    if (all.every((a) => a && "operation" in a)) s.home = { at: s.at, operations: all.flatMap((a) => (a && "operation" in a ? [a.operation] : [])), way: s.way };
+    const known = all.flatMap((a) => (a && ("operation" in a || a.op !== undefined) ? [a as Known] : []));
+    if (known.length === all.length) s.home = { at: s.at, answers: known, way: s.way };
   }
 
   private adds(before: Option, after: Option): boolean {
@@ -335,7 +339,13 @@ export class Http {
     const shape = pieces(url.bits).map((x) => (typeof x === "string" ? x : "…")).join("").replace(/\s+/g, " ").slice(0, 80);
     const r = "hole" in named && /\w/.test(shape) && shape.includes("…") ? { hole: `${named.hole}: ${shape}` } : named;
     if (verb === undefined || !/^[A-Z]+$/.test(verb)) return { hole: "path" in r ? `its path is ${r.path}, and its method is not known` : `its method is not known, and ${r.hole}`, method: undefined };
-    return "path" in r ? { operation: `${verb} ${r.path}` } : { hole: r.hole, method: verb };
+    if (!("path" in r)) return { hole: r.hole, method: verb };
+    const texts = [...o.when].filter(([k]) => k.startsWith(ifOnly));
+    if (!texts.length) return { operation: `${verb} ${r.path}` };
+    const why = `only if ${[...new Set(texts.map(([, c]) => c.is))].join(" and ")}`;
+    // That text can be one of the parts that are not known.
+    const op = `${verb} ${r.path}`;
+    return { hole: `sends ${op} ${why}`, method: verb, op, isOne: !(texts.some(([k]) => k.startsWith(ifLoose)) && r.path.includes("{}")) };
   }
 
   private unknown(at: ts.Node, why: string): string { return `${this.p.at(at)} sends an HTTP request whose operation is not known: ${why}`; }
@@ -348,21 +358,27 @@ export class Http {
 
   private print(s: State, why?: string): void {
     if (s.home) {
-      for (const op of s.home.operations) this.operations.push({ at: s.home.at, op, way: s.home.way });
+      const { at, way } = s.home;
+      for (const a of s.home.answers) this.push(at, a, way);
       return;
     }
     for (const o of this.texts.settle([s.option])) {
       const a = this.answer(o);
       if (!a) continue;
-      if ("operation" in a) this.operations.push({ at: s.at, op: a.operation, way: s.way });
-      else this.holes.push({ at: s.at, method: a.method, way: s.way, why: this.unknown(s.at, a.hole + (why === undefined ? "" : `, and ${why}`)) });
+      this.push(s.at, a, s.way, why);
     }
+  }
+
+  private push(at: ts.Node, a: NonNullable<Answer>, way: readonly Slot[], more?: string): void {
+    if ("operation" in a) this.operations.push({ at, op: a.operation, way });
+    else if (a.op !== undefined) this.holes.push({ at, way, method: a.method, op: a.op, ...(a.isOne && { to: a.op }), why: `${this.p.at(at)} ${a.hole}` });
+    else this.holes.push({ at, way, method: a.method, why: this.unknown(at, a.hole + (more === undefined ? "" : `, and ${more}`)) });
   }
 
   private readonly printed = new Set<string>();
   /** The operations of the call that is followed. */
   private operations: { at: ts.Node; op: string; way: readonly Slot[] }[] = [];
-  private holes: { at: ts.Node; why: string; method: string | undefined; way: readonly Slot[] }[] = [];
+  private holes: { at: ts.Node; why: string; method: string | undefined; way: readonly Slot[]; to?: string; op?: string }[] = [];
 
   private flush(): void {
     const all = this.operations;
@@ -374,12 +390,16 @@ export class Http {
     }
     // One reason is enough for one place.
     const holes = this.holes;
+    const sent = new Set(wide);
+    for (const h of holes) if (h.to !== undefined) wide.add(`${idOf(h.at)} ${h.to}`);
     this.holes = [];
     const whys = new Map<string, string>();
     for (const h of holes) {
-      const key = `${idOf(h.at)} ${h.method}`;
+      // `/a?x=${x}` and `/a` are one operation, so it is sent in any case. `/{prefix}/a` has `/a` in it.
+      if (h.op !== undefined && (sent.has(`${idOf(h.at)} ${h.op}`) || wide.has(`${idOf(h.at)} ${h.op.replace(" ", " /{prefix}")}`))) continue;
+      const key = `${idOf(h.at)} ${h.to ?? h.method}`;
       if (!whys.has(key)) whys.set(key, h.why);
-      this.hole(h.at, whys.get(key)!, h.method, h.way);
+      this.hole(h.at, whys.get(key)!, h.method, h.way, h.to);
     }
   }
 
@@ -388,9 +408,10 @@ export class Http {
     for (const [place] of this.places(way)) this.p.link([place], "sends", op, at, true);
   }
 
-  private hole(at: ts.Node, why: string, method: string | undefined, way: readonly Slot[]): void {
-    this.each(at, (from) => { for (const f of from) this.p.out.httpHole(f, why, method); });
-    for (const [place] of this.places(way)) this.p.out.httpHole(place, why, method);
+  private hole(at: ts.Node, why: string, method: string | undefined, way: readonly Slot[], to?: string): void {
+    const say = (from: string): void => (to === undefined ? this.p.out.httpHole(from, why, method) : this.p.out.oneHole(from, why, to));
+    this.each(at, (from) => from.forEach(say));
+    for (const [place] of this.places(way)) say(place);
   }
 
   /** The names that this code belongs to, and those of the functions without a name that are put somewhere. */

@@ -15,8 +15,9 @@ import { here, joined, slash } from "./route.js";
 export interface Slot { param: ts.ParameterDeclaration; path: readonly string[]; or?: readonly ts.Expression[] }
 export type Bit = string | { unknown: "part" | "any" } | Slot;
 /** A text in pieces, or nothing. `is` says that it counts as true or not, where the pieces do not. `number` keeps `0` apart from `"0"`, and `gone` is
- * `undefined` for a member that is not there at all. `given` says that the type of a text allows no `undefined`. */
-export type Value = { bits: readonly Bit[]; is?: boolean; number?: true; given?: true; nil?: never } | { nil: "null" | "undefined" | "gone"; bits?: never; is?: never; number?: never; given?: never };
+ * `undefined` for a member that is not there at all. `given` says that the type of a text allows no `undefined`,
+ * and `full` that it allows no empty text either. */
+export type Value = { bits: readonly Bit[]; is?: boolean; number?: true; given?: true; full?: true; nil?: never } | { nil: "null" | "undefined" | "gone"; bits?: never; is?: never; number?: never; given?: never; full?: never };
 
 /** What a condition asks of a value. */
 type Ask = "true" | "filled" | "nullish" | "null" | "undefined" | "gone" | { text: string; number: boolean };
@@ -47,6 +48,13 @@ function meet(a: Choice, b: Choice): Choice | undefined {
 
 /** Marks a value of two conditions that something can have changed in between. */
 export const unsure = "?";
+
+/** Marks what is there only if `is` holds: a text is empty whose type says only that it is there, or a value that nobody knows is missing. After `ifLoose` the rest of the value can
+ * still have that text in it. */
+export const ifOnly = "0", ifLoose = "0~";
+const only = (is: string, at: ts.Node, mark = ifOnly): [string, Choice] => [`${mark} ${is}`, { is, in: at.getSourceFile() }];
+const nameOfSlot = (s: Slot): string => [...(ts.isIdentifier(s.param.name) ? [s.param.name.text] : []), ...s.path].join(".");
+const asksEmpty = (ask: Ask, yes: boolean): boolean => (ask === "filled" || ask === "true") && !yes;
 
 /** Marks a request whose address an interceptor changes if one of these words is in it. */
 export const replaces = "!";
@@ -156,7 +164,7 @@ export class Texts {
   private opaque(e: ts.Node, path: readonly string[] = []): Option[] {
     if (path.length) return lost();
     const t = this.checker.getTypeAtLocation(e);
-    return this.isStrict && isText(t) ? [one({ ...unknown("any"), given: true })] : this.ofType(t);
+    return this.isStrict && isText(t) ? [one({ ...unknown("any"), given: true, ...(isFull(t) && { full: true }) })] : this.ofType(t);
   }
 
   private ofSlot(s: Slot): Option[] {
@@ -164,10 +172,12 @@ export class Texts {
     return t ? this.ofType(t) : lost();
   }
 
-  /** Whether the type of a parameter allows no such answer: `undefined` for a text that is always given. */
-  private isAgainstType({ slot, ask }: { slot: Slot; ask: Ask }, yes: boolean): boolean {
-    if (slot.or || !this.isStrict || !isText(this.typeOfSlot(slot))) return false;
-    return ask === "filled" ? !yes : typeof ask === "string" && ask !== "true" && yes;
+  /** Whether the type of a parameter allows no such answer: `undefined` for a text that is always given. That such a text is empty is allowed, and only said to be possible. */
+  private isAgainstType({ slot, ask }: { slot: Slot; ask: Ask }, yes: boolean): boolean | "empty" {
+    const t = this.typeOfSlot(slot);
+    if (!this.isStrict || !isText(t)) return false;
+    if (asksEmpty(ask, yes)) return isFull(t) || "empty";
+    return !slot.or && typeof ask === "string" && ask !== "true" && ask !== "filled" && yes;
   }
 
   private get isStrict(): boolean { return this.p.options.strictNullChecks ?? this.p.options.strict ?? false; }
@@ -185,10 +195,17 @@ export class Texts {
   settle(all: readonly Option[], inside?: ts.Node): Option[] {
     const stays = (s: Slot): boolean => inside !== undefined && within(inside, s.param.parent);
     return this.limit(all.flatMap((o) => {
-      // A text that is always given counts as one that is not empty, as `{}` does.
-      if ([...o.when.values()].some((c) => c.test && !stays(c.test.slot) && this.isAgainstType(c.test, c.is === "yes"))) return [];
-      let now: Option[] = [{ all: [], when: new Map([...o.when].filter(([, c]) => !c.test || stays(c.test.slot))) }];
-      for (const v of o.all) {
+      const when = new Map<string, Choice>();
+      const none = new Set<string>();
+      for (const [k, c] of o.when) {
+        if (!c.test || stays(c.test.slot)) { when.set(k, c); continue; }
+        const is = this.isAgainstType(c.test, c.is === "yes");
+        if (is === true) return [];
+        if (is === "empty") { when.set(...only(`${nameOfSlot(c.test.slot)} is empty`, c.test.slot.param)); none.add(keyOfSlot(c.test.slot)); }
+      }
+      let now: Option[] = [{ all: [], when }];
+      for (const w of o.all) {
+        const v = w.bits && none.size ? { ...w, bits: w.bits.filter((b) => !isSlot(b) || !none.has(keyOfSlot(b))) } : w;
         let bits: Option[] = [one(v.bits ? { ...v, bits: [] } : v)];
         if (v.bits?.some((b) => isSlot(b) && !stays(b))) for (const b of v.bits) bits = concat(bits, isSlot(b) && !stays(b) ? this.ofSlot(b) : [one({ bits: [b] })]);
         else bits = [one(v)];
@@ -289,15 +306,16 @@ export class Texts {
     // What can change is asked once at most. A second place that asks the same thing makes the value unsure.
     const loose: When = new Map(this.isStable(e) ? [] : this.changingIn(e).map((x): [string, Choice] => ["~" + x, { is: x.endsWith("()") ? String(idOf(e)) : this.momentOf(topOf(e)), in: functionOf(e) }]));
     const choice = (key: string, test?: Choice["test"], to = turn): When => new Map([[key, { is: to ? "yes" : "!yes", in: test ? test.slot.param.parent : functionOf(e), ...(test && { test }) }], ...loose]);
+    const filled = this.askedLength(e);
     const ask = (all: readonly Option[], a: Ask, key: string, to = turn): When[] => all.flatMap((o) => {
       const v = o.all[0]!;
       const is = decided(v, a);
       if (is !== undefined) { const when = is === to ? both(o.when, loose) : undefined; return when ? [when] : []; }
       const slot = soleSlot(v);
-      const when = both(o.when, slot && !slot.or ? choice(keyOfAsk(slot, a), { slot, ask: a }, to) : choice(key, undefined, to));
+      const own = slot && !slot.or ? choice(keyOfAsk(slot, a), { slot, ask: a }, to) : choice(key, undefined, to);
+      const when = both(o.when, v.given && asksEmpty(a, to) ? new Map([...own, only(`${(filled?.of ?? e).getText().slice(0, 40)} is empty`, e, ifLoose)]) : own);
       return when ? [when] : [];
     });
-    const filled = this.askedLength(e);
     const written = filled && !this.isTextOf(filled.of) ? this.written(filled.of, (l) => l.elements.length > 0) : undefined;
     if (written !== undefined) return written === (filled!.not ? !holds : holds) ? [always] : [];
     if (filled && this.isTextOf(filled.of)) return ask(this.of(filled.of), "filled", (this.isStable(filled.of) ? this.textOf(filled.of) : this.keyNow(filled.of)) + ".length", filled.not ? !holds : holds);
@@ -467,7 +485,10 @@ export class Texts {
           const is = decided(v, ask);
           const mine = (): Option[] => (path.length ? pairs([o], this.of(e.left, path), second) : [o]);
           if (is !== undefined) return is === (ask === "true") ? mine() : next(o);
-          return this.orElse(v, ask, mine(), next(o));
+          const slot = soleSlot(v);
+          if (slot && !slot.or) return this.orElse(v, ask, mine(), next(o));
+          // The second can have other parts than the first, so it is not lost.
+          return [...mine(), ...pairs(next(o), [{ all: [], when: new Map([only(`${e.left.getText().slice(0, 40)} is ${ask === "nullish" ? "missing" : v.given ? "empty" : "empty or missing"}`, e, ifLoose)]) }], (x) => x)];
         });
       }
       case ts.SyntaxKind.AmpersandAmpersandToken:
@@ -624,7 +645,7 @@ export class Texts {
     const f = bare(e.expression);
     const [a, b] = e.arguments;
     if (!path.length && !e.arguments.some(ts.isSpreadElement)) {
-      const isGiven = (all: Option[]): Option[] => all.map((o) => (o.all[0]!.bits ? { ...o, all: [{ ...o.all[0]!, given: true as const }] } : o));
+      const isGiven = (all: Option[]): Option[] => all.map((o) => (o.all[0]!.bits ? { ...o, all: [{ ...o.all[0]!, given: true as const, ...(!o.all[0]!.given && decided(o.all[0]!, "filled") && { full: true as const }) }] } : o));
       if (a && (this.isGlobal(f, "String") || this.isGlobal(f, "encodeURI"))) return isGiven(this.of(a));
       if (a && this.isGlobal(f, "encodeURIComponent")) return this.of(a).map((o) => { const t = known(o.all[0]!); return one(t === undefined ? { ...unknown("part"), given: true } : text(encodeURIComponent(t)), o.when); });
       if (ts.isPropertyAccessExpression(f)) {
@@ -656,7 +677,9 @@ export class Texts {
     this.calls.set(code, e);
     try {
       const all = this.through(this.returned(code, path), code, e);
-      return all.length ? all : lost();
+      // Of a function that is not understood the type still says something.
+      const isLost = all.every((o) => o.all[0]!.is === undefined && o.all[0]!.bits?.length === 1 && typeof o.all[0]!.bits[0] === "object" && !isSlot(o.all[0]!.bits[0]) && !o.all[0]!.given);
+      return isLost ? this.opaque(e, path) : all;
     } finally { this.calls.delete(code); }
   }
 
@@ -835,6 +858,7 @@ export class Texts {
       for (const pick of picks) {
         const at = (s: Slot): Value => pick.all[order.indexOf(withOr(s))]!;
         const when = new Map<string, Choice>();
+        const none = new Set<string>();
         let fits = true;
         for (const [k, c] of o.when) {
           if (c.test?.slot.param.parent === f) {
@@ -843,8 +867,9 @@ export class Texts {
             const is = decided(v, ask);
             const slot = soleSlot(v);
             if (is !== undefined) { if (is !== (c.is === "yes")) fits = false; continue; }
+            if (v.given && asksEmpty(ask, c.is === "yes")) { when.set(...only(`${nameOfSlot(c.test.slot)} is empty`, f)); none.add(keyOfSlot(c.test.slot)); continue; }
             // The caller has it from its own caller, so the question goes on to that one.
-            if (!slot || slot.or) { if (c.instead) fits = false; continue; }
+            if (!slot || slot.or) { if (c.instead) when.set(...only(`${nameOfSlot(c.test.slot)} is ${ask === "true" ? "empty or missing" : "missing"}`, f, ifLoose)); continue; }
             const next: Choice = { ...c, in: slot.param.parent, test: { slot, ask } };
             const key = keyOfAsk(slot, ask);
             const now = when.has(key) ? meet(when.get(key)!, next) : next;
@@ -853,7 +878,7 @@ export class Texts {
           } else if (!within(c.in, f)) when.set(k, c);
         }
         const all = fits ? both(when, pick.when) : undefined;
-        if (all) out.push({ all: o.all.map((v) => put(v, f, at)), when: all });
+        if (all) out.push({ all: o.all.map((v) => put(v, f, (x) => (none.has(keyOfSlot(x)) ? text("") : at(x)))), when: all });
       }
     }
     return this.limit(out);
@@ -1286,8 +1311,9 @@ const isUndefined = (v: Value): boolean => v.nil === "undefined" || v.nil === "g
 /** Whether a value is what is asked for, if that is known. */
 export function decided(v: Value, ask: Ask): boolean | undefined {
   const t = known(v);
+  if (v.full && (ask === "true" || ask === "filled")) return true;
   if (ask === "true") return v.nil ? false : v.is ?? (t !== undefined ? t !== "" && !(v.number && Number(t) === 0) : v.bits!.some((b) => typeof b === "string" && b !== "") ? true : undefined);
-  if (ask === "filled") return v.nil ? false : t !== undefined ? t !== "" : v.given || v.bits!.some((b) => (typeof b === "string" ? b !== "" : !isSlot(b) && b.unknown === "part")) ? true : undefined;
+  if (ask === "filled") return v.nil ? false : t !== undefined ? t !== "" : v.bits!.some((b) => (typeof b === "string" ? b !== "" : !v.given && !isSlot(b) && b.unknown === "part")) ? true : undefined;
   if (typeof ask === "string" && v.given) return false;
   if (typeof ask === "string") return v.nil ? ask === "nullish" || ask === v.nil || (ask === "undefined" && v.nil === "gone") : v.is !== undefined || t !== undefined || v.bits!.some((b) => typeof b === "string" && b !== "") ? false : undefined;
   if (v.nil) return false;
@@ -1315,6 +1341,9 @@ const leaves = (s: ts.Statement): boolean => ts.isReturnStatement(s) || ts.isThr
 
 /** Whether a type is a text, and never `undefined` or `null`. */
 const isText = (t: ts.Type | undefined): boolean => !!t && (t.isUnion() ? t.types : [t]).every((x) => (x.flags & ts.TypeFlags.StringLike) !== 0);
+
+/** Whether it is only some texts that are written there, and none is empty: `"a" | "b"`. */
+const isFull = (t: ts.Type | undefined): boolean => !!t && (t.isUnion() ? t.types : [t]).every((x) => x.isStringLiteral() && x.value !== "");
 
 /** The start of an address. If one of its texts ends with `/`, as in `base || "/"`, the code puts the next part right behind it, so one that is not known ends with `/` too. */
 function asBase(all: Option[]): Option[] {

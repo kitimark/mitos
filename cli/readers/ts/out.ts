@@ -189,6 +189,14 @@ export class Out {
     this.http.set(group, { group, under: [...all, "*"].map((m) => m + " ") });
     this.say({ unit: this.unit, rel, ...(from !== undefined && { from }), among: group, hole: why });
   }
+  /** A request that only this operation can be, and it is not sure that it is ever sent. */
+  oneHole(from: string | undefined, why: string, to: string): void {
+    const key = ["sends", from, to, why].join("\n");
+    if (this.printed.has(key)) return;
+    this.printed.add(key);
+    this.httpReasons.add(why);
+    this.say({ unit: this.unit, rel: "sends", ...(from !== undefined && { from }), to, hole: why });
+  }
   private readonly http = new Map<string, Group>();
   private readonly httpReasons = new Set<string>();
 

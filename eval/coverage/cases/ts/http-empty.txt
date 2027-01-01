@@ -1,0 +1,25 @@
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true}, "include": ["a.ts"]}
+== a.ts
+// @ts-expect-error: it has no types
+import { hit } from "net-of-case"
+hit("GET /users")
+function list(name: string) { return fetch(name ? `/users/${name}` : "/users") }
+function start(name: string) { return list(name) }
+export function other() { return fetch("/users") }
+start(process.argv[2] ?? "")
+== node_modules/net-of-case/package.json
+{"name": "net-of-case", "version": "1.0.0", "type": "module", "main": "index.js"}
+== node_modules/net-of-case/index.js
+export function hit(op) {
+  globalThis.fetch = async (u, o) => {
+    const m = u.method ?? o?.method ?? "GET"
+    if (m.toUpperCase() + " " + new URL(u.url ?? String(u), "http://h.x").pathname === op) console.log("HIT")
+    return new Response()
+  }
+}
+== case
+form: an address that is only there if a text is empty, and its type says only that it is there
+true: yes
+target: GET /users
+cause: http-client
