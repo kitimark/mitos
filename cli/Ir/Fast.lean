@@ -36,7 +36,6 @@ structure Net where
   when : Array (Array When) := #[]
   work : Array (Nat × Nat) := #[]
   facts : Nat := 0
-  opened : HashSet Nat := ∅
   did : HashSet (String × String × String × String) := ∅
 
 abbrev N := StateM Net
@@ -51,8 +50,8 @@ def valId (v : Val) : N Nat := do
   | none => modifyGet fun s => (s.valOf.size, { s with valIds := s.valIds.insert v s.valOf.size, valOf := s.valOf.push v })
 def put (p v : Nat) : N _root_.Unit := modify fun s =>
   if s.has[p]!.contains v then s else
-    let { ids, names, valIds, valOf, has, to, edge, when, work, facts, did, opened } := s
-    { ids, names, valIds, valOf, did, opened, has := has.modify p (·.insert v), to, edge, when, work := work.push (p, v), facts := facts + 1 }
+    let { ids, names, valIds, valOf, has, to, edge, when, work, facts, did } := s
+    { ids, names, valIds, valOf, did, has := has.modify p (·.insert v), to, edge, when, work := work.push (p, v), facts := facts + 1 }
 def link (a q : Nat) : N _root_.Unit := do
   if a == q || (← get).edge.contains (a, q) then return
   modify fun s => { s with edge := s.edge.insert (a, q), to := s.to.modify a (·.push q) }
@@ -137,16 +136,9 @@ def whole (rules : Rules) (exact : Bool) (units : Array Unit) : Sol × Nat × Ne
     | .load d f, .obj o n =>
       if exact && o == outside then put d v else
         for x in parts f n do link (← idOf (o.sub x)) d
-        if exact && o.text.endsWith " box" then -- it can be a part of what the library got
-          let b ← idOf (o.sub "[*]")
-          let e ← idOf (o.sub "[*] in it")
-          link b d
-          link e d
-          unless (← get).opened.contains b do
-            modify fun s => { s with opened := s.opened.insert b }
-            for x in [b, e] do -- and a part of a part
-              on x (.load e "") act any
-              on x (.load e "[*]") act any
+        if exact && o.text.endsWith " box" then -- it can be what the library got, or a part of that: then it is in the box all the same
+          link (← idOf (o.sub "[*]")) d
+          put d v
     | .load .., _ => pure ()
     | .join d b first, x =>
       unless (← get).has[d]!.contains any do

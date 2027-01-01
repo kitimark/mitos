@@ -47,7 +47,7 @@ func (w *writer) cell(v ssa.Value) cell {
 	case *ssa.Global:
 		n := varName(v)
 		if !w.own(v.Pkg.Pkg) {
-			w.is(n, libVal)
+			w.lib(n, elemOf(v))
 		}
 		return size(cell{known: true, at: n})
 	case *ssa.Alloc:
@@ -138,7 +138,7 @@ func (w *writer) field(f *types.Var, of, how string) Name {
 	n := Name{u, f.Name(), how + " " + of + "." + f.Name()}
 	if how == "any" {
 		if f.Pkg() != nil && !w.own(f.Pkg()) {
-			w.is(n, libVal) // the library writes its own fields
+			w.lib(n, f.Type()) // the library writes its own fields
 		}
 		w.copy(n, w.field(f, of, "far"))
 		if arrayOf(f.Type()) != nil {
@@ -146,6 +146,18 @@ func (w *writer) field(f *types.Var, of, how string) Name {
 		}
 	}
 	return n
+}
+
+// lib says that the library puts something there.
+func (w *writer) lib(n Name, t types.Type) {
+	switch {
+	case isString(t):
+		w.is(n, Val{IsVal: ValMix, Mix: []string{"", ""}})
+	case matters(t) && !carries(t):
+		w.texts(n)
+	case matters(t):
+		w.is(n, libVal)
+	}
 }
 
 func (n Name) sub(s string) Name { n.Text += s; return n }
@@ -187,12 +199,17 @@ func (w *writer) read(d Name, addr ssa.Value) {
 	case c.field != nil:
 		w.copy(d, w.field(c.field, c.of, "any").sub(c.sub))
 	default:
-		w.each(d, w.val(addr))
+		w.each(d, w.val(addr), isString(t))
 	}
 }
 
 // each: what is behind an address that is not known. It can be one of a variable or one of an element.
-func (w *writer) each(d, p Name) {
+func (w *writer) each(d, p Name, text bool) {
+	if text {
+		x := w.fresh()
+		w.asText(d, x)
+		d = x
+	}
 	w.load(d, p, "")
 	w.load(d, p, "[*]")
 }

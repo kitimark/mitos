@@ -163,6 +163,10 @@ func (w *writer) item(to Name, l ssa.Value, t types.Type) {
 	case !matters(t) || structOf(t) != nil:
 	case arrayOf(t) != nil:
 		w.copy(to, w.val(l))
+	case isString(t):
+		x := w.fresh()
+		w.load(x, w.val(l), "[*]")
+		w.asText(to, x)
 	default:
 		w.load(to, w.val(l), "[*]")
 		if w.unsafe {
@@ -487,8 +491,19 @@ func (w *writer) call(i ssa.CallInstruction) {
 			if n > 1 {
 				o.Text += fmt.Sprintf("/%d", k)
 			}
-			if !matters(c.Signature().Results().At(k).Type()) {
+			t := c.Signature().Results().At(k).Type()
+			known := s.Callee.IsCallee == CalleeKnown
+			switch {
+			case !matters(t):
 				o = w.fresh() // it holds nothing, and it is not the place of others
+			case known && w.r.units[s.Callee.Known.Unit] != nil || carries(t):
+			case isString(t):
+				x := w.fresh()
+				w.asText(o, x)
+				o = x
+			case known:
+				w.texts(o)
+				o = w.fresh()
 			}
 			s.Outs = append(s.Outs, o)
 		}

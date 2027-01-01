@@ -44,6 +44,7 @@ func (r *reader) read(units []string) ([]Unit, error) {
 		out = append(out, w.unit)
 	}
 	clear(mattersOf)
+	clear(carriesOf)
 	return out, nil
 }
 

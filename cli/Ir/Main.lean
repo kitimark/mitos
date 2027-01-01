@@ -172,13 +172,43 @@ def goRules : Rules where
     let pkg := String.intercalate "/" (dirs.dropLast ++ [((dirs.getLast!).splitOn ".").head!])
     s!"set {pkg}." :: if t == "" then [] else [s!"set {t}"]
 
+/-- What the library can run at each of these boxes: the values that `deep` finds, as numbers. Each box is one walk over numbers, since a large program has thousands of them. -/
+def deepAll (net : Net) (outs : Name → List Name) (methods : String → List Name) (boxes : Array Name) : Array (Array Nat) := Id.run do
+  let id (n : Name) : List Nat := net.ids[n]?.toList
+  let next : Array (List Nat) := net.valOf.map fun
+    | .obj o n => if o == outside then [] else ("" :: "{*}" :: parts "[*]" n).flatMap fun x => id (o.sub x)
+    | .func f => (outs f).flatMap id
+    | .inst t => ((methods t).flatMap outs).flatMap id
+    | _ => []
+  let mut stamp : Array Nat := .replicate net.names.size 0
+  let mut vstamp : Array Nat := .replicate net.valOf.size 0
+  let mut all := #[]
+  for k in [0:boxes.size] do
+    let mut found : Array Nat := #[]
+    let mut todo := id boxes[k]!
+    repeat
+      let p :: r := todo | break
+      todo := r
+      if stamp[p]! == k + 1 then continue
+      stamp := stamp.set! p (k + 1)
+      for v in net.has[p]! do
+        if vstamp[v]! == k + 1 then continue
+        vstamp := vstamp.set! v (k + 1)
+        found := found.push v
+        for q in next[v]! do if stamp[q]! != k + 1 then todo := q :: todo
+    all := all.push found
+  return all
+
 /-- Where each function leads, and its open places, if only what gets outside can be called from there. -/
-def linksExact (s : State) (S : Sol) (own : HashSet Name) (outsOf : Name → List Name) : HashMap String (List (String × String)) × HashMap String (List String) := Id.run do
+def linksExact (net : Net) (s : State) (S : Sol) (own : HashSet Name) (outsOf : Name → List Name) : HashMap String (List (String × String)) × HashMap String (List String) := Id.run do
   let fns := group (·.type) (s.units.toList.flatMap (·.impls))
   let outs := group (fun i : Impl => i.word) ((S.vals outside).flatMap fun | .inst t => fns.getD t [] | _ => [])
   let mut next : HashMap String (List (String × String)) := ∅
   let mut holes : HashMap String (List String) := ∅
-  for (_, c) in calls s do
+  let cs := (calls s).toArray
+  let found := deepAll net outsOf (fun t => (fns.getD t []).map (·.fn)) (cs.map fun (_, c) => (box c).sub "[*]")
+  for h : i in [0:cs.size] do
+    let c := cs[i].2
     let w := c.site.word
     let mut ts : List (String × String) := []
     let mut hs : List String := []
@@ -198,7 +228,7 @@ def linksExact (s : State) (S : Sol) (own : HashSet Name) (outsOf : Name → Lis
       | .obj o _ => if o == outside then ts := ((outs.getD m.word []).map fun i => (i.fn.text, "a value of a library has it")) ++ ts else if o.text.endsWith " box" then ran := true
       | _ => pure ()
     if ran then
-      for p in deep S outsOf ((box c).sub "[*]") (fun t => (fns.getD t []).map (·.fn)) do for v in S.vals p do match v with
+      for v in found[i]! do match net.valOf[v]! with
         | .func f => ts := (f.text, "a library gets it") :: ts
         | .inst t => for i in fns.getD t [] do ts := (i.fn.text, "a library gets it") :: ts
         | .any => hs := s!"{c.site.text} gives a library something that is not known" :: hs
@@ -267,7 +297,7 @@ def reach (prog root a b : String) : IO UInt32 := do
     if f.startsWith "set " then [] else
     let gets := match keepRows.find? (·.1 == k) with | some (_, g, _) => g | none => if k.endsWith "." then [k, "*" ++ k] else [s!"(*{k}).", s!"({k})."]
     if gets.any (f.startsWith ·) then as else []
-  if exact then (next, holes) := linksExact s S own outs
+  if exact then (next, holes) := linksExact net s S own outs
   else for (_, c) in calls s do
     let w := c.site.word
     if let .method _ m := c.callee then next := next.insert w ((m.text, "") :: next.getD w [])
