@@ -34,6 +34,26 @@ For each of these the source was read, up to where the values are made.
 | `cmd/compile` `types2/named.go:279`, `noder/unified.go:258`, `base/base.go:21` | 18 | each of the three lists gets its functions in one place |
 | grpc-go `credentials/google/xds.go` | 36 | `NewWithMode` makes it of one TLS and one ALTS |
 | grpc-go `internal/transport/transport.go` and who reads from it, `mem.emptyBuffer` | 10 | only `Slice` and `MaterializeToBuffer` give one, and the transport calls neither |
+| etcd `tests/robustness/traffic/kubernetes.go:311` to `:313` | 12 | `RecordingClient.Txn` gives a `*wrappedTxn`, and each of its methods gives itself |
+| etcd `tests/framework/integration/cluster.go:1208` | 6 | `ServerClosers` gets two functions, both called `closer` |
+| etcd `tests/framework/e2e/cluster.go:197` | 4 | only tests give `WithTickMs` and its like to `NewConfig` |
+| etcd `tools/local-tester/bridge` | 5 | its connections are those of `net.Dial` and `net.Listen` |
+| etcd `server/etcdserver/txn/delete.go:34` | 1 | the server has a `*watchableStore`. Two tools make a `*store`, and give it to nobody |
+| etcd `server/proxy/grpcproxy/election.go:54`, `v3electionpb/gw/v3election.pb.gw.go:425` | 2 | the client is made by `NewElectionClient`. The adapter needs the build tag `cluster_proxy` |
+| grpc-go, `baseBalancer` behind `balancer.Balancer` | 14 | nobody calls `base.NewBalancerBuilder` |
+| grpc-go `balancer/lazy` | 3 | both callers give it the builder of `pick_first` |
+| grpc-go, `testWRR`, `faketransport`, `fakeclient`, `tlsCreds` of `experimental/credentials`, `aes128gcm` | 24 | only tests make one |
+| grpc-go, `manual.Resolver` | 3 | nobody registers it: who makes one gives it to `grpc.WithResolvers` |
+| grpc-go `internal/xds/clients/xdsclient/xdsclient.go:182` | 4 | the recorder is always a `MetricsRecorderList`, whose function calls the others |
+| grpc-go `interop/client/client.go:144` | 7 | the field gets what `NewTLS` and `NewClientTLSFromCert` give |
+| grpc-go `mem/buffers.go:250`, `:257` | 2 | as for `mem.emptyBuffer` above |
+| `cmd/compile` `ir/node.go:71` and `:482`, `escape/utils.go:174` | 9 | each caller gives one known type of node |
+| typescript-go, 40 of 155 by chance | 40 | see below |
+
+The 40 are `random.Random(1).sample` of the sorted lines that nobody had read. They are at `checker.go:14081` and `:1773`, `nodecopy.go:211`, `core.go:211`, `workgroup.go:74`,
+`debounce.go:121`, `userpreferences.go:829`, `classfields.go:3560`, `commandlineparser.go:171` and `:182`, `tsconfigparsing.go:2066`, `compilerHost.go:45` and the two of
+`internal/execute/incremental`. VTA takes each `func()` or `func(any) any` of the program for one that can be in these lists, and each `vfs.FS`. The lists get their functions in one or a few
+places, and the hosts there are those of the command line.
 
 ## Read, and it was a wrong "no"
 
@@ -46,9 +66,4 @@ For each of these the source was read, up to where the values are made.
 
 Nobody should take these for right.
 
-- etcd: 30, such as `tests/robustness/traffic/kubernetes.go:311` to `:313` (12), `tests/framework/integration/cluster.go:1208` (6), `tests/framework/e2e/cluster.go:197` (4),
-  `tools/local-tester/bridge`, `server/etcdserver/txn/delete.go:34`, `server/proxy/grpcproxy/election.go:54`.
-- typescript-go: 155, such as `internal/fswatch/debounce.go:121` (27), `internal/checker/nodecopy.go:211` (25), `internal/checker/checker.go:14081` (23),
-  `internal/ls/lsutil/userpreferences.go:829` and `:760` (22), `internal/core/workgroup.go:74` (9), `internal/tsoptions` (18), and the file systems in `internal/execute`.
-- grpc-go: 55, such as `interop/client/client.go:144` (8), and one or two at each of about 45 places in `balancer/`, `internal/xds/` and `credentials/alts`.
-- `cmd/compile`: 9, such as `ir/node.go:71`.
+- typescript-go: the other 115 of the 155.
