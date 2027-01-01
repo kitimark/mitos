@@ -121,7 +121,7 @@ def outline_ : Suite where
       let r ← b.run ["ask", "two", "--to", "secret"]; r.says ["not known"]
       -- Each system call is a function of its own.
       let r ← b.run ["ask", "shut", "--to", "timer"]; r.says ["no, unless"]
-      let r ← b.run ["ask", "info", "--to", "timer"]; r.says ["yes, in 1 step"]
+      let r ← b.run ["ask", "info", "--to", "timer"]; r.says ["yes, only if a library runs what it was given, in 1 step"]
     let lean := [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"), ("lakefile.toml", "name = \"toy\"\ndefaultTargets = [\"T\"]\n[[lean_lib]]\nname = \"T\"\n"),
       ("T.lean", "import T.A\nimport T.B\nimport T.C\nimport T.D\n"), ("T/A.lean", "def two : Nat := 2\n"), ("T/B.lean", "import T.A\ntheorem is : two = 2 := rfl\n"), ("T/C.lean", "def A.said := 1\nnamespace A\ndef near := said\nend A\ndef far (said : Nat) :=\n  said +\n  A.said + said\n"), ("T/D.lean", "def third := 1\n")]
     let l ← c.project "stale" lean
