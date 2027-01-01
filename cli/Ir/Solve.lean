@@ -60,6 +60,15 @@ def pass (T : Protocol) (units : Array Unit) (fns : HashMap Name (List Fn)) (imp
           | .any => add d .any
           | .obj o n => for x in parts f n do flow (o.sub x) d
           | _ => pure ()
+      | .join d a b => if ← needed d then
+        want a; want b
+        let old ← has d
+        unless old.contains .any do
+          let xs ← has a
+          let ys ← has b
+          let new := (xs.flatMap fun v => ys.map fun w => v.join w).eraseDups
+          -- A loop can make longer and longer texts. Then the place is not known.
+          if new.length > 40 || new.any (·.pieces.length > 12) || new.any (·.pieces.any (·.length > 2000)) then add d .any else for v in new do add d v
       | .call c =>
         let mut out := false
         for o in c.outs do if ← needed o then out := true

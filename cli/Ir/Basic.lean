@@ -26,6 +26,7 @@ inductive Val where
   | func (f : Name)
   | obj (o : Name) (size : Nat)          -- an object, by the place in the code that makes it
   | inst (type : String)                 -- a value of this type in an interface
+  | mix (pieces : List String)           -- a text with a part that is not known between each two pieces
   deriving DecidableEq, Hashable, Repr, Inhabited
 
 inductive Callee where
@@ -46,6 +47,7 @@ inductive Step where
   | copy (d s : Name)
   | call (c : Call)
   | load (d p : Name) (path : String)    -- d gets what is at this part of the objects in p. `[*]` is each element
+  | join (d a b : Name)                  -- d gets the text in a, and then the text in b
   deriving DecidableEq, Repr, Inhabited
 
 structure Fn where
@@ -116,10 +118,10 @@ infixr:55 " <|> " => Sch.either
 namespace Sch
 @[expose] def name := named "Name" (label "Unit" text ** label "Word" text ** label "Text" text)
 @[expose] def val := named "Val" (either (label "Any" unit) (either (label "Text" text) (either (label "Func" name)
-  (either (label "Obj" (named "Obj" (label "At" name ** label "Size" nat))) (label "Inst" text)))))
+  (either (label "Obj" (named "Obj" (label "At" name ** label "Size" nat))) (either (label "Inst" text) (label "Mix" (list text)))))))
 @[expose] def callee := named "Callee" (either (label "Known" name) (either (label "Value" name) (label "Method" (named "Method" (label "On" name ** label "M" name)))))
 @[expose] def call := named "Call" (label "Site" name ** label "Callee" callee ** label "Args" (list name) ** label "Outs" (list name))
-@[expose] def step := named "Step" (either (label "Copy" (named "Copy" (label "D" name ** label "S" name))) (either (label "Is" (named "Is" (label "D" name ** label "V" val))) (either (label "Call" call) (label "Load" (named "Load" (label "D" name ** label "P" name ** label "Path" text))))))
+@[expose] def step := named "Step" (either (label "Copy" (named "Copy" (label "D" name ** label "S" name))) (either (label "Is" (named "Is" (label "D" name ** label "V" val))) (either (label "Call" call) (either (label "Load" (named "Load" (label "D" name ** label "P" name ** label "Path" text))) (label "Join" (named "Join" (label "D" name ** label "A" name ** label "B" name)))))))
 @[expose] def fn := named "Fn" (label "Name" name ** label "Line" text ** label "Method" bool ** label "Params" (list name) ** label "Outs" (list name))
 @[expose] def impl := named "Impl" (label "Type" text ** label "Word" text ** label "Fn" name)
 @[expose] def unit' := named "Unit" (label "Name" text ** label "Fns" (list fn) ** label "Impls" (list impl) ** label "Steps" (list step))
@@ -131,18 +133,18 @@ end Sch
 /-! ### The Lean types have the form of the schema. Each `rfl` is a proof that nothing is lost. -/
 
 @[expose] def name : Codec Name := (Sch.codec .name).of (fun n => (n.unit, n.word, n.text)) (fun (u, w, t) => ⟨u, w, t⟩) fun _ => rfl
-@[expose] def val : Codec Val := (either unit (either text (either name (either (pair name nat) text)))).of
-  (fun | .any => .inl () | .text s => .inr (.inl s) | .func f => .inr (.inr (.inl f)) | .obj o n => .inr (.inr (.inr (.inl (o, n)))) | .inst t => .inr (.inr (.inr (.inr t))))
-  (fun | .inl _ => .any | .inr (.inl s) => .text s | .inr (.inr (.inl f)) => .func f | .inr (.inr (.inr (.inl (o, n)))) => .obj o n | .inr (.inr (.inr (.inr t))) => .inst t)
+@[expose] def val : Codec Val := (either unit (either text (either name (either (pair name nat) (either text (list text)))))).of
+  (fun | .any => .inl () | .text s => .inr (.inl s) | .func f => .inr (.inr (.inl f)) | .obj o n => .inr (.inr (.inr (.inl (o, n)))) | .inst t => .inr (.inr (.inr (.inr (.inl t)))) | .mix p => .inr (.inr (.inr (.inr (.inr p)))))
+  (fun | .inl _ => .any | .inr (.inl s) => .text s | .inr (.inr (.inl f)) => .func f | .inr (.inr (.inr (.inl (o, n)))) => .obj o n | .inr (.inr (.inr (.inr (.inl t)))) => .inst t | .inr (.inr (.inr (.inr (.inr p)))) => .mix p)
   (by intro v; cases v <;> rfl)
 @[expose] def callee : Codec Callee := (either name (either name (pair name name))).of
   (fun | .known f => .inl f | .value p => .inr (.inl p) | .method p m => .inr (.inr (p, m)))
   (fun | .inl f => .known f | .inr (.inl p) => .value p | .inr (.inr (p, m)) => .method p m) (by intro v; cases v <;> rfl)
 @[expose] def call : Codec Call := (pair name (pair callee (pair (list name) (list name)))).of
   (fun c => (c.site, c.callee, c.args, c.outs)) (fun (s, c, a, o) => ⟨s, c, a, o⟩) fun _ => rfl
-@[expose] def step : Codec Step := (either (pair name name) (either (pair name val) (either call (pair name (pair name text))))).of
-  (fun | .copy d s => .inl (d, s) | .is d v => .inr (.inl (d, v)) | .call c => .inr (.inr (.inl c)) | .load d p f => .inr (.inr (.inr (d, p, f))))
-  (fun | .inl (d, s) => .copy d s | .inr (.inl (d, v)) => .is d v | .inr (.inr (.inl c)) => .call c | .inr (.inr (.inr (d, p, f))) => .load d p f) (by intro v; cases v <;> rfl)
+@[expose] def step : Codec Step := (either (pair name name) (either (pair name val) (either call (either (pair name (pair name text)) (pair name (pair name name)))))).of
+  (fun | .copy d s => .inl (d, s) | .is d v => .inr (.inl (d, v)) | .call c => .inr (.inr (.inl c)) | .load d p f => .inr (.inr (.inr (.inl (d, p, f)))) | .join d a b => .inr (.inr (.inr (.inr (d, a, b)))))
+  (fun | .inl (d, s) => .copy d s | .inr (.inl (d, v)) => .is d v | .inr (.inr (.inl c)) => .call c | .inr (.inr (.inr (.inl (d, p, f)))) => .load d p f | .inr (.inr (.inr (.inr (d, a, b)))) => .join d a b) (by intro v; cases v <;> rfl)
 @[expose] def fn : Codec Fn := (pair name (pair text (pair bool (pair (list name) (list name))))).of
   (fun f => (f.name, f.line, f.method, f.params, f.outs)) (fun (n, l, m, p, o) => ⟨n, l, m, p, o⟩) fun _ => rfl
 @[expose] def impl : Codec Impl := (pair text (pair text name)).of (fun i => (i.type, i.word, i.fn)) (fun (t, w, f) => ⟨t, w, f⟩) fun _ => rfl

@@ -18,7 +18,7 @@ structure Fits (R : Read) (W : World) : Prop where
   having : ∀ u ∈ W.units, ∀ w, W.words u.name w → u.name ∈ R.having w
 
 /-- Values come only from a step that says so. -/
-theorem origin {T W x} (h : Holds T W x) : match x with | .can _ v => v = .any ∨ ∃ d, W.Has (.is d v) | _ => True := by
+theorem origin {T W x} (h : Holds T W x) : match x with | .can _ v => (v = .any ∨ v.words = true) ∨ ∃ d, W.Has (.is d v) | _ => True := by
   induction h with
   | is h => exact .inr ⟨_, h⟩
   | copy _ _ ih => exact ih
@@ -26,7 +26,8 @@ theorem origin {T W x} (h : Holds T W x) : match x with | .can _ v => v = .any �
   | arg _ _ _ _ _ _ ih => exact ih
   | ret _ _ _ _ _ _ ih => exact ih
   | pass _ _ _ _ _ _ _ ih => exact ih
-  | _ => first | trivial | exact .inl rfl
+  | join _ _ _ _ _ => exact .inl (.inr (Val.words_join _ _))
+  | _ => first | trivial | exact .inl (.inl rfl)
 
 theorem Holds.has {T W c f} (h : Holds T W (.goes c f)) : W.Has (.call c) := by cases h <;> assumption
 theorem Holds.how {T W c f} (h : Holds T W (.goes c f)) : W.Has (.call c) ∧ (c.callee = .known f ∨ (∃ p, c.callee = .value p ∧ Holds T W (.can p (.func f))) ∨
@@ -37,18 +38,18 @@ theorem Holds.how {T W c f} (h : Holds T W (.goes c f)) : W.Has (.call c) ∧ (c
   | method h e _ i _ _ => exact ⟨h, .inr (.inr ⟨_, i, rfl⟩)⟩
 theorem Holds.hasCall {T W r c op f} (h : Holds T W (.serves r c op f)) : W.Has (.call c) := by cases h; assumption
 theorem Holds.mentioned {T W r c op f} (h : Holds T W (.serves r c op f)) : ∃ d, W.Has (.is d (.func f)) := by
-  cases h with | serves _ _ _ _ _ _ _ _ _ h => exact (origin h).resolve_left (by simp)
+  cases h with | serves _ _ _ _ _ _ _ _ _ h => exact (origin h).resolve_left (by simp [Val.words])
 
 variable {T : Protocol} {W : World} {R : Read} {B : Tables R} {S : Sol} {needs : List Name}
 
 /-- What an answer has to have for `x`. -/
 @[expose] def Given (T : Protocol) {R : Read} (B : Tables R) (S : Sol) : Fact → Prop
-  | .can p v => S.need p = true → Open S p ∨ v ∈ S.vals p
+  | .can p v => S.need p = true → Open S p ∨ ∃ u ∈ S.vals p, u.Covers v
   | .goes c f => Clear B S c → f ∈ targets B S c
   | .serves r c op h => r ∈ T.serves ∧ c.callee.static = some r.callee ∧ (S.loose = true ∨ (op, h) ∈ rows S r c)
   | .takes c op h => ∃ r ∈ T.ones, c.callee.static = some r.callee ∧ ∃ a b, c.args[r.op]? = some a ∧ c.args[r.handler]? = some b ∧
-      (S.need a = true → Open S a ∨ op ∈ texts S a) ∧ (S.need b = true → Open S b ∨ h ∈ funcs S b)
-  | .sends c op => ∃ r ∈ T.sends, c.callee.static = some r.callee ∧ ∃ a, c.args[r.op]? = some a ∧ (S.need a = true → Open S a ∨ op ∈ texts S a)
+      (S.need a = true → Open S a ∨ ∃ u ∈ S.vals a, u.Covers (.text op)) ∧ (S.need b = true → Open S b ∨ h ∈ funcs S b)
+  | .sends c op => ∃ r ∈ T.sends, c.callee.static = some r.callee ∧ ∃ a, c.args[r.op]? = some a ∧ (S.need a = true → Open S a ∨ ∃ u ∈ S.vals a, u.Covers (.text op))
 
 theorem mem_texts {p s} : s ∈ texts S p ↔ .text s ∈ S.vals p := by
   simp only [texts, List.mem_filterMap]; constructor
@@ -63,10 +64,24 @@ theorem mem_objs {p o n} : (o, n) ∈ objs S p ↔ .obj o n ∈ S.vals p := by
   · rintro ⟨v, h, e⟩; cases v <;> simp at e; obtain ⟨rfl, rfl⟩ := e; exact h
   · exact fun h => ⟨_, h, rfl⟩
 
-theorem Into.cov {a q v} (h : Into S a q) (ha : S.need a = true → Open S a ∨ v ∈ S.vals a) : Open S q ∨ v ∈ S.vals q := by
+theorem Into.cov {a q v} (h : Into S a q) (ha : S.need a = true → Open S a ∨ ∃ u ∈ S.vals a, u.Covers v) : Open S q ∨ ∃ u ∈ S.vals q, u.Covers v := by
   rcases h with h | ⟨h, i⟩
   · exact .inl h
-  · exact (ha h).imp (i _) (i _)
+  · exact (ha h).imp (i _) fun ⟨u, hu, c⟩ => ⟨u, i _ hu, c⟩
+
+/-- A place that is not open has each function, object and type itself. -/
+theorem itself {p v} (h : Open S p ∨ ∃ u ∈ S.vals p, u.Covers v) (n : v.words = false) : Open S p ∨ v ∈ S.vals p :=
+  h.imp_right fun ⟨_, hu, c⟩ => c.eq n ▸ hu
+theorem exactly {p s} (h : Open S p ∨ ∃ u ∈ S.vals p, u.Covers (.text s)) (o : ¬ Open S p) (e : Exact S p) : s ∈ texts S p := by
+  obtain ⟨u, hu, c⟩ := h.resolve_left o
+  have w : u.words = true := by rcases c with rfl | c; rfl; exact c.1
+  obtain ⟨t, ht, rfl⟩ := e u hu w
+  exact c.text ▸ ht
+/-- What is known of a part of a text, also if nothing is. -/
+theorem lang_of {p v} (h : Open S p ∨ ∃ u ∈ S.vals p, u.Covers v) : ∃ u ∈ S.vals p, ∀ s, Lang v.pieces s → Lang u.pieces s := by
+  rcases h with h | ⟨u, hu, c⟩
+  · exact ⟨_, h, fun s _ => Val.lang_any s⟩
+  · exact ⟨u, hu, fun _ => c.lang⟩
 
 section
 variable (fit : Fits R W) (pr : Promise T W) (k : Checked T B S needs) (all : ∀ p, S.need p = true → p ∈ needs)
@@ -119,7 +134,7 @@ theorem found {x} (h : Holds T W x) : Given T B S x := by
     obtain ⟨u, hu, hs⟩ := h
     rcases near fit pr k all hu n (pr.is _ hu _ _ hs) with h | hl
     · exact .inl h
-    · exact (k.steps u hl _ hs).1 n
+    · exact ((k.steps u hl _ hs).1 n).imp_right fun h => ⟨_, h, .inl rfl⟩
   | @copy d s v h _ ih =>
     intro n
     obtain ⟨u, hu, hs⟩ := h
@@ -133,7 +148,7 @@ theorem found {x} (h : Holds T W x) : Given T B S x := by
     · exact .inl h
     rcases k.steps u hl _ hs m with h | ⟨⟨np, op⟩, h⟩
     · exact .inl h
-    exact (h (o, n) (mem_objs.2 ((i1 np).resolve_left op)) x hx).cov i2
+    exact (h (o, n) (mem_objs.2 ((itself (i1 np) rfl).resolve_left op)) x hx).cov i2
   | @dark d p f h _ ih =>
     intro m
     obtain ⟨u, hu, hs⟩ := h
@@ -141,18 +156,30 @@ theorem found {x} (h : Holds T W x) : Given T B S x := by
     · exact .inl h
     rcases k.steps u hl _ hs m with h | ⟨⟨np, op⟩, -⟩
     · exact .inl h
-    · exact absurd ((ih np).elim id id) op
+    · exact absurd ((itself (ih np) rfl).elim id id) op
+  | @join d a b v w h _ _ i1 i2 =>
+    intro m
+    obtain ⟨u, hu, hs⟩ := h
+    rcases near fit pr k all hu m (pr.join _ hu _ _ _ hs) with h | hl
+    · exact .inl h
+    rcases k.steps u hl _ hs m with h | ⟨⟨na, nb⟩, h⟩
+    · exact .inl h
+    obtain ⟨x, hx, lx⟩ := lang_of (i1 na)
+    obtain ⟨y, hy, ly⟩ := lang_of (i2 nb)
+    exact .inr ⟨_, h x hx y hy, .inr ⟨Val.words_join _ _, Val.words_join _ _, fun s l => by
+      obtain ⟨p, q, hp, hq, e⟩ := Val.lang_join.1 l
+      exact Val.lang_join.2 ⟨p, q, lx p hp, ly q hq, e⟩⟩⟩
   | known _ e => intro _; simp [targets, e]
   | @value c p f _ e _ ih =>
     intro cl
     simp only [Clear, e] at cl
-    have := (ih cl.1).resolve_left cl.2
+    have := (itself (ih cl.1) rfl).resolve_left cl.2
     simp only [targets, e, List.mem_filterMap]
     exact ⟨_, this, rfl⟩
   | @method c p m t i _ e _ hi et ew ih =>
     intro cl
     simp only [Clear, e] at cl
-    have hv := (ih cl.1.1).resolve_left cl.1.2
+    have hv := (itself (ih cl.1.1) rfl).resolve_left cl.1.2
     have := cl.2 _ hv
     simp only [Val.inst?, Option.all_some] at this
     obtain ⟨u, hu, d, hs⟩ := (B.insts_ok t).1 this
@@ -216,8 +243,8 @@ theorem found {x} (h : Holds T W x) : Given T B S x := by
     rcases (k.steps u hl _ hs).1 o ho n with h | ⟨cl, -⟩
     · exact .inl h
     · rcases e with e | ⟨m, e⟩ <;> simp only [Clear, e] at cl
-      · exact absurd ((ih cl.1).elim id id) cl.2
-      · exact absurd ((ih cl.1.1).elim id id) cl.1.2
+      · exact absurd ((itself (ih cl.1) rfl).elim id id) cl.2
+      · exact absurd ((itself (ih cl.1.1) rfl).elim id id) cl.1.2
   | @taken d f F q h kd hF e hq =>
     intro n; subst e
     exact .inl (loose fit pr k all h hF (by simpa [kd] using hq) n)
@@ -228,7 +255,7 @@ theorem found {x} (h : Holds T W x) : Given T B S x := by
     · obtain ⟨⟨u, hu, hi⟩, -⟩ := (B.fns_ok _ _).1 hB
       exact .inl (k.method u hu F hi m q hq n)
   | @sends c r a op h hr s ha _ ih =>
-    exact ⟨r, hr, s, a, ha, fun n => (ih n).imp_right mem_texts.2⟩
+    exact ⟨r, hr, s, a, ha, ih⟩
   | @serves c r a o n s l kk i m h hc hr st ha _ _ _ hi _ _ i1 i2 i3 i4 i5 =>
     refine ⟨hr, st, ?_⟩
     obtain ⟨u, hu, hs⟩ := ruled fit pr k all hc (r := (r.callee, r.word)) (by simp only [Protocol.words, List.mem_append, List.mem_map]; exact .inl (.inr ⟨r, hr, rfl⟩)) st
@@ -236,18 +263,18 @@ theorem found {x} (h : Holds T W x) : Given T B S x := by
     · exact .inl h
     · right
       obtain ⟨no, na, w⟩ := w a (by simp [ha])
-      have h1 := mem_objs.2 ((i1 na).resolve_left no)
-      obtain ⟨⟨n2, o2⟩, ⟨n3, o3⟩, w⟩ := w _ h1
-      have h2 := mem_texts.2 ((i2 n2).resolve_left o2)
-      have h3 := mem_objs.2 ((i3 n3).resolve_left o3)
+      have h1 := mem_objs.2 ((itself (i1 na) rfl).resolve_left no)
+      obtain ⟨⟨n2, o2, x2⟩, ⟨n3, o3⟩, w⟩ := w _ h1
+      have h2 := exactly (i2 n2) o2 x2
+      have h3 := mem_objs.2 ((itself (i3 n3) rfl).resolve_left o3)
       have hr' := List.mem_range.2 hi
-      obtain ⟨⟨n4, o4⟩, ⟨n5, o5⟩⟩ := w _ h3 i hr'
-      have h4 := mem_texts.2 ((i4 n4).resolve_left o4)
-      have h5 := mem_funcs.2 ((i5 n5).resolve_left o5)
+      obtain ⟨⟨n4, o4, x4⟩, ⟨n5, o5⟩⟩ := w _ h3 i hr'
+      have h4 := exactly (i4 n4) o4 x4
+      have h5 := mem_funcs.2 ((itself (i5 n5) rfl).resolve_left o5)
       simp only [rows, ha, List.mem_flatMap, List.mem_map]
       exact ⟨(o, n), h1, s, h2, (l, kk), h3, i, hr', m, h4, h, h5, rfl⟩
   | @one c r a b op h hc hr st ha hb _ _ i1 i2 =>
-    exact ⟨r, hr, st, a, b, ha, hb, fun n => (i1 n).imp_right mem_texts.2, fun n => (i2 n).imp_right mem_funcs.2⟩
+    exact ⟨r, hr, st, a, b, ha, hb, i1, fun n => (itself (i2 n) rfl).imp_right mem_funcs.2⟩
   | @pass c r a op h F q v hs ha hF e hq _ is ih =>
     intro n
     have hq' := List.mem_of_getElem? hq

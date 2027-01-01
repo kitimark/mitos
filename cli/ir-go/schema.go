@@ -3,46 +3,29 @@
 package main
 
 type Ask struct {
-	IsAsk  int
-	Index  []string
+	IsAsk int
+	Index []string
 	Having []string
-	Read   []string
+	Read []string
 }
 
 const (
-	AskIndex  = 0
+	AskIndex = 0
 	AskHaving = 1
-	AskRead   = 2
-	AskStop   = 3
+	AskRead = 2
+	AskStop = 3
 )
 
 func (p *pen) Ask(x Ask) {
 	switch x.IsAsk {
 	case 0:
-		p.out = append(p.out, 0)
-		p.nat(len(x.Index))
-		for _, y := range x.Index {
-			p.text(y)
-		}
+		p.out = append(p.out, 0); p.nat(len(x.Index)); for _, y := range x.Index { p.text(y) }
 	case 1:
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 0)
-		p.nat(len(x.Having))
-		for _, y := range x.Having {
-			p.text(y)
-		}
+		p.out = append(p.out, 1); p.out = append(p.out, 0); p.nat(len(x.Having)); for _, y := range x.Having { p.text(y) }
 	case 2:
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 0)
-		p.nat(len(x.Read))
-		for _, y := range x.Read {
-			p.text(y)
-		}
+		p.out = append(p.out, 1); p.out = append(p.out, 1); p.out = append(p.out, 0); p.nat(len(x.Read)); for _, y := range x.Read { p.text(y) }
 	case 3:
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 1)
+		p.out = append(p.out, 1); p.out = append(p.out, 1); p.out = append(p.out, 1); 
 	}
 }
 
@@ -50,49 +33,30 @@ func (r *eye) Ask() (x Ask) {
 	x.IsAsk = r.which(4)
 	switch x.IsAsk {
 	case 0:
-		for n := r.nat(); n > 0 && r.err == nil; n-- {
-			var y string
-			y = r.text()
-			x.Index = append(x.Index, y)
-		}
+		for n := r.nat(); n > 0 && r.err == nil; n-- { var y string; y = r.text(); x.Index = append(x.Index, y) }
 	case 1:
-		for n := r.nat(); n > 0 && r.err == nil; n-- {
-			var y string
-			y = r.text()
-			x.Having = append(x.Having, y)
-		}
+		for n := r.nat(); n > 0 && r.err == nil; n-- { var y string; y = r.text(); x.Having = append(x.Having, y) }
 	case 2:
-		for n := r.nat(); n > 0 && r.err == nil; n-- {
-			var y string
-			y = r.text()
-			x.Read = append(x.Read, y)
-		}
+		for n := r.nat(); n > 0 && r.err == nil; n-- { var y string; y = r.text(); x.Read = append(x.Read, y) }
 	case 3:
-
+		
 	}
 	return
 }
 
 type Row struct {
-	Unit  string
+	Unit string
 	Words []string
 }
 
 func (p *pen) Row(x Row) {
 	p.text(x.Unit)
-	p.nat(len(x.Words))
-	for _, y := range x.Words {
-		p.text(y)
-	}
+	p.nat(len(x.Words)); for _, y := range x.Words { p.text(y) }
 }
 
 func (r *eye) Row() (x Row) {
 	x.Unit = r.text()
-	for n := r.nat(); n > 0 && r.err == nil; n-- {
-		var y string
-		y = r.text()
-		x.Words = append(x.Words, y)
-	}
+	for n := r.nat(); n > 0 && r.err == nil; n-- { var y string; y = r.text(); x.Words = append(x.Words, y) }
 	return
 }
 
@@ -116,48 +80,34 @@ func (r *eye) Name() (x Name) {
 }
 
 type Fn struct {
-	Name   Name
-	Line   string
+	Name Name
+	Line string
 	Method bool
 	Params []Name
-	Outs   []Name
+	Outs []Name
 }
 
 func (p *pen) Fn(x Fn) {
 	p.Name(x.Name)
 	p.text(x.Line)
 	p.bool(x.Method)
-	p.nat(len(x.Params))
-	for _, y := range x.Params {
-		p.Name(y)
-	}
-	p.nat(len(x.Outs))
-	for _, y := range x.Outs {
-		p.Name(y)
-	}
+	p.nat(len(x.Params)); for _, y := range x.Params { p.Name(y) }
+	p.nat(len(x.Outs)); for _, y := range x.Outs { p.Name(y) }
 }
 
 func (r *eye) Fn() (x Fn) {
 	x.Name = r.Name()
 	x.Line = r.text()
 	x.Method = r.bool()
-	for n := r.nat(); n > 0 && r.err == nil; n-- {
-		var y Name
-		y = r.Name()
-		x.Params = append(x.Params, y)
-	}
-	for n := r.nat(); n > 0 && r.err == nil; n-- {
-		var y Name
-		y = r.Name()
-		x.Outs = append(x.Outs, y)
-	}
+	for n := r.nat(); n > 0 && r.err == nil; n-- { var y Name; y = r.Name(); x.Params = append(x.Params, y) }
+	for n := r.nat(); n > 0 && r.err == nil; n-- { var y Name; y = r.Name(); x.Outs = append(x.Outs, y) }
 	return
 }
 
 type Impl struct {
 	Type string
 	Word string
-	Fn   Name
+	Fn Name
 }
 
 func (p *pen) Impl(x Impl) {
@@ -190,7 +140,7 @@ func (r *eye) Copy() (x Copy) {
 }
 
 type Obj struct {
-	At   Name
+	At Name
 	Size int
 }
 
@@ -207,53 +157,44 @@ func (r *eye) Obj() (x Obj) {
 
 type Val struct {
 	IsVal int
-	Text  string
-	Func  Name
-	Obj   Obj
-	Inst  string
+	Text string
+	Func Name
+	Obj Obj
+	Inst string
+	Mix []string
 }
 
 const (
-	ValAny  = 0
+	ValAny = 0
 	ValText = 1
 	ValFunc = 2
-	ValObj  = 3
+	ValObj = 3
 	ValInst = 4
+	ValMix = 5
 )
 
 func (p *pen) Val(x Val) {
 	switch x.IsVal {
 	case 0:
-		p.out = append(p.out, 0)
+		p.out = append(p.out, 0); 
 	case 1:
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 0)
-		p.text(x.Text)
+		p.out = append(p.out, 1); p.out = append(p.out, 0); p.text(x.Text)
 	case 2:
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 0)
-		p.Name(x.Func)
+		p.out = append(p.out, 1); p.out = append(p.out, 1); p.out = append(p.out, 0); p.Name(x.Func)
 	case 3:
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 0)
-		p.Obj(x.Obj)
+		p.out = append(p.out, 1); p.out = append(p.out, 1); p.out = append(p.out, 1); p.out = append(p.out, 0); p.Obj(x.Obj)
 	case 4:
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 1)
-		p.text(x.Inst)
+		p.out = append(p.out, 1); p.out = append(p.out, 1); p.out = append(p.out, 1); p.out = append(p.out, 1); p.out = append(p.out, 0); p.text(x.Inst)
+	case 5:
+		p.out = append(p.out, 1); p.out = append(p.out, 1); p.out = append(p.out, 1); p.out = append(p.out, 1); p.out = append(p.out, 1); p.nat(len(x.Mix)); for _, y := range x.Mix { p.text(y) }
 	}
 }
 
 func (r *eye) Val() (x Val) {
-	x.IsVal = r.which(5)
+	x.IsVal = r.which(6)
 	switch x.IsVal {
 	case 0:
-
+		
 	case 1:
 		x.Text = r.text()
 	case 2:
@@ -262,6 +203,8 @@ func (r *eye) Val() (x Val) {
 		x.Obj = r.Obj()
 	case 4:
 		x.Inst = r.text()
+	case 5:
+		for n := r.nat(); n > 0 && r.err == nil; n-- { var y string; y = r.text(); x.Mix = append(x.Mix, y) }
 	}
 	return
 }
@@ -284,7 +227,7 @@ func (r *eye) Is() (x Is) {
 
 type Method struct {
 	On Name
-	M  Name
+	M Name
 }
 
 func (p *pen) Method(x Method) {
@@ -300,30 +243,25 @@ func (r *eye) Method() (x Method) {
 
 type Callee struct {
 	IsCallee int
-	Known    Name
-	Value    Name
-	Method   Method
+	Known Name
+	Value Name
+	Method Method
 }
 
 const (
-	CalleeKnown  = 0
-	CalleeValue  = 1
+	CalleeKnown = 0
+	CalleeValue = 1
 	CalleeMethod = 2
 )
 
 func (p *pen) Callee(x Callee) {
 	switch x.IsCallee {
 	case 0:
-		p.out = append(p.out, 0)
-		p.Name(x.Known)
+		p.out = append(p.out, 0); p.Name(x.Known)
 	case 1:
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 0)
-		p.Name(x.Value)
+		p.out = append(p.out, 1); p.out = append(p.out, 0); p.Name(x.Value)
 	case 2:
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 1)
-		p.Method(x.Method)
+		p.out = append(p.out, 1); p.out = append(p.out, 1); p.Method(x.Method)
 	}
 }
 
@@ -341,44 +279,30 @@ func (r *eye) Callee() (x Callee) {
 }
 
 type Call struct {
-	Site   Name
+	Site Name
 	Callee Callee
-	Args   []Name
-	Outs   []Name
+	Args []Name
+	Outs []Name
 }
 
 func (p *pen) Call(x Call) {
 	p.Name(x.Site)
 	p.Callee(x.Callee)
-	p.nat(len(x.Args))
-	for _, y := range x.Args {
-		p.Name(y)
-	}
-	p.nat(len(x.Outs))
-	for _, y := range x.Outs {
-		p.Name(y)
-	}
+	p.nat(len(x.Args)); for _, y := range x.Args { p.Name(y) }
+	p.nat(len(x.Outs)); for _, y := range x.Outs { p.Name(y) }
 }
 
 func (r *eye) Call() (x Call) {
 	x.Site = r.Name()
 	x.Callee = r.Callee()
-	for n := r.nat(); n > 0 && r.err == nil; n-- {
-		var y Name
-		y = r.Name()
-		x.Args = append(x.Args, y)
-	}
-	for n := r.nat(); n > 0 && r.err == nil; n-- {
-		var y Name
-		y = r.Name()
-		x.Outs = append(x.Outs, y)
-	}
+	for n := r.nat(); n > 0 && r.err == nil; n-- { var y Name; y = r.Name(); x.Args = append(x.Args, y) }
+	for n := r.nat(); n > 0 && r.err == nil; n-- { var y Name; y = r.Name(); x.Outs = append(x.Outs, y) }
 	return
 }
 
 type Load struct {
-	D    Name
-	P    Name
+	D Name
+	P Name
 	Path string
 }
 
@@ -395,45 +319,59 @@ func (r *eye) Load() (x Load) {
 	return
 }
 
+type Join struct {
+	D Name
+	A Name
+	B Name
+}
+
+func (p *pen) Join(x Join) {
+	p.Name(x.D)
+	p.Name(x.A)
+	p.Name(x.B)
+}
+
+func (r *eye) Join() (x Join) {
+	x.D = r.Name()
+	x.A = r.Name()
+	x.B = r.Name()
+	return
+}
+
 type Step struct {
 	IsStep int
-	Copy   Copy
-	Is     Is
-	Call   Call
-	Load   Load
+	Copy Copy
+	Is Is
+	Call Call
+	Load Load
+	Join Join
 }
 
 const (
 	StepCopy = 0
-	StepIs   = 1
+	StepIs = 1
 	StepCall = 2
 	StepLoad = 3
+	StepJoin = 4
 )
 
 func (p *pen) Step(x Step) {
 	switch x.IsStep {
 	case 0:
-		p.out = append(p.out, 0)
-		p.Copy(x.Copy)
+		p.out = append(p.out, 0); p.Copy(x.Copy)
 	case 1:
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 0)
-		p.Is(x.Is)
+		p.out = append(p.out, 1); p.out = append(p.out, 0); p.Is(x.Is)
 	case 2:
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 0)
-		p.Call(x.Call)
+		p.out = append(p.out, 1); p.out = append(p.out, 1); p.out = append(p.out, 0); p.Call(x.Call)
 	case 3:
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 1)
-		p.Load(x.Load)
+		p.out = append(p.out, 1); p.out = append(p.out, 1); p.out = append(p.out, 1); p.out = append(p.out, 0); p.Load(x.Load)
+	case 4:
+		p.out = append(p.out, 1); p.out = append(p.out, 1); p.out = append(p.out, 1); p.out = append(p.out, 1); p.Join(x.Join)
 	}
 }
 
 func (r *eye) Step() (x Step) {
-	x.IsStep = r.which(4)
+	x.IsStep = r.which(5)
 	switch x.IsStep {
 	case 0:
 		x.Copy = r.Copy()
@@ -443,96 +381,59 @@ func (r *eye) Step() (x Step) {
 		x.Call = r.Call()
 	case 3:
 		x.Load = r.Load()
+	case 4:
+		x.Join = r.Join()
 	}
 	return
 }
 
 type Unit struct {
-	Name  string
-	Fns   []Fn
+	Name string
+	Fns []Fn
 	Impls []Impl
 	Steps []Step
 }
 
 func (p *pen) Unit(x Unit) {
 	p.text(x.Name)
-	p.nat(len(x.Fns))
-	for _, y := range x.Fns {
-		p.Fn(y)
-	}
-	p.nat(len(x.Impls))
-	for _, y := range x.Impls {
-		p.Impl(y)
-	}
-	p.nat(len(x.Steps))
-	for _, y := range x.Steps {
-		p.Step(y)
-	}
+	p.nat(len(x.Fns)); for _, y := range x.Fns { p.Fn(y) }
+	p.nat(len(x.Impls)); for _, y := range x.Impls { p.Impl(y) }
+	p.nat(len(x.Steps)); for _, y := range x.Steps { p.Step(y) }
 }
 
 func (r *eye) Unit() (x Unit) {
 	x.Name = r.text()
-	for n := r.nat(); n > 0 && r.err == nil; n-- {
-		var y Fn
-		y = r.Fn()
-		x.Fns = append(x.Fns, y)
-	}
-	for n := r.nat(); n > 0 && r.err == nil; n-- {
-		var y Impl
-		y = r.Impl()
-		x.Impls = append(x.Impls, y)
-	}
-	for n := r.nat(); n > 0 && r.err == nil; n-- {
-		var y Step
-		y = r.Step()
-		x.Steps = append(x.Steps, y)
-	}
+	for n := r.nat(); n > 0 && r.err == nil; n-- { var y Fn; y = r.Fn(); x.Fns = append(x.Fns, y) }
+	for n := r.nat(); n > 0 && r.err == nil; n-- { var y Impl; y = r.Impl(); x.Impls = append(x.Impls, y) }
+	for n := r.nat(); n > 0 && r.err == nil; n-- { var y Step; y = r.Step(); x.Steps = append(x.Steps, y) }
 	return
 }
 
 type Say struct {
-	IsSay  int
-	Units  []string
+	IsSay int
+	Units []string
 	Having []Row
-	Read   []Unit
+	Read []Unit
 	Failed string
 }
 
 const (
-	SayUnits  = 0
+	SayUnits = 0
 	SayHaving = 1
-	SayRead   = 2
+	SayRead = 2
 	SayFailed = 3
 )
 
 func (p *pen) Say(x Say) {
 	switch x.IsSay {
 	case 0:
-		p.out = append(p.out, 0)
-		p.nat(len(x.Units))
-		for _, y := range x.Units {
-			p.text(y)
-		}
+		p.out = append(p.out, 0); p.nat(len(x.Units)); for _, y := range x.Units { p.text(y) }
 	case 1:
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 0)
-		p.nat(len(x.Having))
-		for _, y := range x.Having {
-			p.Row(y)
-		}
+		p.out = append(p.out, 1); p.out = append(p.out, 0); p.nat(len(x.Having)); for _, y := range x.Having { p.Row(y) }
 	case 2:
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 0)
-		p.nat(len(x.Read))
-		for _, y := range x.Read {
-			p.Unit(y)
-		}
+		p.out = append(p.out, 1); p.out = append(p.out, 1); p.out = append(p.out, 0); p.nat(len(x.Read)); for _, y := range x.Read { p.Unit(y) }
 	case 3:
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 1)
-		p.out = append(p.out, 1)
-		p.text(x.Failed)
+		p.out = append(p.out, 1); p.out = append(p.out, 1); p.out = append(p.out, 1); p.text(x.Failed)
 	}
 }
 
@@ -540,25 +441,14 @@ func (r *eye) Say() (x Say) {
 	x.IsSay = r.which(4)
 	switch x.IsSay {
 	case 0:
-		for n := r.nat(); n > 0 && r.err == nil; n-- {
-			var y string
-			y = r.text()
-			x.Units = append(x.Units, y)
-		}
+		for n := r.nat(); n > 0 && r.err == nil; n-- { var y string; y = r.text(); x.Units = append(x.Units, y) }
 	case 1:
-		for n := r.nat(); n > 0 && r.err == nil; n-- {
-			var y Row
-			y = r.Row()
-			x.Having = append(x.Having, y)
-		}
+		for n := r.nat(); n > 0 && r.err == nil; n-- { var y Row; y = r.Row(); x.Having = append(x.Having, y) }
 	case 2:
-		for n := r.nat(); n > 0 && r.err == nil; n-- {
-			var y Unit
-			y = r.Unit()
-			x.Read = append(x.Read, y)
-		}
+		for n := r.nat(); n > 0 && r.err == nil; n-- { var y Unit; y = r.Unit(); x.Read = append(x.Read, y) }
 	case 3:
 		x.Failed = r.text()
 	}
 	return
 }
+

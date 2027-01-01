@@ -142,12 +142,16 @@ instance (c : Call) : Decidable (Clear B S c) := by unfold Clear; split <;> infe
   | some a => (objs S a).flatMap fun (o, _) => (texts S (o.sub r.service)).flatMap fun s => (objs S (o.sub r.list)).flatMap fun (l, k) =>
       (List.range k).flatMap fun i => (texts S (l.sub (elem i r.op))).flatMap fun m => (funcs S (l.sub (elem i r.handler))).map fun h => (s!"/{s}/{m}", h)
 
+/-- All texts there are known as a whole. -/
+@[expose] def Exact (p : Name) : Prop := ∀ v ∈ S.vals p, v.words = true → ∃ s ∈ texts S p, v = .text s
+instance (p : Name) : Decidable (Exact S p) := by unfold Exact; infer_instance
+
 /-- No row of it can be missing. -/
 @[expose] def Whole (r : Serves) (c : Call) : Prop :=
   ∀ a ∈ c.args[r.table]?.toList, ¬ Open S a ∧ S.need a = true ∧ ∀ o ∈ objs S a,
-    (S.need (o.1.sub r.service) = true ∧ ¬ Open S (o.1.sub r.service)) ∧ (S.need (o.1.sub r.list) = true ∧ ¬ Open S (o.1.sub r.list)) ∧
+    (S.need (o.1.sub r.service) = true ∧ ¬ Open S (o.1.sub r.service) ∧ Exact S (o.1.sub r.service)) ∧ (S.need (o.1.sub r.list) = true ∧ ¬ Open S (o.1.sub r.list)) ∧
     ∀ l ∈ objs S (o.1.sub r.list), ∀ i ∈ List.range l.2,
-      (S.need (l.1.sub (elem i r.op)) = true ∧ ¬ Open S (l.1.sub (elem i r.op))) ∧
+      (S.need (l.1.sub (elem i r.op)) = true ∧ ¬ Open S (l.1.sub (elem i r.op)) ∧ Exact S (l.1.sub (elem i r.op))) ∧
       (S.need (l.1.sub (elem i r.handler)) = true ∧ ¬ Open S (l.1.sub (elem i r.handler)))
 instance (r : Serves) (c : Call) : Decidable (Whole S r c) := by unfold Whole; infer_instance
 
@@ -173,7 +177,11 @@ instance (c : Call) : Decidable (ServesOk T B S c) := by unfold ServesOk; infer_
   ∀ o ∈ objs S p, ∀ x ∈ parts f o.2, Into S (o.1.sub x) d)
 instance (d p : Name) (f : String) : Decidable (LoadOk S d p f) := by unfold LoadOk; infer_instance
 
+@[expose] def JoinOk (d a b : Name) : Prop := S.need d = true → Open S d ∨ ((S.need a = true ∧ S.need b = true) ∧ ∀ v ∈ S.vals a, ∀ w ∈ S.vals b, v.join w ∈ S.vals d)
+instance (d a b : Name) : Decidable (JoinOk S d a b) := by unfold JoinOk; infer_instance
+
 @[expose] def StepOk : Step → Prop
+  | .join d a b => JoinOk S d a b
   | .load d p f => LoadOk S d p f
   | .is d v => (S.need d = true → Open S d ∨ v ∈ S.vals d) ∧
       match v with
@@ -183,6 +191,7 @@ instance (d p : Name) (f : String) : Decidable (LoadOk S d p f) := by unfold Loa
   | .call c => OutsOk B S c ∧ ArgsOk B S c ∧ ServesOk T B S c
 instance : (s : Step) → Decidable (StepOk T B S s)
   | .load d p f => by unfold StepOk; infer_instance
+  | .join d a b => by unfold StepOk; infer_instance
   | .is d v => by unfold StepOk; cases v <;> infer_instance
   | .copy d s => by unfold StepOk; infer_instance
   | .call c => by unfold StepOk; infer_instance

@@ -15,6 +15,9 @@ inductive Src where
   | arg (i : Nat)
   | each (i : Nat)                       -- each element of a list
   | of (i : Nat) (field : String)        -- this field of each element of a list
+  | its (i : Nat) (field : String)       -- this field of an object
+  | text (s : String)
+  | join (i : Nat) (field : String) (j : Nat)   -- the text in this field of an object, and then the text in an argument
   deriving Repr
 
 structure Model where
@@ -32,6 +35,9 @@ structure Model where
       | .arg i => c.args[i]?.toList.map fun a => .copy (o.sub f) a
       | .each i => c.args[i]?.toList.map fun a => .load (o.sub f) a "[*]"
       | .of i g => c.args[i]?.toList.flatMap fun a => [.load (o.sub " each") a "[*]", .load (o.sub f) (o.sub " each") g]
+      | .its i g => c.args[i]?.toList.map fun a => .load (o.sub f) a g
+      | .text s => [.is (o.sub f) (.text s)]
+      | .join i g j => c.args[i]?.toList.flatMap fun a => c.args[j]?.toList.flatMap fun b => [.load (o.sub " before") a g, .join (o.sub f) (o.sub " before") b]
 
 @[expose] def growStep (ms : List Model) : Step → List Step
   | .call c => match ms.find? fun m => c.callee.static == some m.callee with
@@ -45,7 +51,7 @@ structure Model where
 
 /-- The place that a step writes. -/
 @[expose] def Step.into : Step → List Name
-  | .is d _ | .copy d _ | .load d _ _ => [d]
+  | .is d _ | .copy d _ | .load d _ _ | .join d _ _ => [d]
   | .call _ => []
 
 /-- A new step writes only where the call could write, calls nothing, and names no function and no type. -/
@@ -63,6 +69,9 @@ theorem Model.only {m : Model} {c : Call} {s} (h : s ∈ m.steps c) : (∃ d ∈
       · obtain ⟨a, -, rfl⟩ := h; exact ⟨⟨d, hd, by simp [Step.into, Name.sub]⟩, by simp, by simp, by simp⟩
       · obtain ⟨a, -, rfl⟩ := h; exact ⟨⟨d, hd, by simp [Step.into, Name.sub]⟩, by simp, by simp, by simp⟩
       · obtain ⟨a, -, rfl | rfl⟩ := h <;> exact ⟨⟨d, hd, by simp [Step.into, Name.sub]⟩, by simp, by simp, by simp⟩
+      · obtain ⟨a, -, rfl⟩ := h; exact ⟨⟨d, hd, by simp [Step.into, Name.sub]⟩, by simp, by simp, by simp⟩
+      · subst h; exact ⟨⟨d, hd, by simp [Step.into, Name.sub]⟩, by simp, by simp, by simp⟩
+      · obtain ⟨a, -, b, -, rfl | rfl⟩ := h <;> exact ⟨⟨d, hd, by simp [Step.into, Name.sub]⟩, by simp, by simp, by simp⟩
 
 /-- A step of a program with models was there before, or stands in place of a call. -/
 theorem Unit.grown {ms} {u : Unit} {s} (h : s ∈ (u.grow ms).steps) : s ∈ u.steps ∨ ∃ (c : Call) (m : Model), .call c ∈ u.steps ∧ s ∈ m.steps c := by
@@ -90,7 +99,7 @@ theorem Promise.grow {T W} (ms : List Model) (pr : Promise T W)
     obtain ⟨u, hu, h⟩ := h; obtain ⟨v, hv, rfl⟩ := un hu; exact ⟨v, hv, h⟩
   have meth {i} (h : (W.grow ms).Meth i) : W.Meth i := by
     obtain ⟨u, hu, h⟩ := h; obtain ⟨v, hv, rfl⟩ := un hu; exact ⟨v, hv, h⟩
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, kept⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, kept⟩
   · intro u hu d x h; obtain ⟨v, hv, rfl⟩ := un hu
     rcases Unit.grown h with h | ⟨c, m, hc, h⟩
     · exact pr.is v hv d x h
@@ -102,6 +111,10 @@ theorem Promise.grow {T W} (ms : List Model) (pr : Promise T W)
   · intro u hu d x f h; obtain ⟨v, hv, rfl⟩ := un hu
     rcases Unit.grown h with h | ⟨c, m, hc, h⟩
     · exact pr.load v hv d x f h
+    · exact may hv hc h (by simp [Step.into])
+  · intro u hu d x f h; obtain ⟨v, hv, rfl⟩ := un hu
+    rcases Unit.grown h with h | ⟨c, m, hc, h⟩
+    · exact pr.join v hv d x f h
     · exact may hv hc h (by simp [Step.into])
   · intro u hu c h o ho; obtain ⟨v, hv, rfl⟩ := un hu
     rcases Unit.grown h with h | ⟨_, m, hc, h⟩

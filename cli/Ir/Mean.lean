@@ -75,6 +75,104 @@ end World
   | .method _ m => some m.text
   | .value _ => none
 
+/-! ### Texts with parts that are not known -/
+
+/-- The texts that these pieces can be. -/
+inductive Lang : List String → String → Prop
+  | one {p} : Lang [p] p
+  | more {p x t ps} : Lang ps t → Lang (p :: ps) (p ++ (x ++ t))
+
+@[expose] def glue : List String → List String → List String
+  | [p], q :: qs => (p ++ q) :: qs
+  | p :: ps, qs => p :: glue ps qs
+  | [], qs => qs
+
+@[expose] def Val.pieces : Val → List String
+  | .text s => [s]
+  | .mix (p :: ps) => p :: ps
+  | _ => ["", ""]
+
+/-- One text after another. What is no text can be any. -/
+@[expose] def Val.join (v w : Val) : Val :=
+  match glue v.pieces w.pieces with
+  | [s] => .text s
+  | ps => .mix ps
+
+@[expose] def Val.words : Val → Bool | .text _ | .mix _ => true | _ => false
+
+/-- `u` says at least as much as `v`. -/
+@[expose] def Val.Covers (u v : Val) : Prop := u = v ∨ (u.words = true ∧ v.words = true ∧ ∀ s, Lang v.pieces s → Lang u.pieces s)
+
+theorem Val.pieces_ne (v : Val) : v.pieces ≠ [] := by unfold Val.pieces; split <;> simp
+
+theorem Lang.inv {ps s} (h : Lang ps s) : ∃ p qs, ps = p :: qs ∧ ((qs = [] ∧ s = p) ∨ ∃ x t, Lang qs t ∧ s = p ++ (x ++ t)) := by
+  cases h with
+  | one => exact ⟨_, _, rfl, .inl ⟨rfl, rfl⟩⟩
+  | more h => exact ⟨_, _, rfl, .inr ⟨_, _, h, rfl⟩⟩
+theorem Lang.nil {s} (h : Lang [] s) : False := by obtain ⟨_, _, e, _⟩ := h.inv; cases e
+theorem Lang.single {p s} (h : Lang [p] s) : s = p := by
+  obtain ⟨_, _, e, h⟩ := h.inv; cases e
+  rcases h with h | ⟨_, _, h, _⟩
+  · exact h.2
+  · exact h.nil.elim
+
+theorem lang_glue {ps qs s} (hp : ps ≠ []) (hq : qs ≠ []) : Lang (glue ps qs) s ↔ ∃ a b, Lang ps a ∧ Lang qs b ∧ s = a ++ b := by
+  induction ps generalizing s with
+  | nil => exact absurd rfl hp
+  | cons p ps ih =>
+    obtain ⟨q, qs, rfl⟩ := List.exists_cons_of_ne_nil hq
+    cases ps with
+    | nil =>
+      simp only [glue]; constructor
+      · intro h; obtain ⟨_, _, e, ⟨rfl, rfl⟩ | ⟨x, t, h, rfl⟩⟩ := h.inv <;> cases e
+        · exact ⟨_, _, .one, .one, rfl⟩
+        · exact ⟨p, q ++ (x ++ t), .one, .more h, by simp [String.append_assoc]⟩
+      · rintro ⟨a, b, ha, hb, rfl⟩
+        have := ha.single; subst this
+        obtain ⟨_, _, e, ⟨rfl, rfl⟩ | ⟨x, t, h, rfl⟩⟩ := hb.inv <;> cases e
+        · exact .one
+        · rw [← String.append_assoc]; exact .more h
+    | cons p' ps =>
+      simp only [glue]; constructor
+      · intro h; obtain ⟨_, _, e, ⟨e', -⟩ | ⟨x, t, h, rfl⟩⟩ := h.inv <;> cases e
+        · cases ps <;> simp [glue] at e'
+        · obtain ⟨a, b, ha, hb, rfl⟩ := (ih (by simp)).1 h
+          exact ⟨p ++ (x ++ a), b, .more ha, hb, by simp [String.append_assoc]⟩
+      · rintro ⟨a, b, ha, hb, rfl⟩
+        obtain ⟨_, _, e, ⟨e', -⟩ | ⟨x, t, h, rfl⟩⟩ := ha.inv <;> cases e
+        · cases e'
+        · simp only [String.append_assoc]; exact .more ((ih (by simp)).2 ⟨_, _, h, hb, rfl⟩)
+
+theorem Val.lang_join {v w : Val} {s} : Lang (v.join w).pieces s ↔ ∃ a b, Lang v.pieces a ∧ Lang w.pieces b ∧ s = a ++ b := by
+  have : (v.join w).pieces = glue v.pieces w.pieces := by
+    have h : glue v.pieces w.pieces ≠ [] := by
+      obtain ⟨p, ps, e⟩ := List.exists_cons_of_ne_nil v.pieces_ne
+      obtain ⟨q, qs, e'⟩ := List.exists_cons_of_ne_nil w.pieces_ne
+      rw [e, e']; cases ps <;> simp [glue]
+    unfold Val.join; split
+    · rename_i e; rw [e]; rfl
+    · obtain ⟨p, ps, e⟩ := List.exists_cons_of_ne_nil h
+      rw [e]; rfl
+  rw [this]; exact lang_glue v.pieces_ne w.pieces_ne
+theorem Val.words_join (v w : Val) : (v.join w).words = true := by unfold Val.join; split <;> rfl
+theorem Val.lang_any (s : String) : Lang Val.any.pieces s := by
+  have : Lang ["", ""] ("" ++ (s ++ "")) := .more .one
+  simpa [Val.pieces] using this
+
+theorem Val.Covers.lang {u v : Val} (h : u.Covers v) {s} (l : Lang v.pieces s) : Lang u.pieces s := by
+  rcases h with rfl | h
+  · exact l
+  · exact h.2.2 s l
+/-- What is no text is covered only by itself. -/
+theorem Val.Covers.eq {u v : Val} (h : u.Covers v) (n : v.words = false) : u = v := by
+  rcases h with h | h
+  · exact h
+  · simp [n] at h
+theorem Val.Covers.text {t s : String} (h : (Val.text t).Covers (.text s)) : t = s := by
+  rcases h with h | h
+  · cases h; rfl
+  · exact (h.2.2 s .one).single.symm
+
 inductive Fact where
   | can (p : Name) (v : Val)                 -- at p there can be v
   | goes (c : Call) (f : Name)               -- this call can go to f
@@ -89,6 +187,7 @@ inductive Holds (T : Protocol) (W : World) : Fact → Prop
   | copy {d s v} : W.Has (.copy d s) → Holds T W (.can s v) → Holds T W (.can d v)
   | load {d p f o n x v} : W.Has (.load d p f) → Holds T W (.can p (.obj o n)) → x ∈ parts f n → Holds T W (.can (o.sub x) v) → Holds T W (.can d v)
   | dark {d p f} : W.Has (.load d p f) → Holds T W (.can p .any) → Holds T W (.can d .any)
+  | join {d a b v w} : W.Has (.join d a b) → Holds T W (.can a v) → Holds T W (.can b w) → Holds T W (.can d (v.join w))
   | known {c f} : W.Has (.call c) → c.callee = .known f → Holds T W (.goes c f)
   | value {c p f} : W.Has (.call c) → c.callee = .value p → Holds T W (.can p (.func f)) → Holds T W (.goes c f)
   | method {c p m t i} : W.Has (.call c) → c.callee = .method p m → Holds T W (.can p (.inst t)) → W.Meth i → i.type = t → i.word = m.word →
@@ -124,6 +223,7 @@ structure Promise (T : Protocol) (W : World) : Prop where
   is : ∀ u ∈ W.units, ∀ d v, .is d v ∈ u.steps → May W u d
   copy : ∀ u ∈ W.units, ∀ d s, .copy d s ∈ u.steps → May W u d
   load : ∀ u ∈ W.units, ∀ d p f, .load d p f ∈ u.steps → May W u d
+  join : ∀ u ∈ W.units, ∀ d a b, .join d a b ∈ u.steps → May W u d
   outs : ∀ u ∈ W.units, ∀ c, .call c ∈ u.steps → ∀ o ∈ c.outs, May W u o
   /-- Who calls a function by its name, or uses it as a value, writes its word. -/
   known : ∀ u ∈ W.units, ∀ c f, .call c ∈ u.steps → c.callee = .known f → May W u f
