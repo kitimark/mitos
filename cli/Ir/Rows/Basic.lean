@@ -30,6 +30,7 @@ inductive At where
   | arg (i : Nat)                        -- argument `i`. Where a language has a receiver, that is 0
   | from (i : Nat)                       -- each argument from `i` on
   | own (p : Own)
+  | there (name : String)                -- a place that is the same for the whole program, by the name that the reader gives it
   deriving Repr, DecidableEq
 
 /-- A part of an object. -/
@@ -130,6 +131,7 @@ def sign : String := "‹"
   | .arg i => h.args[i]?.toList
   | .from i => h.args.drop i
   | .own p => [h.own p]
+  | .there n => [⟨"", n, n⟩]
 /-- A place without a text leads nowhere. -/
 @[expose] def real (n : Name) : Bool := n.text != ""
 @[expose] def Here.all (h : Here) (a : At) : List Name := (h.at' a).filter real

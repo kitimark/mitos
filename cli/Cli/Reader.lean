@@ -96,21 +96,21 @@ def readers : List Reader := [
     -- `readers/ts/clients.ts` has the same words, for clients and for servers.
     web := some ("\\bfetch\\b|\\bfetchEventSource\\b|\\bEventSource\\b|XMLHttpRequest|WebSocket|sendBeacon|new Request\\b|superagent|axios|[\"'](ky|got|undici|node-fetch|cross-fetch|isomorphic-fetch|" ++
       "ofetch|openapi-fetch|wretch|needle|request|phin|bent|tus-js-client|express|fastify|koa|koa-router|@koa/router|hono(/[^\"']*)?|@hono/[^\"']*|@?hapi(/hapi)?|restify|polka|h3|itty-router|elysia|next|@nestjs/(common|core)|@trpc/server(/[^\"']*)?)[\"']|[\"'](node:)?https?2?[\"']|(\\$|jQuery)\\.(ajax|get|post|getJSON)\\b")
-    source := [(".gitignore", include_str ".." / "ir-ts" / ".gitignore"),
-      ("facts.ts", include_str ".." / "ir-ts" / "facts.ts"),
-      ("files.ts", include_str ".." / "ir-ts" / "files.ts"),
-      ("less.ts", include_str ".." / "ir-ts" / "less.ts"),
-      ("main.ts", include_str ".." / "ir-ts" / "main.ts"),
-      ("names.ts", include_str ".." / "ir-ts" / "names.ts"),
-      ("package-lock.json", include_str ".." / "ir-ts" / "package-lock.json"),
-      ("package.json", include_str ".." / "ir-ts" / "package.json"),
-      ("pen.ts", include_str ".." / "ir-ts" / "pen.ts"),
-      ("project.ts", include_str ".." / "ir-ts" / "project.ts"),
-      ("refs.ts", include_str ".." / "ir-ts" / "refs.ts"),
-      ("start.sh", include_str ".." / "ir-ts" / "start.sh"),
-      ("start.ts", include_str ".." / "ir-ts" / "start.ts"),
-      ("steps.ts", include_str ".." / "ir-ts" / "steps.ts"),
-      ("tsconfig.json", include_str ".." / "ir-ts" / "tsconfig.json")]
+    source := [(".gitignore", include_str ".." / "readers" / "ts" / ".gitignore"),
+      ("facts.ts", include_str ".." / "readers" / "ts" / "facts.ts"),
+      ("files.ts", include_str ".." / "readers" / "ts" / "files.ts"),
+      ("less.ts", include_str ".." / "readers" / "ts" / "less.ts"),
+      ("main.ts", include_str ".." / "readers" / "ts" / "main.ts"),
+      ("names.ts", include_str ".." / "readers" / "ts" / "names.ts"),
+      ("package-lock.json", include_str ".." / "readers" / "ts" / "package-lock.json"),
+      ("package.json", include_str ".." / "readers" / "ts" / "package.json"),
+      ("pen.ts", include_str ".." / "readers" / "ts" / "pen.ts"),
+      ("project.ts", include_str ".." / "readers" / "ts" / "project.ts"),
+      ("refs.ts", include_str ".." / "readers" / "ts" / "refs.ts"),
+      ("start.sh", include_str ".." / "readers" / "ts" / "start.sh"),
+      ("start.ts", include_str ".." / "readers" / "ts" / "start.ts"),
+      ("steps.ts", include_str ".." / "readers" / "ts" / "steps.ts"),
+      ("tsconfig.json", include_str ".." / "readers" / "ts" / "tsconfig.json")]
     core := true
     -- Node runs TypeScript as it is, so nothing is compiled.
     build := ("sh", ["-ec", "npm ci --ignore-scripts --no-audit --no-fund >&2; a=app-$$; mkdir ../$a; mv *.ts package.json node_modules ../$a/; sed \"s/APP/$a/\" start.sh > reader; chmod +x reader"]) }]
@@ -217,13 +217,13 @@ private def unitsOfAll (rs : List Reader) (root : String) (onDisk : List String)
   return (units, failed)
 
 /-- What all of these found, solved as one program. A value can go from one language to another one. `direct`: with the tests. `names`: about who names what. -/
-def readCore (rs : List Reader) (root : String) (onDisk : List String) (direct names : Bool) : IO (List (List String × Found)) := do
+def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (direct names : Bool) : IO (List (List String × Found)) := do
   let (kept, failed) ← unitsOfAll rs root onDisk
   if kept.isEmpty then return failed
   let rels := unique (rs.flatMap (·.rels))
   let name := " and ".intercalate (rs.map (·.name))
   try
-    let facts ← keptFacts root s!"{if names then "names" else "walk"}{if direct then "-tests" else ""}" (kept.flatMap (·.keys)) do
+    let facts ← keptFacts root s!"{if names then "names" else "walk"}{if direct then "T" else ""}{if calls.isEmpty then "" else s!"-{hash calls}"}" (kept.flatMap (·.keys)) do
       let us := (← kept.mapM (·.load)).flatten
       -- A walk from a program must not come to a test.
       let us := if direct then us else us.filter (!·.test)
@@ -235,13 +235,13 @@ def readCore (rs : List Reader) (root : String) (onDisk : List String) (direct n
       if names then
         -- What JavaScript gets to by a name that only a run knows, no checker says.
         let by_ := if rs.any (·.name == "ts") then some "TypeScript" else none
-        return Ir.named shown rels name directRefs by_ us
+        return Ir.named shown rels name directRefs by_ us ++ Ir.callsFor calls shown us
       let s ← Ir.solved shown (rels ++ Ir.Program.libraryRels) name walkRefs us
       unless s.ok do throw (.userError "the check refuses the answer")
       -- What `It.At(of int)` can be, `It.At` can be too.
       -- A name of another language can begin in the same way.
       let programs := if rs.length == 1 then Ir.programs shown (["uses", "can-be", "takes"] ++ Ir.Program.libraryRels) us else []
-      return s.facts ++ programs ++ s.facts.filterMap fun
+      return s.facts ++ programs ++ Ir.callsFor calls shown us ++ s.facts.filterMap fun
         | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
         | .hole u h => if h.rel == "takes" then (h.src.name?.bind genericOf).map fun g => .hole u { h with src := .name g } else none
         | _ => none
