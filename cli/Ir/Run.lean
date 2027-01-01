@@ -64,8 +64,8 @@ def Pipe.all (p : Pipe) : IO (List String × List Unit) := do
 /-! ### Why a place is open, and where a way is. Only people read this. -/
 
 /-- From each place that a reader does not know, along the ways that values take. -/
-def reasons (us : List Unit) (S : Only.Ans) : Name → Option String := Id.run do
-  let some any := S.valId[Val.any]? | return fun _ => none
+def reasons (us : List Unit) (S : Only.Ans) : HashMap Nat String := Id.run do
+  let some any := S.valId[Val.any]? | return ∅
   let open' (i : Nat) := (Only.at' S.vals i).has any
   let mut why : HashMap Nat String := ∅
   for u in us do for s in u.steps do
@@ -81,33 +81,35 @@ def reasons (us : List Unit) (S : Only.Ans) : Name → Option String := Id.run d
         if !why.contains k && open' k then
           why := why.insert k w
           todo := k :: todo
-  let all := why
-  return fun p => (S.place[p]?).bind (all[·]?)
+  return why
 
 /-- The cause of each open way, and the place of each way. -/
-def told (us : List Unit) (S : Only.Ans) (I : Program.Index S) : (String → String → Option String) × (String → String → String) := Id.run do
-  let why := reasons us S
+def told (us : List Unit) (S : Only.Ans) : (String → String → Option String) × (String → String → String) := Id.run do
+  let all := reasons us S
+  let why (p : Name) := (S.place[p]?).bind (all[·]?)
   let mut cause : HashMap (String × String) String := ∅
   let mut place : HashMap (String × String) String := ∅
-  let mut first : HashMap String String := ∅
+  let mut boxes : HashMap String String := ∅
+  let mut first : HashMap String String := .ofList (us.flatMap fun u => u.fns.map fun F => (F.name.text, F.line))
+  let mut some' : HashSet String := ∅
   for u in us do for s in u.steps do
     let .call c := s | continue
     let (a, at_) := (c.site.word, c.site.text)
     for p in (match c.callee with | .value p | .method p _ => [p] | _ => []) do
       if let some w := why p then
         for e in [" calls something that is not known", " calls a function that the library gives"] do cause := cause.insertIfNew (a, at_ ++ e) w
+    let box := (Only.box c).text
+    place := place.insertIfNew (a, box) at_
+    boxes := boxes.insertIfNew box at_
+    for p in c.args do if let some r := why p then cause := cause.insertIfNew (box, "gives a library something that is not known") s!"{r}, at {at_}"
     match c.callee with
     | .known f => place := place.insertIfNew (a, f.text) at_
-    | .method _ m => place := place.insertIfNew (a, m.text) at_; first := first.insertIfNew a at_
-    | .value _ => first := first.insertIfNew a at_
-    if let some to := I.beyond[(Only.box c).text]? then
-      for (b, w) in to do
-        if b == Program.dark then
-          for p in c.args do if let some r := why p then cause := cause.insertIfNew (a, w) s!"{r}, at {at_}"
-          cause := cause.insertIfNew (a, w) s!"at {at_}"
-        else if !Program.isBox b then place := place.insertIfNew (a, b) at_
-  let (cause', place', first') := (cause, place, first)
-  return (fun a w => cause'[(a, w)]?, fun a b => (place'[(a, b)]?).getD (first'.getD a ""))
+    | .method _ m => place := place.insertIfNew (a, m.text) at_
+    | .value _ => pure ()
+    -- Where a function calls something that only the values say, its first such call is a place to begin.
+    unless c.callee matches .known _ || some'.contains a do some' := some'.insert a; first := first.insert a at_
+  let (cause', place', first', boxes') := (cause, place, first, boxes)
+  return (fun a w => cause'[(a, w)]?, fun a b => ((place'[(a, b)]?).or (boxes'[a]?)).getD (first'.getD a ""))
 
 /-! ### The answer -/
 
@@ -115,17 +117,26 @@ structure Solved where
   facts : List Cli.Fact
   ok : Bool
 
-def solved (L : Only.Rules) (wild : String → Bool) (shown : String → String) (rels : List String) (who : String) (refs : String → Option String) (us : List Unit) : Solved :=
+/-- With `MITOS_TIMES` each part says how long it took. -/
+def timed {α : Type} (what : String) (say : α → String) (act : _root_.Unit → α) : IO α := do
+  let t ← IO.monoMsNow
+  let x ← IO.lazyPure act
+  let s := say x
+  if (← IO.getEnv "MITOS_TIMES").isSome then IO.eprintln s!"{what}: {(← IO.monoMsNow) - t} ms  {s}"
+  return x
+
+def solved (L : Only.Rules) (wild : String → Bool) (shown : String → String) (rels : List String) (who : String) (refs : String → Option String) (us : List Unit) : IO Solved := do
   let own := HashSet.ofList (us.map (·.name))
   let sym := bySymbol us
-  let us := Rows.grown us own.contains
-  let us := if sym.fns.isEmpty then us else us ++ [{ sym with asked := (us.filter fun u => !u.symbols.isEmpty || !u.needs.isEmpty).flatMap (·.asked) }]
-  let us := us.map (·.quiet)
+  let us ← timed "rows" (fun us => s!"{us.length} units, {us.foldl (fun n u => n + u.steps.length) 0} steps") fun _ =>
+    let us := Rows.grown us own.contains
+    (if sym.fns.isEmpty then us else us ++ [{ sym with asked := (us.filter fun u => !u.symbols.isEmpty || !u.needs.isEmpty).flatMap (·.asked) }]).map (·.quiet)
   let K := Only.Code.of us
-  let (S, _) := Only.solved L K us 1000000000
-  let I := Program.index S
-  let (cause, place) := told us S I
+  let (S, _) ← timed "solve" (fun (S, n) => s!"{n} facts, {S.goes.size} ways") fun _ => Only.solved L K us 1000000000
+  let ok ← timed "check" toString fun _ => Only.closed L K S us
+  let (cause, place) ← timed "places" (fun _ => "") fun _ => told us S
   let P : Program := { rules := L, units := us, ans := S, shown, place, cause, wild, rels, who, refs }
-  { facts := P.facts I, ok := Only.closed L K S us && Program.whole I }
+  let facts ← timed "facts" (fun fs => s!"{fs.length}") fun _ => P.facts
+  return { facts, ok }
 
 end Ir

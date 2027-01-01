@@ -10,10 +10,10 @@ public section
 
 Units and an answer that `Only.closed` accepted go in, and the facts that `Cli/Found.lean` puts together come out. No IO, and nothing of a language or a protocol.
 
-- A way from one function to another one is a link. A box stands for what a library got, so a way through boxes is one link, and nobody sees the box.
+- A way from one function to another one is a link. What a library got is a thing of its own, with a link from who gives it and one to each function that it can run.
 - A way to something that is not known is a hole. So is each gap of a reader, and each name that its compiler does not resolve.
 
-`facts_leads`, `facts_open` and `facts_gap` say that nothing that can happen is missing.
+`facts_way`, `facts_open` and `facts_gap` say that nothing that can happen is missing.
 -/
 
 namespace Ir
@@ -44,36 +44,17 @@ variable (P : Program)
 /-- Something that is not known. -/
 @[expose] def dark : String := "?"
 /-- What only the core has a name for: what a library got, and a function that a row of a library makes. -/
-@[expose] def isBox (t : String) : Bool := t != dark && (t.endsWith " box" || t.startsWith "‹")
+@[expose] def isBox (t : String) : Bool := t.endsWith " box" || t.startsWith "‹"
 
-abbrev Way := String × String
+/-- A box is a thing of its own kind for a walk, so the relation says which ends are one. `Cli.libraryWires` follows these. -/
+@[expose] def rel (a b : String) : String := match isBox a, isBox b with
+  | false, false => "uses" | false, true => "gives" | true, true => "keeps" | true, false => "runs it"
 
-/-- The tables are made once. Each field says what it holds. -/
-structure Index (S : Only.Ans) where
-  from' : String → List Way
-  from_ok : ∀ a b w, (b, w) ∈ from' a ↔ (a, b, w) ∈ S.goes
-  /-- All that a box leads to, also through others. Nobody trusts this: `whole` looks at it. -/
-  beyond : HashMap String (HashSet Way)
+/-- The relations of `rel`. -/
+@[expose] def libraryRels : List String := ["gives", "keeps", "runs it"]
 
-partial def reach (from' : String → List Way) (todo : List Way) (seen : HashSet Way) : HashSet Way := match todo with
-  | [] => seen
-  | x :: todo => if seen.contains x then reach from' todo seen else reach from' ((if isBox x.1 then from' x.1 else []) ++ todo) (seen.insert x)
-
-@[expose] def index (S : Only.Ans) : Index S :=
-  let m := group (·.1) S.goes.toList
-  let from' := fun a => (m.getD a []).map (·.2)
-  let boxes := (HashSet.ofList (S.goes.toList.flatMap fun x => [x.1, x.2.1].filter isBox)).toList
-  { from', from_ok := fun a b w => by simp [from', m, mem_group]
-    beyond := boxes.foldl (fun t b => t.insert b (reach from' (from' b) ∅)) ∅ }
-
-/-- Each box has all that it leads to. -/
-@[expose] def whole {S : Only.Ans} (I : Index S) : Bool :=
-  S.goes.toList.all (fun x => !isBox x.2.1 || I.beyond.contains x.2.1) &&
-  I.beyond.toList.all fun e => (I.from' e.1).all e.2.contains && e.2.toList.all fun x => !isBox x.1 || (I.from' x.1).all e.2.contains
-
-/-- All ways from here that lead to no box. -/
-@[expose] def ways {S : Only.Ans} (I : Index S) (a : String) : List Way :=
-  (I.from' a).flatMap fun x => if isBox x.1 then ((I.beyond.getD x.1 ∅).toList.filter fun y => !isBox y.1) else [x]
+/-- The name of an end. -/
+@[expose] def name (t : String) : String := if isBox t then t else P.shown t
 
 /-! ### Groups of names -/
 
@@ -97,7 +78,7 @@ partial def reach (from' : String → List Way) (todo : List Way) (seen : HashSe
 
 /-- Where the calls of a function can go if what they call is not known, by the words of the way. A place that a reader says itself that it does not know can be any code. -/
 structure Sites where
-  ends : HashMap Way (List Mitos.Region)
+  ends : HashMap (String × String) (List Mitos.Region)
   /-- The methods of interfaces that it calls. -/
   asks : HashMap String (List Name)
 
@@ -113,19 +94,18 @@ structure Sites where
       | .method _ m => { ends := add (.group (byName m.word)), asks := t.asks.alter c.site.word fun o => let ms := o.getD []; some (if ms.contains m then ms else m :: ms) }
     | _ => t
 
-@[expose] def ends (T : Sites) (a w : String) : List Mitos.Region := match T.ends.getD (a, w) [] with | [] => [.any] | rs => rs
+@[expose] def ends (T : Sites) (a w : String) : List Mitos.Region := match T.ends.getD (a, w) [] with | [] => [if isBox a then .group byHand else .any] | rs => rs
 
 /-- Two functions with one name are one thing for a person. That is no link, unless a function really calls itself. -/
-@[expose] def ofWay (T : Sites) (unit a : String) (x : Way) : List Cli.Fact :=
-  if x.1 = dark then (ends T a x.2).map fun r => hole unit "uses" (.name (P.shown a)) r (x.2 ++ match P.cause a x.2 with | some w => ": " ++ w | none => "")
-  else if P.shown a = P.shown x.1 ∧ a ≠ x.1 then [] else [link unit "uses" (P.shown a) (P.shown x.1) (P.place a x.1)]
+@[expose] def ofWay (T : Sites) (unit a b w : String) : List Cli.Fact :=
+  if b = dark then (ends T a w).map fun r => hole unit (rel a b) (.name (P.name a)) r (w ++ match P.cause a w with | some w => ": " ++ w | none => "")
+  else if P.name a = P.name b ∧ a ≠ b then [] else [link unit (rel a b) (P.name a) (P.name b) (P.place a b)]
 
 /-- A question can start at a method of an interface. What it can be is known from the calls. -/
-@[expose] def ofAsk {S : Only.Ans} (I : Index S) (T : Sites) (wordOf : String → Option String) (unit a : String) : List Cli.Fact :=
-  (T.asks.getD a []).flatMap fun m =>
-    let xs := ways I a
-    (xs.filter fun x => x.1 != m.text && wordOf x.1 == some m.word).map (fun x => link unit "takes" (P.shown m.text) (P.shown x.1) (P.place a x.1)) ++
-    if xs.any (·.1 == dark) then [hole unit "takes" (.name (P.shown m.text)) (.group (byName m.word)) s!"{P.shown a} calls it on something that is not known"] else []
+@[expose] def ofAsk (T : Sites) (wordOf : String → Option String) (unit a b : String) : List Cli.Fact :=
+  ((T.asks.getD a []).filter fun m => b = dark ∨ b ≠ m.text ∧ wordOf b = some m.word).map fun m =>
+    if b = dark then hole unit "takes" (.name (P.shown m.text)) (.group (byName m.word)) s!"{P.shown a} calls it on something that is not known"
+    else link unit "takes" (P.shown m.text) (P.shown b) (P.place a b)
 
 /-! ### What a reader could not say -/
 
@@ -157,15 +137,12 @@ structure Sites where
 @[expose] def ofUnit (u : Unit) : List Cli.Fact :=
   P.rels.map (.read u.name · P.who) ++ u.asked.map (.asked (some u.name) ·) ++ u.decls.map (P.decl u) ++ u.refs.flatMap (P.ref u) ++ u.gaps.flatMap (P.gap u) ++ u.steps.flatMap (P.loose u)
 
-/-- The functions that lead somewhere. -/
-@[expose] def srcs : List String := once (P.ans.goes.toList.filterMap fun x => if isBox x.1 then none else some x.1)
-
-@[expose] def facts (I : Index P.ans) : List Cli.Fact :=
+@[expose] def facts : List Cli.Fact :=
   let T := sites P.units
   let homes : HashMap String (String × String) := .ofList (P.units.flatMap fun u => u.fns.map fun F => (F.name.text, (u.name, F.name.word)))
   let home := (P.units.map (·.name)).headD ""
   let of (a : String) := ((homes[a]?).map (·.1)).getD home
-  P.groups ++ P.units.flatMap P.ofUnit ++ P.srcs.flatMap fun a => (ways I a).flatMap (P.ofWay T (of a) a) ++ P.ofAsk I T (fun b => (homes[b]?).map (·.2)) (of a) a
+  P.groups ++ P.units.flatMap P.ofUnit ++ P.ans.goes.toList.flatMap fun (a, b, w) => P.ofWay T (of a) a b w ++ P.ofAsk T (fun b => (homes[b]?).map (·.2)) (of a) a b
 
 end Program
 

@@ -253,7 +253,7 @@ def contract : UInt64 := hash [include_str ".." / "Ir" / "Basic.lean", include_s
 
 /-- What all of these found, solved as one program. A value can go from one language to another one. -/
 def readCore (rs : List (Reader × String)) (root : String) (onDisk : List String) (direct : Bool := false) : IO (List String × Found) := do
-  let rels := unique (rs.flatMap (·.1.rels))
+  let rels := unique (rs.flatMap (·.1.rels)) 
   let name := " and ".intercalate (rs.map (·.1.name))
   try
     let mods ← (onDisk.filter fun f => (f.splitOn "/").getLast! == "go.mod").filterMapM fun f => do
@@ -270,7 +270,7 @@ def readCore (rs : List (Reader × String)) (root : String) (onDisk : List Strin
       let names := Std.HashMap.ofList (us.flatMap fun u => u.decls.map fun d => (d.name.text, d.shown))
       let shown (t : String) : String := names.getD t (Ir.Trial.goName mods t)
       -- Without the rows of a protocol nobody knows what is sent or served.
-      let s := Ir.solved Ir.Trial.goRules Ir.Trial.goWild shown (rels.filter fun r => !["sends", "serves", "forwards"].contains r) name (fun how => if direct || how != "uses" then some how else none) us
+      let s ← Ir.solved Ir.Trial.goRules Ir.Trial.goWild shown ((rels.filter fun r => !["sends", "serves", "forwards"].contains r) ++ Ir.Program.libraryRels) name (fun how => if direct || how != "uses" then some how else none) us
       unless s.ok do throw (.userError "the check refuses the answer")
       return s.facts ++ Ir.Trial.protocols shown us
     return (rels, ← IO.ofExcept (Found.ofFacts (grounded facts)))

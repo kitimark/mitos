@@ -41,6 +41,7 @@ def readAll (root : String) (use : List String) (direct : Bool := false) : IO Ga
   let solved ← if core.isEmpty then pure [] else do
     let (rels, found) ← readCore (core.filterMap fun (r, p) => p.map (r, ·)) root onDisk direct
     pure [(⟨rels, found⟩ : Said)]
+  let c := if core.isEmpty then c else c.withLibrary
   let running ← (rs.map (·.1)).mapM fun r => return (r, ← IO.asTask (r.read root onDisk calls direct) .dedicated)
   let mut read := solved
   for (r, t) in running do read := ⟨r.rels, ← IO.ofExcept (← IO.wait t)⟩ :: read

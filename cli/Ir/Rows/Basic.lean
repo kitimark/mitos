@@ -185,6 +185,10 @@ def isIndex (s : String) : Bool := s == "0" || s.length < 10 && s.toList.head?.a
 /-- Where the reader puts what the type of a result says. It counts only if no row says more. -/
 @[expose] def byType (o : Name) : Name := o.sub " by its type"
 
+/-- A table that is made once. A function that gives a function would make it again for each question. -/
+structure Once (α β : Type) where
+  ask : α → β
+
 structure Env where
   find : Name → Option Row
   text : Name → Option String
@@ -219,7 +223,7 @@ structure Env where
   | s => ([s], [])
 
 /-- The text that a place of this unit surely has: one step writes it, also through copies. -/
-def textOf (u : Unit) : Name → Option String :=
+def textOf (u : Unit) : Once Name (Option String) :=
   let writers := group (·.1) (u.steps.flatMap fun (s : Step) => match s with
     | .call c => c.outs.map fun o => (o, Step.dark o "")
     | .is d _ | .copy d _ | .load d _ _ | .join d _ _ | .dark d _ => [(d, s)]
@@ -230,29 +234,29 @@ def textOf (u : Unit) : Name → Option String :=
       | [(_, .is _ (.text s))] => some s
       | [(_, .copy _ s)] => go n s
       | _ => none
-  go 8
+  ⟨go 8⟩
 
-def typedIn (u : Unit) : Name → Bool :=
+def typedIn (u : Unit) : Once Name Bool :=
   let t := group Name.text ((u.steps.flatMap fun (s : Step) => match s with | .is d _ | .copy d _ => [d] | _ => []).filter (·.text.endsWith " by its type"))
-  fun o => real o && !(t.getD (byType o).text []).isEmpty
+  ⟨fun o => real o && !(t.getD (byType o).text []).isEmpty⟩
 
 @[expose] def grownWith (E : Env) (u : Unit) : Unit :=
   let xs := u.steps.zipIdx.map fun (s, i) => growOne E u.name s i
   { u with steps := xs.flatMap (·.1), fns := u.fns ++ xs.flatMap (·.2) }
 
-@[expose] def _root_.Ir.Unit.withRows (find : Name → Option Row) (u : Unit) : Unit := grownWith ⟨find, textOf u, typedIn u⟩ u
+@[expose] def _root_.Ir.Unit.withRows (find : Name → Option Row) (u : Unit) : Unit := grownWith (let (t, y) := (textOf u, typedIn u); ⟨find, t.ask, y.ask⟩) u
 @[expose] def _root_.Ir.World.withRows (find : Name → Option Row) (rs : List Row) (W : World) : World :=
   { units := W.units.map (·.withRows find), words := fun u w => W.words u w ∨ ∃ r ∈ rs, w ∈ r.adds ∧ W.words u r.word }
 @[expose] def _root_.Ir.Read.withRows (find : Name → Option Row) (rs : List Row) (R : Read) : Read :=
   { R with units := R.units.map (·.withRows find), having := fun w => R.having w ++ (rs.filter (·.adds.contains w)).flatMap fun r => R.having r.word }
 
 /-- The rows by their names, each name asked once. A function that the project itself has is never one of a library. -/
-def table (rs : List Row) (canon : Name → String) (own : String → Bool) : Name → Option Row :=
+def table (rs : List Row) (canon : Name → String) (own : String → Bool) : Once Name (Option Row) :=
   let t := group (·.callee) rs
-  fun n => if own n.unit then none else (t.getD (canon n) []).head?
+  ⟨fun n => if own n.unit then none else (t.getD (canon n) []).head?⟩
 
-theorem table_mem {rs canon own n r} (h : table rs canon own n = some r) : r ∈ rs := by
-  unfold table at h; split at h
+theorem table_mem {rs canon own n r} (h : (table rs canon own).ask n = some r) : r ∈ rs := by
+  simp only [table] at h; split at h
   · cases h
   · exact ((mem_group _ _ _ _).1 (List.mem_of_head? h)).1
 

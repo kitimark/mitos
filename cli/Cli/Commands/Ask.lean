@@ -47,8 +47,9 @@ def nothing (w : Wired) (root name : String) (missed : List (String × String)) 
   let line : Bool := (name.splitOn ":").getLast?.any (·.isNat)
   let far (s : Mitos.State) : Nat := (far? asked s.name).getD asked.length
   let same := (w.near name).mergeSort fun a b => far a ≤ far b
-  let within := if line then [] else inside asked w.spots
-  let near : List Mitos.State := if line then same else unique (same ++ (nearestNames 5 asked w.spots).map fun (k, n) => ⟨k, n⟩)
+  let spots := w.spots.filter (·.1 != library)
+  let within := if line then [] else inside asked spots
+  let near : List Mitos.State := if line then same else unique (same ++ (nearestNames 5 asked spots).map fun (k, n) => ⟨k, n⟩)
   let hint := if !within.isEmpty then
       s!"It has {many within.length "name"} in it, so it is a type or a package. Ask about these:" :: ((within.take 10).map fun (k, n) => s!"  {k}:{n}") ++
         (if within.length > 10 then [s!"  … and {within.length - 10} more"] else []) ++
