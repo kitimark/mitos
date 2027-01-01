@@ -30,6 +30,8 @@ structure Ways where
   /-- The function of a parameter, and its number. -/
   params : HashMap Name (String × Nat)
   callers : HashMap String (List Call)
+  /-- The methods of a type. -/
+  impls : HashMap String (List Impl)
   back : Array (List Nat)
   /-- The texts that a text is made of. -/
   pieces : Array (List Nat)
@@ -105,7 +107,7 @@ def Ways.of (units : List Unit) (W : Words) : Ways := Id.run do
     | [] => pure ()
   let named := HashMap.ofList (defs.toList.map fun (d, _) => (d.text, d))
   let fields := group (fun d => ((fieldOf d).map (·.1)).getD "") (defs.toList.filterMap fun (d, _) => if (fieldOf d).isSome then some d else none)
-  return { words := W, defs, params, callers, back, pieces, plain, rows, named, fields }
+  return { words := W, defs, params, callers, impls, back, pieces, plain, rows, named, fields }
 
 /-- One way to a call: the calls that lead there, from the inside, and which row of a table is meant. -/
 structure Way where

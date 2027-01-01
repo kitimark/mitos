@@ -83,6 +83,8 @@ structure Told where
   makers : List String := []
   /-- What stands at the route as its handler, if that is known. What else runs there is middleware: it runs before the handler, and serves nothing. -/
   handlers : List String := []
+  /-- Middleware of this route that hands its request to these handlers and to no other one. -/
+  steps : List String := []
   /-- The methods that an operation without a name can have. Empty: each one. -/
   methods : List String := []
   /-- Why the operation has no name, if that is not because of a part that nobody knows. -/
@@ -288,11 +290,15 @@ def made (V : Name → List Val) (p : Name) : List Val :=
   let own := vs.filter fun | .obj o _ => o.word != Only.viewWord | _ => true
   if own.any (fun | .obj .. => true | _ => false) then own else vs
 
+/-- For the handlers behind middleware. -/
+def Project.inside (P : Project) (D : Ways) : Inside :=
+  Inside.of D P.units fun t => P.units.flatMap fun u => u.impls.filterMap fun i => if i.type == t && i.word == "ServeHTTP" && !i.fn.text.startsWith "‹" then some i.fn.text else none
+
 def Project.served (P : Project) (D : Ways) : List Told :=
   let routes := servedRoutes P D
   routes ++ P.servedWhole D (routes.map (·.who)) ++ P.servedUnread ++ P.spoken D true
 where servedRoutes (P : Project) (D : Ways) : List Told :=
-  let inside := Inside.of D P.units fun t => P.units.flatMap fun u => u.impls.filterMap fun i => if i.type == t && i.word == "ServeHTTP" && !i.fn.text.startsWith "‹" then some i.fn.text else none
+  let inside := P.inside D
   let unused := P.unusedServers
   let S : Sol := { vals := made P.words.vals, need := fun _ => true, loose := false }
   P.calls.flatMap fun c =>
@@ -309,10 +315,10 @@ where servedRoutes (P : Project) (D : Ways) : List Told :=
       let router := vs.any (fun | .obj .. => true | _ => false) && vs.all fun | .obj o _ => o.text.endsWith "› router" | .inst _ | .text _ | .mix _ => true | _ => false
       -- Behind its middleware, if each call on the way is known.
       let scope := ((w.fn c.site.word 0) :: (w.frames.map (·.site.word))).zip w.frames |>.foldr (fun (f, k) outer => [Frame.call f k.args outer]) []
-      let behind := if router then none else inside.handlers scope given
+      let (behind, steps) := if router then (none, []) else inside.handlers scope given fs
       let (hs, more) : List String × List String := match behind with | some ms => ((ms.map Served.fn).eraseDups, (ms.flatMap Served.makers).eraseDups) | none => (here, [])
       let makers := if router then [] else if behind.isSome then more else (given.flatMap fun g => (D.rests w c.site.word 24 [] 0 g {}).makers).eraseDups
-      (Web.serves (made V) { c with args := c.args.take 5 }).flatMap fun o => fs.map fun f => { op := o.map Web.name, who := f, at' := D.line c w, http := true, not := all.filter (!here.contains ·), makers, handlers := hs }).eraseDups
+      (Web.serves (made V) { c with args := c.args.take 5 }).flatMap fun o => fs.map fun f => { op := o.map Web.name, who := f, at' := D.line c w, http := true, not := all.filter (!here.contains ·), makers, handlers := hs, steps }).eraseDups
   else if told c "serves one gRPC" then if unused.contains c.site.word then [] else
     let hs := (c.args[1]?.map P.words.vals).getD []
     let fs := hs.filterMap fun | .func f => some f.text | _ => none
