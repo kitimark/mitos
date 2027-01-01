@@ -33,7 +33,7 @@ def go : Only.Rules := { plain with
     s!"set {pkg}." :: if t == "" then [] else [s!"set {t}"] }
 
 /-- An object of JavaScript has no type beside it, so a call of one that nobody knows gives it away. Only to read or write a part does not (`Only.ofPart`). -/
-def script : Only.Rules := plain
+def script : Only.Rules := { plain with funcs := true }
 /-- C and C++: `typed` is not promised. -/
 def c : Only.Rules := plain
 
@@ -42,7 +42,7 @@ def wild (f : String) : Bool := ["(reflect.Value).Set", "(reflect.Value).SetPoin
 
 /-- For units of more than one language. `typed` holds only if each of them promises it. -/
 def both (a b : Only.Rules) : Only.Rules :=
-  { inside := fun f => a.inside f || b.inside f, typed := a.typed && b.typed, api := fun f => a.api f || b.api f, forgets := fun f => a.forgets f || b.forgets f, dark := fun f => a.dark f || b.dark f, opens := fun f => a.opens f ++ b.opens f }
+  { inside := fun f => a.inside f || b.inside f, typed := a.typed && b.typed, funcs := (a.typed || a.funcs) && (b.typed || b.funcs), api := fun f => a.api f || b.api f, forgets := fun f => a.forgets f || b.forgets f, dark := fun f => a.dark f || b.dark f, opens := fun f => a.opens f ++ b.opens f }
 
 /-- The rules for units with these names. A unit of Go is a package, and in the other languages it is a file. -/
 def of (units : List String) : Only.Rules :=
