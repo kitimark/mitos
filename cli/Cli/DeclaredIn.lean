@@ -2,27 +2,28 @@ module
 
 public import Cli.Declared
 public import Cli.Reader
+import Cli.LeanText
 
 public section
 
 /-!
 # Who says where the declarations of a file are
 
-A small program for each language, which only parses.
+A small program for Go and one for TypeScript, which only parse, and `LeanText` for Lean.
 -/
 
 namespace Cli
 open Decl
 
-/-- Who says where the declarations of some files are. -/
+/-- Who says where the declarations of some files are. `none` is this program itself. -/
 structure Shower where
   language : String
   endings : List String
-  reader : Reader
+  reader : Option Reader
 
 private def shower (name language : String) (endings : List String) (tool : String × String) (compiled : Bool) (source : List (String × String))
     (build : String × List String) : Shower :=
-  ⟨language, endings, { name, file := "", rels := [], tool := some tool, compiled, source, build }⟩
+  ⟨language, endings, some { name, file := "", rels := [], tool := some tool, compiled, source, build }⟩
 
 def showers : List Shower := [
   shower "show-go" "Go" [".go"] ("go", "version") true
@@ -33,7 +34,8 @@ def showers : List Shower := [
     [("main.ts", include_str ".." / "readers" / "ts" / "show.ts"), ("start.sh", include_str ".." / "readers" / "ts" / "show.sh"),
       ("names.ts", include_str ".." / "readers" / "ts" / "names.ts"), ("tsconfig.json", include_str ".." / "readers" / "ts" / "tsconfig.json"),
       ("package.json", include_str ".." / "readers" / "ts" / "package.json"), ("package-lock.json", include_str ".." / "readers" / "ts" / "package-lock.json")]
-    ("npm", ["run", "--silent", "build"])]
+    ("npm", ["run", "--silent", "build"]),
+  ⟨"Lean", [".lean"], none⟩]
 
 def shownLanguages : String := ", ".intercalate (showers.map (·.language))
 
@@ -64,9 +66,19 @@ structure Shown where
 private def Shower.decls (s : Shower) (root word : String) (files : List String) : IO Shown := do
   if files.isEmpty then return {}
   try
-    let version ← if s.reader.compiled then sh "go" #["version"] root else pure ""
-    let rows ← IO.ofExcept ((lines (← sh (← built s.reader root version []).toString #[root, word] root (input := some ("\x00".intercalate files)))).mapM (row files.toArray))
-    return { decls := rows.filterMap (·.getLeft?), unread := (rows.filterMap (·.getRight?)).map (· ++ " cannot be read") }
+    match s.reader with
+    | none =>
+      let mut out : Shown := {}
+      let mut all := #[]
+      for f in files do
+        match ← (IO.FS.readFile s!"{root}/{f}").toBaseIO with
+        | .ok text => all := all ++ (LeanText.decls f text).filter fun d => d.broken.isSome || (plain d.name).endsWith word
+        | .error e => out := { out with unread := out.unread ++ [s!"{f} cannot be read: {e}"] }
+      return { out with decls := all.toList }
+    | some r =>
+      let version ← if r.compiled then sh "go" #["version"] root else pure ""
+      let rows ← IO.ofExcept ((lines (← sh (← built r root version []).toString #[root, word] root (input := some ("\x00".intercalate files)))).mapM (row files.toArray))
+      return { decls := rows.filterMap (·.getLeft?), unread := (rows.filterMap (·.getRight?)).map (· ++ " cannot be read") }
   catch e => return { unread := [s!"{many files.length "file"} of {s.language} {if files.length == 1 then "was" else "were"} not read: {((toString e).take 600).copy}"] }
 
 /-- The declarations of these files. -/
