@@ -102,8 +102,14 @@ def connect : Suite where
       sent (ask "hand.Send")
     opens "an operation that is computed" s!"func Serve(path string, f {unary}) \{ connect.NewUnaryHandler(path, f) }\n" "serves operations that are not known" (ask "buy.Pay")
     opens "a function that is not known" s!"func Serve(f {unary}) \{ connect.NewUnaryHandler(\"/shop.v1.Bank/Pay\", f) }\n" "does not show which function serves" (ask "buy.Pay")
-    opens "a constructor that is stored" "func Serve(s one.BankHandler) { f := one.NewBankHandler; f(s) }\n" "passes NewBankHandler on" (ask "buy.Pay") [one]
-    opens "a library function that is stored" s!"func Serve() \{ f := connect.NewUnaryHandler[M, M]; f(\"/shop.v1.Bank/Pay\", nil) }\n" "passes NewUnaryHandler on" (ask "buy.Pay")
+    -- A function that is stored is followed, so the operation has a server here.
+    for (name, code, more) in [("a constructor that is stored", "func Serve(s one.BankHandler) { f := one.NewBankHandler; f(s) }\n", [one]),
+        ("a library function that is stored", s!"func Serve(h {unary}) \{ f := connect.NewUnaryHandler[M, M]; f(\"/shop.v1.Bank/Pay\", h) }\nfunc Start() \{ Serve(own) }\n" ++
+          "func own(context.Context, *connect.Request[M]) (*connect.Response[M], error) { help(); return nil, nil }\nfunc help() {}\n", [])] do
+      p.case name do
+        hand p code more
+        let j ← p.answer 0 (ask "buy.Pay"); expectEq "no dead end" (← deadEnds j) []
+        if more.isEmpty then reaches j "code:hand.help" else reaches j "code:gen/one/shop/v1/shopv1connect.BankHandler.Pay"
     opens "version 2, an operation that is computed" ("func Serve(s *connect2.Server, to string, f connect2.ServerFunc) { s.Register(connect2.Method{Spec: connect2.Spec{Procedure: to}, Handler: f}) }\n")
       "serves operations that are not known" (ask "buy.Pay")
     opens "version 2, a handler that is set later" ("func Serve(s *connect2.Server, f connect2.ServerFunc) { var m connect2.Method; m.Handler = f; s.Register(m) }\n")
