@@ -227,6 +227,21 @@ def connect : List Row :=
   row s!"{P}NewClient" [.make out "client", to out " op" (a 1)] :: ["CallUnary", "CallClientStream", "CallServerStream", "CallBidiStream", "CallClientStreamSimple", "CallBidiStreamSimple"].map (fun n => { C n with results := 2 }) ++
   ["NewUnaryHandler", "NewUnaryHandlerSimple", "NewClientStreamHandler", "NewClientStreamHandlerSimple", "NewServerStreamHandler", "NewServerStreamHandlerSimple", "NewBidiStreamHandler"].map H
 
-def net : List Row := netServer ++ netClient ++ chi ++ chiNew ++ prometheus ++ gorilla ++ gin ++ echo ++ gateway ++ grpc ++ connect
+/-- Connect, version 2. A call gets the operation in a struct, and a server a list of them with what serves each one. -/
+def connect2 : List Row :=
+  let P := "connectrpc.com/connect."
+  let S := "connectrpc.com/connect/v2."
+  let op (spec : At) : Do := at' (l "op") spec s!".{S}Spec.Procedure"
+  let many := 32
+  let one (i : Nat) : List Do := [at' (l s!"spec {i}") (a 1) s!"[{i}].{S}Method.Spec", at' (l s!"op {i}") (v s!"spec {i}") s!".{S}Spec.Procedure", at' (l s!"h {i}") (a 1) s!"[{i}].{S}Method.Handler",
+    .tell "serves one gRPC" [v s!"op {i}", v s!"h {i}"], run (v s!"h {i}") [v "w", v s!"spec {i}", v "w"]]
+  ["CallUnary", "CallServerStream", "CallClientStream", "CallBidiStream"].map (fun n => { row s!"(*{P}Client).{n}" [op (a 2), .tell "sends gRPC" [a 0, v "op"]] with results := 2 }) ++
+  [row s!"(*{P}Server).Register" (.foreign (l "w") :: (List.range many).flatMap one),
+   row s!"(*{P}Server).SetUnknownHandler" [.foreign (l "w"), .dark (l "op") "each operation that nothing else serves", .tell "serves one gRPC" [v "op", a 1], run (a 1) [v "w", v "w", v "w"]],
+   row s!"{P}NewServer" [.make out "server"]] ++
+  -- What is written into these only the rows above read.
+  ["Spec", "Method"].map fun t => { callee := s!"set {P}{t}", word := "", body := [] }
+
+def net : List Row := netServer ++ netClient ++ chi ++ chiNew ++ prometheus ++ gorilla ++ gin ++ echo ++ gateway ++ grpc ++ connect ++ connect2
 
 end Ir.Rows.Go

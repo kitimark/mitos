@@ -216,23 +216,22 @@ def Lacks.within (l : Lacks) : Lacks :=
     match d.reasons.filter (!·.endsWith uncalled) with | [] => none | rs => some { d with reasons := rs }
   { l with cites, word := if l.word == .unless && cites.isEmpty then .none else l.word }
 
-/-- Who reads "none" stops there. So what somebody else can call stands before it. -/
+/-- What code outside can do is no doubt about the code that was read, so it has a line of its own. -/
 def Lacks.text (l : Lacks) : String :=
   let (free, rest) := l.cites.partition (·.rule == told strangers)
   let others := { l with cites := rest }
-  let if_ := " or ".intercalate (free.map fun d => s!"if {d.cited}")
-  let else_ := if rest.isEmpty then "" else s!". Else none{others.cited}"
   match l.word with
   | .none => "missing: none"
-  | .unless => if free.isEmpty then "missing: none" ++ l.cited else s!"missing: can be, {if_}{else_}"
+  | .unless => (if rest.isEmpty then "missing: none in the code that was read" else "missing: none" ++ others.cited) ++ String.join (free.map fun d => s!"\nunless {d.cited}")
   | .resolved => s!"missing: none that {" or ".intercalate l.by_} resolves" ++ if l.cites.isEmpty then "" else ". Not resolved, and can reach it:"
   | .canBe =>
     let n := (l.opens.map (·.reasons.length)).sum
-    s!"missing: can be, for {if n == 1 then "this reason" else s!"{n} reasons"}{if !l.by_.isEmpty then "" else (if free.isEmpty then "" else ", or " ++ if_) ++ else_}"
+    s!"missing: can be, for {if n == 1 then "this reason" else s!"{n} reasons"}{if rest.isEmpty || !l.by_.isEmpty then "" else s!". Else none{others.cited}"}"
 
 #guard let a : Doubt := ⟨told strangers, ["a.go:3 x"]⟩; let b : Doubt := ⟨noTrace, []⟩
-  ({ word := .unless, cites := [a] } : Lacks).text == s!"missing: can be, if {strangers}, as at a.go:3" && ({ word := .unless, cites := [a, b] } : Lacks).text == s!"missing: can be, if {strangers}, as at a.go:3. Else none, unless {noTrace.says}" &&
-    ({ word := .canBe, opens := [⟨place, ["y"]⟩], cites := [a] } : Lacks).text == s!"missing: can be, for this reason, or if {strangers}, as at a.go:3"
+  ({ word := .unless, cites := [a] } : Lacks).text == s!"missing: none in the code that was read\nunless {strangers}, as at a.go:3" &&
+    ({ word := .unless, cites := [a, b] } : Lacks).text == s!"missing: none, unless {noTrace.says}\nunless {strangers}, as at a.go:3" &&
+    ({ word := .canBe, opens := [⟨place, ["y"]⟩], cites := [a] } : Lacks).text == "missing: can be, for this reason"
 
 /-! ### The first line -/
 

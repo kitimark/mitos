@@ -332,7 +332,9 @@ func (w *writer) instr(i ssa.Instruction, d Fn, live []bool) {
 	default:
 		switch i := i.(type) { // the address of a struct is no value, and its fields can get new names all the same
 		case *ssa.ChangeType:
-			if p, ok := under(i.X.Type()).(*types.Pointer); ok {
+			if structOf(i.Type()) != nil { // the same fields under another name
+				w.alike(i.X.Type(), i.Type())
+			} else if p, ok := under(i.X.Type()).(*types.Pointer); ok {
 				if q, ok := under(i.Type()).(*types.Pointer); ok {
 					w.alike(p.Elem(), q.Elem())
 				}

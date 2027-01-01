@@ -25,7 +25,7 @@ open Cli.Route
 /-- gRPC, with Connect. The description of a service is the one that the generated code for Go has. -/
 def grpcFacts : Protocol where
   name := "gRPC"
-  packages := ["google.golang.org/grpc", "connectrpc.com/connect"]
+  packages := ["google.golang.org/grpc", "connectrpc.com/connect", "connectrpc.com/connect/v2"]
   sends := [{ callee := "sends gRPC", word := "sends gRPC", op := 1, around := [" client unary", " client stream", " client stats"] }]
   serves := [("Methods", "MethodDesc.MethodName", "MethodDesc.Handler", " unary"), ("Streams", "StreamDesc.StreamName", "StreamDesc.Handler", " stream")].map fun (list, op, h, around) =>
     { callee := "serves gRPC", word := "serves gRPC", table := 1, on := 2, service := ".google.golang.org/grpc.ServiceDesc.ServiceName", list := s!".google.golang.org/grpc.ServiceDesc.{list}",
