@@ -212,9 +212,9 @@ def operations (shown : String → String) (S : Only.Ans) (less : Fewer) (us : L
   let ofMethod (m : String) := s!"{m} {httpGroup}"
   let methods := Told.once (sent.flatMap (·.methods))
   let ends (t : Rows.Told) : List Mitos.Region := if !t.http then [.any] else if t.methods.isEmpty then [.group httpGroup] else t.methods.map fun m => .group (ofMethod m)
-  let fact (rel verb : String) (who : List String) (t : Rows.Told) : List Cli.Fact := who.flatMap fun a => match t.op with
+  let fact (rel : String) (who : List String) (t : Rows.Told) : List Cli.Fact := who.flatMap fun a => match t.op with
     | some op => [Told.link (home.getD a top) rel (shown a) op t.at']
-    | none => (ends t).map (Told.hole (home.getD a top) rel (.name (shown a)) · s!"{t.at'} {verb} an operation that is not known")
+    | none => (ends t).map (Told.hole (home.getD a top) rel (.name (shown a)) · (t.reason (rel == "sends")))
   let all (next : HashMap String (List String)) (ts : List Rows.Told) := HashMap.ofList ((Told.once (ts.map (·.who))).map fun t => (t, beyond next [less.rep t] ∅ []))
   let (who, runs) := (all to sent, all on served)
   let bound := group (·.1) (S.goes.fold (init := []) fun m (a, b, _) => if a.endsWith " bound" && b != Program.dark then (a, b) :: m else m)
@@ -226,15 +226,15 @@ def operations (shown : String → String) (S : Only.Ans) (less : Fewer) (us : L
     let at' := s!"{shown f}(…)"
     Told.link (home.getD f top) "takes" (shown f) at' t.at' :: match t.op with
       | some op => [Told.link (home.getD f top) "sends" at' op t.at']
-      | none => (ends t).map (Told.hole (home.getD f top) "sends" (.name at') · s!"{t.at'} sends an operation that is not known")
+      | none => (ends t).map (Told.hole (home.getD f top) "sends" (.name at') · (t.reason true))
   -- One operation can be said many times, such as once for each way to it.
   let one (ts : List Rows.Told) : List Rows.Told := (ts.foldl (init := (([] : List Rows.Told), (∅ : HashSet (String × Option String × String × Bool × List String)))) fun (out, seen) t =>
     let k := (t.who, t.op, t.at', t.http, t.through ++ "" :: t.not ++ "" :: t.makers ++ "" :: t.methods); if seen.contains k then (out, seen) else (t :: out, seen.insert k)).1.reverse
   let group : Cli.Fact := .group { name := httpGroup, under := some ["GET ", "HEAD ", "POST ", "PUT ", "PATCH ", "DELETE ", "OPTIONS ", "CONNECT ", "TRACE ", "QUERY ", "* "] }
-  group :: methods.map (fun m => .group { name := ofMethod m, under := some [m ++ " ", "* "] }) ++ ((one sent).flatMap (fun t => fact "sends" "sends" (who.getD t.who []) t ++ between t) ++ (one served).flatMap fun t =>
+  group :: methods.map (fun m => .group { name := ofMethod m, under := some [m ++ " ", "* "] }) ++ ((one sent).flatMap (fun t => fact "sends" (who.getD t.who []) t ++ between t) ++ (one served).flatMap fun t =>
     if t.who == "" then [Told.hole top "serves" .any (if t.http then .group httpGroup else .any) s!"{t.at'} serves operations that are not known"] else
       -- The code at the route calls `newHandler(s)`, and that is the name that people ask about.
-      fact "serves" "serves" (Told.once (run t ++ t.makers.filter (home.contains ·))) t)
+      fact "serves" (Told.once (run t ++ t.makers.filter (home.contains ·))) t)
 
 /-! ### The answer -/
 
@@ -351,7 +351,12 @@ def forPeople (us : List Unit) (facts : List Cli.Fact) : List Cli.Fact :=
     | .call c => (match c.callee with | .method _ m => if m.unit == "" && m.word == m.text then some m.text else none | _ => none)
     | _ => none)
   let leads := HashSet.ofList (facts.filterMap fun | .link _ l => if inner.contains l.src then some l.src else none | _ => none)
-  facts.filter fun | .link _ l => !inner.contains l.dst || leads.contains l.dst | _ => true
+  -- What makes a text of a value asks it for `toString`. If code outside gives the value, that is its own code, and nobody means it who reads `fetch(url)`.
+  let (asks, others) := (us.flatMap (·.steps)).foldl (init := ((∅ : HashSet String), (∅ : HashSet String))) fun (asks, others) s => match s with
+    | .call c => (match c.callee with | .value p => if p.text.endsWith "› as text" then (asks.insert c.site.text, others) else (asks, others.insert c.site.text) | .method .. => (asks, others.insert c.site.text) | .known _ => (asks, others))
+    | _ => (asks, others)
+  let plain := HashSet.ofList ((asks.toList.filter (!others.contains ·)).map (· ++ " calls a function that the library gives"))
+  facts.filter fun | .link _ l => !inner.contains l.dst || leads.contains l.dst | .hole _ h => !plain.contains h.why | _ => true
 
 /-- It is a name of nobody in the project, so only a question that goes backward comes to it. -/
 def strangers : String := "code outside of the project"
