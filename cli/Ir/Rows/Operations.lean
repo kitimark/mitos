@@ -380,6 +380,17 @@ where servedRoutes (P : Project) (D : Ways) : List Told :=
     if ops.isEmpty then [{ op := none, who := "", at', http := false }] else ops.flatMap fun (r, o, h) => (h :: around r).map fun h => { op := grpcName o, who := h, at', http := false }
   else []
 
+/-- The interceptors of servers of gRPC. Each operation goes on to its own handler by itself, as the row says. So one that only calls what it got leads nowhere else, if nobody but the
+library calls it. The others keep a handler, and then it can be the one of each operation. -/
+def Project.interceptors (P : Project) (D : Ways) : List (String × Bool) :=
+  let I := P.inside D
+  let kinds := ["› interceptor", "› interceptor of streams"]
+  let fs := (P.calls.flatMap fun c => if c.site.unit != factUnit && !c.site.word.startsWith "‹" then [] else match c.callee with
+    | .value q => if kinds.any (q.text.endsWith ·) then (P.words.others q).filterMap fun | .func f => if f.text.startsWith "‹" then none else some f.text | _ => none else []
+    | _ => []).eraseDups
+  fs.filterMap fun f => if (I.next f true).isEmpty then none else
+    some (f, I.relays f && (D.callers.getD f []).all fun c => c.site.word.startsWith "‹" && match c.callee with | .value q => kinds.any (q.text.endsWith ·) | _ => false)
+
 /-- The routes that a request of this client can come to. A narrower one takes it from a wider one. -/
 def routesFor (o : String) (served : List Told) : List Told × Bool :=
   let all := (served.filterMap (·.op)).eraseDups.filterMap Cli.Route.Op.of?
