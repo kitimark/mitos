@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 """Runs the small programs, one function for each row, and compares what ran with what the rows say.
 
-  check.py <mitos-ir> <reader of js> <reader of go> <reader of c> [js|go|c]...
+  check.py <mitos-ir> <reader of js> <reader of go> <reader of c> [js|go|c|cpp]...
 
 Exits 1 if a function gets to `hit` and the rows say that it cannot. That is a wrong row. `open` and `too wide` are printed."""
 import collections, os, subprocess, sys
 here = os.path.dirname(os.path.abspath(__file__))
-ir, readers, only = sys.argv[1], dict(zip(("js", "go", "c"), sys.argv[2:5])), sys.argv[5:]
-runs = {"js": ["node", "--no-warnings", "rows.ts"], "go": ["go", "run", "."], "c": ["sh", "-c", "d=$(mktemp -d) && clang -w -o $d/rows rows.c -lpthread && $d/rows; rm -r $d"]}
+ir, readers, only = sys.argv[1], dict(zip(("js", "go", "c", "cpp"), sys.argv[2:5] + sys.argv[4:5])), sys.argv[5:]
+runs = {"js": ["node", "--no-warnings", "rows.ts"], "go": ["go", "run", "."], "c": ["sh", "-c", "d=$(mktemp -d) && clang -w -o $d/rows rows.c -lpthread && $d/rows; rm -r $d"],
+        "cpp": ["sh", "-c", "d=$(mktemp -d) && clang++ -std=c++20 -rdynamic -w -o $d/rows rows.cpp -lpthread && $d/rows; rm -r $d"]}
 def out(cmd, **kw):
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=120, **kw)
     if r.returncode: sys.exit(f"{' '.join(cmd)}: {r.stderr[-2000:]}")
     return r.stdout
 bad = 0
-for lang in only or [x for x in ("js", "go", "c") if readers.get(x)]:
+for lang in only or [x for x in ("js", "go", "c", "cpp") if readers.get(x)]:
     d = f"{here}/{lang}"
     ran = dict(l.split("\t") for l in out(runs[lang], cwd=d).strip().split("\n"))
     to, holes = collections.defaultdict(set), collections.defaultdict(set)
