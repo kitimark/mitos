@@ -70,8 +70,8 @@ def project (progs roots : String) : IO Project := do
 
 def ops (P : Project) : IO _root_.Unit := do
   let D := P.ways
-  for f in P.sent D do IO.println s!"sends\t{f.op.getD "?"}\t{f.who}\t{f.at'}"
-  for f in P.served D do IO.println s!"serves\t{f.op.getD "?"}\t{f.who}\t{f.at'}"
+  for f in P.sent D do IO.println s!"sends\t{f.op.getD "?"}\t{f.who}\t{f.at'}\t{f.why}"
+  for f in P.served D do IO.println s!"serves\t{f.op.getD "?"}\t{f.who}\t{f.at'}\t{f.why}"
 
 def askOne (P : Project) (links : HashMap String (List String) × HashMap String (List String)) (a b : String) : IO UInt32 := do
   let (next, holes) := links

@@ -136,6 +136,31 @@ def addresses (D : Ways) : HashSet Spot := Id.run do
       todo := joins.getD s [] ++ (match s with | .nr i => (Only.at' X.to i).list.map .nr | _ => []) ++ todo
   return seen
 
+/-- The functions of libraries that can get to gRPC and are not read, each as its package and its name. The reader for Go says for each unit which ones it mentions. -/
+def Project.speakers (P : Project) : HashSet String := .ofList (P.units.flatMap fun u => u.steps.filterMap fun
+  | .is d (.text p) => if d.text.endsWith " speaks" && !Go.isKnown (Go.canon ((p.splitOn " ").headD "")) then some p else none
+  | _ => none)
+
+/-- What goes out from, or is served by, a library that is not read: a call into it is an open place. -/
+def Project.spoken (P : Project) (D : Ways) (serves : Bool) : List Told :=
+  let units := P.speakers
+  if units.isEmpty then [] else P.calls.flatMap fun c =>
+    let into := (match c.callee with
+      | .known f | .method _ f => [f]
+      | .value p => (P.words.others p).filterMap fun | Val.func f => some f | _ => none).find? fun (f : Name) => units.contains s!"{f.unit} {((f.text.splitOn ".").getLast?).getD ""}" && !f.text.startsWith "set "
+    let server := c.args.any fun a => (P.words.others a).any fun | Val.obj o _ => o.text.endsWith "› peer" | _ => false
+    match into with
+    | some f => if serves && !server then [] else
+      [{ op := none, who := if serves then "" else c.site.word, at' := D.line c {}, http := false, why := s!"{D.line c {}} calls {f.text}, which uses gRPC and is not read" }]
+    | none => []
+
+/-- gRPC watches the health of a server by itself, if the package for that is there and a configuration asks for it. -/
+def Project.watched (P : Project) (D : Ways) : List Told :=
+  if !P.calls.any fun c => c.callee.static == some "google.golang.org/grpc/health.init" then [] else
+  P.calls.flatMap fun c => if !told c "asks for health" then [] else (((c.args[0]?.map P.words.texts).getD []).flatMap fun
+    | .text s => if (s.splitOn "healthCheckConfig").length > 1 then [some "grpc.health.v1.Health/Watch"] else []
+    | _ => [none]).eraseDups.map fun o => { op := o, who := c.site.word, at' := D.line c {}, http := false }
+
 def Project.sentAll (P : Project) (D : Ways) : List Told :=
   let urls := addresses D
   -- The address in `app.get("/a", f)` is one that it serves.
@@ -158,7 +183,7 @@ def Project.sentAll (P : Project) (D : Ways) : List Told :=
     if other && addressed && !servers.contains (c.site.word, c.site.text) then [{ op := none, who := c.site.word, at' := c.site.text, http := true }] else []
 
 def Project.sent (P : Project) (D : Ways) : List Told :=
-  let all := P.sentAll D
+  let all := P.sentAll D ++ P.spoken D false ++ P.watched D
   -- At a call that says its operation, the client itself knows no more.
   -- A member that is taken off the client has a function of its own, so the calls of that one say it too.
   let known : HashSet (String × String) := .ofList (all.flatMap fun t => if t.http || t.op.isNone then [] else
@@ -207,7 +232,7 @@ def Project.servedUnread (P : Project) : List Told := P.units.flatMap fun u =>
 
 def Project.served (P : Project) (D : Ways) : List Told :=
   let routes := servedRoutes P D
-  routes ++ P.servedWhole D (routes.map (·.who)) ++ P.servedUnread
+  routes ++ P.servedWhole D (routes.map (·.who)) ++ P.servedUnread ++ P.spoken D true
 where servedRoutes (P : Project) (D : Ways) : List Told :=
   let S : Sol := { vals := P.words.vals, need := fun _ => true, loose := false }
   P.calls.flatMap fun c =>

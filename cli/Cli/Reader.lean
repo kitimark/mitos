@@ -62,6 +62,7 @@ def readers : List Reader := [
       ("place.go", include_str ".." / "readers" / "go" / "place.go"),
       ("read.go", include_str ".." / "readers" / "go" / "read.go"),
       ("schema.go", include_str ".." / "readers" / "go" / "schema.go"),
+      ("speaks.go", include_str ".." / "readers" / "go" / "speaks.go"),
       ("steps.go", include_str ".." / "readers" / "go" / "steps.go"),
       ("types.go", include_str ".." / "readers" / "go" / "types.go")]
     build := ("go", ["build", "-o", "reader", "."]) },
