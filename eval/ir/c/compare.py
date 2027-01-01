@@ -3,7 +3,7 @@
 A call is right if the link is there, open if the caller has an open place, and wrong if neither is so. Exceptions leave a function without a word,
 so after a longjmp or a throw the caller can be another one, and that counts as a call through other code: the call does not come back into it.
 """
-import subprocess, sys, collections
+import subprocess, sys, collections, fileinput, glob
 prog, edges, links = sys.argv[1:4]
 at, size = collections.defaultdict(list), {}
 for l in subprocess.run(["nm", "-S", prog], capture_output=True, text=True).stdout.splitlines():
@@ -17,7 +17,7 @@ for l in open(links, errors="replace"):
     else: to[short(a)].add(short(b))
 n, wrong = collections.Counter(), []
 pairs = collections.defaultdict(bool)
-for l in open(edges):
+for l in fileinput.input(glob.glob(edges + ".*")):
     a, b, c = (int(x, 16) for x in l.split())
     pairs[a, b] |= a <= c <= a + size.get(a, 0)
 for (a, b), direct in sorted(pairs.items()):

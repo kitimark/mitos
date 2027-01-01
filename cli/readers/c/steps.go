@@ -12,19 +12,20 @@ import (
 //   - a field of some object of a type, when nobody knows which object: `any T@8` is what is read, and `far T@8` what is written so;
 //   - a value behind an address of which nothing is known: `any *` and `far *`.
 type writer struct {
-	r    *reader
-	m    *module
-	unit *Unit
-	f    *fun
-	name Name
-	regs map[string]*instr
-	vals map[string]Name
-	n    int
-	from string // the file of the function
-	list bool   // the function reads arguments that have no name
-	did  map[string]bool
-	made map[string]*root
-	busy map[string]bool // registers that are being followed
+	r     *reader
+	m     *module
+	unit  *Unit
+	f     *fun
+	name  Name
+	regs  map[string]*instr
+	vals  map[string]Name
+	n     int
+	from  string // the file of the function
+	list  bool   // the function reads arguments that have no name
+	did   map[string]bool
+	made  map[string]*root
+	names *namer
+	busy  map[string]bool // registers that are being followed
 }
 
 // root is a variable.
@@ -63,6 +64,7 @@ const most = 2000 // more elements than this are one
 
 func (r *reader) write(m *module) *Unit {
 	w := &writer{r: r, m: m, unit: &Unit{Name: m.name}, did: map[string]bool{}, made: map[string]*root{}}
+	w.names = &namer{w, map[Ref]bool{}, map[string]bool{}}
 	for _, n := range m.order {
 		if g := m.globals[n]; strings.HasPrefix(n, "llvm.") {
 			if n == "llvm.global_ctors" || n == "llvm.global_dtors" {
@@ -91,6 +93,8 @@ func (r *reader) write(m *module) *Unit {
 	if !r.first {
 		w.join(m)
 		w.gaps()
+		w.declare()
+		w.words()
 	}
 	return w.unit
 }
@@ -121,9 +125,12 @@ func (w *writer) once(k string) bool {
 	return true
 }
 
+// initOf is a function that nobody wrote: it calls what a file has for the start of the program.
+func initOf(m *module) Name { return Name{m.name, m.name + ".init", m.name + ".init"} }
+
 // around says what the program runs before and after main.
 func (w *writer) around(g *global, n string) {
-	d := Name{w.m.name, "", w.m.name + ".init"}
+	d := initOf(w.m)
 	if w.once("init") {
 		w.unit.Fns = append(w.unit.Fns, Fn{Name: d, Line: w.m.name})
 	}
@@ -221,10 +228,11 @@ func (w *writer) global(n string) []*root {
 	for _, s := range w.symbol(n) {
 		r := w.made[s.Unit+"\x00"+s.Text]
 		if r == nil {
-			r = &root{at: s, typ: g.typ.lay(), out: s.Unit == "", list: w.m.leads(g.dbg), note: g.dbg}
+			r = &root{at: s, typ: w.m.called(g.typ, g.dbg, 0), out: s.Unit == "", list: w.m.leads(g.dbg), note: g.dbg}
 			if r.typ.size == 0 && s.Unit != w.m.name && s.Unit != "" { // `extern T x[]`: who defines it knows the size
 				if o := w.r.mods[s.Unit].globals[n]; o != nil {
-					r.typ = o.typ.lay()
+					m := w.r.mods[s.Unit]
+					r.typ = m.called(o.typ, o.dbg, 0)
 				}
 			}
 			if r.out && r.typ.kind == 'a' && r.typ.n == 0 { // the linker puts something there
@@ -655,13 +663,16 @@ func (w *writer) function(f *fun) {
 		w.name = Name{w.m.name, f.name, w.m.name + "/" + f.name + " (not taken)"} // the linker takes another one
 	}
 	file, line, _ := strings.Cut(w.m.lines[f.dbg], ":")
-	w.from = w.m.lines[file]
+	w.from = w.r.path(w.m, file)
 	d := Fn{Name: w.name, Line: w.from + ":" + line, Method: w.anyone(f)}
 	for i, p := range f.params {
 		q := w.nowhere()
 		if f.ptypes[i].lay().pointers() {
 			q = Name{w.name.Unit, w.name.Word, fmt.Sprintf("%s(%d)", w.name.Text, i)}
 			w.copy(w.local("%"+p), q)
+			if d.Method && f.name != "main" {
+				w.step(Step{IsStep: StepDark, Dark: Dark{q, "code outside can call this function"}})
+			}
 		}
 		d.Params = append(d.Params, q)
 	}
@@ -669,7 +680,11 @@ func (w *writer) function(f *fun) {
 		d.Outs = []Name{w.local(" result")}
 	}
 	w.unit.Fns = append(w.unit.Fns, d)
-	w.decl(f)
+	defer func() {
+		if !w.r.first {
+			w.decl(f)
+		}
+	}()
 	if !f.local && w.name.Text[len(w.name.Text)-1] != ')' {
 		w.unit.Symbols = append(w.unit.Symbols, Symbol{f.name, w.name})
 	}
@@ -685,6 +700,14 @@ func (w *writer) function(f *fun) {
 	}
 	for i := range f.code {
 		w.instr(&f.code[i], d)
+	}
+	if f.name == "main" && !f.local { // what runs before the program starts and after it ends
+		for _, u := range sorted(w.r.mods) {
+			if m := w.r.mods[u]; m.globals["llvm.global_ctors"] != nil || m.globals["llvm.global_dtors"] != nil {
+				n := initOf(m)
+				w.call(Call{Site: Name{w.m.name, w.name.Text, d.Line}, Callee: Callee{Known: n}})
+			}
+		}
 	}
 }
 
@@ -1599,6 +1622,13 @@ func (w *writer) move(to, from addr, size int) {
 
 func (w *writer) calls(x *instr, to Name, has bool) {
 	if x.fn.kind == 'g' && strings.HasPrefix(x.fn.name, "llvm.") {
+		for _, a := range x.args { // what LLVM does with a function is to call it, as where a coroutine waits
+			if a.kind == 'g' && w.isFun(a.name) {
+				for _, f := range w.symbol(a.name) {
+					w.call(Call{Site: w.site(x), Callee: Callee{Known: f}})
+				}
+			}
+		}
 		switch {
 		case strings.HasPrefix(x.fn.name, "llvm.mem") && !strings.HasPrefix(x.fn.name, "llvm.memset"):
 			n := -1

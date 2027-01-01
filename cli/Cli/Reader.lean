@@ -65,6 +65,26 @@ def readers : List Reader := [
       ("types.go", include_str ".." / "readers" / "go" / "types.go")]
     core := true
     build := ("go", ["build", "-o", "reader", "."]) },
+  -- Clang says what each file does, and the reader is a program in Go that reads that. A project in C without Clang has no answer.
+  { name := "c", file := "compile_commands.json", endings := [".c", ".cc", ".cpp", ".cxx"], rels := ["uses", "can-be", "takes"]
+    tool := some ("clang", "--version"), compiled := false
+    -- A few files of C next to a program in Go must not need Clang: Go says itself which symbols it needs, and those stay open. So a failure opens nothing else.
+    meets := some "import \"C\""
+    source := [("asked.go", include_str ".." / "readers" / "c" / "asked.go"),
+      ("cxx.go", include_str ".." / "readers" / "c" / "cxx.go"),
+      ("debug.go", include_str ".." / "readers" / "c" / "debug.go"),
+      ("go.mod", include_str ".." / "readers" / "c" / "go.mod"),
+      ("llvm.go", include_str ".." / "readers" / "c" / "llvm.go"),
+      ("main.go", include_str ".." / "readers" / "c" / "main.go"),
+      ("names.go", include_str ".." / "readers" / "c" / "names.go"),
+      ("pen.go", include_str ".." / "readers" / "c" / "pen.go"),
+      ("project.go", include_str ".." / "readers" / "c" / "project.go"),
+      ("schema.go", include_str ".." / "readers" / "c" / "schema.go"),
+      ("steps.go", include_str ".." / "readers" / "c" / "steps.go"),
+      ("views.go", include_str ".." / "readers" / "c" / "views.go"),
+      ("words.go", include_str ".." / "readers" / "c" / "words.go")]
+    core := true
+    build := ("go", ["build", "-o", "reader", "."]) },
   -- Only the Lean that made a compiled file can read it, so the reader is built with the Lean of the project.
   { name := "lean", file := "lean-toolchain", rels := ["states", "computes", "proves", "names", "runs", "uses", "takes"], fits := true
     tool := some ("lean", "--version")
