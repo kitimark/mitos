@@ -57,6 +57,8 @@ def reach (text : String → Option (String × List String × List String)) (uni
       let some v := units[x]? | continue
       if v.gaps.any (·.src.text == "") then
         let some (t, modules, there) := text x | wide := true; gone := true; net := true; continue
+        -- A name that the package does not have stands in a file that is not there, such as one that a generator makes. That one is taken to import what the others do.
+        if v.gaps.any fun g => match g.why.splitOn "undefined: " with | _ :: n :: _ => !((n.splitOn " ").headD "").contains '.' | _ => false then gone := true
         for p in importsOf t do
           if units.contains p then todo := p :: todo; continue
           let of (q m : String) : Bool := q == m || q.startsWith (m ++ "/")
