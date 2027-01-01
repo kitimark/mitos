@@ -617,18 +617,28 @@ func (r *eye) Ref() (x Ref) {
 
 type Gap struct {
 	Src Name
+	Dst []Name
 	Why string
 	At  string
 }
 
 func (p *pen) Gap(x Gap) {
 	p.Name(x.Src)
+	p.nat(len(x.Dst))
+	for _, y := range x.Dst {
+		p.Name(y)
+	}
 	p.text(x.Why)
 	p.text(x.At)
 }
 
 func (r *eye) Gap() (x Gap) {
 	x.Src = r.Name()
+	for n := r.nat(); n > 0 && r.err == nil; n-- {
+		var y Name
+		y = r.Name()
+		x.Dst = append(x.Dst, y)
+	}
 	x.Why = r.text()
 	x.At = r.text()
 	return
@@ -795,6 +805,7 @@ type Unit struct {
 	Asked   []Question
 	Symbols []Symbol
 	Needs   []string
+	Rests   []string
 }
 
 func (p *pen) Unit(x Unit) {
@@ -833,6 +844,10 @@ func (p *pen) Unit(x Unit) {
 	}
 	p.nat(len(x.Needs))
 	for _, y := range x.Needs {
+		p.text(y)
+	}
+	p.nat(len(x.Rests))
+	for _, y := range x.Rests {
 		p.text(y)
 	}
 }
@@ -883,6 +898,11 @@ func (r *eye) Unit() (x Unit) {
 		var y string
 		y = r.text()
 		x.Needs = append(x.Needs, y)
+	}
+	for n := r.nat(); n > 0 && r.err == nil; n-- {
+		var y string
+		y = r.text()
+		x.Rests = append(x.Rests, y)
 	}
 	return
 }
