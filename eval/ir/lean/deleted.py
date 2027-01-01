@@ -5,35 +5,19 @@
 What breaks without a declaration depends on it. So a complete answer of `mitos ask <file>:<line> --back` has to have each of these. Only the same file is looked at.
 It prints what an answer lacks, and a person reads that: a command is known here by its first line at the margin, so a long text or `open A in` can look like one.
 """
-import argparse, json, os, random, re, subprocess, time
+import argparse, json, os, random, re, subprocess, sys, time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lines import declarations, kept
 
 a = argparse.ArgumentParser()
 a.add_argument("mitos"); a.add_argument("project")
 a.add_argument("--seed", type=int, default=1); a.add_argument("--count", type=int, default=300); a.add_argument("--seconds", type=int, default=300)
 o = a.parse_args()
 began = time.time()
-HEAD = re.compile(r"^(?:@\[[^\n]*?\]\s*)?(?:(?:private|protected|noncomputable|partial|unsafe|scoped|local|public|meta)\s+)*"
-                  r"(?:def|theorem|instance|abbrev|structure|class|inductive|macro|macro_rules|notation|infix[lr]?|syntax|elab|elab_rules|simproc|dsimproc|attribute|initialize|opaque)\b")
-PART = ("|", "where", "--", "/-", "-/", ")", "}", "termination_by", "decreasing_by")
-
 def run(args, **more): return subprocess.run(args, cwd=o.project, capture_output=True, text=True, **more)
 path = run(["lake", "env", "printenv", "LEAN_PATH"]).stdout.strip()
-
-def declarations(ls):
-    """From where to delete, the line of the declaration, and its end."""
-    at = [i for i, l in enumerate(ls) if l[:1].strip() and not l.startswith(PART)]
-    for i, end in zip(at, at[1:] + [len(ls)]):
-        if not HEAD.match(ls[i]): continue
-        first = i
-        while first and ls[first - 1].startswith("@["): first -= 1
-        if first and ls[first - 1].rstrip().endswith("-/"):
-            doc = first - 1
-            while doc and "/-" not in ls[doc]: doc -= 1
-            if "/--" in ls[doc]: first = doc
-        while end > i + 1 and (not ls[end - 1].strip() or ls[end - 1].startswith(("@[", "/-", "--")) or ls[end - 1].rstrip().endswith("-/")): end -= 1
-        yield first, i, end
 
 def errors(text):
     r = run(["lean", "-DmaxErrors=100000", "--stdin"], input=text, env=dict(os.environ, LEAN_PATH=path))
@@ -54,13 +38,12 @@ def one(job):
     if time.time() - began > o.seconds: return None
     ls = texts[f]
     if f not in before: before[f] = errors("\n".join(ls))
-    # Empty lines keep the places.
-    broken = errors("\n".join(ls[:first] + [""] * (end - first) + ls[end:])) - before[f]
+    broken = errors("\n".join(kept(ls, [job[1]]))) - before[f]
     if not broken: return "nothing breaks", job, []
     j = ask(f"{f}:{line + 1}")
     if not j or "reached" not in j: return "no answer", job, []
     if not j.get("complete"): return "open", job, []
-    got = {x["name"].split("/")[-1] for x in j["reached"]} | {j["start"]["name"].split("/")[-1]}
+    got = {x["name"].split("/")[-1] for x in j["reached"]} | {n.split("/")[-1] for p in j.get("parts", []) for n in p["reached"]} | {j["start"]["name"].split("/")[-1]}
     lacks = []
     for b in sorted(broken):
         d = next((d for d in known[f] if d[1] < b <= d[2]), None)
