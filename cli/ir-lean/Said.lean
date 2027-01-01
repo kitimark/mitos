@@ -103,11 +103,12 @@ def leftOf (m : Source) (n : Name) : List Name := Id.run do
   while f.isLambda do f := f.bindingBody!
   return if (f.find? (·.isProj)).isSome then [] else f.getUsedConstants.toList
 
-/-- Names with an attribute for one file or section. No compiled file keeps that. -/
+/-- Names with an attribute for one file or section, or with one that Lean does not have: it can keep them where only this file finds them. No compiled file says that. -/
 def localNames : List (Name × Cmd) := Id.run do
   let mut out := []
   for c in h.cmds do
-    if (c.stx.find? (·.isOfKind ``Parser.Term.local)).isNone then continue
+    let isForeign (x : Syntax) : Bool := x.isOfKind ``Parser.Term.attrInstance && !(`Lean).isPrefixOf x[1].getKind
+    if (c.stx.find? fun x => x.isOfKind ``Parser.Term.local || isForeign x).isNone then continue
     for (n, at_) in h.uses.loose do if c.holds at_ && p.own n then out := (p.owner n, c) :: out
     for (n, s) in h.m.spans do if c.holds s.range.pos && p.known.contains n then out := (n, c) :: out
   return out
@@ -137,6 +138,11 @@ def sayHidden (around : Around) : Say Unit := do
     if foreign then
       gap p h.m src ((p.untold h w).filter (· != d)) s!"{p.shown i d} can run an elaborator or a macro of the project, and Lean does not say which name that looked up"
       if w.kinds.any r.searching.contains then gap p h.m src ((p.near i).filter (· != d)) s!"{p.shown i d} can run an elaborator or a macro of the project, and Lean does not say which declarations that looked through"
+    -- It can have run each name that Lean finds by itself, and not only put it into a term.
+    if w.kinds.any fun k => r.evaluating.contains k || !p.own k && p.isForeign r h.m k then
+      let start := terms.toList.filter p.own ++ w.kinds.toList.filter p.own
+      let acting := (r.always.get ++ actsIn (r.also (start.map p.owner) [])).filter fun n => n != d && !terms.contains n && p.can i n && isAbove h.m n d
+      gap p h.m src acting s!"{p.shown i d} can run an elaborator or a macro of the project, and Lean does not say which code that ran"
     let isCopy := r.instances.contains d && (h.within[d]?).any (fun c => c.stx.find? (fun x => x.isToken "deriving") |>.isSome) || w.words.contains "inferInstanceAs"
     -- A syntax of Lean for which the project has a program too. One of its own leads there by itself.
     let called := r.called p i (w.kinds.toList.filter fun k => !p.own k) []

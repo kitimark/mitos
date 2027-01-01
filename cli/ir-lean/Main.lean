@@ -13,8 +13,16 @@ set_option autoImplicit false
 open Lean
 
 /-- The signs of each syntax of the project, to find it in a source that is not built. -/
+partial def signsIn (e : Expr) : List String := match e with
+  | .app f a =>
+    if e.getAppFn.constName?.any fun n => ["symbol", "nonReservedSymbol", "unicodeSymbol"].contains (lastOf n) then
+      (e.getAppArgs.toList.filterMap fun x => match x.cleanupAnnotations with | .lit (.strVal s) => some s.trimAscii.copy | _ => none).filter (· != "")
+    else signsIn f ++ signsIn a
+  | .lam _ _ b _ | .mdata _ b => signsIn b
+  | _ => []
+
 def signsOf (p : Project) : List (Name × List String) := p.mods.toList.flatMap fun m => m.data.constants.toList.filterMap fun c =>
-  if !isParserType c.type then none else (c.value? (allowOpaque := true)).map fun v => (c.name, ((dataIn v).2.map (·.trimAscii.copy)).filter (· != ""))
+  if !isParserType c.type then none else (c.value? (allowOpaque := true)).map fun v => (c.name, signsIn v)
 
 def useBackward : String := "useBackward"
 
