@@ -1,0 +1,17 @@
+== a.go
+package main
+
+import "fmt"
+
+type S struct{}
+
+func (S) Zork() { target() }
+
+func start() { fmt.Println(S{}) }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a library gets a value with a method that no interface of a library has
+true: no

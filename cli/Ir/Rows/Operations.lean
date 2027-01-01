@@ -285,9 +285,9 @@ def Project.links (P : Project) : HashMap String (List String) × HashMap String
 /-! ### What the bridge asks for besides -/
 
 /-- A function that nobody can name: what a row made, and a method that a struct only has by its field, if nothing calls it. So code outside does not call it either. -/
-def nobodys (X : Only.Ans) : String → Bool :=
-  let all := X.goes.fold (init := (∅ : HashSet String)) fun m (a, b, _) => if a == b then m else m.insert b
-  fun f => f.startsWith "‹" || f.endsWith " (by its field)" && !all.contains f
+def nobodys (called : HashSet String) (f : String) : Bool := f.startsWith "‹" || f.endsWith " (by its field)" && !called.contains f
+/-- What something else leads to. Made once: a function that gives a function makes it again at each call. -/
+def called (X : Only.Ans) : HashSet String := X.goes.fold (init := ∅) fun m (a, b, _) => if a == b then m else m.insert b
 
 /-- What makes a text of a value asks it for `toString`. If code outside gives the value, that is its own code, and nobody means it who reads `fetch(url)`. These are the reasons
 for an open place that say only that. -/

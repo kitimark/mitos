@@ -53,6 +53,8 @@ def readers : List Reader := [
       ("go.sum", include_str ".." / "readers" / "go" / "go.sum"),
       ("index.go", include_str ".." / "readers" / "go" / "index.go"),
       ("leftout.go", include_str ".." / "readers" / "go" / "leftout.go"),
+      ("together.go", include_str ".." / "readers" / "go" / "together.go"),
+      ("libs.go", include_str ".." / "readers" / "go" / "libs.go"),
       ("unread.go", include_str ".." / "readers" / "go" / "unread.go"),
       ("linked.go", include_str ".." / "readers" / "go" / "linked.go"),
       ("main.go", include_str ".." / "readers" / "go" / "main.go"),

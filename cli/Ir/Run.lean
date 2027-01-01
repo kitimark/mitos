@@ -6,6 +6,7 @@ public import Ir.Facts
 public import Ir.Handed
 public import Ir.Solved
 public import Ir.Symbol
+public import Ir.Shared
 public import Ir.Rows.All
 public import Ir.Rows.Protocol
 public import Ir.Rows.Operations
@@ -274,7 +275,8 @@ def programs (shown : String → String) (rels : List String) (us : List Unit) :
 /-- **The functions that code outside of the project can call**: those that nothing in the project gets to, such as the ones that a library is for. Of a ring that nothing
 else gets to it is the first one. `S` is an answer in which nobody outside calls anything. -/
 def outer (mine : String → Bool) (S : Only.Ans) (us : List Unit) : HashSet String := Id.run do
-  let nobodys := Rows.nobodys S
+  let called := Rows.called S
+  let nobodys := Rows.nobodys called
   let goes := S.goes.toList.filter fun (a, _, _) => a.startsWith "‹" || !nobodys a
   let next := group (·.1) goes
   let into := goes.foldl (init := (∅ : HashSet String)) fun m (a, b, _) => if a == b then m else m.insert b
@@ -353,8 +355,6 @@ def callsFor (wanted : List String) (shown : String → String) (vals : Name →
 
 /-- All names of these languages. -/
 def ours : String := "names of this program"
-/-- Who the reader for Go says uses what a package exports. -/
-def importer : String := "code that imports the package"
 /-- It is a name of nobody in the project, so only a question that goes backward comes to it. -/
 def strangers : String := "code outside of the project"
 
@@ -397,12 +397,12 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   let grown ← timed "rows" (fun us => s!"{us.length} units, {us.foldl (fun n u => n + u.steps.length) 0} steps") fun _ =>
     let us := Rows.grown us own.contains
     -- What only the core made rests on all that was read.
-    (if sym.fns.isEmpty then us else us ++ [sym]).map fun u => if u.asked.isEmpty && !own.contains u.name then { u with asked := asked.take 1 } else u
+    (if sym.fns.isEmpty then us else us ++ [sym]).map fun u => (if u.asked.isEmpty && !own.contains u.name then { u with asked := asked.take 1 } else u).shared
   let us := Rows.heard grown
-  let L := Rows.Rules.of own.toList
+  let L := (Rows.Rules.of own.toList).with' us
   let solve (L : Only.Rules) (us : List Unit) := timed "solve" (fun (S, n) => s!"{n} facts, {S.goes.size} ways") fun _ => Only.solved L (Only.Code.of us) us 1000000000
   -- The first answer is about the project alone. The reader for Go has a step for what other packages do with the exported types.
-  let (S, _) ← solve L (us.map fun u => { u with steps := u.steps.filter fun | .call { callee := .known f, .. } => f.text != importer | _ => true })
+  let (S, _) ← solve L (us.map fun u => { u with steps := u.steps.filter fun | .is d _ | .copy d _ => d != Only.outside | _ => true })
   let out ← timed "outer" (fun o => s!"{o.size}") fun _ => outer mine S (us.filter (own.contains ·.name))
   let L := { L with api := fun F => L.api F || out.contains F.name.text }
   -- Who calls it from outside can give it each of these functions, and an object of each type of the project. The reader for Go says itself which types it can make.
@@ -420,6 +420,7 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
         (if out.isEmpty || u.decls.any (·.file.endsWith ".go") then [] else (Told.once (u.impls.map (·.type))).map fun t => .is Only.outside (.inst t)) ++ u.steps }
   let (S, _) ← solve L us
   let ok ← timed "check" toString fun _ => Only.closed L (Only.Code.of us) S us
+  if let some f := ← IO.getEnv "IR_GOES" then IO.FS.writeFile f ("\n".intercalate (S.goes.toList.map fun (a, b, w) => a ++ "\t" ++ b ++ "\t" ++ w))
   let (cause, place) ← timed "places" (fun _ => "") fun _ => told us S
   let less ← timed "boxes" (fun f => s!"{f.few.length} ways") fun _ => fewer S
   let (ops, starts) ← timed "operations" (fun (fs, _) => s!"{fs.length}") fun _ => operations shown S less grown
