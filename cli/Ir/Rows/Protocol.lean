@@ -40,7 +40,7 @@ def httpFacts : Protocol where
   name := "HTTP"
   packages := []
   sends := [{ callee := "sends HTTP", word := "sends HTTP", op := 1 }]
-  ones := [{ callee := "serves HTTP", word := "serves HTTP", op := 2, handler := 3 }]
+  ones := ["serves HTTP", "can serve HTTP"].map fun f => { callee := f, word := f, op := 2, handler := 3 }
 
 /-- `/shop.Orders/Get`, also behind an address. -/
 def grpcName (s : String) : Option String :=
@@ -112,6 +112,7 @@ def bit (dialect p : String) : Bit :=
   | "go" => if p == "{$}" then .text "" else if p.startsWith "{" then if p.endsWith "...}" then .many else .any else .text (decode p.toList)
   | "brace" => -- chi and gorilla: a pattern such as `.*` can take a `/`
     if p.startsWith "*" || has "{" && (has ".*" || has ".+") then .many else if has "{" then .any else .text p
+  | "hono" => if has "{" && (has ".*" || has ".+") then .many else if p == "*" then .any else if p.startsWith ":" then if p.endsWith "?" then .maybe else .any else .text p
   | "gateway" => if has "**" then .many else if has "{" || p == "*" then .any else .text p
   | _ => if has "*" then .many else if has ":" then if p.endsWith "?" then .maybe else .any else .text p
 
@@ -119,6 +120,8 @@ def bit (dialect p : String) : Bit :=
 def paths (dialect : String) : List String → List Path
   | [] => [.done]
   | [""] => if dialect == "go" then [.many] else [.part (.text "") .done]
+  -- In Hono this takes `/a` too, and a `*` with something behind it is one part.
+  | ["*"] => if dialect == "hono" then [.many, .done] else match bit dialect "*" with | .any => [.part .any .done] | _ => [.many]
   | p :: ps =>
     let rest := paths dialect ps
     match bit dialect p with
@@ -167,16 +170,20 @@ def serves (V : Vals) (c : Call) : List (Option Op) :=
   match c.args with
   | [dialect, method, path, _, router] => Id.run do
     let some (Val.text d) := (V dialect)[0]? | return [none]
+    -- Express runs middleware at its path and below.
+    let (d, more) := if d == "below" then ("hono", "/*") else (d, "")
     let ms : List (Option (Option String)) := match texts (V method) with | [] => [some none] | ms => ms.map fun (k : Option Known) => (k.bind whole).map fun m => if m == "*" then none else some m.toUpper
-    let ps := match texts (V path) with | [] => if d == "gateway" then [none] else [some "/*"] | ps => ps.map fun (k : Option Known) => k.bind whole
+    let ps := match texts (V path) with | [] => if d == "gateway" then [none] else [some "/*"] | ps => ps.map fun (k : Option Known) => (k.bind whole).map (· ++ more)
     let at' := match objs V router with | [] => [(true, some "")] | rs => match (rs.flatMap (places V 12 [] false)).eraseDups with | [] => [(true, some "")] | ps => ps
     return (ms.flatMap fun m => ps.flatMap fun p => at'.flatMap fun (front, pre) => match m, p, pre with
       | some m, some p, some pre =>
         let (own, p) := apart d p
+        -- Hono takes the place itself for `/` below it.
+        let p := if d == "hono" && p == "/" && pre.any (· != '/') then "" else p
         let whole := String.ofList ((glued (known [if p == "" && pre != "" then pre else pre ++ "\u0004" ++ p])).filterMap id)
         -- chi puts a router at `/users` and at `/users/`.
         let bare := if d == "brace" && p == "/" && pre != "" then paths d ((parts (whole.dropEnd 1).copy).drop 1) else []
-        (paths d ((parts whole).drop 1) ++ bare).map fun q => prefixed { method := m <|> own, path := q } front
+        (paths d ((parts whole).drop 1) ++ bare).filter (fun q => !(d == "hono" && (whole == "/*" || whole == "*") && q == .done)) |>.map fun q => prefixed { method := m <|> own, path := q } front
       | _, _, _ => [none]).eraseDups
   | _ => [none]
 
@@ -218,6 +225,8 @@ private def asks (m u b o : List Val) (more : List (String × List Val) := []) :
 #guard server "go" [] [.mix ["GET ", "/rules"]] == ["?"] && server "go" [] [.text "/"] == ["* /{**}"] && server "go" [] [.text "GET /a"] [] == ["GET /{prefix}/a"]
 #guard server "brace" [.text "GET"] [.text "/u/{id:[0-9]+}/x"] == ["GET /u/{}/x"] && server "brace" [.text "GET"] [.text "/f/*"] == ["GET /f/{**}"]
 #guard server "colon" [.text "get"] [.text "/u/:id"] [("r at", [.text "/api/"]), ("r up", [.obj (n "s") 0]), ("s root", [.text ""])] == ["GET /api/u/{}"]
+#guard server "hono" [.text "GET"] [.text "/"] [("r at", [.text "/u"]), ("r root", [.text ""])] == ["GET /u"] && server "hono" [] [.text "/"] == ["* /"] && server "hono" [] [.text "a/*/:b{.+}"] == ["* /a/{}/{**}"]
+#guard server "hono" [] [.text "/a/*"] == ["* /a/{**}", "* /a"] && server "hono" [] [.text "*"] == ["* /{**}"] && server "hono" [] [.text "/a/:b{[0-9]+}/:c?"] == ["* /a/{}", "* /a/{}/{}"]
 #guard server "colon" [.text "GET"] [.text "/u/:id?"] == ["GET /u", "GET /u/{}"]
 #guard asks [] [.text "/a/b?x=1"] [] [] == ["GET /a/b"] && asks [.text "post"] [.mix ["/u/", ""]] [] [] == ["POST /u/{}"] && asks [] [.any] [] [] == ["?"]
 #guard asks [] [.text "/users"] [.text "/api"] [] == ["GET /api/users"] && asks [] [.text "users"] [.text "https://x.y/api/"] [] == ["GET /{prefix}/api/users"] && asks [] [.mix ["", "/users"]] [] [] == ["GET /{prefix}/users"]

@@ -112,6 +112,7 @@ def uses : Suite where
       expectEq "Plain" ((← items (← w.answer 0 ["uses", "Plain", "--use", "lean"]) "itself").length) 0
     w.case "a place means the declaration there, also if another file has the name" do
       (← w.run ["uses", "W/Hid.lean:1", "--use", "lean"]).says ["(W/Hid.lean:1), who uses it: 1 user", "shower  W/Hid.lean:2"]
+      (← w.run ["ask", "W/Hid.lean:1", "--back", "--use", "lean"]).says ["(W/Hid.lean:1), what reaches it: 1 declaration"]
       (← w.run ["uses", "W/Open.lean:1", "--use", "lean"]).says ["(W/Open.lean:1), who uses it: nobody"]
     w.case "a use in a function after `where` says so" do
       (← w.run ["uses", "deep", "--use", "lean"]).says ["  around  W/Around.lean:5  in its go   deep"]

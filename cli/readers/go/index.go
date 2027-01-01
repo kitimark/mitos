@@ -34,8 +34,61 @@ type unit struct {
 
 // module is a folder where Go is asked. A module that Go refuses is asked once more with a copy of its go.mod, which Go may change.
 type module struct {
-	dir   string
-	flags []string
+	dir    string
+	flags  []string
+	around []string // what says where each package comes from, and which version
+}
+
+func (r *reader) module(dir string, work bool, dirs []string) *module {
+	m := &module{dir: dir, around: origins(dir, work, dirs)}
+	for _, f := range m.around {
+		r.list = append(r.list, Question{IsQuestion: QuestionFile, File: r.rel(f)})
+	}
+	return m
+}
+
+// origins gives the files that say from which folder the packages of a module come: a go.mod with each folder of a `replace`, also one that is not there yet, and
+// what `vendor` has. In a workspace each module counts, since Go takes one version for all.
+func origins(dir string, work bool, dirs []string) (out []string) {
+	local := func(dir string, rs []*modfile.Replace) {
+		for _, r := range rs {
+			if r.New.Version == "" {
+				p := r.New.Path
+				if !filepath.IsAbs(p) {
+					p = filepath.Join(dir, p)
+				}
+				out = append(out, filepath.Join(p, "go.mod"))
+			}
+		}
+	}
+	all := []string{dir}
+	if work {
+		all = append(all, dirs...)
+		file := filepath.Join(dir, "go.work")
+		if src, err := os.ReadFile(file); err == nil {
+			if f, err := modfile.ParseWork(file, src, func(_, v string) (string, error) { return v, nil }); err == nil {
+				local(dir, f.Replace)
+				for _, u := range f.Use {
+					if p := u.Path; filepath.IsAbs(p) {
+						all = append(all, p)
+					} else {
+						all = append(all, filepath.Join(dir, p))
+					}
+				}
+			}
+		}
+	}
+	for _, d := range all {
+		mod := filepath.Join(d, "go.mod")
+		out = append(out, mod, filepath.Join(d, "go.sum"), filepath.Join(d, "vendor/modules.txt"))
+		if src, err := os.ReadFile(mod); err == nil {
+			if f, err := modfile.Parse(mod, src, func(_, v string) (string, error) { return v, nil }); err == nil {
+				local(d, f.Replace)
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 func (m *module) config(mode packages.LoadMode) *packages.Config {
@@ -84,7 +137,7 @@ func (m *module) repaired() (*module, error) {
 	if sum, err := os.ReadFile(filepath.Join(m.dir, "go.sum")); err == nil {
 		os.WriteFile(filepath.Join(dir, "go.sum"), sum, 0o600)
 	}
-	return &module{m.dir, []string{"-mod=mod", "-modfile=" + filepath.Join(dir, "go.mod")}}, nil
+	return &module{m.dir, []string{"-mod=mod", "-modfile=" + filepath.Join(dir, "go.mod")}, m.around}, nil
 }
 
 // modules gives the folders of the modules of the repository. Those of a go.work are read together.
@@ -172,14 +225,14 @@ func (r *reader) index(through []string) ([]string, error) {
 		}
 		return nil
 	}
-	if work && load(&module{dir: r.root}, "work") != nil { // each module of the workspace
+	if work && load(r.module(r.root, true, dirs), "work") != nil { // each module of the workspace
 		done = map[string]bool{}
 	}
 	for _, d := range dirs {
 		if done[d] {
 			continue
 		}
-		m := &module{dir: d}
+		m := r.module(d, false, nil)
 		err := load(m, "./...")
 		if err != nil {
 			if again, e := m.repaired(); e == nil && load(again, "./...") == nil {
@@ -353,6 +406,11 @@ func (r *reader) asked(name string) []Question {
 			files[r.rel(filepath.Join(filepath.Dir(m), "go.sum"))] = true
 			files[r.rel(filepath.Join(filepath.Dir(m), "vendor/modules.txt"))] = true
 		}
+		if u.mod != nil {
+			for _, f := range u.mod.around {
+				files[r.rel(f)] = true
+			}
+		}
 		for _, i := range u.imports {
 			add(i)
 		}
@@ -387,7 +445,7 @@ func (r *reader) wordsOf(u string) map[string]bool {
 			continue
 		}
 		for _, l := range linknames([]*ast.File{f}) {
-			for _, s := range l {
+			for _, s := range []string{l.local, l.other} {
 				w[s[strings.LastIndexByte(s, '.')+1:]] = true
 			}
 		}
