@@ -1,0 +1,9 @@
+== a.go
+package main
+const sep = "\xff"
+func start() { if sep != "" { target() } }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a constant text that is no UTF-8
+true: yes
