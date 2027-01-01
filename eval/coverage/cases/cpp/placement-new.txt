@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <new>
+struct S { virtual void f() = 0; }; struct A : S { void f() override { target(); } };
+void start() { alignas(A) char b[sizeof(A)]; S *s = new (b) A; s->f(); }
+== case
+form: placement new in a buffer
+true: yes

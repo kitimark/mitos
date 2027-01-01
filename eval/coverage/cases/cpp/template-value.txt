@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+template <void (*F)()> static void run() { F(); }
+void start() { run<target>(); }
+== case
+form: a function as an argument of a template
+true: yes

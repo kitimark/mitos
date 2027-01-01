@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+struct S { virtual void f() {} }; struct A : S { void f() override { target(); } };
+void start() { A a; a.S::f(); }
+== case
+form: a method called by its full name
+true: no

@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+namespace app { void start() { target(); } }
+void start() { app::start(); }
+== case
+form: a function of a namespace, by its name
+true: yes
+start: app.start

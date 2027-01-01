@@ -299,7 +299,11 @@ def reach (prog root a b : String) : IO UInt32 := do
   let all := s.units.toList.flatMap fun u => u.fns.map (·.name.text)
   let abs := ((calls s).filterMap fun (_, c) => match c.callee with | .method _ m => some m.text | _ => none).eraseDups
   let bare (s : String) := String.join ((s.splitOn "[").zipIdx.map fun (p, i) => if i == 0 then p else String.intercalate "]" ((p.splitOn "]").drop 1))
-  let named (n : String) := (all ++ abs).filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}" || ((bare t).replace "(*" "" |>.replace "(" "" |>.replace ")" "").endsWith s!".{n}"
+  let typed := s.units.toList.flatMap fun u => u.decls.map fun d => (d.shown, d.name.text)
+  let shown (n : String) := typed.filterMap fun (s, t) =>
+    let s := (s.takeWhile (· != '@')).copy
+    if s == n || s.endsWith s!".{n}" || s.endsWith s!"/{n}" then some t else none
+  let named (n : String) := if !(shown n).isEmpty then shown n else (all ++ abs).filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}" || ((bare t).replace "(*" "" |>.replace "(" "" |>.replace ")" "").endsWith s!".{n}"
   if let some w := ← IO.getEnv "SHOW" then
     for u in s.units do for x in u.steps do if ((repr x).pretty 100000).contains w then IO.println ((repr x).pretty 100000)
     for i in [0:net.names.size] do if net.names[i]!.text.contains w then IO.println s!"{net.names[i]!.text} = {(net.has[i]!.toList.map fun v => (repr net.valOf[v]!).pretty 100000)}"

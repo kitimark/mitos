@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <vector>
+struct A { ~A() { target(); } };
+void start() { std::vector<A> v(1); }
+== case
+form: destructors of the elements of a vector
+true: yes

@@ -1,0 +1,9 @@
+== a.cpp
+#include "head.h"
+struct S { virtual S *self() { return this; } virtual void f() {} }; struct P { int x = 1; virtual void p() {} };
+struct A : P, S { A *self() override { target(); return this; } };
+static void run(S *s) { s->self()->f(); }
+void start() { A a; run(&a); }
+== case
+form: a method that gives back a class below
+true: yes

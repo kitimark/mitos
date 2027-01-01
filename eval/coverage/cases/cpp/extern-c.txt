@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+extern "C" { static void back() { target(); } }
+extern "C" void run(void (*f)()) { f(); }
+void start() { run(back); }
+== case
+form: a function for C
+true: yes

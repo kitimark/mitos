@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <ostream>
+struct B : std::streambuf { int overflow(int c) override { target(); return c; } };
+void start() { B b; std::ostream o(&b); o << 'x'; }
+== case
+form: a streambuf of the program
+true: yes

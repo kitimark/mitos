@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <functional>
+static void run(const std::function<void()> &f) { f(); }
+void start() { run([] { target(); }); }
+== case
+form: std::function with a lambda
+true: yes

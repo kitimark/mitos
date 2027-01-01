@@ -184,7 +184,7 @@ def Folder.names (f : Folder) (words : List String) : IO (List String) := do
     for e in ← d.path.readDir do
       let some name := e.fileName.dropSuffix? ".txt" | throw (.userError s!"{e.path} does not end in .txt, so it is no case")
       names := s!"{d.fileName}/{name}" :: names
-  let picked := names.filter fun n => words.isEmpty || words.any fun w => (n.splitOn w).length > 1
+  let picked := names.filter fun n => words.isEmpty || words.any fun w => if w.endsWith "/" then n.startsWith w else (n.splitOn w).length > 1
   if picked.isEmpty then throw (.userError "no case has this name")
   return picked.mergeSort
 
@@ -203,6 +203,7 @@ def needTools (mitos : String) (languages : List String) : IO Unit := do
   let has (l : String) := languages.any fun x => baseOf x == l || x == "http" && l != "lean"
   if has "go" then discard <| Cli.sh "go" #["version"]
   if has "lean" then for cmd in ["lean", "lake"] do discard <| Cli.sh cmd #["--version"]
+  if languages.any fun x => x == "c" || x == "cpp" then discard <| Cli.sh ((← IO.getEnv "CLANG").getD "clang") #["--version"]
   if has "ts" then
     discard <| Cli.sh "npm" #["--version"]
     let v := (← Cli.sh "node" #["--version"]).trimAscii.copy

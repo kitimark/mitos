@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+struct S { virtual ~S() {} }; struct I { virtual void f() = 0; }; struct A : S, I { void f() override { target(); } };
+static void run(S *s) { if (auto i = dynamic_cast<I *>(s)) i->f(); }
+void start() { A a; run(&a); }
+== case
+form: dynamic_cast to a sister class
+true: yes

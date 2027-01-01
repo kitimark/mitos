@@ -1,0 +1,9 @@
+== a.cpp
+#include "head.h"
+#include <exception>
+struct E : std::exception { const char *what() const noexcept override { target(); return ""; } };
+static void bad() { throw E(); }
+void start() { try { bad(); } catch (std::exception &e) { e.what(); } }
+== case
+form: a virtual method of an exception
+true: yes

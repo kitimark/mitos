@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <variant>
+struct A { void f() {} }; struct B { void f() { target(); } };
+void start() { std::variant<A, B> v = B(); std::visit([](auto &x) { x.f(); }, v); }
+== case
+form: std::visit
+true: yes

@@ -1,0 +1,12 @@
+== a.cpp
+#include "head.h"
+void other();
+namespace { void mid() {} }
+void start() { mid(); }
+== b.cpp
+#include "head.h"
+namespace { void mid() { target(); } }
+void other() { mid(); }
+== case
+form: a function of the same name in two files
+true: no

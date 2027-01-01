@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+struct S { S() { go(); } void go() { f(); } virtual void f() { target(); } }; struct A : S { void f() override {} };
+void start() { A a; }
+== case
+form: a virtual call while the object is built
+true: yes
