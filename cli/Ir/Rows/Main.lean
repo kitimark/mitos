@@ -206,7 +206,7 @@ def facts (reader root : String) : IO UInt32 := do
   let some r := Cli.readers.find? (·.name == reader) | IO.eprintln s!"there is no reader {reader}"; return 2
   let git ← IO.Process.output { cmd := "git", args := #["ls-files", "-co", "--exclude-standard"], cwd := some root }
   let mut bad := false
-  for (_, f) in ← Cli.readCore [r] root ((git.stdout.splitOn "\n").filter (· != "")) false false do
+  for (_, f) in ← Cli.readCore [r] root ((git.stdout.splitOn "\n").filter (· != "")) [] false false do
     if let some why := f.failed then IO.eprintln why; bad := true
     let line (xs : List (String × String)) := IO.println (Lean.Json.mkObj (xs.map fun (k, v) => (k, Lean.Json.str v))).compress
     for l in f.links do if ["sends", "serves", "forwards"].contains l.rel then line [("rel", l.rel), ("from", l.src), ("to", l.dst), ("at", l.at_)]
