@@ -6,7 +6,7 @@ public import Cli.Found.Kept
 public section
 
 /-!
-# What is kept under `.git`, so that the next question is fast
+# What is kept, so that the next question is fast
 -/
 
 namespace Cli
