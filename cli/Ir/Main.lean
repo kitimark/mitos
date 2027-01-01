@@ -94,10 +94,12 @@ public def main (args : List String) : IO UInt32 := do
     let E : Ends := {
       limit := if flags.contains "--all" then 1000000 else 60
       having := fun ws => do
+        if flags.contains "--trace" then IO.eprintln s!"T having {" ".intercalate ws}"
         match ← pipe.send (.having ws) with
         | .having r => return r
         | _ => throw (.userError "no words")
       read := fun us => do
+        if flags.contains "--trace" then IO.eprintln s!"T read {" ".intercalate us}"
         match ← pipe.send (.read us) with
         | .read r => return r
         | _ => throw (.userError "no units") }
@@ -181,6 +183,7 @@ public def main (args : List String) : IO UInt32 := do
       IO.println s!"missing: can be, {holes.eraseDups.length} places"
       for h in holes.eraseDups.take 5 do IO.println s!"  ? {h}"
     unless ok do IO.println "the check FAILED: this answer is not proved"
+    if flags.contains "--trace" then IO.eprintln s!"T index {" ".intercalate names}"
     if flags.contains "--why" then
       for u in s.units do for x in u.steps do match x with
         | .is d v => if s.need.contains d then IO.eprintln s!"{d.text}  :=  {repr v |>.pretty 300}"
