@@ -26,6 +26,8 @@ structure Outer where
   quiet : Name → Bool := fun _ => false
   /-- Places that it got before, in another call, and that it can run now. -/
   later : Name → List Name := fun _ => []
+  /-- After a call of it a function that it got can be anywhere, as with reflection. -/
+  wild : Name → Bool := fun _ => false
 
 structure Program where
   rules : Protocol
@@ -52,10 +54,13 @@ structure Index (R : Read) where
   has : Tables R
   ofType : String → List Impl
   ofType_ok : ∀ t i, i ∈ ofType t ↔ (∃ u ∈ R.units, i ∈ u.impls) ∧ i.type = t
+  /-- The reader says itself that it does not know this place. What is called there can be code that no value leads to, such as by a symbol. -/
+  blank : Name → Bool
 
 @[expose] def index (R : Read) : Index R :=
   let m := group (·.type) (R.units.flatMap (·.impls))
-  { has := R.tables, ofType := fun t => m.getD t [], ofType_ok := fun t i => by simp [m, mem_group] }
+  let b : HashSet Name := .ofList (R.units.flatMap fun u => u.steps.filterMap fun | .dark d _ | .is d .any => some d | _ => none)
+  { blank := b.contains, has := R.tables, ofType := fun t => m.getD t [], ofType_ok := fun t i => by simp [m, mem_group] }
 
 variable (I : Index P.read)
 
@@ -73,6 +78,7 @@ variable (I : Index P.read)
 @[expose] def byHand : String := "functions that are used as a value, and methods"
 @[expose] def byName (m : String) : String := "methods with the name " ++ m
 @[expose] def inUnit (u : String) : String := "the code of " ++ u
+@[expose] def byWord (w : String) : String := "names that end with " ++ w
 
 @[expose] def once (xs : List String) : List String := (HashSet.ofList xs).toList
 @[expose] def set (name : String) (ns : List String) : Cli.Fact := .group { name, names := some (once ns) }
@@ -80,11 +86,19 @@ variable (I : Index P.read)
 /-- The names of the methods that somebody calls. -/
 @[expose] def wanted : List String := once (P.read.units.flatMap fun u => u.steps.filterMap fun | .call { callee := .method _ m, .. } => some m.word | _ => none)
 
+@[expose] def fns : List Fn := P.read.units.flatMap (·.fns)
+/-- The words that a gap leads to. -/
+@[expose] def words : List String := once (P.read.units.flatMap fun u => u.gaps.flatMap fun g => g.dst.filterMap fun n => if n.text = "" && n.word != "" then some n.word else none)
+
+/-- A method counts also if no value of its type gets into an interface by a step: reflection can make one. -/
 @[expose] def groups : List Cli.Fact :=
   let vs := P.values.map P.shown
   let ms := group (·.word) P.methods
-  set byValue vs :: set byHand (vs ++ P.methods.map (P.shown ·.fn)) :: P.wanted.map (fun m => set (byName m) ((ms.getD m []).map (P.shown ·.fn))) ++
-    P.read.units.map fun u => set (inUnit u.name) (u.fns.map (P.shown ·.name) ++ u.decls.map (·.shown))
+  let fs := group (·.name.word) P.fns
+  let ds := group (·.name.word) (P.read.units.flatMap (·.decls))
+  set byValue vs :: set byHand (vs ++ P.methods.map (P.shown ·.fn) ++ (P.fns.filter (·.method)).map (P.shown ·.name)) :: P.wanted.map (fun m => set (byName m) ((ms.getD m []).map (P.shown ·.fn) ++ ((fs.getD m []).filter (·.method)).map (P.shown ·.name))) ++
+    (P.read.units.map fun u => set (inUnit u.name) (u.fns.map (P.shown ·.name) ++ u.decls.map (·.shown))) ++
+    P.words.map fun w => set (byWord w) ((fs.getD w []).map (P.shown ·.name) ++ (ds.getD w []).map (·.shown))
 
 /-! ### What code outside gets -/
 
@@ -132,7 +146,7 @@ partial def reach (todo : List Name) (seen : HashSet Name) : HashSet Name := mat
     | _ => []) ++
   if Clear I.has P.sol c then [] else match c.callee with
     | .known _ => []
-    | .value p => [hole unit "uses" (.name a) (.group byValue) s!"{c.site.text} {P.why p}"]
+    | .value p => [hole unit "uses" (.name a) (if I.blank p then .any else .group byValue) s!"{c.site.text} {P.why p}"]
     | .method p m => [hole unit "uses" (.name a) (.group (byName m.word)) s!"{c.site.text} {P.why p}",
         hole unit "takes" (.name (P.shown m)) (.group (byName m.word)) s!"{c.site.text} {P.why p}"]
 
@@ -169,8 +183,12 @@ partial def reach (todo : List Name) (seen : HashSet Name) : HashSet Name := mat
 
 /-! ### All facts -/
 
+@[expose] def loose (unit : String) (c : Call) : List Cli.Fact := match c.callee with
+  | .known f => if P.outer.wild f then [hole unit "uses" .any (.group byHand) s!"{c.site.text} calls {f.text}, which can put anything anywhere"] else []
+  | _ => []
+
 @[expose] def step (unit : String) : Step → List Cli.Fact
-  | .call c => goes P I unit c ++ handed P I unit c ++ sends P unit c ++ serves P unit c
+  | .call c => goes P I unit c ++ handed P I unit c ++ sends P unit c ++ serves P unit c ++ loose P unit c
   | .store p f s =>
     -- The meaning says nothing of an object that nobody knows, so what gets into one can come out anywhere.
     if P.sol.need p && decide (¬ Open P.sol p) then [] else
@@ -178,8 +196,13 @@ partial def reach (todo : List Name) (seen : HashSet Name) : HashSet Name := mat
       (once ((runs P I seen).map P.shown)).map fun g => hole unit "uses" .any (.name g) s!"{g} is put at {f} of an object that is not known: {P.why p}"
   | _ => []
 
+/-- What a gap leads to. A unit that was not read can have anything. -/
+@[expose] def end' (n : Name) : Mitos.Region :=
+  if n.text ≠ "" then .name (P.shown n) else if n.word ≠ "" then .group (byWord n.word) else if P.read.units.any (·.name == n.unit) then .group (inUnit n.unit) else .any
+
 @[expose] def gap (u : Unit) (g : Gap) : List Cli.Fact :=
-  P.rels.map fun rel => hole u.name rel (if g.src.text = "" then .group (inUnit u.name) else .name (P.shown g.src)) .any s!"{g.at'} {g.why}"
+  let src := if g.src.text = "" then .group (inUnit u.name) else .name (P.shown g.src)
+  P.rels.flatMap fun rel => (if g.dst = [] then [Mitos.Region.any] else g.dst.map P.end').map fun dst => hole u.name rel src dst s!"{g.at'} {g.why}"
 
 @[expose] def ofUnit (u : Unit) : List Cli.Fact :=
   P.rels.map (.read u.name · P.who) ++ u.asked.map (.asked (some u.name) ·) ++

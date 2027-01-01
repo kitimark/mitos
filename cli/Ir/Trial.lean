@@ -49,6 +49,7 @@ def goOuter (calls : List Call) : Outer :=
     | _ => []
   let held := keep.foldl (fun (h : HashMap String (List Name)) (k, a) => h.insert k (a :: h.getD k [])) ∅
   let all := held.toList.map fun (k, as) => (match keepRows.find? (fun (r : String × List String × Nat) => r.1 == k) with | some (_, g, _) => g | none => if k.endsWith "." then [k, "*" ++ k] else [s!"(*{k}).", s!"({k})."], as)
-  { later := fun f => if f.text.startsWith "set " then [] else all.flatMap fun (gets, as) => if gets.any (f.text.startsWith ·) then as else [] }
+  { wild := fun f => ["(reflect.Value).Set", "(reflect.Value).SetPointer", "(reflect.Value).SetMapIndex", "(reflect.Value).Call"].contains f.text
+    later := fun f => if f.text.startsWith "set " then [] else all.flatMap fun (gets, as) => if gets.any (f.text.startsWith ·) then as else [] }
 
 end Ir.Trial

@@ -68,17 +68,17 @@ theorem by_value {d f} (h : W.Has (.is d (.func f))) : Covers P.facts (.group by
   exact List.mem_flatMap.2 ⟨u, unit G hu, List.mem_filterMap.2 ⟨_, hs, rfl⟩⟩
 theorem by_hand {d f} (h : W.Has (.is d (.func f))) : Covers P.facts (.group byHand) (P.shown f) := by
   obtain ⟨u, hu, hs⟩ := h
-  refine ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_cons_of_mem _ List.mem_cons_self)), mem_once.2 (List.mem_append_left _ (List.mem_map_of_mem ?_))⟩
+  refine ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_cons_of_mem _ List.mem_cons_self)), mem_once.2 (List.mem_append_left _ (List.mem_append_left _ (List.mem_map_of_mem ?_)))⟩
   exact List.mem_flatMap.2 ⟨u, unit G hu, List.mem_filterMap.2 ⟨_, hs, rfl⟩⟩
 theorem method_by_hand {i} (h : W.Meth i) : Covers P.facts (.group byHand) (P.shown i.fn) := by
   obtain ⟨u, hu, hi⟩ := h
-  refine ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_cons_of_mem _ List.mem_cons_self)), mem_once.2 (List.mem_append_right _ (List.mem_map.2 ⟨i, ?_, rfl⟩))⟩
+  refine ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_cons_of_mem _ List.mem_cons_self)), mem_once.2 (List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨i, ?_, rfl⟩)))⟩
   exact List.mem_flatMap.2 ⟨u, unit G hu, hi⟩
 theorem by_name {c p m i} (hc : W.Has (.call c)) (e : c.callee = .method p m) (h : W.Meth i) (w : i.word = m.word) :
     Covers P.facts (.group (byName m.word)) (P.shown i.fn) := by
   obtain ⟨u, hu, hi⟩ := h
   obtain ⟨v, hv, hc⟩ := hc
-  refine ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m.word, ?_, rfl⟩)))), mem_once.2 (List.mem_map.2 ⟨i, ?_, rfl⟩)⟩
+  refine ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m.word, ?_, rfl⟩))))), mem_once.2 (List.mem_append_left _ (List.mem_map.2 ⟨i, ?_, rfl⟩))⟩
   · refine mem_once.2 (List.mem_flatMap.2 ⟨v, unit G hv, List.mem_filterMap.2 ⟨_, hc, ?_⟩⟩)
     obtain ⟨_, _, _, _⟩ := c; cases e; rfl
   · rw [mem_group]; exact ⟨List.mem_flatMap.2 ⟨u, unit G hu, hi⟩, w⟩
@@ -106,7 +106,8 @@ theorem facts_goes {c f} (h : Holds P.rules W (.goes c f)) : P.owner c = P.shown
   · obtain ⟨hc, e | ⟨p, e, hp⟩ | ⟨p, m, i, e, hi, hw, rfl⟩⟩ := h.to
     · simp [Clear, e] at cl
     · obtain ⟨d, hd⟩ := (origin hp).resolve_left (by simp [Val.words])
-      refine told_hole (src := .name (P.owner c)) (u := u.name) (w := s!"{c.site.text} {P.why p}") (hf _ (.inl ?_)) rfl (by_value G hd)
+      refine told_hole (src := .name (P.owner c)) (dst := if (index P.read).blank p then .any else .group byValue) (u := u.name) (w := s!"{c.site.text} {P.why p}") (hf _ (.inl ?_)) rfl
+        (by split; exact trivial; exact by_value G hd)
       simp only [goes, cl, e, ite_false, List.mem_append]; exact .inr List.mem_cons_self
     · refine told_hole (src := .name (P.owner c)) (u := u.name) (w := s!"{c.site.text} {P.why p}") (hf _ (.inl ?_)) rfl (by_name G hc e hi hw)
       simp only [goes, cl, e, ite_false, List.mem_append]; exact .inr List.mem_cons_self
@@ -243,14 +244,48 @@ theorem facts_takes {c op f} (h : Holds P.rules W (.takes c op f)) : Told P.fact
 
 /-! ### What a reader could not say -/
 
-/-- **A gap of a reader is a hole in each relation, from where it is to everything.** -/
-theorem facts_gap {u g rel} (hu : u ∈ W.units) (hg : g ∈ u.gaps) (hr : rel ∈ P.rels) {F} (hF : F ∈ u.fns) (at' : g.src.text = "" ∨ F.name = g.src) (b : String) :
-    Told P.facts rel (P.shown F.name) b := by
+/-- **A gap of a reader is a hole in each relation, from where it is to all that it can lead to.** -/
+theorem facts_gap {u g rel} (hu : u ∈ W.units) (hg : g ∈ u.gaps) (hr : rel ∈ P.rels) {F} (hF : F ∈ u.fns) (at' : g.src.text = "" ∨ F.name = g.src) {H} (hH : W.Fun H)
+    (to : g.dst = [] ∨ ∃ n ∈ g.dst, n = H.name ∨ n.text = "" ∧ (n.word ≠ "" ∧ n.word = H.name.word ∨ n.word = "" ∧ n.unit = H.name.unit)) :
+    Told P.facts rel (P.shown F.name) (P.shown H.name) := by
   have hu := unit G hu
-  refine told_hole (of_unit hu (List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨g, hg, List.mem_map.2 ⟨rel, hr, rfl⟩⟩)))) ?_ trivial
+  have ⟨r, hr', c⟩ : ∃ r ∈ (if g.dst = [] then [Mitos.Region.any] else g.dst.map P.end'), Covers P.facts r (P.shown H.name) := by
+    rcases to with e | ⟨n, hn, e⟩
+    · exact ⟨.any, by simp [e], trivial⟩
+    refine ⟨P.end' n, by rw [ite_eq_right (List.ne_nil_of_mem hn)]; exact List.mem_map_of_mem hn, ?_⟩
+    obtain ⟨v, hv, hH⟩ := hH
+    have hv' := unit G hv
+    unfold end'
+    by_cases t : n.text = ""
+    · simp only [t, ne_eq, not_true_eq_false, ite_false]
+      by_cases w : n.word = ""
+      · simp only [w, not_true_eq_false, ite_false]
+        split
+        · rename_i k
+          obtain ⟨x, hx, k⟩ := List.any_eq_true.1 k
+          have k : x.name = n.unit := by simpa using k
+          have : v.name = n.unit := by
+            rw [G.promise.fn v hv H hH]
+            rcases e with e | ⟨-, e | e⟩
+            · exact e ▸ rfl
+            · exact absurd w e.1
+            · exact e.2.symm
+          rw [← this]
+          exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨v, hv', rfl⟩))), mem_once.2 (List.mem_append_left _ (List.mem_map.2 ⟨H, hH, rfl⟩))⟩
+        · trivial
+      · simp only [w, not_false_eq_true, ite_true]
+        have hw : n.word = H.name.word := by rcases e with e | ⟨-, e | e⟩; exact e ▸ rfl; exact e.2; exact absurd e.1 w
+        refine ⟨_, List.mem_append_right _ (List.mem_map.2 ⟨n.word, mem_once.2 ?_, rfl⟩) |> List.mem_append_left _, mem_once.2 (List.mem_append_left _ (List.mem_map.2 ⟨H, ?_, rfl⟩))⟩
+        · exact List.mem_flatMap.2 ⟨u, hu, List.mem_flatMap.2 ⟨g, hg, List.mem_filterMap.2 ⟨n, hn, by simp [t, w]⟩⟩⟩
+        · rw [mem_group]; exact ⟨List.mem_flatMap.2 ⟨v, hv', hH⟩, hw.symm⟩
+    · simp only [ne_eq, t, not_false_eq_true, ite_true]
+      rcases e with rfl | e
+      · rfl
+      · exact absurd e.1 t
+  refine told_hole (of_unit hu (List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨g, hg, List.mem_flatMap.2 ⟨rel, hr, List.mem_map.2 ⟨r, hr', rfl⟩⟩⟩)))) ?_ c
   by_cases e : g.src.text = ""
   · simp only [e, ite_true]
-    exact ⟨_, List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨u, hu, rfl⟩)), mem_once.2 (List.mem_append_left _ (List.mem_map.2 ⟨F, hF, rfl⟩))⟩
+    exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨u, hu, rfl⟩))), mem_once.2 (List.mem_append_left _ (List.mem_map.2 ⟨F, hF, rfl⟩))⟩
   · simp only [e, ite_false]; exact congrArg P.shown (at'.resolve_left e).symm
 
 end
