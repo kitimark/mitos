@@ -554,7 +554,8 @@ class Writer {
         if (e.dotDotDotToken) { this.accessor(e, "get", v, { numeric: false }, [], none); this.bind(e, e.name, v); continue }
         const k = e.propertyName ?? e.name as ts.Identifier
         if (ts.isComputedPropertyName(k)) this.text(k.expression)
-        this.bind(e, e.name, this.read(e, v, this.p.keyOfName(k)), e.initializer)
+        const key = this.p.keyOfName(k), told = this.p.any("way", ways.tag) && "name" in key ? this.toldValue(e, this.c.getPropertyOfType(this.type(n), key.name), v) : none
+        this.bind(e, e.name, told.text ? this.both(this.read(e, v, key), told) : this.read(e, v, key), e.initializer)
       }
       return
     }
@@ -706,6 +707,20 @@ class Writer {
       return (ts.getLeadingCommentRanges(text, d.pos) ?? []).flatMap(c => tags(text.slice(c.pos, c.end)))
     })
   }
+  /** Such a member as a value: a function that makes this call. */
+  toldValue(at: ts.Node, s: ts.Symbol | undefined, x: Name): Name {
+    const told = this.told(s)
+    if (!told.length) return none
+    const name = this.local(` told ${++this.n}`), ps = [0, 1, 2, 3].map(i => this.sub(name, `(${i})`)), around = this.w, all = this.p.namesOf(this.f)!
+    let up = at
+    while (!all.at(up) || all.at(up)!.kind === "inner") up = up.parent
+    this.unit.fns.push({ name, line: this.line(at), method: false, params: ps, outs: [none] })
+    this.unit.decls.push({ name, shown: all.at(up)!.shown, file: this.u, first: 0, last: 0, kind: "inner", test: false, registered: false, note: "" })
+    this.w = { name, out: none, async: false }
+    for (const [what, text] of told) this.call(at, { is: "known", f: { unit: "library", word: "", text: `library doc ${what}` } }, [x, this.value({ is: "text", text }), ...ps.slice(1)])
+    this.w = around
+    return this.value({ is: "func", func: name })
+  }
   /** Is this a name of a library, or a part of one? */
   ofLibrary(e: ts.Node): boolean {
     e = bare(e)
@@ -824,8 +839,8 @@ class Writer {
           if (q && q.flags & (F.ValueModule | F.Enum)) return this.p.writes(a.name.text) ? this.both(this.of(s, a), this.read(a, this.expr(a.expression), { name: a.name.text })) : this.of(s, a)
         }
         const x = this.expr(a.expression)
-        const part = this.libraryPart(a)
-        const d = this.read(a, x, { name: a.name.text }, !!part)
+        const part = this.libraryPart(a), told = part ? none : this.toldValue(a, s, x)
+        const r = this.read(a, x, { name: a.name.text }, !!part), d = told.text ? this.both(r, told) : r
         if (a.expression.kind === K.SuperKeyword) this.above(a, s, x, d)
         return part ? this.fromPart(a, part, s, x, d) : d
       }

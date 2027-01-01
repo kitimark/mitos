@@ -129,9 +129,9 @@ export declare const service: { client: Client<{
   get: { kind: "unary" }
   /** @deprecated since long ago */
   old: { kind: "unary" }
-}> }`, "a.ts": "import { service } from './gen'\nexport function f() { service.client.get(); service.client.old() }\nexport const server: typeof service.client = { get() {}, old() {} }" })
+}> }`, "a.ts": "import { service } from './gen'\nexport function f() { service.client.get(); service.client.old() }\nexport function g() { const { get } = service.client; get() }\nexport const server: typeof service.client = { get() {}, old() {} }" })
   const docs = u.get("a.ts")!.steps.flatMap(s => s.is === "call" && s.c.callee.is === "known" && s.c.callee.f.text.startsWith("library doc") ? [[s.c.callee.f.text, s.c.site.text]] : [])
-  assert.deepEqual(docs.sort(), [["library doc @generated from rpc", "a.ts:2"], ["library doc given @generated from rpc", "a.ts:3"]])
+  assert.deepEqual(docs.sort(), [["library doc @generated from rpc", "a.ts:2"], ["library doc @generated from rpc", "a.ts:3"], ["library doc given @generated from rpc", "a.ts:4"]])
   assert(u.get("a.ts")!.steps.some(s => s.is === "is" && s.v.is === "text" && s.v.text === "shop.v1.Orders.Get"))
 })
 
