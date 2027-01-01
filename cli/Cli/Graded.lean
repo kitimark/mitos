@@ -30,10 +30,10 @@ def Wired.inTest (w : Wired) (n : Name) : Bool := w.read.findSome? (·.apart[n]?
 not in a question about that thing itself. Who has to change (`edit`) can be a test like any other code. It is a table and no function: an answer asks for a link many times, and a function would work it all out each time. -/
 def Wired.found (w : Wired) (start : State) (links : List Link) (writes : Link → Bool) (edit : Bool := false) : Std.HashMap Link Book.Rule :=
   let targets (k : String × Name) := (Std.HashSet.ofList ((w.graph.idx.look (k.1, .src, k.2)).map (·.dst))).size
-  let crowded := Std.HashSet.ofList ((unique ((links.filter fun l => l.rel == oneSignature || l.rel == meets || l.rel == "runs it").map fun l => (l.rel, l.src))).filter fun k => targets k > Book.many)
+  let crowded := Std.HashSet.ofList ((unique ((links.filter fun l => l.rel == oneSignature || l.rel == meets || l.rel == "runs it" || l.rel == runsLean).map fun l => (l.rel, l.src))).filter fun k => targets k > Book.many)
   let general := w.read.foldl (init := (∅ : Std.HashSet Name)) fun s f => f.apart.fold (fun s n why => if n == start.name || edit && why == onlyTests then s else s.insert n) s
   -- What a library got from two functions, it can run for both. So a way from one of them to what only the other one gave can be there, and no line says it.
-  let (gives, runs) := (links.filter (·.rel == "gives"), links.filter (·.rel == "runs it"))
+  let (gives, runs) := (links.filter (·.rel == "gives"), links.filter fun l => l.rel == "runs it" || l.rel == runsLean)
   let boxes := unique (gives.map (·.dst))
   let shared := Std.HashSet.ofList (boxes.filter fun b => (Std.HashSet.ofList ((w.graph.idx.look ("gives", .dst, b)).map (·.src))).size > 1)
   let keeps := (links.filter (·.rel == "keeps")).foldl (init := (∅ : Std.HashMap Name (List Name))) fun m l => m.insert l.src (l.dst :: m.getD l.src [])
@@ -61,7 +61,7 @@ def Wired.found (w : Wired) (start : State) (links : List Link) (writes : Link �
     else if l.rel == "keeps" || sure.contains l then Book.names
     else if crowded.contains (l.rel, l.src) then Book.oneOfMany
     else if l.rel == meets then Book.oneRoute
-    else if l.rel == oneSignature then Book.fits else if l.rel != "gives" && l.rel != "runs it" && writes l then Book.names else Book.handed
+    else if l.rel == oneSignature then Book.fits else if l.rel != "gives" && l.rel != "runs it" && l.rel != runsLean && writes l then Book.names else Book.handed
 
 def Wired.grades (w : Wired) (start : State) (links : List Link) (writes : Link → Bool := fun _ => true) (edit : Bool := false) : Std.HashMap Link Book.Grade :=
   (w.found start links writes edit).map fun _ r => match r.effect with | .finds g => g | _ => .wide

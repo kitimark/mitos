@@ -72,9 +72,9 @@ def middleware := "runs first"
 /-- The wires that lead through a library, for each kind of code. No person has to write them. -/
 def Config.withLibrary (c : Config) : Config :=
   let kinds := ((c.wires.filter fun w => w.rel == "uses" || w.rel == "runs").map (·.target)).eraseDups
-  { c with wires := (c.wires ++ kinds.flatMap fun k => ([⟨k ++ " at the start", "takes", false, library⟩, ⟨k, "gives", false, library⟩, ⟨library, "keeps", false, library⟩, ⟨library, "runs it", false, k⟩] ++
+  { c with wires := (c.wires ++ kinds.flatMap fun k => ([⟨k ++ " at the start", "takes", false, library⟩, ⟨k, "gives", false, library⟩, ⟨library, "keeps", false, library⟩, ⟨library, if k == "declaration" then runsLean else "runs it", false, k⟩] ++
       -- Middleware is a step on the way from an operation to its handler, and serves nothing.
-      (if c.wires.any (·.target == "operation") then [⟨"operation", middleware, false, k⟩] else []) : List Wire)).eraseDups }
+      (if k != "declaration" && c.wires.any (·.target == "operation") then [⟨"operation", middleware, false, k⟩] else []) : List Wire)).eraseDups }
 
 /-- Whether what a client sends over HTTP is followed to the routes that can take it. -/
 def Config.http (c : Config) : Bool := c.wires.contains ⟨"operation at the start", meets, false, "operation"⟩

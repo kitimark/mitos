@@ -122,6 +122,9 @@ structure Found where
   /-- Why it read nothing at all. -/
   failed : Option String := none
 
+/-- A library runs a function of Lean. With Go or C beside it, a name is of one of them, and the relation says of which. -/
+def runsLean := "runs Lean"
+
 /-- Why code that a test has, or that only tests import, is told apart. -/
 def onlyTests := "code that nothing but a test of this repository imports"
 

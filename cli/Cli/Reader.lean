@@ -43,7 +43,7 @@ structure Reader where
   fits : Bool := false
 
 /-- Between a declaration of Lean and a function of C. No reader has one by itself, and nobody has to miss it. -/
-def crossing : List String := ["calls", "calls Lean"]
+def crossing : List String := ["calls", "calls Lean", "runs Lean"]
 
 def readers : List Reader := [
   { name := "go", file := "go.mod", rels := ["uses", "can-be", "takes", "sends", "serves", "forwards"] ++ crossing
@@ -244,12 +244,12 @@ private def unitsOfAll (rs : List Reader) (root : String) (onDisk : List String)
 def islands (rs : List Reader) : List (List Reader) := let (ts, rest) := rs.partition (·.name == "ts"); [rest, ts].filter (!·.isEmpty)
 
 /-- In Lean a declaration is a thing of its own kind, with relations of its own. What its compiled code runs is one of these, and a function of C is code. -/
-def kinds (lean other : String → Bool) : Fact → Fact
-  | .link u l => if l.rel != "uses" then .link u l else
-      .link u { l with rel := if lean l.src then (if other l.dst then "calls" else "runs") else if lean l.dst then "calls Lean" else l.rel }
-  | .hole u h => .hole u { h with rel := if h.rel == "uses" && h.src.name?.any lean then "runs" else h.rel }
-  | .name u rel n f note g s => .name u (if lean n then "computes" else rel) n f note g s
-  | f => f
+def kinds (lean other : String → Bool) : Fact → List Fact
+  | .link u l => if l.rel == "runs it" && lean l.dst then [.link u { l with rel := runsLean }] else if l.rel != "uses" then [.link u l] else
+      [.link u { l with rel := if lean l.src then (if other l.dst then "calls" else "runs") else if lean l.dst then "calls Lean" else l.rel }]
+  | .hole u h => if h.rel == "runs it" then [.hole u h, .hole u { h with rel := runsLean }] else [.hole u { h with rel := if h.rel == "uses" && h.src.name?.any lean then "runs" else h.rel }]
+  | .name u rel n f note g s => [.name u (if lean n then "computes" else rel) n f note g s]
+  | f => [f]
 
 /-- What these found, solved as one program. A value can go from one language to another one. `direct`: with the tests. `names`: about who names what. `alone`: nobody else
 is read, so what is not known can be anything. -/
@@ -313,7 +313,7 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
       let programs := if rs.length == 1 then Ir.programs shown (["uses", "can-be", "takes"] ++ Ir.Program.libraryRels) us else []
       let of (f : String → Bool) := Std.HashSet.ofList (us.flatMap fun u => u.decls.filterMap fun d => if f d.file then some (shown d.name.text) else none)
       let (lean, other) := if rs.any (·.name == "lean") then (of (·.endsWith ".lean"), of fun f => f != "" && !f.endsWith ".lean") else (∅, ∅)
-      let found := if lean.isEmpty then s.facts else s.facts.map (kinds lean.contains other.contains)
+      let found := if lean.isEmpty then s.facts else s.facts.flatMap (kinds lean.contains other.contains)
       let alone := (us.filter (·.alone)).map (·.name)
       return (if alone.length < 2 then [] else [.alone ["uses", "can-be", "takes"] alone]) ++ found ++ Ir.forTests shown others read ++ programs ++ Ir.callsFor calls shown s.vals s.lent s.fits us ++ found.filterMap fun
         | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
