@@ -44,7 +44,10 @@ type reader struct {
 	text     map[string][]token
 	known    map[string][]thing // what each word of the project can stand for
 	told     map[string][]int   // at which lines the compiler says what a word is, by the function
-	extra    []Decl             // what only the text has
+	macros   map[string][]use   // the words in the text of each macro
+	library  map[string]bool    // functions of a library that the compiled code names
+	holes    []Gap
+	extra    []Decl // what only the text has
 	spans    map[string][]span
 	failed   []*module // the files that do not compile
 	first    bool

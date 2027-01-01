@@ -1,0 +1,12 @@
+== a.c
+#define _GNU_SOURCE
+#include "head.h"
+#include <sched.h>
+#include <signal.h>
+#include <sys/wait.h>
+static char stack[65536];
+static int work(void *p) { ((void (*)(void))p)(); return 0; }
+void start(void) { int p = clone(work, stack + sizeof stack, SIGCHLD, (void *)target); waitpid(p, 0, 0); }
+== case
+form: clone
+true: yes

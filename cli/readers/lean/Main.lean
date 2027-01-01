@@ -84,9 +84,9 @@ unsafe def Ready.of (root : String) : IO Ready := do
 def Ready.names (x : Ready) : Array String := x.p.mods.map (·.path) ++ x.p.bad.map (·.1)
 
 def Ready.unit (x : Ready) (i : Nat) : IO Ir.Unit := do
-  let some m := x.p.mods[i]? | return x.p.saidBad x.r x.signs (i - x.p.mods.size)
+  let some m := x.p.mods[i]? | return (x.p.saidBad x.r x.signs (i - x.p.mods.size)).packed
   let u ← x.p.said x.r x.registered m (x.runs.getD i default)
-  return if x.meets then x.p.ran m u else u
+  return if x.meets then x.p.ran m u.packed else u.packed
 
 /-- Each of these on a core, a few at a time. -/
 def inParts {α β : Type} [Inhabited α] (xs : Array α) (f : α → IO β) (act : β → IO Unit) : IO Unit := do

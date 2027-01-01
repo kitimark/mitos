@@ -157,10 +157,10 @@ theorem unreadPart_links {homes : Homes} {things : List State} {rels : List Stri
 def ownUse (whole : State → State) (start : State) (starts : List State) (s t : State) : Bool :=
   (starts.contains (shownState t) || whole (shownState t) == start) && starts.contains (shownState s)
 
-/-- Each user once for each line. -/
-def users (whole : State → State) (start : State) (starts : List State) (steps : List (State × Link × State)) : List Hop :=
+/-- Each user once for each line. `row` gives the name that it has in the list. -/
+def users (row whole : State → State) (start : State) (starts : List State) (steps : List (State × Link × State)) : List Hop :=
   (steps.foldl (init := ((∅ : Std.HashSet (State × String)), #[])) fun (seen, out) (s, l, t) =>
-    let u := whole (shownState t)
+    let u := row (shownState t)
     if seen.contains (u, l.at_) || ownUse whole start starts s t then (seen, out) else (seen.insert (u, l.at_), out.push (⟨shownState s, l, u⟩ : Hop))).2.toList
 
 /-- The function around one without a name, as the reader for Go writes it: `pkg.F` for `pkg.F.func1`. It is always a shorter name, and
@@ -176,12 +176,15 @@ def oneLine (hops : List Hop) : List Hop :=
   let lines := Std.HashSet.ofList (hops.map fun h => (h.after.name, h.link.at_))
   hops.filter fun h => !(around h.after.name).any fun n => lines.contains (n, h.link.at_)
 
+/-- The name of a row. A user is a whole declaration, and what somebody uses can be a part of one, such as a field. -/
+def Wired.rowName (w : Wired) (back : Bool) (n : String) : String := if back then w.written.whole n else n
+
 /-- The users that these steps have, in the order of the files. -/
-def Wired.listed (w : Wired) (start : State) (starts : List State) (steps : List (State × Link × State)) : List Hop :=
+def Wired.listed (w : Wired) (back : Bool) (start : State) (starts : List State) (steps : List (State × Link × State)) : List Hop :=
   -- One line can use two of the names that count as one. Then it is a use of the one that was asked for.
   let (asked, others) := steps.partition fun (s, _, _) => shownState s == start
   let code := w.written
-  (oneLine (users (fun s => { s with name := code.whole s.name }) start starts (asked ++ others))).mergeSort fun a b =>
+  (oneLine (users (fun s => { s with name := w.rowName back s.name }) (fun s => { s with name := code.whole s.name }) start starts (asked ++ others))).mergeSort fun a b =>
     let (p, r) := (a.link.place, b.link.place); p.path < r.path || p.path == r.path && p.line ≤ r.line
 
 /-- Two rows for one user in one line. -/
@@ -203,7 +206,7 @@ def Wired.directOf (w : Wired) (homes : Homes) (texts : List (String × Option S
   let first ← ask G below starts
   let a ← ask G above first.states
   let region := homes.region scope
-  let all := w.listed start starts (a.steps q region)
+  let all := w.listed back start starts (a.steps q region)
   let group ← ask w.graph (w.same homes start back) starts
   let next (q : Query) (s : State) := w.graph.next { q with skip := fun _ => false } s
   let places := group.states.foldl (init := (∅ : Std.HashMap String Place)) fun m s => (next (w.same homes start back) s).foldl (fun m (l, _) => m.insert l.dst l.place) m
@@ -217,11 +220,16 @@ def Wired.directOf (w : Wired) (homes : Homes) (texts : List (String × Option S
   let close ← ask (a.strong likely) above close.states
   let (own, fits) := (Std.HashSet.ofList (starts.map shownState), Std.HashSet.ofList (close.states.map shownState))
   let (anywhere, hops) := all.partition fun h => !scope.all && homes.unknown h.after.name
-  let itself := (a.steps q region).filter fun (s, _, t) => shownState s == start && shownState t == start
+  -- A part of it, such as a function after `where`, can use it too. But each field has its structure in its type, and nobody wrote that. Only a type states its parts.
+  let code := w.written
+  let steps := a.steps q region
+  let isPart (s : State) := shownState s != start && code.whole (shownState s).name == start.name
+  let isType := steps.any fun (s, l, t) => shownState t == start && l.rel == "states" && isPart s
+  let itself := steps.filter fun (s, _, t) => shownState s == start && (shownState t == start || !isType && isPart t)
   return { start, back, signature, scope, hops, anywhere, itself := unique (itself.flatMap fun (_, l, _) => Place.all l.at_), inTest := fun s => w.inTest s.name
            same := ((group.states.filter fun s => !starts.contains s).map fun s => (s, places.getD s.name ⟨"", 0⟩)).mergeSort fun a b => a.1.name ≤ b.1.name
            through := (a.states.filter fun s => !starts.contains s).mergeSort fun a b => a.name ≤ b.name
-           siblings := others all (w.listed start starts (group.steps q region))
+           siblings := others all (w.listed back start starts (group.steps q region))
            beyond := (near.map fun s => (s, (unique (((w.graph.next q s).map (·.2)).filter (region <| .name ·.name))).length)).mergeSort fun a b => a.2 ≥ b.2
            holes := missing, blind := unique (missing.filterMap (·.src.name?))
            given := unique ((G.ledger.given (below.rels ++ (above.rels ++ q.rels))).flatMap (·.who)), note := w.note start back missing.isEmpty, ruleOf := w.ruleOf (direct := !overHttp start.name)

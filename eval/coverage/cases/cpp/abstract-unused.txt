@@ -1,0 +1,11 @@
+== a.cpp
+#include "head.h"
+struct Base { virtual void idle() = 0; };
+struct A : Base { void idle() override { target(); } };
+void start() { static A a; }
+== case
+form: a method without code that nobody calls, and a class that has it
+true: yes
+truth: hand
+start: Base.idle
+note: who calls it on an A gets to target

@@ -1,0 +1,15 @@
+== a.c
+#include "head.h"
+#include <signal.h>
+#include <time.h>
+#include <unistd.h>
+static void tick(union sigval v) { target(); }
+void start(void) {
+  timer_t t; struct sigevent e = {0}; struct itimerspec i = {0};
+  e.sigev_notify = SIGEV_THREAD; e.sigev_notify_function = tick;
+  i.it_value.tv_nsec = 1000000;
+  timer_create(CLOCK_MONOTONIC, &e, &t); timer_settime(t, 0, &i, 0); usleep(200000);
+}
+== case
+form: a timer that starts a thread
+true: yes

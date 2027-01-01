@@ -1,0 +1,10 @@
+== a.c
+#include "head.h"
+#include <string.h>
+#include <stdlib.h>
+static void other(const char *s) { puts(s); }
+void start(void) { char *s = strdup("a"); other(s); free(s); }
+void unused(void) { target(); }
+== case
+form: a text that the library copies
+true: no

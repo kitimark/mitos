@@ -1,0 +1,15 @@
+== a.c
+#include "head.h"
+#include <ucontext.h>
+static ucontext_t back, there;
+static char stack[65536];
+static void work(void) { target(); }
+void start(void) {
+  getcontext(&there);
+  there.uc_stack.ss_sp = stack; there.uc_stack.ss_size = sizeof stack; there.uc_link = &back;
+  makecontext(&there, work, 0);
+  swapcontext(&back, &there);
+}
+== case
+form: a context with a stack of its own
+true: yes

@@ -1,0 +1,12 @@
+== a.cpp
+#include "head.h"
+struct A { void go(); };
+void A::go() { target(); }
+template <class T> void idle(T t) { t.go(); }
+void start() {}
+== case
+form: a template that calls a method of what it gets
+true: yes
+truth: hand
+start: idle
+note: Clang makes no code of it, since nobody uses it. Its text says what it calls

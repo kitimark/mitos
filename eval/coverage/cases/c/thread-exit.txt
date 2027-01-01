@@ -1,0 +1,15 @@
+== a.c
+#include "head.h"
+#include <pthread.h>
+struct ops { void (*run)(void); };
+static struct ops ops = { target };
+static void *work(void *p) { pthread_exit(&ops); }
+void start(void) {
+  pthread_t t; void *r;
+  pthread_create(&t, 0, work, 0);
+  pthread_join(t, &r);
+  ((struct ops *)r)->run();
+}
+== case
+form: a function that a thread gives back through pthread_exit
+true: yes

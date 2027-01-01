@@ -106,8 +106,7 @@ private def Asked.wrong (a : Asked) : IO (Option String) := do
   let listed := users.any fun u => u == start || u.startsWith (start ++ ".")
   return if listed || places.any (·.startsWith "a.") then none else some s!"the use is not listed, and neither is its place\n{r.show}"
 
-/-- `mitos ask` follows the values, so it can say that nothing is missing. Then the use that the form hides has to be in its list, and `--to` has to find it. Where nobody
-knows the user, as in code of Go that is not loaded, it says no plain "none". -/
+/-- `mitos ask` says no "none" and no "no" that hides the use. A walk follows values and not types, so it can be sure where `mitos uses` is not, and then it has to have the use. -/
 private def Asked.surer (a : Asked) : IO (Option String) := do
   let r ← a.project.run ["ask", a.target, "--back", "--json"]
   -- A field of Go has no name for a walk, and a file alone is no function.
@@ -118,8 +117,8 @@ private def Asked.surer (a : Asked) : IO (Option String) := do
   if a.name.startsWith "a test that" && has r.out "without tests" then return none
   let sure := word == "none" || word == "unless" || (← flag j "complete")
   let some start := a.start | return if sure then some s!"`--back` says {word}\n{r.show}" else none
-  let users ← (← items j "reached").mapM (text · "name")
-  if sure && !users.any fun u => u == start || u.startsWith (start ++ ".") then return some s!"`--back` says {word} and does not list {start}\n{r.show}"
+  let listed := (← (← items j "reached").mapM (text · "name")).any fun u => u == start || u.startsWith (start ++ ".")
+  if sure && !listed then return some s!"`--back` says {word}, and the use is not there\n{r.show}"
   let r ← a.project.run ["ask", start, "--to", a.target, "--json"]
   if has r.err "is named" then return none
   let .ok j := Lean.Json.parse r.out | return some r.show
@@ -160,10 +159,10 @@ def hidden : Suite where
       let rule (kind : String) := s!"\n[[rule]]\nfrom = \"a.start\"\n{kind} = [\"b.target\"]\nsays = \"it is a rule\"\n"
       let p ← c.project "rule" [("mitos.toml", "use = [\"grpc\"]\n" ++ rule "never"), ("b.ts", "export function target() {}\n"), ("c.ts", "import { target } from \"./b\";\nexport const run = () => target();\n"),
         ("a.ts", "export function start(x: Record<string, number>, k: string) { return x[k as \"a\"]; }\n")]
-      let r ← p.run ["rules"]; r.code? 0; r.says ["[holds, as far as TypeScript resolves] it is a rule"]
+      let r ← p.run ["rules"]; r.code? 0; r.says ["[holds] it is a rule"]
       p.write "mitos.toml" ("use = [\"grpc\"]\n" ++ rule "must")
-      let r ← p.run ["rules"]; r.code? 1; r.says ["[BROKEN, as far as TypeScript resolves] it is a rule"]
-      let r ← p.run ["ask", "a.start", "--to", "b.target"]; r.code? 0; r.says ["? no, as far as TypeScript resolves"]
+      let r ← p.run ["rules"]; r.code? 1; r.says ["[BROKEN] it is a rule"]
+      let r ← p.run ["ask", "a.start", "--to", "b.target"]; r.code? 0; r.says ["? no, unless the code hands it on as data"]
     -- No place in TypeScript can use a name of Go, but a page can send a request to it.
     let ts := ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"types\": [], \"lib\": [\"es2022\", \"dom\"] } }\n")
     let both (name go : String) (web : String) : IO Project := c.project name [("mitos.toml", "use = [\"grpc\"]\n"), ("go.mod", "module x\n\ngo 1.24\n"), ("main.go", "package main\n\n" ++ go), ts, ("web/a.ts", web)]
@@ -182,13 +181,9 @@ def hidden : Suite where
       for (x, y) in [("x.a", "x.b"), ("x.a", "web/a.page"), ("web/a.pick", "x.a")] do
         let r ← p.run ["ask", x, "--to", y]; r.code? 0; r.says [plain]; r.silent "resolves"
         expectEq s!"{x} to {y}" (← text (← p.answer 0 ["ask", x, "--to", y]) "leads") "no"
-      -- `pick` can call `page`, which sends the request. So neither end settles it, nor between two names of TypeScript.
-      let r ← p.run ["ask", "web/a.pick", "--to", "x.b"]; r.code? 0; r.silent plain; r.silent "? yes"
-      let j ← p.answer 3 ["ask", "web/a.pick", "--to", "x.b"]
-      expectEq "a program gets no plain no" (← text j "leads") "unknown"
-      expectEq "with HTTP it is one as far as a reader resolves" (← text (← key j "missing") "word") "resolved"
-      openFor j "web/a.ts:3"
-      let r ← p.run ["ask", "web/a.other", "--to", "web/a.pick"]; r.code? 0; r.says ["? no, as far as TypeScript resolves"]
+      -- Whoever calls `pick` can hand it `page`, which sends the request. Nobody here does, so that step only fits.
+      let r ← p.run ["ask", "web/a.pick", "--to", "x.b"]; r.code? 0; r.says ["? yes", "wrong: can be for 1 of 3 steps", "~ web/a.page"]
+      let r ← p.run ["ask", "web/a.other", "--to", "web/a.pick"]; r.code? 0; r.says [plain]
       -- An address that is not known is a doubt over HTTP, and the calls stay as they are.
       p.write "web/a.ts" "export const page = (u: string) => fetch(u);\n"
       let r ← p.run ["ask", "x.b", "--back"]; r.code? 0; r.says ["missing: none in the code; over HTTP can be, for ", "Links can be missing there"]

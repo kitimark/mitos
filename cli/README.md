@@ -216,17 +216,26 @@ Lean and the 61 of 112 about etcd that had no hole. All that the open ones did n
 **Checked again on 30 Dec 2026, each line and with tests,** against `gopls references` for 160 functions of raft, etcd and Prometheus: of 1,253 lines, 605 of
 them in tests, all are there but for the calls through an interface of a library, such as `io.Closer`, which the answer names and does not list.
 
+## What nobody uses
+
+`mitos unused <folder>` lists the names that nobody was found to come to, from each `main`, test, theorem and exported name of Go, or from the names after `--from`. It follows who names
+what, so what only a signature or the statement of a theorem has is used. It is an experiment and no proof. It does not see a use by a name that only a run knows, by a library that asks
+for a method, or by code outside, such as what a `package.json` exports. So ask `mitos uses` before you delete one.
+
 ## Read a function by its name
 
 ```bash
 mitos show Server.Get                 # the whole function, with its comment, its attributes and line numbers
 mitos show app/server.go:120          # the declaration around this line
 mitos show Server.Get app.Config Run  # several in one call, each only once
+mitos show app/server.go:10-90        # all that has one of these lines
 ```
 
-The names are those of `mitos uses`, and the end of one is enough. If it fits more than one, all are listed with their lines, and the call ends with 1. It works for
+The names are those of `mitos uses`, and the end of one is enough. If it fits more than one, each is shown, or as many as
+fit in 120 lines, and the others are named. A name that is a letter or two away is shown too. It works for
 functions, methods, types, constants and variables, for the fields of a type, a class or a constant object, and by a line also for a test such as `it("works", …)`.
-A constructor or a `where` function of Lean has no place of its own, so you get what it is in.
+A constructor or a `where` function of Lean has no place of its own, so you get what it is in. Of a declaration with more than 400 lines (`--max`) you get the first ones, and the last line
+has the call for the rest.
 
 It needs no build, no `mitos.toml` and no `--use`. It reads the files as they are now, and keeps nothing. It has no type checker, so a name that only the compiler makes, such as
 one from `@[to_additive]`, is not found.

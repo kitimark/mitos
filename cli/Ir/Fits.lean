@@ -16,8 +16,26 @@ the pairs are made here. In a signature, `?` is a type parameter, which can be a
 namespace Ir.Fits
 open Std
 
-/-- Two signatures can be one. With a type parameter in one of them nobody compares further. -/
-def same (a b : String) : Bool := a == b || a.contains '?' || b.contains '?'
+/-- The parts of `(a, b)(c)`: each parameter with a 0 and each result with a 1. None for a `?` that stands for all of it. -/
+def pieces (s : String) : Option (List (Nat × String)) :=
+  let rec go (deep list : Nat) (now : List Char) (out : List (Nat × String)) : List Char → List (Nat × String)
+    | [] => out.reverse
+    | c :: cs =>
+      let done := if now.isEmpty then out else (list, String.ofList now.reverse) :: out
+      if (c == ')' || c == ']' || c == '}') && deep == 1 then go 0 (list + 1) [] done cs
+      else if c == ',' && deep == 1 then go 1 list [] done cs
+      else if c == ' ' && now.isEmpty then go deep list now out cs
+      else if c == '(' && deep == 0 then go 1 list [] out cs
+      else go (if "([{".contains c then deep + 1 else if ")]}".contains c then deep - 1 else deep) list (if deep == 0 then now else c :: now) out cs
+  if s.startsWith "(" then some (go 0 0 [] [] s.toList) else none
+
+/-- Two signatures can be one. A part with a `?` in it can be any type, such as a type parameter. -/
+def same (a b : String) : Bool := a == b || (a.contains '?' || b.contains '?') && match pieces a, pieces b with
+  | some x, some y => x.length == y.length && (x.zip y).all fun ((i, a), (j, b)) => i == j && (a == b || a.contains '?' || b.contains '?')
+  | _, _ => true
+
+#guard same "(?)(bool)" "(int)(bool)" && !same "(?)()" "(context.Context, *p.T)(*p.R, error)" && !same "(?)()" "()(int)" && same "?" "(a)(b)" && same "(map[K]?, func(a, b)(c))()" "(x, func(a, b)(c))()"
+#guard !same "(?)(bool)" "(int)(string)" && !same "(?, func(a, b)(c))()" "(x, func(a)(c))()" && same "(int, []?)...()" "(int, []string)...()" && pieces "(a, map[b]c)(d)" == some [(0, "a"), (0, "map[b]c"), (1, "d")]
 
 /-- What each thing that refers with this word has: the method, by its word, with its signature. -/
 def table (us : List Unit) (how : String) : HashMap Name (List (Name × String)) :=

@@ -28,6 +28,11 @@ private def Wired.judgeOne (w : Wired) (r : Rule) : IO Judged := do
   let goal := Std.HashSet.ofList (w.withParts (targets.flatMap w.look))
   -- That a generic name can be one of its parts says nothing, unless the rule names that part.
   let named := (targets.filter (!·.contains '*')).flatMap w.look
+  -- What only code outside can do is no doubt about the code that was read. The sentence stands below the rule.
+  let free (o : Hole) := (w.ruleOf false o.why).outside
+  let aside (o : Hole) := w.unresolved o.why || free o
+  let sentences (os : List Hole) := (unique ((os.filter free).map fun o => (w.ruleOf false o.why).says)).map (s!"unless {·}")
+  let mut frees := []
   let mut verdict := Verdict.holds
   let mut notes := #[]
   let mut by_ := []
@@ -36,7 +41,10 @@ private def Wired.judgeOne (w : Wired) (r : Rule) : IO Judged := do
     let test (x : State) := goal.contains x && x != s && (!isPart s x || named.contains x)
     let v := if r.must.isEmpty then a.answer.never test else a.answer.must test
     -- A place where a name can be used and nobody resolved it opens no rule. It says so in its words.
-    let v := if v == .unknown && a.answer.holes.all (w.unresolved ·.why) then (if r.must.isEmpty then .holds else .broken) else v
+    let v ← if v == .unknown && a.answer.holes.all aside then
+        frees := unique (frees ++ sentences a.answer.holes)
+        pure (if r.must.isEmpty then .holds else .broken)
+      else pure v
     unless v == .holds && r.never.isEmpty || v == .broken && r.must.isEmpty do by_ := unique (by_ ++ a.resolves)
     match v with
     | .holds => pure ()
@@ -51,11 +59,11 @@ private def Wired.judgeOne (w : Wired) (r : Rule) : IO Judged := do
       else notes := notes.push s!"{s.name} does not reach it"
   -- A start with a `*` also stands for names that nobody listed. They do not lead to a target if all that does is known.
   let q : Query := { wires := w.config.wires }
-  let more := if verdict == .holds && r.start.contains '*' then w.unlisted q else []
-  if more.isEmpty then return ⟨r, verdict, notes.toList, by_⟩
+  let more := if verdict == .holds && r.start.contains '*' then (w.unlisted q).filter (!free ·) else []
+  if more.isEmpty then return ⟨r, verdict, notes.toList ++ (if verdict == .holds then frees else []), by_⟩
   if r.must.isEmpty && !targets.any (·.contains '*') then
     let some b := ask w.graph q.flip goal.toList | throw (.userError "the search did not pass its check")
-    if b.holes.all (w.unresolved ·.why) then return ⟨r, .holds, [], unique (by_ ++ w.resolvers "" (b.states.map (·.name)))⟩
+    if b.holes.all aside then return ⟨r, .holds, unique (frees ++ sentences b.holes), unique (by_ ++ w.resolvers "" (b.states.map (·.name)))⟩
   return ⟨r, .unknown, (unique (more.map (·.why))).map fun d => s!"not known if there are more of {r.start}: {d}", []⟩
 
 /-- A rule that holds without HTTP still does if nobody knows what goes over HTTP, and then it says so. -/
