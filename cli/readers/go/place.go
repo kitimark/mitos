@@ -144,9 +144,15 @@ func (w *writer) field(f *types.Var, of, how string) Name {
 		if arrayOf(f.Type()) != nil {
 			w.copy(n.sub("[*]"), w.field(f, of, "far").sub("[*]"))
 		}
+		if f.Exported() && carries(f.Type()) { // reflection gives the address of it
+			w.copy(w.field(f, of, "far"), Name{"", "", "outside put " + someField(f.Type())})
+		}
 	}
 	return n
 }
+
+// someField is the part of an object where a store goes if its address is one of a field of this type. Only what code outside gives has it: `far` in Ir/Only.lean.
+func someField(t types.Type) string { return " field " + typeName(t) }
 
 // lib says that the library puts something there.
 func (w *writer) lib(n Name, t types.Type) {
@@ -184,6 +190,9 @@ func (w *writer) meet(c cell) {
 // read says what comes from an address.
 func (w *writer) read(d Name, addr ssa.Value) {
 	t := elemOf(addr)
+	if c := w.cell(addr); sealed(t) && c.known {
+		w.copy(d, c.at)
+	}
 	if structOf(t) != nil || !matters(t) {
 		return
 	}
@@ -214,6 +223,20 @@ func (w *writer) each(d, p Name, text bool) {
 	w.load(d, p, "[*]")
 }
 
+// sealed is a struct of a library without a field that others can name. Only the library knows what is in it, so it is a value too, and a row can say what it stands for.
+func sealed(t types.Type) bool {
+	s := structOf(t)
+	if s == nil || ownStruct(t) || !matters(t) {
+		return false
+	}
+	for f := range s.Fields() {
+		if f.Exported() {
+			return false
+		}
+	}
+	return true
+}
+
 func (w *writer) write(addr, v ssa.Value) {
 	t := v.Type()
 	c := w.cell(addr)
@@ -224,6 +247,9 @@ func (w *writer) write(addr, v ssa.Value) {
 		return nil
 	}
 	if s := structOf(t); s != nil {
+		if sealed(t) && c.known {
+			w.copy(c.at, w.val(v))
+		}
 		w.copyStruct(known(), s, typeName(t), w.source(v), 0)
 		return
 	}
@@ -262,6 +288,9 @@ func (w *writer) write(addr, v ssa.Value) {
 		x := w.val(v)
 		if _, ok := addr.(*ssa.IndexAddr); !ok {
 			w.store(w.val(addr), "", x)
+			if carries(t) {
+				w.store(w.val(addr), someField(t), x)
+			}
 		}
 		w.store(w.val(addr), "[*]", x)
 	}

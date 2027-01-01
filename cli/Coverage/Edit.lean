@@ -35,7 +35,11 @@ private def edited (name : String) (another : Bool) (with_ : String → String) 
   fs.mapM fun f => return { f with lines := ← f.lines.mapM fun l => do
     if !l.endsWith mark then return l
     if let some new := editedType name another l then return new
-    let front :: rest@(_ :: _) := l.splitOn (name ++ "(") | none
+    -- C and C++ have a macro, a field or a type on such a line. Then only another name can be tried.
+    let front :: rest@(_ :: _) := l.splitOn (name ++ "(")
+      | guard ([".c", ".cpp", ".h"].any (f.path.endsWith ·))
+        let front :: rest@(_ :: _) := l.splitOn name | none
+        return if another then l else front ++ name ++ "Renamed" ++ name.intercalate rest
     return front ++ with_ ((name ++ "(").intercalate rest) }
 
 /-- The two ways to change it. `parameter` is one that nobody uses, such as `_ int`. -/
@@ -53,8 +57,8 @@ def declared (name : String) (fs : List File) : Option (String × Nat × Nat) :=
     let ws := ((words l.toList).filter (!·.isEmpty)).map String.ofList
     !l.startsWith " " && !l.startsWith "\t" &&
       (ws.zip (ws.drop 1)).any fun (a, b) => b == last && match owner with
-        | some t => a == t && l.startsWith "func ("
-        | none => ["func", "function", "var", "const"].contains a
+        | some t => a == t && (l.startsWith "func (" || (l.splitOn s!"{t}::{last}(").length > 1)
+        | none => ["func", "function", "var", "const", "void", "int", "float", "auto", "char", "size_t", "E"].contains a
   let first ← f.lines.findIdx? declares
   let line := (f.lines.drop first).headD ""
   let more := if (((line.dropSuffix? mark).getD line.toSlice).trimAsciiEnd).endsWith "{" then ((f.lines.drop first).findIdx? (·.startsWith "}")).getD 0 else 0

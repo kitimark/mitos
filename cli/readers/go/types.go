@@ -65,6 +65,8 @@ const pointer = " pointer"
 
 // give says that a type parameter can be this type. It has a second place with the pointers to it.
 func (w *writer) give(d Name, t types.Type) {
+	w.has(t, nil)
+	w.has(types.NewPointer(t), nil)
 	w.typeTo(d, t)
 	w.typeTo(d.sub(pointer), types.NewPointer(t))
 	if p, ok := types.Unalias(t).(*types.TypeParam); ok {
@@ -167,17 +169,37 @@ func (w *writer) inst(to Name, t types.Type) {
 	for i := range ms.Len() {
 		f := ms.At(i).Obj().(*types.Func)
 		n := funcName(f)
-		if types.IsInterface(f.Signature().Recv().Type()) {
+		if r := f.Signature().Recv().Type(); types.IsInterface(r) || holds(r) && !types.Identical(r, t) {
 			n = w.through(s, t, ms.At(i), f)
 		}
 		w.unit.Impls = append(w.unit.Impls, Impl{s, f.Name(), n})
 	}
 }
 
-// through makes the function that Go makes for a struct with an interface in it: it hands the call to that field.
+// holds says if a method on this type gets something with its receiver. A struct gives nothing: each field of it is asked for by its type.
+func holds(t types.Type) bool {
+	if p, ok := types.Unalias(t).(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	return structOf(t) == nil && named(t) != nil && !types.IsInterface(t) && carries(t)
+}
+
+// has says what code outside can have as a value of this type, for the receiver of its methods (`valuesOf` in Ir/Only.lean). Nil: nobody knows.
+func (w *writer) has(t types.Type, x *Name) {
+	if !holds(t) || types.NewMethodSet(t).Len() == 0 {
+		return
+	}
+	if d := (Name{"", "", "values of " + typeName(t)}); x == nil {
+		w.is(d, libVal)
+	} else {
+		w.copy(d, *x)
+	}
+}
+
+// through makes the function that Go makes for a method of something inside: of a field that is embedded, or behind an address. It hands the call on.
 func (w *writer) through(s string, t types.Type, sel *types.Selection, f *types.Func) Name {
 	n := Name{w.unit.Name, "", s + "." + f.Name() + " (by its field)"}
-	var on Name
+	on := n.sub("(0)")
 	for _, i := range sel.Index()[:len(sel.Index())-1] {
 		if p, ok := t.Underlying().(*types.Pointer); ok {
 			t = p.Elem()
@@ -186,9 +208,21 @@ func (w *writer) through(s string, t types.Type, sel *types.Selection, f *types.
 		on = w.field(v, typeName(t), "any")
 		t = v.Type()
 	}
-	w.wrap(n, f, 1, func(ps []Name) (Callee, []Name) {
-		return Callee{IsCallee: CalleeMethod, Method: Method{on, funcName(f)}}, append([]Name{on}, ps[1:]...)
-	})
+	r := f.Signature().Recv().Type()
+	_, have := types.Unalias(t).(*types.Pointer)
+	_, want := types.Unalias(r).(*types.Pointer)
+	to := Callee{IsCallee: CalleeKnown, Known: funcName(f)}
+	switch x := n.sub(" receiver"); {
+	case types.IsInterface(r):
+		to = Callee{IsCallee: CalleeMethod, Method: Method{on, funcName(f)}}
+	case !have && (want || arrayOf(t) != nil):
+		w.is(x, Val{IsVal: ValObj, Obj: Obj{on, 0}})
+		on = x
+	case have && !want && arrayOf(r) == nil:
+		w.load(x, on, "")
+		on = x
+	}
+	w.wrap(n, f, 1, func(ps []Name) (Callee, []Name) { return to, append([]Name{on}, ps[1:]...) })
 	return n
 }
 
@@ -221,14 +255,17 @@ func (w *writer) content(t types.Type) Name {
 	}
 	n := Name{w.unit.Name, aView, fmt.Sprintf("inside %s ~%d", typeName(t), w.insides.Len())}
 	w.insides.Set(t, n)
-	w.parts(n.sub("[*]"), t, cell{})
+	w.parts(n, t, cell{})
 	return n
 }
 
 // parts: at says where the value is, if that is known.
-func (w *writer) parts(all Name, t types.Type, at cell) {
-	part := func(t types.Type, hidden bool) {
+func (w *writer) parts(o Name, t types.Type, at cell) {
+	all, fields := o.sub("[*]"), o.sub(" fields") // what a library writes into the fields (`inside` in Ir/Only.lean)
+	part := func(t types.Type, hidden bool, x *Name) {
 		if !hidden && !types.IsInterface(t) && w.ownMethod(t) {
+			w.has(t, x)
+			w.has(types.NewPointer(t), nil)
 			w.typeTo(all, t)
 			w.typeTo(all, types.NewPointer(t))
 		} else if p, ok := types.Unalias(t).(*types.TypeParam); ok {
@@ -236,6 +273,9 @@ func (w *writer) parts(all Name, t types.Type, at cell) {
 			w.typeTo(all, types.NewPointer(p))
 		}
 		w.show(all, t)
+		if w.rich(t) {
+			w.copy(w.content(t).sub(" fields"), fields)
+		}
 	}
 	switch u := t.Underlying().(type) {
 	case *types.Struct:
@@ -245,6 +285,7 @@ func (w *writer) parts(all Name, t types.Type, at cell) {
 			if hidden && !f.Embedded() {
 				continue
 			}
+			var known *Name
 			if structOf(f.Type()) == nil && matters(f.Type()) && !hidden {
 				x := w.field(f, of, "any")
 				if at.known {
@@ -256,37 +297,26 @@ func (w *writer) parts(all Name, t types.Type, at cell) {
 					w.load(all, w.object(x, int(min(arrayOf(f.Type()).Len(), indexed)), f.Type()), "[*]")
 				} else {
 					w.copy(all, x)
+					known = &x
 					if carries(f.Type()) {
-						w.fieldAddress(all, f, of, at, x)
+						w.copy(w.field(f, of, "far"), fields)
 					}
 				}
 			}
-			part(f.Type(), hidden)
+			part(f.Type(), hidden, known)
 		}
 	case *types.Pointer:
-		part(u.Elem(), false)
+		part(u.Elem(), false, nil)
 	case *types.Slice:
-		part(u.Elem(), false)
+		part(u.Elem(), false, nil)
 	case *types.Array:
-		part(u.Elem(), false)
+		part(u.Elem(), false, nil)
 	case *types.Chan:
-		part(u.Elem(), false)
+		part(u.Elem(), false, nil)
 	case *types.Map:
-		part(u.Key(), false)
-		part(u.Elem(), false)
+		part(u.Key(), false, nil)
+		part(u.Elem(), false, nil)
 	}
-}
-
-// fieldAddress says that reflection can give the address of this field, and what somebody stores there is in the field.
-func (w *writer) fieldAddress(all Name, f *types.Var, of string, at cell, x Name) {
-	o := x
-	if !at.known {
-		o = w.field(f, of, "far")
-	}
-	a := Name{all.Unit, "", o.Text + " by its address"}
-	w.is(a, Val{IsVal: ValObj, Obj: Obj{o, 0}})
-	w.copy(all, a)
-	w.load(o, a, "")
 }
 
 // ownMethod says if a value of this type has a method of the project, or one of an interface that is embedded. All others are code of a library.
@@ -357,7 +387,7 @@ func (w *writer) boxed(to Name, x ssa.Value) {
 	} else if w.rich(t) {
 		o := Name{to.Unit, aView, to.Text + " inside"}
 		w.is(to, Val{IsVal: ValObj, Obj: Obj{o, 0}})
-		w.parts(o.sub("[*]"), t, at)
+		w.parts(o, t, at)
 	}
 }
 
@@ -453,7 +483,7 @@ func carries(t types.Type) bool {
 		case *types.Basic:
 			return u.Kind() == types.UnsafePointer
 		case *types.Array:
-			return in(u.Elem())
+			return u.Len() == 0 || in(u.Elem()) // the Go tool writes *[0]byte for a pointer to a function of C
 		case *types.Slice:
 			return in(u.Elem())
 		case *types.Pointer:

@@ -59,7 +59,7 @@ def project (progs roots : String) : IO Project := do
   let own := HashSet.ofList (us.map (·.name))
   let us := grown us own.contains
   let us := us ++ [bySymbol us]
-  let quiet := us.map (·.quiet)
+  let quiet := heard us
   let (X, _) := Only.solved (Rules.of (us.map (·.name))) (Only.Code.of quiet) quiet 1000000000
   let t ← IO.monoMsNow
   let P ← IO.lazyPure fun _ => Project.of us X
@@ -78,7 +78,7 @@ def askOne (P : Project) (links : HashMap String (List String) × HashMap String
   -- An operation that nobody here sends comes to routes too.
   let (next, holes) := if Cli.Route.isHttp a then
       let to := (routesFor a ((P.served P.ways).filter (·.http))).1.flatMap P.runs ++ next.getD a []
-      (next.insert a to, if to.isEmpty then holes.insert a (P.byHand.take 1 ++ holes.getD a []) else holes)
+      (next.insert a to, if to.isEmpty then holes.insert a (((P.served P.ways).filter fun t => t.http && t.op.isNone).map (·.reason false) ++ holes.getD a []) else holes)
     else (next, holes)
   let all := P.units.flatMap fun u => u.fns.map (·.name.text)
   let abs := (P.calls.filterMap fun c => match c.callee with | .method _ m => some m.text | _ => none).eraseDups

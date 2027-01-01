@@ -1,0 +1,7 @@
+== a.cpp
+static void target() {} // target
+void start() { auto f = [] { target(); }; f(); }
+== case
+form: in a lambda
+true: yes
+asks: name

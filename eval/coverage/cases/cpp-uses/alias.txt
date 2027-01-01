@@ -1,0 +1,7 @@
+== a.cpp
+using target = int; // target
+int start(target x) { return x; }
+== case
+form: a name by using
+true: yes
+asks: name

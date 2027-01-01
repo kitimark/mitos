@@ -59,15 +59,44 @@ def there (files : List String) : IO (List System.FilePath) := (files.map System
 /-- The root without links. `mitos` gives it, so it is no question. -/
 def wholeOf (root : String) : IO String := return (← IO.FS.realPath root).toString
 
-/-- The modules that are built below these folders. Each file that matters is a question of its own. -/
-partial def modulesIn (path : SearchPath) : IO (List Name) := do
-  let rec go (dir : System.FilePath) (m : Name) : IO (List Name) := do
+/-- The modules that are built below these folders, each with its file. Each file that matters is a question of its own. -/
+partial def modulesIn (path : SearchPath) : IO (List (Name × System.FilePath)) := do
+  let rec go (dir : System.FilePath) (m : Name) : IO (List (Name × System.FilePath)) := do
     unless ← dir.isDir do return []
     return (← (← dir.readDir).toList.mapM fun e => do
-      if e.fileName.endsWith ".olean" then return [m.str (e.fileName.dropEnd 6).copy]
+      if e.fileName.endsWith ".olean" then return [(m.str (e.fileName.dropEnd 6).copy, e.path)]
       if (e.fileName.splitOn ".").length > 1 then return []
       go e.path (m.str e.fileName)).flatten
   return (← path.mapM (go · .anonymous)).flatten
+
+/-- Newer versions keep the code of a `module` in two files, and the second one cannot be read without the first. -/
+def inTwo : Bool := (fromJson? (toJson #[#["a"]]) : Except String ImportArtifacts) matches .ok _
+
+/-- The files with the code of a `module`, in their order, or `none` if one that has to be there is not. -/
+def codeFiles (whole : String) : IO (Option (Array System.FilePath)) := do
+  if !inTwo then return some (← there [whole ++ ".ir"]).toArray
+  if (← there [whole ++ ".ir.sig"]).isEmpty then return none
+  return some (← there [whole ++ ".ir.sig", whole ++ ".ir"]).toArray
+
+/-- The files of each module that Lean would not find by itself, for its import. Lean goes by the first part of a name, and only to the first folder that
+has it. A project can have `Lean.Mine`, and Lean's own folder has the rest of `Lean`. -/
+def hidden (path : SearchPath) (modules : List (Name × System.FilePath)) : IO (NameMap ImportArtifacts) := do
+  let mut out : NameMap ImportArtifacts := {}
+  let mut first : Std.HashMap Name System.FilePath := {}
+  for (m, file) in modules do
+    let r := m.getRoot
+    let found ← match first[r]? with
+      | some d => pure d
+      | none => pure ((← path.findWithExt "olean" r).bind (·.parent) |>.getD "")
+    first := first.insert r found
+    if out.contains m || (found / System.FilePath.mk s!"{"/".intercalate (m.components.map (·.toString (escape := false)))}.olean") == file then continue
+    let is (e : String) : IO (Array String) := return (← there [file.toString ++ e]).toArray.map (·.toString)
+    let ir := ((← codeFiles (file.withExtension "").toString).getD #[]).map (·.toString)
+    let oleans := #[file.toString] ++ (← is ".server") ++ (← is ".private")
+    -- Versions of Lean differ in the form, and each one reads its own.
+    let files := if inTwo then toJson #[oleans, ir] else toJson (#[file.toString] ++ ir ++ oleans.extract 1 oleans.size)
+    out := out.insert m (← IO.ofExcept (fromJson? files))
+  return out
 
 /-! ## Which compiled file belongs to a source -/
 

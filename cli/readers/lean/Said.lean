@@ -139,7 +139,7 @@ def sayHidden (around : Around) : Say Unit := do
       for x in c.stx.topDown do if (lastOf x.getKind) == "set_option" && isOption x[1].getId then link p h.m "names" d x[1].getId
     if foreign then
       gap p h.m src ((p.untold h w).filter (· != d)) s!"{p.shown i d} can run an elaborator or a macro of the project, and Lean does not say which name that looked up"
-      if w.kinds.any r.searching.contains then gap p h.m src ((p.near i).filter (· != d)) s!"{p.shown i d} can run an elaborator or a macro of the project, and Lean does not say which declarations that looked through"
+      if w.here.any r.searching.contains then gap p h.m src ((p.near i).filter (· != d)) s!"{p.shown i d} can run an elaborator or a macro of the project, and Lean does not say which declarations that looked through"
     -- It can have run each name that Lean finds by itself, and not only put it into a term.
     if w.kinds.any fun k => r.evaluating.contains k || !p.own k && p.isForeign r h.m k then
       let start := terms.toList.filter p.own ++ w.kinds.toList.filter p.own

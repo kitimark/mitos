@@ -1,0 +1,7 @@
+== a.c
+static void target(void) {} // target
+void start(void) { void (*f)(void) = target; f(); }
+== case
+form: a function that is put into a variable
+true: yes
+asks: name

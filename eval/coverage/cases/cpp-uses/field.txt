@@ -1,0 +1,8 @@
+== a.cpp
+struct A { int start(); int target; }; // target
+int A::start() { return target; }
+== case
+form: a field by this
+true: yes
+asks: name
+start: A.start

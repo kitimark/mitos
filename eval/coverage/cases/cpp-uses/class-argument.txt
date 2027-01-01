@@ -1,0 +1,8 @@
+== a.cpp
+#include <vector>
+struct target { int a; }; // target
+void start() { std::vector<target> v; v.clear(); }
+== case
+form: a class as an argument of a template
+true: yes
+asks: name

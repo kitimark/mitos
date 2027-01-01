@@ -38,6 +38,9 @@ def asked (h : At) : List Do := stands h (a 2) ++ [at' (l "routes") h " routes",
 
 /-- Runs a handler with a request: a function, or a value of the project with `ServeHTTP`. A router below has its own routes with their whole paths. -/
 def handle (h : At) (args : List At) : List Do := [run h args, .method h (ofProject "ServeHTTP") (h :: args) []]
+/-- The handler of a server. Each path comes to it, so one that is no router serves them all. The server makes the request, at the root. -/
+def serverOf (h : At) : List Do :=
+  atRoot h ++ [.tell "serves each HTTP" [h], .foreign (l "w"), .make (l "request") "request", to (v "request") " root" (v "root")] ++ handle h [v "w", v "request"]
 /-- A request that comes through this router, by this path. It stands between the two like a router. -/
 def through (self : At) (path : Option At) : List Do := .make (l "request") "request" :: below (v "request") self path
 
@@ -69,18 +72,19 @@ def netServer : List Row :=
   let top (name : String) : Row :=
     let (b, made) := route "go" shared no (a 0) (a 1) (wrapped shared (a 1))
     row s!"net/http.{name}" ([.shared (l "mux") "net/http.DefaultServeMux"] ++ atRoot shared ++ b ++ below (a 1) shared (some (a 0))) made
+  let read (body : At) : List Do := [.foreign (l "bytes"), .method body "Read" [body, v "bytes"] [], .method body "Close" [body] []]
   -- A router in a router of this kind sees the whole path, so it stands at the same place.
   [row "net/http.NewServeMux" (router out), adds mux "Handle" "go" (some "") 0 1 2 wrapped (below (a 2) (a 0) none), adds mux "HandleFunc" "go" (some "") 0 1 2 wrapped, top "Handle", top "HandleFunc",
    -- The handler behind it gets its place from the request, and the prefix is only for what comes through here.
    row "net/http.StripPrefix" [.give out "strip"],
-   { row "net/http/httptest.NewRequest" (.make out "request" :: atRoot (.own out)) with more := true }, { row "net/http/httptest.NewRequestWithContext" (.make out "request" :: atRoot (.own out)) with more := true },
+   row "net/http/httptest.NewRequest" (.make out "request" :: atRoot (.own out) ++ read (a 2)), row "net/http/httptest.NewRequestWithContext" (.make out "request" :: atRoot (.own out) ++ read (a 3)),
    row "net/http.NotFoundHandler" [.make out "handler"], row "net/http.TimeoutHandler" [.put out (a 0), .give out "strip"], row "net/http.MaxBytesHandler" [.put out (a 0), .give out "strip"], row "net/http.AllowQuerySemicolons" [.put out (a 0), .give out "strip"],
-   row "(net/http.HandlerFunc).ServeHTTP" [run (a 0) [a 1, a 2]], row "(*net/http.ServeMux).ServeHTTP" (asked (a 0)),
-   { row "(net/http.Handler).ServeHTTP" (asked (a 0) ++ [run (a 0) [a 1, a 2]]) with more := true },
-   { row "net/http.ListenAndServe" (atRoot (a 1)) with more := true }, { row "net/http.ListenAndServeTLS" (atRoot (a 3)) with more := true }, { row "net/http.Serve" (atRoot (a 1)) with more := true },
-   { row "net/http/httptest.NewServer" (atRoot (a 0)) with more := true }, { row "net/http/httptest.NewUnstartedServer" (atRoot (a 0)) with more := true },
-   { row "(*net/http.Server).ListenAndServe" ([at' (l "h") (a 0) ".net/http.Server.Handler"] ++ atRoot (v "h")) with more := true },
-   { row "(*net/http.Server).Serve" ([at' (l "h") (a 0) ".net/http.Server.Handler"] ++ atRoot (v "h")) with more := true },
+   row "(net/http.HandlerFunc).ServeHTTP" [.tell "serves each HTTP" [a 0, a 2], run (a 0) [a 1, a 2]], row "(*net/http.ServeMux).ServeHTTP" (asked (a 0)),
+   { row "(net/http.Handler).ServeHTTP" (asked (a 0) ++ [.tell "serves each HTTP" [a 0, a 2], run (a 0) [a 1, a 2]]) with more := true },
+   row "net/http.ListenAndServe" (serverOf (a 1)), row "net/http.ListenAndServeTLS" (serverOf (a 3)), row "net/http.Serve" (serverOf (a 1)),
+   { row "net/http/httptest.NewServer" (serverOf (a 0)) with more := true }, { row "net/http/httptest.NewUnstartedServer" (serverOf (a 0)) with more := true },
+   { row "(*net/http.Server).ListenAndServe" ([at' (l "h") (a 0) ".net/http.Server.Handler"] ++ serverOf (v "h")) with more := true },
+   { row "(*net/http.Server).Serve" ([at' (l "h") (a 0) ".net/http.Server.Handler"] ++ serverOf (v "h")) with more := true },
    { callee := "set net/http.Server", word := "", body := atRoot (a 0), more := true }].map fun r =>
     match ["net/http.TimeoutHandler", "net/http.StripPrefix", "net/http.MaxBytesHandler", "net/http.AllowQuerySemicolons"].find? (· == r.callee) with
     | some n => { r with made := [{ name := "strip", params := 2, outs := 0, body := .foreign (l "w") :: through (.own (.par "strip" 1)) (if n == "net/http.StripPrefix" then some (a 0) else none) ++ stands (a (if n == "net/http.StripPrefix" then 1 else 0)) (v "request") ++ handle (a (if n == "net/http.StripPrefix" then 1 else 0)) request }] }
@@ -165,14 +169,13 @@ def echo : List Row :=
      row s!"(*{T}).Pre" [at' (l "f") (a 1) "[*]", to (a 0) " around" (v "f")], row s!"(*{T}).ServeHTTP" (asked (a 0))]) ++
   [row s!"{P}New" (router out true), row s!"{P}WrapHandler" [.give out "wrap"] [{ name := "wrap", params := 1, outs := 1, body := .foreign (l "w") :: .put (l "request") (v "w") :: handle (a 0) request }]]
 
-/-- The gateway of gRPC. Its path is a small program, and a name is made of it where the facts are read. -/
+/-- The gateway of gRPC. Its path is a small program, and `Format.lean` makes a text of it. -/
 def gateway : List Row :=
   let P := "github.com/grpc-ecosystem/grpc-gateway/runtime."
-  let pattern : List Do := [.put (l "ops") (a 1), at' (l "words") (a 2) "[*]"]
   let M (n : String) (path : At) : Row :=
     let (b, made) := route "gateway" (a 0) (a 1) path (a 3) [run (a 3) [v "w", v "w", no]]
     row s!"(*{P}ServeMux).{n}" b made
-  [row s!"{P}NewServeMux" (router out), M "Handle" (v "text"), M "HandlePath" (a 2), row s!"(*{P}ServeMux).ServeHTTP" (asked (a 0)), row s!"{P}NewPattern" pattern, row s!"{P}MustPattern" [.put out (a 0)]]
+  [row s!"{P}NewServeMux" (router out), M "Handle" (a 2), M "HandlePath" (a 2), row s!"(*{P}ServeMux).ServeHTTP" (asked (a 0)), row s!"{P}NewPattern" [], row s!"{P}MustPattern" [.put out (a 0)]]
 
 /-! ### gRPC -/
 

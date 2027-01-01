@@ -1,0 +1,7 @@
+== a.cpp
+struct target { static void f() {} }; // target
+void start() { target::f(); }
+== case
+form: a static method by the name of its class
+true: yes
+asks: name

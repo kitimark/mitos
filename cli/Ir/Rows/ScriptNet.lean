@@ -32,12 +32,13 @@ def fetches : List Row :=
    row "WebSocket" [.make out "socket", .dark (l "url") "the address of a socket", send no (v "url") no no],
    row "XMLHttpRequest.open" (address (l "url") (a 2) ++ [send (a 1) (v "url") no no]), row "Navigator.sendBeacon" (address (l "url") (a 1) ++ [.text (l "method") "POST", send (v "method") (v "url") no no]),
    row "Request" ([.make out "request"] ++ address (l "url") (a 1) ++ [to out " url" (v "url")] ++ option (l "method") (a 2) "method" ++ [at' (l "method") (a 1) " method", to out " method" (v "method")]),
-   row "URL" ([.make out "url"] ++ address (l "url") (a 1) ++ address (l "base") (a 2) ++ [.without 2 (l "text") (v "url"), .text (l "on") onBase, .join (l "first") (v "base") (v "on"), .join (l "text") (v "first") (v "url"), to out " text" (v "text")]),
+   row "URL" ([.make out "url"] ++ address (l "url") (a 1) ++ address (l "base") (a 2) ++ [.without 2 (l "text") (v "url"), .text (l "on") onBase, .join (l "first") (v "base") (v "on"), .join (l "text") (v "first") (v "url"), to out " text" (v "text"), to out " bare" (v "text")]),
    { row "URL.href" [at' out (a 0) " text"] with callee := "js get URL.href" }, { row "URL.pathname" [at' out (a 0) " text"] with callee := "js get URL.pathname" }, row "URL.toString" [at' out (a 0) " text"], row "URL.toJSON" [at' out (a 0) " text"],
    -- Another path or another address. Which one that is, is not followed.
    { row "URL.pathname=" [.dark (l "text") "the new path of an address", to (a 0) " text" (v "text")] with callee := "js set URL.pathname" }, { row "URL.href=" [to (a 0) " text" (a 1)] with callee := "js set URL.href" },
    -- No name of an operation has a query.
-   { row "URL.searchParams" [.make out "query"] with callee := "js get URL.searchParams" }] ++
+   -- Who has these can put something behind the path, and what is added to the address later is a part of it.
+   { row "URL.searchParams" [.make out "query", at' (l "bare") (a 0) " bare", .words (l "query") ["?", ""], .join (l "text") (v "bare") (v "query"), to (a 0) " text" (v "text")] with callee := "js get URL.searchParams" }] ++
   ["host", "hostname", "hash", "search", "port", "protocol", "origin", "username", "password"].map (fun p => { row s!"URL.{p}" [unknownText out] with callee := s!"js get URL.{p}" }) ++
   ["hash", "search", "username", "password"].map (fun p => { row s!"URL.{p}" (texted (a 1)) with callee := s!"js set URL.{p}" }) ++
   rows "URLSearchParams" ["get", "toString"] [unknownText out] ++ nothing "URLSearchParams" ["has", "delete", "sort"] ++ rows "URLSearchParams" ["append", "set"] (texted (a 1) ++ texted (a 2))
@@ -154,6 +155,22 @@ def nodeServer : List Row :=
     let (b, r) := route (v "router") no no [.call (a 1) [no, v "w", v "w"] [], .call (a 2) [no, v "w", v "w"] []]
     row n (router (l "router") true ++ b) r
 
-def net : List Row := fetches ++ node ++ axios ++ superagent ++ keyed ++ given ++ protobufTs ++ connectEs ++ express ++ fastify ++ nodeServer
+/-- Packages that serve, and have no rows here. Who uses one serves something that nobody reads. -/
+def unreadServers : List String := ["koa", "koa-router", "@koa/router", "hono", "@hono/", "hapi", "@hapi/hapi", "restify", "polka", "h3", "itty-router", "elysia", "@nestjs/common", "@nestjs/core", "@trpc/server", "next/server"]
+/-- The one of them that has this function. -/
+def unreadServer (f : String) : Option String :=
+  if !f.startsWith "library " then none else
+  let f := (f.drop 8).copy
+  (unreadServers.find? fun p => f.startsWith (p ++ ".") || f.startsWith (p ++ "/") || p.endsWith "/" && f.startsWith p).map fun p => (p.dropEndWhile (· == '/')).copy
+#guard unreadServer "library koa.default.use" == some "koa" && unreadServer "library @hono/node-server.serve" == some "@hono" && unreadServer "library koalas.x" == none
+
+/-- Options are plain objects: who writes a part of one runs nothing, and the part is in the step beside it. -/
+def options : List Row :=
+  let T (t : String) (ps : List String) : List Row := ps.map fun p => { row s!"{t}.{p}" [] with callee := s!"js set {t}.{p}" }
+  T "RequestInit" ["method", "headers", "body", "credentials", "mode", "cache", "redirect", "signal", "keepalive"] ++
+  ["axios.AxiosRequestConfig", "axios.InternalAxiosRequestConfig", "axios.RawAxiosRequestConfig", "axios.AxiosDefaults"].flatMap fun t =>
+    T t (["url", "method", "headers", "params", "data", "timeout", "responseType", "withCredentials", "auth", "proxy", "signal", "validateStatus", "maxRedirects"] ++ if t == "axios.AxiosDefaults" then [] else ["baseURL"])
+
+def net : List Row := options ++ fetches ++ node ++ axios ++ superagent ++ keyed ++ given ++ protobufTs ++ connectEs ++ express ++ fastify ++ nodeServer
 
 end Ir.Rows.Script

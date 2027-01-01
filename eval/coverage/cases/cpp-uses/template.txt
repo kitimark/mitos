@@ -1,0 +1,7 @@
+== a.cpp
+template <class T> void target(T) {} // target
+void start() { target(1); }
+== case
+form: a template of a function
+true: yes
+asks: name

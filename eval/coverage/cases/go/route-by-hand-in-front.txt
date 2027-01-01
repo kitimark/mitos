@@ -1,0 +1,32 @@
+== a.go
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+)
+
+func target(http.ResponseWriter, *http.Request) { println("HIT") }
+
+func other(http.ResponseWriter, *http.Request) {}
+
+func front(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/a" {
+			target(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func main() {
+	m := http.NewServeMux()
+	m.HandleFunc("/b", other)
+	front(m).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/a", nil))
+}
+== case
+form: a function in front of a router that compares the path by itself
+true: yes
+start: * /a
+cause: http-by-hand

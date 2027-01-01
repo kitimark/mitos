@@ -1,0 +1,7 @@
+== a.c
+struct s { int a; struct { int b; int target; } in; }; // target
+int start(struct s *x) { return x->in.target; }
+== case
+form: a field of a struct without a name
+true: yes
+asks: name

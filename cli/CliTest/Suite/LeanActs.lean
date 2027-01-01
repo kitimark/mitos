@@ -266,6 +266,15 @@ def leanActs : Suite where
       discard <| must p.dir "lake" #["build"]
       expect "in a built file" ((← opens "quietly").any (·.startsWith "Acts/Search.lean has an example"))
       p.remove "Acts/Search.lean"
+    p.case "a syntax that looks through all declarations, in a pattern and in what a macro makes" do
+      p.write "Acts/Scan.lean" ("import Lean\nimport Acts.Quiet\nopen Lean Elab Command\nsyntax (name := scanCmd) \"scan_all \" term : command\n" ++
+        "@[command_elab scanCmd] def elabScan : CommandElab\n  | `(scan_all $_) => do\n    let n := (← getEnv).constants.fold (fun k _ _ => k + 1) 0\n    if n == 0 then throwError \"none\"\n  | _ => throwUnsupportedSyntax\n")
+      discard <| must p.dir "lake" #["build"]
+      expectEq "who only asks for the syntax" (← opens "quietly") []
+      p.write "Acts/Scan2.lean" "import Acts.Scan\nopen Lean Elab Command\ndef scanned (t : TSyntax `term) : CommandElabM (TSyntax `command) := `(scan_all $t)\n"
+      discard <| must p.dir "lake" #["build"]
+      expect "who makes it" ((← opens "quietly").any (·.startsWith "scanned can run an elaborator"))
+      for f in ["Acts/Scan.lean", "Acts/Scan2.lean"] do p.remove f
     p.case "a command that is not at the margin" do
       p.write "Acts/Place.lean" "structure Spot where\n  at_ : Nat\ninstance spotAdd : Add Spot := ⟨fun a _ => a⟩\n"
       for (what, text) in [("below a section", "noncomputable section\n  variable (x : Spot) (h : x + x = x)\nend\n"), ("behind a section", "section variable (x : Spot) (h : x + x = x)\nend\n"),

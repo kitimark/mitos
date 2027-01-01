@@ -25,4 +25,8 @@ def cppFiles : List File := [⟨"head.h", ["#include <cstdio>", "void target();"
 def built (args : String) : String × Array String :=
   ("bash", #["-c", s!"$\{CLANG:-clang}{args} -w -rdynamic -o ../built -lpthread -lm && ../built"])
 
+/-- Only look for errors. -/
+def checked (args : String) : String × Array String :=
+  ("bash", #["-c", s!"$\{CLANG:-clang}{args} -w -fsyntax-only -ferror-limit=0 *.c*"])
+
 end Coverage

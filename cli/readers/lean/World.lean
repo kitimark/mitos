@@ -66,8 +66,9 @@ private def built (root : String) (packages files : List String) (path : String)
   let rel := if package == "" then path else (path.drop (package.length + 1)).copy
   let some (base, of) ← compiled root package rel files | return .error "is not built"
   try
-    for e in [".olean.server", ".olean.private", ".ir", ".ilean"] do discard <| isThere root (base ++ e)
+    for e in [".olean.server", ".olean.private", ".ir.sig", ".ir", ".ilean"] do discard <| isThere root (base ++ e)
     unless ← isThere root (base ++ ".olean") do return .error "is not built"
+    if (← isThere root (base ++ ".olean.server")) && (← codeFiles s!"{root}/{base}").isNone then return .error "is built without its code"
     let index ← Server.Ilean.load s!"{root}/{base}.ilean"
     let some text ← textOf root path | return .error "cannot be read"
     return .ok { path, package, base, text, of, index }
@@ -168,12 +169,15 @@ structure Imported where
 
 /-- Lean with these files. Each compiled file is read once: `before` has those of Lean and of the libraries that were read already. -/
 private unsafe def importAll (sysroot : System.FilePath) (path : SearchPath) (before : ImportState) (files : List (Nat × Name)) : IO (ImportState × List (Nat × Except String Imported)) := do
-  initSearchPath sysroot path
+  -- Lean's own folder comes first: the names of a project that are like those of Lean are told one by one.
+  let path := (← getLibDir sysroot) :: path
+  searchPathRef.set path
   -- Lean loads the syntax only if it may run each `initialize` too. It runs none twice, so it hears that all of them have run.
-  let all ← modulesIn path
-  interpretedModInits.modify fun s => all.foldl (·.insert ·) s
+  let all ← modulesIn path.tail
+  interpretedModInits.modify fun s => all.foldl (fun s (m, _) => s.insert m) s
+  let arts ← hidden path all
   let imports := files.toArray.map fun (_, n) => { module := n, importAll := true : Import }
-  match ← ((importModulesCore imports).run before).toBaseIO with
+  match ← ((importModulesCore imports (arts := arts)).run before).toBaseIO with
   | .error e =>
     let n := files.length / 2
     if n == 0 then return (before, files.map fun (i, _) => (i, .error s!"cannot be read: {((toString e).take 200).copy}"))
@@ -198,9 +202,9 @@ private unsafe def importAll (sysroot : System.FilePath) (path : SearchPath) (be
 private def codeOf (whole : String) (data : ModuleData) : IO (Array IR.Decl) := do
   let ext := IR.declMapExt.name
   if data.isModule then
-    let parts ← there [whole ++ ".ir.sig", whole ++ ".ir"]
+    let some parts ← codeFiles whole | throw (.userError "the code of this module is not in the build")
     if parts.isEmpty then return #[]
-    return ((← readModuleDataParts parts.toArray).back?.map fun (d, _) => entries IR.Decl ext d).getD #[]
+    return ((← readModuleDataParts parts).back?.map fun (d, _) => entries IR.Decl ext d).getD #[]
   return entries IR.Decl ext data
 
 structure Loaded where

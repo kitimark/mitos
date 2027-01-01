@@ -16,6 +16,11 @@ This is what the bridge asks for. It needs the units with their rows (`grown`) a
 namespace Ir.Rows
 open Ir Std
 
+/-- The units for the exact rule, without what is only a text. A list of texts is left out too, but not in a program that sends or serves something: a path can come out of one. -/
+def heard (us : List Unit) : List Unit :=
+  if us.any unit' then us.map fun u => { u with steps := u.steps.filter (!·.isText) } else us.map (·.quiet)
+where unit' (u : Unit) : Bool := u.steps.any fun | .call c => (match c.callee with | .known f => f.unit == factUnit | _ => false) | _ => false
+
 structure Project where
   units : List Unit
   ans : Only.Ans
@@ -68,7 +73,18 @@ structure Told where
   not : List String := []
   /-- The functions that gave the handler, as in `HandleFunc("/a", newHandler(s))`. -/
   makers : List String := []
+  /-- The methods that an operation without a name can have. Empty: each one. -/
+  methods : List String := []
+  /-- Why the operation has no name, if that is not because of a part that nobody knows. -/
+  why : String := ""
   deriving Inhabited, BEq
+
+/-- What a person reads about an operation without a name. -/
+def Told.reason (t : Told) (sends : Bool) : String := if t.why != "" then t.why else (if t.at' == "" then "a library" else t.at') ++ " " ++ match t.http, sends with
+  | true, true => "sends an HTTP request whose operation is not known"
+  | true, false => "serves a path that is computed"
+  | false, true => "sends an operation that is not known"
+  | false, false => "serves an operation that is not known"
 
 def Project.calls (P : Project) : List Call := P.units.flatMap fun u => u.steps.filterMap fun | .call c => if P.idle c then none else some c | _ => none
 
@@ -82,15 +98,52 @@ def handlersOf (P : Project) (vs : List Val) : List String := vs.flatMap fun
 def Project.ways (P : Project) : Ways := Ways.of P.units P.words
 
 /-- Each way to send by this call: a helper that gets the address sends what each of its callers asks for. -/
-def sentBy (D : Ways) (c : Call) (ops : (Name → List Val) → List (Option String)) (http : Bool) : List Told :=
-  (D.to c c.args).flatMap fun w =>
+def sentBy (D : Ways) (c : Call) (ops : (Name → List Val) → List (Option String)) (http : Bool) (methods : (Name → List Val) → List String := fun _ => []) : List Told :=
+  (D.split c c.args).flatMap fun (w, V) =>
     let level := w.frames.length
     let who := w.fn c.site.word level
-    let at' := ((w.frames.getLast?).map (·.site.text)).getD c.site.text
-    (ops (D.valsOn w c)).map fun o => { op := o, who, at', http, through := ((List.range level).map (w.fn c.site.word)).filter (· != who) }
+    let at' := match w.frames.getLast? with | some k => D.line k {} | none => D.line c {}
+    (ops V).map fun o => { op := o, who, at', http, through := ((List.range level).map (w.fn c.site.word)).filter (· != who), methods := if o.isNone then methods V else [] }
 
-def Project.sent (P : Project) (D : Ways) : List Told := P.calls.flatMap fun c =>
-  if told c "sends HTTP" then sentBy D c (fun V => (Web.sends V c).map (·.map Web.name)) true
+/-- Does this text say where something is? `["", "/a"]` does, and `a/b` is as well the name of a package or a type of media. -/
+def isAddress : Val → Bool
+  | .text s => (s.startsWith "/" || s.startsWith "http") && s.toList.any Char.isAlphanum
+  | .mix ps => (ps.headD "").startsWith "http" || ps.any fun s => s.contains '/' && s.toList.any Char.isAlphanum && !s.contains ' '
+  | _ => false
+
+/-- The places that an address can come to, also as a part of a text, or after a function made another text of it. What is there can be not known, and it is an address all the same. -/
+def addresses (D : Ways) : HashSet Spot := Id.run do
+  let X := D.words.ans
+  let isUrl (p : Name) := (D.words.others p).any fun | .obj o _ => o.text.endsWith "› url" | _ => false
+  let mut joins : HashMap Spot (List Spot) := ∅
+  let mut todo := X.place.toList.filterMap fun (p, i) => if p.text.endsWith "› url text" then some (.nr i) else none
+  for (d, ds) in D.defs.toList do for x in ds do
+    match x with
+    | .val v => if isAddress v then todo := spot X d :: todo
+    | .join a b =>
+      if isUrl a || isUrl b then todo := spot X d :: todo
+      if d.text.endsWith "› between trail" && (D.defs.getD a []).any fun | .val (.text s) => s.contains '/' | _ => false then todo := spot X b :: todo
+      -- What a text was made of, and the text.
+      let (from', to') := if d.text.endsWith " trail" then ([a], b) else ([a, b], d)
+      for q in from' do joins := joins.insert (spot X q) (spot X to' :: joins.getD (spot X q) [])
+    | _ => pure ()
+  let mut seen : HashSet Spot := ∅
+  repeat
+    let s :: more := todo | break
+    todo := more
+    unless seen.contains s do
+      seen := seen.insert s
+      todo := joins.getD s [] ++ (match s with | .nr i => (Only.at' X.to i).list.map .nr | _ => []) ++ todo
+  return seen
+
+def Project.sent (P : Project) (D : Ways) : List Told :=
+  let urls := addresses D
+  -- The address in `app.get("/a", f)` is one that it serves.
+  let servers : HashSet (String × String) := .ofList (P.calls.filterMap fun c => if c.callee.static.any fun f => (Script.unreadServer f).isSome then some (c.site.word, c.site.text) else none)
+  P.calls.flatMap fun c =>
+  if told c "sends HTTP" then sentBy D c (fun V => (Web.sends V c).map (·.map Web.name)) true fun V => match c.args with
+    | [m, _, _, options] => let ms := Web.methods V m options; if ms.all fun m => m.any ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].contains then (ms.filterMap id).eraseDups else []
+    | _ => []
   else if told c "sends gRPC" then
     let ops (V : Name → List Val) := let vs := (c.args[1]?.map V).getD []
       (if vs.isEmpty then [none] else vs.map fun | .text s => grpcName s | .mix ps => ps.getLast?.bind grpcName | _ => none).eraseDups
@@ -101,32 +154,75 @@ def Project.sent (P : Project) (D : Ways) : List Told := P.calls.flatMap fun c =
       | .known f => foreign f
       | .value p => (P.words.others p).any fun | .any => true | .func f => foreign f | _ => false
       | _ => false
-    let addressed := c.args.any fun a => (P.words.vals a).any fun | .text s | .mix (s :: _) => s.startsWith "/" || s.startsWith "http" | _ => false
-    if other && addressed then [{ op := none, who := c.site.word, at' := c.site.text, http := true }] else []
+    let addressed := c.args.any fun a => urls.contains (spot P.words.ans a) || (P.words.vals a).any isAddress
+    if other && addressed && !servers.contains (c.site.word, c.site.text) then [{ op := none, who := c.site.word, at' := c.site.text, http := true }] else []
+
+/-- The functions of Go that look at the path of a request by themselves. A place begins with the name of its function. -/
+def Project.looks (P : Project) : List String :=
+  let isPath (n : Name) := ["net/url.URL.Path", "net/url.URL.RawPath", "net/http.Request.RequestURI"].any fun f => n.text.endsWith (" " ++ f)
+  (P.units.flatMap fun u => u.steps.filterMap fun
+    | .copy d s => if isPath s && !isPath d then some (".".intercalate ((d.text.dropWhile (· == '\'')).copy.splitOn ".").dropLast) else none
+    | _ => none).eraseDups.filter fun f => P.units.any fun u => u.fns.any (·.name.text == f)
+
+/-- All that these functions lead to, without them. -/
+def leadsTo (to' : HashMap String (List (String × String × String))) (fs : List String) : HashSet String := Id.run do
+  let next (f : String) := ((to'.getD f []).map (·.2.1)).filter (· != "?")
+  let mut seen : HashSet String := ∅
+  let mut todo := fs.flatMap next
+  repeat
+    let f :: more := todo | break
+    todo := more
+    unless seen.contains f do
+      seen := seen.insert f
+      todo := next f ++ todo
+  return seen
+
+/-- The handler of a server gets each path. One that only hands on to a router serves nothing by itself, unless it looks at the path. A function that looks at the path, and
+that no known route or server leads to, can serve each operation, so it is a hole. -/
+def Project.servedWhole (P : Project) (D : Ways) (routes : List String) : List Told :=
+  let looks := P.looks
+  let to' := group (·.1) P.ans.goes.toList
+  let own : HashSet String := .ofList (P.units.flatMap fun u => u.fns.map (·.name.text))
+  let all := P.calls.flatMap fun c => if !told c "serves each HTTP" then [] else
+    let byHand := match c.args with | [_, q] => (P.words.others q).any (fun | .obj o _ => !(P.words.vals (o.sub " root")).isEmpty | _ => false) | _ => true
+    if !byHand then [] else ((handlersOf P ((c.args[0]?.map P.words.vals).getD [])).eraseDups.filter fun f => own.contains f && !f.startsWith "‹").filterMap fun f =>
+      let on := leadsTo to' [f]
+      let hands := on.toList.any fun g => g.endsWith "› route" || g.endsWith ".ServeHTTP"
+      if hands && !looks.any (fun g => g == f || on.contains g) then none else some { op := some "* /{**}", who := f, at' := D.line c {}, http := true, not := [""] }
+  let known := leadsTo to' (routes ++ all.map (·.who))
+  all ++ (looks.filter fun f => !known.contains f && !all.any (·.who == f)).map fun f => { op := none, who := f, at' := "", http := true, not := [""], why := s!"{f} looks at the path of a request by itself" }
+
+/-- What a package serves that has no rows: one hole for each unit that uses it. -/
+def Project.servedUnread (P : Project) : List Told := P.units.flatMap fun u =>
+  let uses := u.steps.filterMap fun | .call c => c.callee.static.bind fun f => if f.startsWith "get " || f.startsWith "set " then none else (Script.unreadServer f).map fun p => (p, c) | _ => none
+  (uses.take 1).map fun (p, c) => { op := none, who := c.site.word, at' := c.site.text, http := true, not := [""], why := s!"{c.site.text} has {p}, and what it serves is not read" }
 
 def Project.served (P : Project) (D : Ways) : List Told :=
+  let routes := servedRoutes P D
+  routes ++ P.servedWhole D (routes.map (·.who)) ++ P.servedUnread
+where servedRoutes (P : Project) (D : Ways) : List Told :=
   let S : Sol := { vals := P.words.vals, need := fun _ => true, loose := false }
   P.calls.flatMap fun c =>
+  let at' := D.line c {}
   if told c "serves HTTP" then
     let fs := ((c.args[3]?.map P.words.vals).getD []).filterMap fun | .func f => some f.text | _ => none
     -- The dialect and the route are of this call. The rest belongs together.
     let given := (c.args.drop 5)
     let all := handlersOf P (given.flatMap P.words.vals)
-    ((D.to c (c.args.drop 1 |>.eraseIdx 2)).flatMap fun w =>
-      let V := D.valsOn w c
+    ((D.split c (c.args.drop 1 |>.eraseIdx 2)).flatMap fun (w, V) =>
       let hs := handlersOf P (given.flatMap V)
       let makers := (given.flatMap fun g => (D.rests w c.site.word 24 [] 0 g {}).makers).eraseDups
-      (Web.serves V { c with args := c.args.take 5 }).flatMap fun o => fs.map fun f => { op := o.map Web.name, who := f, at' := c.site.text, http := true, not := all.filter (!hs.contains ·), makers }).eraseDups
+      (Web.serves V { c with args := c.args.take 5 }).flatMap fun o => fs.map fun f => { op := o.map Web.name, who := f, at' := D.line c w, http := true, not := all.filter (!hs.contains ·), makers }).eraseDups
   else if told c "serves one gRPC" then
     let fs := ((c.args[1]?.map P.words.vals).getD []).filterMap fun | .func f => some f.text | _ => none
-    ((c.args[0]?.map P.words.vals).getD []).flatMap fun v => fs.map fun f => { op := match v with | .text s => grpcName s | _ => none, who := f, at' := c.site.text, http := false }
+    ((c.args[0]?.map P.words.vals).getD []).flatMap fun v => fs.map fun f => { op := match v with | .text s => grpcName s | _ => none, who := f, at', http := false }
   else if told c "serves gRPC" then
     -- What runs around each operation of this server runs for this one too.
     let ops := grpcFacts.serves.flatMap fun r => (rows S r c).map fun (o, h) => (r, o, h.text)
     let around (r : Serves) := r.around.flatMap fun f => ((c.args[0]?.map P.words.vals).getD []).flatMap fun
       | .obj o _ => (P.words.vals (o.sub f)).flatMap fun | .func f => [f.text] | .inst t => P.units.flatMap fun u => u.impls.filterMap fun i => if i.type == t then some i.fn.text else none | _ => []
       | _ => []
-    if ops.isEmpty then [{ op := none, who := "", at' := c.site.text, http := false }] else ops.flatMap fun (r, o, h) => (h :: around r).map fun h => { op := grpcName o, who := h, at' := c.site.text, http := false }
+    if ops.isEmpty then [{ op := none, who := "", at', http := false }] else ops.flatMap fun (r, o, h) => (h :: around r).map fun h => { op := grpcName o, who := h, at', http := false }
   else []
 
 /-- The routes that a request of this client can come to. A narrower one takes it from a wider one. -/
@@ -138,11 +234,6 @@ def routesFor (o : String) (served : List Told) : List Told × Bool :=
     let hits := served.filter fun f => match f.op.bind Cli.Route.Op.of? with | some s => c.meets s != Cli.Route.Meets.no | none => false
     let clear := hits.filter fun f => match f.op.bind Cli.Route.Op.of? with | some s => c.clear s all | none => false
     (if clear.isEmpty then hits else clear, clear.isEmpty && !hits.isEmpty)
-
-/-- The units that look at the path of a request by themselves, in Go. A function there can serve an operation that no route has. -/
-def Project.byHand (P : Project) : List String := P.units.filterMap fun u =>
-  let takes (f : String) := u.steps.any fun | .is _ (.obj o _) => o.text == "any " ++ f | _ => false
-  if takes "net/http.Request.URL" && takes "net/url.URL.Path" then some s!"{u.name} looks at the path of a request by itself" else none
 
 /-- Is this the name of an operation? -/
 def isOp (n : String) : Bool := Cli.Route.isHttp n || n.contains '/' && (grpcName n).any (fun s => s == n || "/" ++ s == n) && !n.endsWith ".go"
@@ -158,7 +249,6 @@ def Project.links (P : Project) : HashMap String (List String) × HashMap String
   let sent := P.sent D
   let served := P.served D
   let run := P.runs
-  let byHand := P.byHand.take 1
   let mut next : HashMap String (List String) := ∅
   let mut holes : HashMap String (List String) := ∅
   for (x, y, w) in P.ans.goes do
@@ -171,12 +261,26 @@ def Project.links (P : Project) : HashMap String (List String) × HashMap String
       if !next.contains o then
         let to := (routesFor o (served.filter (·.http == f.http))).1.flatMap run
         next := next.insert o to
-        if f.http && to.isEmpty then holes := holes.insert o byHand
-        for s in (served.filter fun s => s.http == f.http && s.op.isNone).take 1 do holes := holes.insert o (s!"{s.at'} serves an operation that is not known" :: holes.getD o [])
-    | none => holes := holes.insert f.who (s!"{f.at'} sends an operation that is not known" :: holes.getD f.who [])
+        for s in (served.filter fun s => s.http == f.http && s.op.isNone).take 1 do holes := holes.insert o (s.reason false :: holes.getD o [])
+    | none => holes := holes.insert f.who (f.reason true :: holes.getD f.who [])
   for s in served do if let some o := s.op then
     next := next.insert o (run s ++ next.getD o [])
   return (next, holes)
+
+/-! ### What the bridge asks for besides -/
+
+/-- A function that nobody can name: what a row made, and a method that a struct only has by its field, if nothing calls it. So code outside does not call it either. -/
+def nobodys (X : Only.Ans) : String → Bool :=
+  let all := X.goes.fold (init := (∅ : HashSet String)) fun m (a, b, _) => if a == b then m else m.insert b
+  fun f => f.startsWith "‹" || f.endsWith " (by its field)" && !all.contains f
+
+/-- What makes a text of a value asks it for `toString`. If code outside gives the value, that is its own code, and nobody means it who reads `fetch(url)`. These are the reasons
+for an open place that say only that. -/
+def textAsks (us : List Unit) : HashSet String :=
+  let (asks, others) := (us.flatMap (·.steps)).foldl (init := ((∅ : HashSet String), (∅ : HashSet String))) fun (asks, others) s => match s with
+    | .call c => (match c.callee with | .value p => if p.text.endsWith "› as text" then (asks.insert c.site.text, others) else (asks, others.insert c.site.text) | .method .. => (asks, others.insert c.site.text) | .known _ => (asks, others))
+    | _ => (asks, others)
+  .ofList ((asks.toList.filter (!others.contains ·)).map (· ++ " calls a function that the library gives"))
 
 /-! ### The rows as a whole -/
 

@@ -1,6 +1,7 @@
 module
 
 public import Ir.Solved
+public import Ir.Rows.Basic
 
 public section
 
@@ -285,25 +286,28 @@ def texts (X : Only.Ans) (us : List Unit) (seeds : List Name) : HashMap Spot (Li
   -- What a spot rests on comes first, so most of it is done in one pass.
   let mut todo := order.reverse
   let mut waits := Array.replicate n true
+  -- What a library gives can be each text, and the others there say nothing more. A text that only comes here and is not known leaves the others as they are.
+  let mut full := vals.map (· == [unknown])
+  let maybe : HashSet Nat := .ofList (us.flatMap fun u => u.steps.flatMap fun | .join _ a b => [a, b].filterMap fun x => if x.text.endsWith ifAny then nr[spot X x]? else none | _ => [])
   repeat
     let i :: more := todo | break
     todo := more
     waits := waits.set! i false
     let old := vals[i]!
-    if old == [unknown] then continue
+    if full[i]! then continue
     let mut set : HashSet Val := HashSet.ofList old
     let mut new := old
     for j in links[i]! do for v in vals[j]! do if !set.contains v then set := set.insert v; new := v :: new
     for (a, b) in pairs[i]! do
       -- A part without any text is a number, or comes from a caller that nobody sees.
-      let part (x : Nat) := if cut i x || vals[x]!.isEmpty then [unknown] else vals[x]!
+      let part (x : Nat) := if maybe.contains x && vals[x]!.isEmpty then [] else if cut i x || vals[x]!.isEmpty then [unknown] else vals[x]!
       if (part a).length * (part b).length > most then new := unknown :: new; set := set.insert unknown else
       for v in part a do for w in part b do
         let z := v.join w
         let z := if z.pieces.length > 12 || z.pieces.any (·.length > 2000) then unknown else z
         if !set.contains z then set := set.insert z; new := z :: new
-    if new.length > most then new := [unknown]
-    if new.length != old.length || new == [unknown] then
+    if new.length > most then new := [unknown]; full := full.set! i true
+    if new.length != old.length || full[i]! then
       vals := vals.set! i new
       for j in on[i]! do if !waits[j]! then waits := waits.set! j true; todo := j :: todo
   return (List.range n).foldl (fun m i => m.insert spots[i]! vals[i]!) ∅
