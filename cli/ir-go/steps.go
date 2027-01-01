@@ -372,7 +372,6 @@ func (w *writer) value(i ssa.Instruction, v ssa.Value, to Name, live []bool) {
 		}
 	default:
 		w.unknown(to, v.Type(), fmt.Sprintf("there is no rule for %T", i))
-		w.gap(w.name, fmt.Sprintf("there is no rule for %T", i), i.Pos())
 	}
 }
 

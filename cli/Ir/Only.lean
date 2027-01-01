@@ -138,7 +138,7 @@ variable (L : Rules) (K : Code)
   | .blind f, .obj o _ => [.put (o.sub f) .any]
   | .blind _, _ => []
   | .call c, .any => .goes c.site.word "?" s!"{c.site.text} calls something that is not known" :: .on there (.away c) :: c.outs.map (.put · .any)
-  | .call c, .obj o _ => .on there (.away c) ::
+  | .call c, .obj o _ => if o ≠ outside ∧ Name.isBox o = false then [] else .on there (.away c) :: -- an object of the project is called by its type
       if o = outside then c.outs.map (.put · v) ++ match c.callee with
         | .value _ => [.goes c.site.word "?" s!"{c.site.text} calls a function that the library gives"]
         | .method _ m => [.on (lentBy m.word) (.lent c)]

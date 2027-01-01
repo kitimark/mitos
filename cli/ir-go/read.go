@@ -129,10 +129,6 @@ func (w *writer) dark(d Name, why string) {
 
 func (w *writer) calls(c Call) { w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: c}) }
 
-func (w *writer) gap(src Name, why string, at token.Pos) {
-	w.unit.Gaps = append(w.unit.Gaps, Gap{src, why, w.at(at)})
-}
-
 func (w *writer) local(s string) Name { return Name{w.unit.Name, "", w.name.Text + s} }
 func (w *writer) fresh() Name         { w.n++; return w.local(fmt.Sprintf(" ~%d", w.n)) }
 func (w *writer) site(p token.Pos) Name {
