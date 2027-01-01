@@ -19,7 +19,7 @@ namespace Ir.Handed
 open Std
 
 inductive Ask where
-  | run
+  | run (args : Nat)
   | method (word : String)
   deriving BEq, Hashable
 
@@ -62,7 +62,7 @@ def World.follow (W : World) (vs : List Val) : List String → List Val
 
 def World.targets (W : World) (ask : Ask) (vs : List Val) : List String :=
   (vs.flatMap fun v => match ask, v with
-    | .run, .func f => if W.fns.contains f.text then [f.text] else []
+    | .run _, .func f => if W.fns.contains f.text then [f.text] else []
     | .method m, .inst t => W.impls.getD (t, m) []
     | _, _ => []).eraseDups
 
@@ -96,7 +96,7 @@ def World.of (vals : Name → List Val) (us : List Unit) : World := Id.run do
     let .call c := s | continue
     let to := match c.callee with
       | .known f => if fns.contains f.text then [f.text] else []
-      | .value p => W.targets .run (vals p)
+      | .value p => W.targets (.run 0) (vals p)
       | .method p m => W.targets (.method m.word) (vals p)
     for f in to do callers := callers.alter f fun o => some (calls.size :: o.getD [])
     calls := calls.push (c, to)
@@ -125,7 +125,7 @@ structure Ways where
   takes : HashMap String (HashMap String String) := ∅
   /-- Functions that read a parameter of one around them, with that one. -/
   inner : HashSet (String × String) := ∅
-  needs : HashSet String := ∅
+  needs : HashMap String (List Ask) := ∅
 
 private def put (m : HashMap String (HashMap String String)) (a at' : String) (bs : List String) : HashMap String (HashMap String String) :=
   if bs.isEmpty then m else m.alter a fun o => some (bs.foldl (·.insertIfNew · at') (o.getD ∅))
@@ -139,7 +139,7 @@ def World.ways (W : World) (escapes : HashSet String) : Ways := Id.run do
     let (a, at') := (c.site.word, c.site.text)
     let (p, ask) ← match c.callee with
       | .known _ => w := { w with own := put w.own a at' to }; continue
-      | .value p => pure (p, Ask.run)
+      | .value p => pure (p, Ask.run c.args.length)
       | .method p m => pure (p, Ask.method m.word)
     for s in W.trace 40 p [] [] do match s with
       | .vals vs path => w := { w with own := put w.own a at' (W.targets ask (W.follow vs path)) }
@@ -176,12 +176,12 @@ def World.ways (W : World) (escapes : HashSet String) : Ways := Id.run do
             unless seen.contains n do seen := seen.insert n; todo := n :: todo
     -- What gets there in another way, such as from a library, is no caller's.
     w := { w with own := put w.own n.fn "" (all.filter (!got.contains ·)) }
-  return { w with needs := seen.fold (init := ∅) fun m n => m.insert n.fn }
+  return { w with needs := seen.fold (init := ∅) fun m n => m.alter n.fn fun o => let as := o.getD []; some (if as.contains n.ask then as else n.ask :: as) }
 
 /-- What a walk follows in place of the ways of the exact rule. -/
 structure Result where
-  /-- Functions that call a parameter, or something in it, or hand it on to one that does. -/
-  needs : HashSet String := ∅
+  /-- What a function asks of its parameters, or of something in them, also through others that it hands them to. -/
+  needs : HashMap String (List Ask) := ∅
   /-- These ways are only for a question that starts there. -/
   only : HashSet (String × String) := ∅
   /-- A caller leads to what it hands over. -/

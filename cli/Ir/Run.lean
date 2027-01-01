@@ -445,11 +445,17 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   let calls := (us.filter (own.contains ·.name)).flatMap fun u => u.fns.filterMap fun F => if out.contains F.name.text then
     some (F, Told.hole u.name "uses" (.name strangers) (.name (shown F.name.text)) (why F)) else none
   -- One that somebody calls here too gets only what these give it. For a question that starts there others can give it more.
-  let more := (us.filter (own.contains ·.name)).flatMap fun u => u.fns.filterMap fun F =>
-    if open'.contains F.name.text && !out.contains F.name.text && hands.needs.contains F.name.text then
-      some (F, Told.hole u.name "takes" (.name (shown F.name.text)) (.group Program.away) s!"{F.line} {Cli.Book.given}") else none
-  let calls := (if calls.isEmpty then [] else [Cli.Fact.unless Cli.Book.strangers (calls.map fun (F, _) => why F) false false]) ++ (more ++ calls).map (·.2)
-  return { facts := facts ++ ops ++ calls, vals, ok }
+  let counts := HashSet.ofList P.counts
+  let more := (us.filter (own.contains ·.name)).flatMap fun u => u.fns.flatMap fun F =>
+    if open'.contains F.name.text && !out.contains F.name.text then
+      (Told.once ((hands.needs.getD F.name.text []).map fun | .run n => (if counts.contains n then Program.away n else Told.byHand) | .method m => Told.byName m)).map fun g =>
+        Told.hole u.name "takes" (.name (shown F.name.text)) (.group g) s!"{F.line} {Cli.Book.given}"
+    else []
+  let calls := (if calls.isEmpty then [] else [Cli.Fact.unless Cli.Book.strangers (calls.map fun (F, _) => why F) false false]) ++ more ++ calls.map (·.2)
+  -- A question can start at a method of an interface that nobody here calls. What can stand behind it is what the types say.
+  let behind := (Fits.join us).flatMap fun u => u.refs.filterMap fun r =>
+    if r.how == "can-be" && !defined.contains r.src.text && defined.contains r.dst.text then some (Told.link u.name "takes" (shown r.src.text) (shown r.dst.text) r.at') else none
+  return { facts := facts ++ ops ++ calls ++ behind, vals, ok }
 
 /-- The facts for a question about who names a thing. Nothing runs in it, so nothing is solved. `by_` resolved the names, if nobody can know more than that. -/
 def named (shown : String → String) (rels : List String) (who : String → String) (refs : String → Option String) (by_ : Option String) (us : List Unit) : List Cli.Fact :=

@@ -225,6 +225,11 @@ private def unitsOfAll (rs : List Reader) (root : String) (onDisk : List String)
   let mut units := []
   let mut failed := []
   for (r, t) in rs.zip running do
+    -- A large project takes a while, and a reader can also be stuck. A person has to know which one it is.
+    for i in [0:10000] do
+      if ← IO.hasFinished t then break
+      if i == 350 then IO.eprintln s!"mitos: still waiting for the reader {r.name}"
+      IO.sleep (if i < 200 then 5 else 200)
     match ← IO.wait t with
     | .ok k => units := units ++ [k]
     | .error e => failed := failed ++ [(r.rels, ← r.failed root (((toString e).take 600).copy))]
