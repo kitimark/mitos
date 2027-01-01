@@ -1,6 +1,5 @@
 module
 
-import Ir.Trial
 import Ir.Library
 import Ir.Symbol
 import Ir.Solved

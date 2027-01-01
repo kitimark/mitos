@@ -98,6 +98,10 @@ func (w *writer) fills(f *ast.File, n ast.Node, why string) {
 		}
 	}
 	switch n := n.(type) {
+	case *ast.Ident, *ast.SelectorExpr: // what it can put there
+		if g, ok := w.named(f, n.(ast.Expr)).(*types.Func); ok && w.own(g.Pkg()) {
+			w.is(Name{w.unit.Name, "", "left out of the build"}, Val{IsVal: ValFunc, Func: funcName(g)})
+		}
 	case *ast.AssignStmt:
 		for _, l := range n.Lhs {
 			if n.Tok == token.ASSIGN {
