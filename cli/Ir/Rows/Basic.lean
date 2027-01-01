@@ -119,7 +119,7 @@ structure Here where
 /-- No reader begins a name with this sign. -/
 def sign : String := "‹"
 @[expose] def marked (n : Name) : Bool := n.text.toList.head? == some '‹'
-@[expose] def Here.its (h : Here) (s : String) : Name := ⟨h.unit, "", "‹" ++ (toString h.nr ++ ("› " ++ s))⟩
+@[expose] def Here.its (h : Here) (s : String) : Name := ⟨h.unit, "", "‹" ++ (h.unit ++ (" " ++ (toString h.nr ++ ("› " ++ s))))⟩
 
 @[expose] def Here.own (h : Here) : Own → Name
   | .out i => h.outs[i]?.getD ⟨h.unit, "", ""⟩

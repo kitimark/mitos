@@ -7,6 +7,7 @@ import Ir.Fast
 import Ir.Found
 import Ir.Go
 import Ir.Rows.All
+import Ir.Rows.Rules
 
 /-! # The program of the trial -/
 
@@ -162,19 +163,6 @@ def keepRows : List (String × List String × Nat) :=
 /-- After these calls anything can be anywhere. -/
 def wild : List String := ["(reflect.Value).Set", "(reflect.Value).SetPointer", "(reflect.Value).SetMapIndex", "(reflect.Value).Call"]
 
-/-- Functions of Go's library that run what they get at once and keep nothing. A person checks each row. -/
-def goRules : Only.Rules where
-  typed := true
-  inside f := f.unit == Rows.factUnit
-  forgets f := ["sort.", "slices.", "maps.", "fmt.", "log.Print", "log.Fatal", "log.Panic", "strings.", "bytes.", "strconv.", "errors.", "os.", "time.", "runtime", "io.", "encoding/binary."].any (f.startsWith ·)
-  dark f := ["reflect.New", "reflect.NewAt", "reflect.Zero", "reflect.MakeFunc", "reflect.Copy"].contains f
-  opens f :=
-    let t := if f.startsWith "(" then ((f.splitOn ").").head!.replace "(*" "").replace "(" "" else ""
-    let p := if t == "" then f else t
-    let dirs := p.splitOn "/"
-    let pkg := String.intercalate "/" (dirs.dropLast ++ [((dirs.getLast!).splitOn ".").head!])
-    s!"set {pkg}." :: if t == "" then [] else [s!"set {t}"]
-
 /-- Does `a` lead to `b`? Only for the trial: reads the whole project. A call whose function is not known, and what a library gets, are marked. -/
 def reach (prog root a b : String) : IO UInt32 := do
   let T : Protocol := { name := "", packages := [] }
@@ -209,7 +197,7 @@ def reach (prog root a b : String) : IO UInt32 := do
   if loud then IO.eprintln s!"read {s.units.size} units, {s.units.foldl (fun n u => n + u.steps.length) 0} steps in {t1-t0} ms"
   let exact := (← IO.getEnv "EXACT").isSome
   let lib' := (← IO.getEnv "API").isSome
-  let rules : Only.Rules := { goRules with typed := (← IO.getEnv "TYPED") != some "0", api := fun F => lib' && (F.name.word.toList.head?.any Char.isUpper) && !(F.name.unit.splitOn "/").any (· == "internal") }
+  let rules : Only.Rules := { Rows.Rules.of (s.units.toList.map (·.name)) with api := fun F => lib' && (F.name.word.toList.head?.any Char.isUpper) && !(F.name.unit.splitOn "/").any (· == "internal") }
   let us := (s.units.toList).map (·.quiet)
   let code := Only.Code.of us
   let stop := ((← IO.getEnv "STOP").bind String.toNat?).getD 1000000000
@@ -252,6 +240,9 @@ def reach (prog root a b : String) : IO UInt32 := do
   if exact then
     for (a, b, w) in X.goes do
       if b == "?" then holes := holes.insert a (w :: holes.getD a []) else next := next.insert a ((b, w) :: next.getD a [])
+    -- Here nobody joins the operations of a protocol, so each place that sends one is open. `mitos-rows ask` joins them.
+    for (_, c) in calls s do if let .known f := c.callee then
+      if f.unit == Rows.factUnit && f.word.startsWith "sends " && c.site.unit != Rows.factUnit then holes := holes.insert c.site.word (s!"{c.site.text} {f.word}, and this question does not join that" :: holes.getD c.site.word [])
   else for (_, c) in calls s do
     let w := c.site.word
     if let .method _ m := c.callee then next := next.insert w ((m.text, "") :: next.getD w [])
