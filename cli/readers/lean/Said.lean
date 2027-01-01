@@ -113,6 +113,10 @@ def sayHidden (around : Around) : Say Unit := do
   let i := h.m.i
   let locals := localInstances p r h
   let coercions := around.coercions ++ (locals.filter (·.2)).map (·.1)
+  -- What an attribute gives to this file or section alone is in no compiled file, as `attribute [local simp] f_eq`. Each acts from its command on.
+  let alone := (localNames p h).filterMap fun (n, c) =>
+    let program := (h.m.find? n).any fun i => (headsOf h.m.env i.type 0).any fun x => (lastOf x).endsWith "improc"
+    if r.byRfl.contains n then some (n, c, "a simp theorem that holds by rfl") else if program then some (n, c, "a simproc") else none
   let types := h.m.data.constants.toList.filterMap fun c => if c matches .inductInfo _ then (h.m.spans[c.name]?).map (·.range) else none
   let left := Std.HashMap.ofList (coercions.map fun n => (n, leftOf h.m n))
   let places : Thunk (NameMap (List Position)) := .mk fun _ => h.m.written (left.fold (fun s _ l => l.all.foldl (·.insert ·) s) {})
@@ -148,6 +152,8 @@ def sayHidden (around : Around) : Say Unit := do
     let quiet := around.quiet.filter fun e => e.name != d && isAbove h.m e.name d && (!e.byTactic || prove) && (!e.foreign || foreign || prove && around.library) &&
       (e.ext != derivesBy || derived)
     let instances := ((if isCopy then around.copied ++ locals.map (·.1) else []) ++ coercions).filter fun n => n != d && isAbove h.m n d
+    if prove then for (n, c, what) in alone do
+      if n != d && h.m.spans[d]?.any fun s => c.first.lt s.range.pos then gap p h.m src [n] s!"{p.shown i n} is {what}, and simp leaves no trace of it" s!"can use {what}, and simp leaves no trace of it"
     if quiet.isEmpty && instances.isEmpty then continue
     let start := terms.toList.filter p.own |>.map p.owner |>.filter (· != d)
     let written := (h.uses.inside.toList.filter fun ((a, _), _) => a == d).map fun ((_, n), _) => p.owner n
@@ -206,6 +212,7 @@ def sayForgotten : Say Unit := do
   let untold := p.untold h w
   let src := fileName h.m.path
   gap p h.m src (((localNames p h).map (·.1)) ++ p.acting r i (told ++ untold) w.kinds.toList w.words.toList) s!"{h.m.path} has an example or a command, and it can use this without a name"
+  if w.here.any fun k => r.searching.contains k || h.m.looksThrough k then gap p h.m src (p.near i) s!"{h.m.path} has a command that looks through all declarations"
   for n in untold do gap p h.m src [n] s!"{h.m.path} has the word {lastOf n} in an example or a command, and Lean does not say what it is"
 
 /-- An attribute such as `@[to_additive b]` on `a` makes `b` a copy of `a`, and nothing in `b` says so. But Lean gives `b` the place of the attribute. So a declaration that is
