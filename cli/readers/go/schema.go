@@ -730,6 +730,7 @@ type Decl struct {
 	Test       bool
 	Registered bool
 	Note       string
+	Outside    bool
 }
 
 func (p *pen) Decl(x Decl) {
@@ -742,6 +743,7 @@ func (p *pen) Decl(x Decl) {
 	p.bool(x.Test)
 	p.bool(x.Registered)
 	p.text(x.Note)
+	p.bool(x.Outside)
 }
 
 func (r *eye) Decl() (x Decl) {
@@ -754,6 +756,7 @@ func (r *eye) Decl() (x Decl) {
 	x.Test = r.bool()
 	x.Registered = r.bool()
 	x.Note = r.text()
+	x.Outside = r.bool()
 	return
 }
 

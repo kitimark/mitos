@@ -3,6 +3,8 @@ function target() { console.log("HIT") }
 export function start(run: () => void) { run() }
 export function given() { start(() => {}) }
 export const other = target
+== package.json
+{"type": "module", "exports": "./a.ts"}
 == case
 form: a function of a library gets a function, and the users of the library can give it each one that is exported
 true: yes

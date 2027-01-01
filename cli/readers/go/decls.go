@@ -7,6 +7,7 @@ import (
 	"go/types"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -224,13 +225,25 @@ func (d *declarer) at(p token.Pos) string {
 	return fmt.Sprintf("%s:%d", d.r.rel(q.Filename), q.Line)
 }
 
+// outside says whether a package of somebody else can name it.
+func (d *declarer) outside(o types.Object) bool {
+	if !o.Exported() || o.Pkg() == nil || o.Pkg().Name() == "main" || slices.Contains(strings.Split(o.Pkg().Path(), "/"), "internal") {
+		return false
+	}
+	if f, ok := o.(*types.Func); ok && f.Signature().Recv() != nil {
+		n := named(f.Signature().Recv().Type())
+		return n == nil || n.Obj().Exported()
+	}
+	return true
+}
+
 func (d *declarer) decl(o types.Object, node ast.Node, kind string) Name {
 	n := d.name(o)
 	if n.Text == "" || o.Name() == "_" {
 		return n
 	}
 	a, b := d.p.Fset.Position(node.Pos()), d.p.Fset.Position(node.End())
-	d.unit.Decls = append(d.unit.Decls, Decl{Name: n, Shown: d.shown(o), File: d.r.rel(a.Filename), First: a.Line, Last: b.Line, Kind: kind, Test: d.test})
+	d.unit.Decls = append(d.unit.Decls, Decl{Name: n, Shown: d.shown(o), File: d.r.rel(a.Filename), First: a.Line, Last: b.Line, Kind: kind, Test: d.test, Outside: !d.test && d.outside(o)})
 	return n
 }
 

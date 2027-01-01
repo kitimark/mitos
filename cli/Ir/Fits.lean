@@ -61,6 +61,6 @@ def outside (us : List Unit) : (Impl → Bool) × (Name → Bool) × (Impl → B
     (fun i => match form[i.fn]? with | some h => (want.getD i.word []).any fun (_, a) => same a h | none => true, find, fun i => i.word.toList.head?.any Char.isUpper)
 
 /-- These rules know what code outside can call. -/
-def _root_.Ir.Only.Rules.with' (L : Only.Rules) (us : List Unit) : Only.Rules := let (asks, finds, shows) := outside us; { L with asks, finds, shows }
+def _root_.Ir.Only.Rules.with' (L : Only.Rules) (us : List Unit) : Only.Rules := let (asks, finds, shows) := outside us; { L with asks, finds, shows, unasked := fun i => !asks i }
 
 end Ir.Fits

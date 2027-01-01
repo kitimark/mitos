@@ -141,7 +141,7 @@ def unit (asked : List Question) (u : Unit) : W := do
   each (fun f => do name f.name; text f.line; bool f.method; each name f.params; each name f.outs) u.fns.toList
   nat 0
   each step u.steps.toList
-  each (fun d => do name d.name; text d.name.text; text d.file; nat d.first; nat d.last; text d.kind; bool false; bool d.registered; text d.note) u.decls.toList
+  each (fun d => do name d.name; text d.name.text; text d.file; nat d.first; nat d.last; text d.kind; bool false; bool d.registered; text d.note; bool false) u.decls.toList
   each (fun r => do name r.src; name r.dst; text r.how; text r.at') u.refs.toList
   -- The place is the first word of the reason.
   each (fun g => do

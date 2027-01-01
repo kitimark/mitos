@@ -34,6 +34,11 @@ export class Files {
   git = false
   private chains = new Map<Conf, string[]>()
 
+  /** Each folder with a package.json, and whether that says what others can import. */
+  private libraries = new Map<string, boolean>()
+  /** Whether code outside of the project can import this file, or one that gives its exports on. */
+  isLibrary(u: string): boolean { for (let d = dirname(u); ; d = dirname(d)) { const is = this.libraries.get(d); if (is !== undefined || d === "." || d === "/") return is ?? false } }
+
   constructor(root: string) {
     this.root = root
     const all = this.listed = this.list().filter(f => !/(^|\/)(node_modules|testdata)\//.test(f))
@@ -42,6 +47,7 @@ export class Files {
     for (const f of all) {
       if (basename(f) === "package.json") {
         const j = json(join(root, f))
+        this.libraries.set(dirname(f), ["main", "module", "exports", "types", "typings"].some(k => k in j))
         if (typeof j["name"] === "string") this.packages.set(j["name"], { dir: dirname(f), exports: j["exports"] ?? { ".": [j["types"] ?? j["typings"], j["main"]] } })
       } else if (basename(f) === "tsconfig.json" || f === "jsconfig.json") this.conf(join(root, f))
     }

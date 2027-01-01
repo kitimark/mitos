@@ -29,5 +29,10 @@ to = "declaration"
 
 [[wire]]
 from = "declaration"
-follow = "uses"        # its compiled code calls another, where the project has something with a C name
+follow = "calls"       # a function of C, by its name there
+to = "code"
+
+[[wire]]
+from = "code"
+follow = "calls Lean"  # C calls one that Lean exports
 to = "declaration"

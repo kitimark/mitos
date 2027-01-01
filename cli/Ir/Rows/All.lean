@@ -115,7 +115,7 @@ def grown (us : List Unit) (own : String → Bool) : List Unit :=
   let idle (s : Step) : Bool := match s with | .call c => (match c.callee with | .method _ m => m.unit == "" && isPart m.text && !hooks.contains m.word | _ => false) | _ => false
   let us := if beside then us else us.map fun u => { u with steps := u.steps.filter (!idle ·) }
   let rows := find own beside
-  let us := withMembers (us.map fun u => Format.withFills Go.canon (Format.withFormats u))
+  let us := withMembers (Format.withFills Go.canon (Format.withUrls (us.map Format.withFormats)))
   let f := rows.ask
   methods f (us.map (·.withRows f))
 

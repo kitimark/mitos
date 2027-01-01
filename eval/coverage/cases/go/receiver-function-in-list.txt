@@ -1,0 +1,11 @@
+== a.go
+package main
+import "fmt"
+type F func()
+func (f F) String() string { f(); return "" }
+func target() { println("HIT") }
+func start(s []F) { fmt.Println(s) }
+func main() { start([]F{target}) }
+== case
+form: a library finds a function with a method in a list
+true: yes
