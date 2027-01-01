@@ -652,7 +652,7 @@ func (w *writer) outside(v value, n Name) Name {
 // anyone says that code which is not here can call this function. In a program with a start that is so for what C++ gives the name of C: it is there for
 // other languages.
 func (w *writer) anyone(f *fun) bool {
-	return f.name == "main" || !f.local && (!w.r.main || w.m.cpp && !f.weak && !strings.HasPrefix(f.name, "_Z"))
+	return f.name == "main" || !f.local && !f.hidden && (!w.r.main || w.m.cpp && !f.weak && !strings.HasPrefix(f.name, "_Z"))
 }
 
 func (w *writer) function(f *fun) {
