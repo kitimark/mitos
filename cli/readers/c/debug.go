@@ -24,6 +24,9 @@ type note struct {
 	virtual          int    // its place in the table of the class, or -1
 }
 
+// where is where an instruction comes from.
+type where struct{ line, scope string }
+
 // fields reads `a: 1, b: "x, y"`. A name can have a comma and a bracket in it.
 func fields(s string, take func(k, v string)) {
 	for s != "" {
@@ -64,15 +67,15 @@ func (m *module) line(s string) {
 	n := note{virtual: -1}
 	switch head {
 	case "!DILocation":
-		n := note{kind: "place"}
+		n := where{}
 		fields(rest, func(f, v string) {
 			if f == "line" {
-				m.lines[k] = v
+				n.line = strings.Clone(v)
 			} else if f == "scope" {
-				n.scope = v
+				n.scope = strings.Clone(v)
 			}
 		})
-		m.info[k] = n
+		m.spots[strings.Clone(k)] = n
 		return
 	case "!DIFile":
 		name, dir := "", ""
@@ -179,7 +182,12 @@ func (m *module) line(s string) {
 		m.lines[k] = n.file + ":" + strconv.Itoa(n.line)
 	}
 	n.full = head == "!DICompositeType" && !fwd
-	m.info[k] = n
+	if n.kind == "subprogram" && !n.def && n.virtual < 0 {
+		return // nobody asks for it: the headers of C++ have very many
+	}
+	n.name, n.id, n.link = strings.Clone(n.name), strings.Clone(n.id), strings.Clone(n.link)
+	n.base, n.scope, n.file = strings.Clone(n.base), strings.Clone(n.scope), strings.Clone(n.file)
+	m.info[strings.Clone(k)] = n
 }
 
 // strip goes through names and const.

@@ -90,6 +90,7 @@ type module struct {
 	order   []string
 	alias   map[string]alias
 	lines   map[string]string
+	spots   map[string]where // of each instruction
 	info    map[string]note
 	fields  map[string][]string // the notes of each place in a struct
 	structs map[string][]string // the notes of each struct
@@ -808,5 +809,5 @@ func (f *fun) local_(name, note string) {
 }
 
 func newModule(name string) *module {
-	return &module{name: name, types: map[string]*typ{}, funcs: map[string]*fun{}, globals: map[string]*global{}, alias: map[string]alias{}, lines: map[string]string{}, info: map[string]note{}, vars: map[string]string{}, odd: map[string]string{}, makes: map[string]bool{}}
+	return &module{name: name, types: map[string]*typ{}, funcs: map[string]*fun{}, globals: map[string]*global{}, alias: map[string]alias{}, lines: map[string]string{}, spots: map[string]where{}, info: map[string]note{}, vars: map[string]string{}, odd: map[string]string{}, makes: map[string]bool{}}
 }

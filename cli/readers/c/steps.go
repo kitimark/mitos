@@ -102,7 +102,7 @@ func (r *reader) write(m *module) *Unit {
 // owns says if this file has the one that counts, of a function or a variable that each file has in the same form.
 func (w *writer) owns(n string) bool {
 	ds := w.r.defs[n]
-	return len(ds) == 0 || ds[0].unit == w.m.name || len(ds) > 1
+	return len(ds) == 0 || slices.ContainsFunc(ds, func(d def) bool { return d.unit == w.m.name })
 }
 
 func (w *writer) step(s Step) { w.unit.Steps = append(w.unit.Steps, s) }
@@ -685,7 +685,7 @@ func (w *writer) function(f *fun) {
 			w.decl(f)
 		}
 	}()
-	if !f.local && w.name.Text[len(w.name.Text)-1] != ')' {
+	if !f.local && w.name.Text[len(w.name.Text)-1] != ')' && !strings.HasPrefix(f.name, "_Z") { // no other language writes a name that C++ made
 		w.unit.Symbols = append(w.unit.Symbols, Symbol{f.name, w.name})
 	}
 	for i := range f.code {
@@ -1765,7 +1765,7 @@ func kindWord(t *typ) string {
 }
 
 func (w *writer) site(x *instr) Name {
-	return Name{w.m.name, w.name.Text, w.from + ":" + w.m.lines[x.dbg]}
+	return Name{w.m.name, w.name.Text, w.from + ":" + w.m.spots[x.dbg].line}
 }
 
 // callees says what this value calls. A table of virtual functions is asked by the class.
