@@ -163,7 +163,8 @@ variable (L : Rules) (K : Code)
   | .ran b, .obj o _ => if Name.isBox o = true then [.goes b.text o.text ""] else []
   | .ran b, .any => [.goes b.text "?" "gives a library something that is not known"]
   | .ran _, _ => []
-  | .open' e, .obj o n => if o = outside ∨ Name.isBox o = true then [] else ("" :: "{*}" :: parts "[*]" n).map fun x => .link (o.sub x) e
+  -- Boxes that are in each other become one place.
+  | .open' e, .obj o n => if o = outside then [] else if Name.isBox o = true then [.link (inside o) e] else ("" :: "{*}" :: parts "[*]" n).map fun x => .link (o.sub x) e
   | .open' _, _ => []
   | .fill s, .obj o _ => if o = outside then [] else [.link s (o.sub "[*]")]
   | .fill _, _ => []
