@@ -6,6 +6,7 @@ import Ir.Solved
 import Ir.Fast
 import Ir.Found
 import Ir.Go
+import Ir.Rows.All
 
 /-! # The program of the trial -/
 
@@ -163,6 +164,7 @@ def wild : List String := ["(reflect.Value).Set", "(reflect.Value).SetPointer", 
 
 /-- Functions of Go's library that run what they get at once and keep nothing. A person checks each row. -/
 def goRules : Only.Rules where
+  typed := true
   forgets f := ["sort.", "slices.", "maps.", "fmt.", "log.Print", "log.Fatal", "log.Panic", "strings.", "bytes.", "strconv.", "errors.", "os.", "time.", "runtime", "io.", "encoding/binary."].any (f.startsWith ·)
   dark f := ["reflect.New", "reflect.NewAt", "reflect.Zero", "reflect.MakeFunc", "reflect.Copy"].contains f
   opens f :=
@@ -181,15 +183,18 @@ def reach (prog root a b : String) : IO UInt32 := do
   let only ← IO.getEnv "ONLY"
   let mut whose : List (Pipe × List String) := []
   for (p, _) in pipes do
-    let .units ns ← p.send (.index []) | throw (.userError "no index")
+    let .units ns _ ← p.send (.index []) | throw (.userError "no index")
     whose := (p, match only with | some w => ns.filter fun n => (w.splitOn ",").any (n.startsWith ·) | none => ns.filter (!·.endsWith " [test]")) :: whose
   let all := whose
   let names := whose.flatMap (·.2)
+  let noRows := (← IO.getEnv "NOROWS").isSome
   let E : Ends := { limit := 100000
                     having := fun ws => return (← all.mapM fun (p, _) => do match ← p.send (.having ws) with | .having r => return r | _ => throw (.userError "no words")).flatten
                     read := fun us => do
                       let rs := (← all.mapM fun (p, ns) => do match ← p.send (.read (us.filter ns.contains)) with | .read r => return r | _ => throw (.userError "no units")).flatten
                       -- This question is not about texts, and a large program has thousands of them in one place.
+                      let own := HashSet.ofList names
+                      let rs := if noRows then rs else Rows.grown rs own.contains
                       return (rs ++ [bySymbol rs]).map (·.quiet) }
   let outsOf (s : State) : Name → List Name :=
     let t := group (·.name) (s.units.toList.flatMap (·.fns))
@@ -203,7 +208,7 @@ def reach (prog root a b : String) : IO UInt32 := do
   if loud then IO.eprintln s!"read {s.units.size} units, {s.units.foldl (fun n u => n + u.steps.length) 0} steps in {t1-t0} ms"
   let exact := (← IO.getEnv "EXACT").isSome
   let lib' := (← IO.getEnv "API").isSome
-  let rules : Only.Rules := { goRules with api := fun F => lib' && (F.name.word.toList.head?.any Char.isUpper) && !(F.name.unit.splitOn "/").any (· == "internal") }
+  let rules : Only.Rules := { goRules with typed := (← IO.getEnv "TYPED") != some "0", api := fun F => lib' && (F.name.word.toList.head?.any Char.isUpper) && !(F.name.unit.splitOn "/").any (· == "internal") }
   let us := (s.units.toList).map (·.quiet)
   let code := Only.Code.of us
   let stop := ((← IO.getEnv "STOP").bind String.toNat?).getD 1000000000
@@ -241,6 +246,8 @@ def reach (prog root a b : String) : IO UInt32 := do
     if f.startsWith "set " then [] else
     let gets := match keepRows.find? (·.1 == k) with | some (_, g, _) => g | none => if k.endsWith "." then [k, "*" ++ k] else [s!"(*{k}).", s!"({k})."]
     if gets.any (f.startsWith ·) then as else []
+  let byType := group (·.type) impls
+  let mut got : HashMap UInt64 (List String × Bool) := ∅
   if exact then
     for (a, b, w) in X.goes do
       if b == "?" then holes := holes.insert a (w :: holes.getD a []) else next := next.insert a ((b, w) :: next.getD a [])
@@ -254,21 +261,32 @@ def reach (prog root a b : String) : IO UInt32 := do
     unless decide (Clear B S c) do holes := holes.insert w (s!"{c.site.text} calls something that is not known" :: holes.getD w [])
     if !isQuiet c && (ts.any (!own.contains ·) || !decide (Clear B S c)) then
       for x in c.args do if x.text != "" then
-        for p in deep S outs x do for v in S.vals p do match v with
-          | .func f => next := next.insert w ((f.text, "a library gets it") :: next.getD w [])
-          | .inst t => for i in impls do if i.type == t then next := next.insert w ((i.fn.text, "a library gets it") :: next.getD w [])
-          | .any => holes := holes.insert w (s!"{c.site.text} gives a library something that is not known" :: holes.getD w [])
-          | _ => pure ()
+        -- Many arguments have the same values, and the walk from there is long in a large program.
+        let key := hash (S.vals x)
+        let (fs, dark) ← match got[key]? with
+          | some r => pure r
+          | none =>
+            let mut fs : List String := []
+            let mut dark := false
+            for p in deep S outs x do for v in S.vals p do match v with
+              | .func f => fs := f.text :: fs
+              | .inst t => for i in byType.getD t [] do fs := i.fn.text :: fs
+              | .any => dark := true
+              | _ => pure ()
+            let r := (fs.eraseDups, dark)
+            got := got.insert key r
+            pure r
+        next := next.insert w (fs.map (·, "a library gets it") ++ next.getD w [])
+        if dark then holes := holes.insert w (s!"{c.site.text} gives a library something that is not known" :: holes.getD w [])
   let all := s.units.toList.flatMap fun u => u.fns.map (·.name.text)
   let abs := ((calls s).filterMap fun (_, c) => match c.callee with | .method _ m => some m.text | _ => none).eraseDups
   let bare (s : String) := String.join ((s.splitOn "[").zipIdx.map fun (p, i) => if i == 0 then p else String.intercalate "]" ((p.splitOn "]").drop 1))
-  let shown := s.units.toList.flatMap fun u => u.decls.map fun d => (d.shown, d.name.text)
-  let named (n : String) := Id.run do
-    let old := (all ++ abs).filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}" || ((bare t).replace "(*" "" |>.replace "(" "" |>.replace ")" "").endsWith s!".{n}"
-    unless old.isEmpty do return old
-    let (base, more) := match n.splitOn "(of " with | [b, m] => (b, "(of " ++ m) | _ => (n, "")
-    let ts := shown.filterMap fun (w, t) => if w == base || w.endsWith s!".{base}" || w.endsWith s!"/{base}" then some t else none
-    return (all ++ abs).filter fun t => ts.any fun x => if more == "" then t == x || t.startsWith (x ++ "(of ") else t == x ++ more
+  let typed := s.units.toList.flatMap fun u => u.decls.map fun d => (d.shown, d.name.text)
+  let shown (n : String) := typed.filterMap fun (s, t) =>
+    let s := (s.takeWhile (· != '@')).copy
+    if s == n || s.endsWith s!".{n}" || s.endsWith s!"/{n}" then some t else none
+  let named (n : String) := if let [base, more] := n.splitOn "(of " then (all ++ abs).filter fun t => (shown base).any (· ++ "(of " ++ more == t) else
+    (if !(shown n).isEmpty then shown n else (all ++ abs).filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}" || ((bare t).replace "(*" "" |>.replace "(" "" |>.replace ")" "").endsWith s!".{n}") |> fun ts => ts ++ abs.filter fun t => t.contains "(of " && ts.contains (t.splitOn "(of ").head!
   if let some w := ← IO.getEnv "SHOW" then
     for u in s.units do for x in u.steps do if ((repr x).pretty 100000).contains w then IO.println ((repr x).pretty 100000)
     for i in [0:net.names.size] do if net.names[i]!.text.contains w then IO.println s!"{net.names[i]!.text} = {(net.has[i]!.toList.map fun v => (repr net.valOf[v]!).pretty 100000)}"
@@ -319,7 +337,7 @@ public def main (args : List String) : IO UInt32 := do
     let t0 ← IO.monoMsNow
     let T := if flags.contains "--http" then http else grpc
     let (pipe, stop) ← start prog root
-    let .units names ← pipe.send (.index T.packages) | throw (.userError "no index")
+    let .units names _ ← pipe.send (.index T.packages) | throw (.userError "no index")
     let E : Ends := {
       limit := if flags.contains "--all" then 1000000 else 60
       having := fun ws => do

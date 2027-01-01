@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+static int get() { target(); return 1; }
+static void f(int k = get()) {}
+void start() { f(); }
+== case
+form: a default argument
+true: yes

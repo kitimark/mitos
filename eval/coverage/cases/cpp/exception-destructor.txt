@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+struct E { ~E() { target(); } };
+void start() { try { throw E(); } catch (...) {} }
+== case
+form: the destructor of an exception
+true: yes

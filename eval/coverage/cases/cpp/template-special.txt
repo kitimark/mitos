@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+template <class T> struct A { static void f() {} }; template <> struct A<int> { static void f() { target(); } };
+void start() { A<int>::f(); }
+== case
+form: a specialization
+true: yes

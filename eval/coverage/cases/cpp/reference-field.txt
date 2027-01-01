@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+struct A { void (*f)(); }; struct B { A &a; };
+static void run(const B &b) { b.a.f(); }
+void start() { A a{target}; B b{a}; run(b); }
+== case
+form: a reference in a field
+true: yes

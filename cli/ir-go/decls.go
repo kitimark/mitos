@@ -24,6 +24,7 @@ type declarer struct {
 	unit *Unit
 	test bool
 	done map[Ref]bool
+	out  map[Name]bool // of libraries
 	// the struct that declares a field
 	fields map[*types.Var]*types.TypeName
 	seen   map[*types.Package]bool
@@ -31,7 +32,7 @@ type declarer struct {
 
 // declare fills `decls` and `refs`. With tests it takes only what the files of the tests have: the package has the rest.
 func (r *reader) declare(p *packages.Package, u *Unit, test bool) {
-	d := &declarer{r: r, p: p, unit: u, test: test, done: map[Ref]bool{}, fields: map[*types.Var]*types.TypeName{}, seen: map[*types.Package]bool{}}
+	d := &declarer{r: r, p: p, unit: u, test: test, done: map[Ref]bool{}, out: map[Name]bool{}, fields: map[*types.Var]*types.TypeName{}, seen: map[*types.Package]bool{}}
 	for _, o := range p.TypesInfo.Defs {
 		if t, ok := o.(*types.TypeName); ok {
 			d.fieldsOf(t)
@@ -55,7 +56,8 @@ func (d *declarer) fieldsOf(t *types.TypeName) {
 	}
 	if s := structOf(t.Type()); s != nil {
 		for f := range s.Fields() {
-			if d.fields[f] == nil {
+			// `type A B` gives A the fields of B. They belong to the type around them.
+			if old := d.fields[f]; f.Pkg() == t.Pkg() && t.Pos() <= f.Pos() && (old == nil || old.Pos() < t.Pos()) {
 				d.fields[f] = t
 			}
 		}
@@ -77,6 +79,9 @@ func (d *declarer) owner(f *types.Var) *types.TypeName {
 
 // name is the name of an object in the core, or none if it has no name for a person.
 func (d *declarer) name(o types.Object) (n Name) {
+	if f, ok := o.(*types.Func); ok && o.Pkg() == nil { // of `error`
+		return funcName(f)
+	}
 	if o == nil || o.Pkg() == nil {
 		return
 	}
@@ -119,6 +124,12 @@ func (r *reader) testOf(pkg string) string {
 
 // shown is what a person types: the folder of the package from the root, the type and the name.
 func (d *declarer) shown(o types.Object) string {
+	if o.Pkg() == nil {
+		if f, ok := o.(*types.Func); ok {
+			return "error." + f.Name()
+		}
+		return o.Name()
+	}
 	pkg := d.r.folder(o.Pkg().Path()) + "."
 	if v, ok := o.(*types.Var); ok && v.IsField() {
 		return d.shown(d.owner(v)) + "." + v.Name()
@@ -293,7 +304,12 @@ func (d *declarer) uses(from Name, node ast.Node, owner types.Object) {
 		if _, ok := o.(*types.TypeName); ok {
 			how = "type"
 		}
-		d.ref(from, d.name(o), how, at)
+		n := d.name(o)
+		d.ref(from, n, how, at)
+		if n.Text != "" && (o.Pkg() == nil || d.r.units[o.Pkg().Path()] == nil) && !d.out[n] { // one of a library has no place, and a name all the same
+			d.out[n] = true
+			d.unit.Decls = append(d.unit.Decls, Decl{Name: n, Shown: d.shown(o), Kind: how})
+		}
 		if f, ok := o.(*types.Func); ok {
 			if n, ok := d.r.instance(f); ok {
 				d.ref(from, n, how, at)

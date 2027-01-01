@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+struct A { A() { target(); } int k = 1; };
+static thread_local A a;
+void start() { a.k++; }
+== case
+form: an object of a thread
+true: yes

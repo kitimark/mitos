@@ -79,6 +79,9 @@ structure Rules where
   dark : String → Bool := fun _ => false
   /-- A call of this can run what these got. -/
   opens : String → List String := fun _ => []
+  /-- Each object of the project that a method is called on stands beside its type (`inst`), and no object of it is a function. Then the object itself says
+  nothing at a call. A promise of the reader: without it a method of a library on an object of the project would be a wrong "no". -/
+  typed : Bool := false
 
 /-- The functions of the project, and the methods of its types. -/
 structure Code where
@@ -138,7 +141,7 @@ variable (L : Rules) (K : Code)
   | .blind f, .obj o _ => [.put (o.sub f) .any]
   | .blind _, _ => []
   | .call c, .any => .goes c.site.word "?" s!"{c.site.text} calls something that is not known" :: .on there (.away c) :: c.outs.map (.put · .any)
-  | .call c, .obj o _ => if o ≠ outside ∧ Name.isBox o = false then [] else .on there (.away c) :: -- an object of the project is called by its type
+  | .call c, .obj o _ => if L.typed = true ∧ o ≠ outside ∧ Name.isBox o = false then [] else .on there (.away c) :: -- an object of the project is called by its type
       if o = outside then c.outs.map (.put · v) ++ match c.callee with
         | .value _ => [.goes c.site.word "?" s!"{c.site.text} calls a function that the library gives"]
         | .method _ m => [.on (lentBy m.word) (.lent c)]

@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+struct E { void (*f)(); };
+static void bad() { throw E{target}; }
+void start() { try { bad(); } catch (E &e) { e.f(); } }
+== case
+form: a function in the value of an exception
+true: yes

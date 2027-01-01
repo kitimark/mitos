@@ -22,7 +22,7 @@ func (r *reader) read(units []string) ([]Unit, error) {
 	var mods []*module
 	for _, u := range units {
 		if r.units[u] == nil {
-			return nil, fmt.Errorf("there is no unit %s", u)
+			r.units[u] = &unit{failed: u + " is no package now"}
 		}
 		if m := r.units[u].mod; r.units[u].failed == "" {
 			if byDir[m] == nil {
@@ -75,7 +75,7 @@ func (r *reader) read(units []string) ([]Unit, error) {
 }
 
 // broken says that a package does not compile. What the type checker knows of it all the same is used, but nobody knows what it runs.
-func broken(p *packages.Package) (Gap, bool) {
+func (r *reader) broken(p *packages.Package) (Gap, bool) {
 	if len(p.Errors) == 0 && !p.IllTyped {
 		return Gap{}, false
 	}
@@ -83,7 +83,7 @@ func broken(p *packages.Package) (Gap, bool) {
 	at := ""
 	if len(p.Errors) > 0 {
 		if x := strings.Split(p.Errors[0].Pos, ":"); len(x) > 1 {
-			at = x[0] + ":" + x[1]
+			at = r.rel(x[0]) + ":" + x[1]
 		}
 		msg, _, _ := strings.Cut(p.Errors[0].Msg, "\n")
 		why += ": " + msg
@@ -100,10 +100,7 @@ func (r *reader) steps(ps []*packages.Package, out map[string]Unit) {
 		if p.TypesInfo != nil {
 			r.declare(p, &u, false)
 		}
-		if g, bad := broken(p); bad {
-			if g.At != "" {
-				g.At = r.rel(g.At)
-			}
+		if g, bad := r.broken(p); bad {
 			u.Gaps = append(u.Gaps, g)
 		} else {
 			whole = append(whole, p)
@@ -123,6 +120,10 @@ func (r *reader) steps(ps []*packages.Package, out map[string]Unit) {
 		w.linked()
 		w.unnamed()
 		w.all()
+		if init := p.Func("init"); init != nil && p.Func("main") != nil && src.Name == "main" { // the language calls it first
+			m := p.Func("main")
+			w.calls(Call{Site: Name{w.unit.Name, nameOf(m).Text, w.at(m.Pos())}, Callee: Callee{IsCallee: CalleeKnown, Known: nameOf(init)}})
+		}
 		w.leftOut()
 		out[src.PkgPath] = w.unit
 	}
@@ -132,13 +133,14 @@ func (r *reader) steps(ps []*packages.Package, out map[string]Unit) {
 func (r *reader) tests(ps []*packages.Package, out map[string]Unit) {
 	for _, p := range ps {
 		fset = p.Fset
-		if p.ForTest == "" || p.TypesInfo == nil {
+		of := testsOf(p)
+		if of == "" || p.TypesInfo == nil {
 			continue
 		}
-		u := out[p.ForTest+testUnit]
-		u.Name, u.Test = p.ForTest+testUnit, true
+		u := out[of+testUnit]
+		u.Name, u.Test = of+testUnit, true
 		r.declare(p, &u, true)
-		if g, bad := broken(p); bad {
+		if g, bad := r.broken(p); bad {
 			u.Gaps = append(u.Gaps, g)
 		}
 		out[u.Name] = u

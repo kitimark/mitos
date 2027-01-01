@@ -20,6 +20,8 @@ const isStatic = (n: ts.Node) => ts.canHaveModifiers(n) && !!ts.getModifiers(n)?
 const isAsync = (n: ts.Node) => ts.canHaveModifiers(n) && !!ts.getModifiers(n)?.some(m => m.kind === K.AsyncKeyword)
 const isGenerator = (n: ts.Node) => "asteriskToken" in n && !!n.asteriskToken && ts.isFunctionLike(n)
 const isAssign = (k: ts.SyntaxKind) => k >= K.FirstAssignment && k <= K.LastAssignment
+/** The part with the function that runs for a part: `<get size>`. All of them are at `<get *>`, and one whose name is not known at `<get ?>`. */
+const hook = (how: string, k: Key) => `<${how} ${"name" in k ? k.name : "index" in k ? k.index : "*"}>`
 const path = (k: Key) => "name" in k ? `.${k.name}` : "index" in k ? `[${k.index}]` : "[?]"
 
 /** What the whole project has. Nothing here is of one library. */
@@ -284,10 +286,13 @@ class Writer {
       if (N.numeric || N.other) this.copy(d, this.far("[?]", "a part by its key ="))
     }
   }
+  /** What runs when a part is read (`get`), written (`set`), or asked for in another way. It is a part too, so it can be given later, as any other. */
   accessor(at: ts.Node, how: string, x: Name, k: Key, args: Name[], out: Name) {
     if (!x.text) return
-    const word = `${how} ${"name" in k ? k.name : "index" in k ? k.index : "*"}`
-    this.call(at, { is: "method", p: x, m: { unit: "", word, text: word } }, [x, ...args], out)
+    const f = this.fresh()
+    this.load(f, x, hook(how, k))
+    if (!("numeric" in k)) this.load(f, x, `<${how} ?>`)
+    this.call(at, { is: "value", p: f }, [x, ...args], out)
   }
   /** `lib`: a description of a library has this part. */
   read(at: ts.Node, x: Name, k: Key, lib = false): Name {
@@ -386,7 +391,6 @@ class Writer {
   classValue(k: ts.ClassLikeDeclaration): Name {
     const d = this.value({ is: "func", func: this.ctor(k) })
     this.is(d, { is: "obj", at: this.obj(k, true), size: 0 })
-    if (k.members.some(m => ts.isAccessor(m) && isStatic(m))) this.copy(d, this.self(k, true))
     return d
   }
   /** A module as an object. */
@@ -537,8 +541,8 @@ class Writer {
     const lib = bs && (ts.isIdentifier(bs) || ts.isPropertyAccessExpression(bs)) && bs === ext && this.isLibrary(this.p.symbol(ts.isIdentifier(bs) ? bs : bs.name))
     const from = bs && !base && !lib && bs.kind !== K.NullKeyword ? this.expr(ext) : undefined
     const O = this.obj(k, false), S = this.obj(k, true), This = this.self(k, false), Static = this.self(k, true)
-    const made = { ...This, text: `${This.text} made` }, type = this.fn(k).text
-    this.is(made, { is: "obj", at: O, size: 0 }); this.is(made, { is: "inst", type })
+    const made = { ...This, text: `${This.text} made` }
+    this.is(made, { is: "obj", at: O, size: 0 })
     this.copy(This, made); this.copy(This, this.far("this", "class"))
     this.is(Static, { is: "obj", at: S, size: 0 }); this.is(Static, { is: "func", func: this.ctor(k) })
     this.copy(this.sub(S, ".prototype"), This); this.copy(this.sub(S, "{*}"), This)
@@ -553,8 +557,10 @@ class Writer {
           const t = `${path(key)}${typeof why === "object" && ts.isSetAccessor(why) ? " set" : ""}`
           if ("name" in key && own.has(t)) return
           now.add(t)
-          if (typeof why === "object" && ts.isAccessor(why)) { for (const s of [st ? `${type} static` : type]) this.accessorOf(s, why, key) }
-          else if (c === k) { if (typeof why === "object") this.set(to, key, this.value({ is: "func", func: this.entry(why) })) }
+          if (typeof why === "object" && ts.isAccessor(why)) {
+            if (c === k) this.accessorOf(to, why, key)
+            else for (const p of [hook(ts.isGetAccessor(why) ? "get" : "set", key), ts.isGetAccessor(why) ? "<get *>" : "<set *>"]) this.copy(this.sub(to, p), this.sub(this.obj(c!, st), p))
+          } else if (c === k) { if (typeof why === "object") this.set(to, key, this.value({ is: "func", func: this.entry(why) })) }
           else { const o = this.obj(c!, st); this.set(to, key, this.sub(o, path(key))) }
         }
         for (const m of c.members) {
@@ -567,7 +573,6 @@ class Writer {
         for (const x of now) own.add(x)
       }
     }
-    if (k.members.some(m => isStatic(m) && ts.isAccessor(m))) this.is(Static, { is: "inst", type: `${type} static` })
     if (base) { this.copy(this.self(base, false), This); this.copy(this.self(base, true), Static) }
     for (const m of k.members) if (isFn(m) && !ts.isConstructorDeclaration(m)) this.define(m, k)
     // what runs where the class stands
@@ -586,7 +591,7 @@ class Writer {
       const up = (args: Name[], at: ts.Node) => {
         if (base) this.call(at, { is: "known", f: this.ctor(base) }, args)
         else if (from) { const o = this.fresh(); this.call(at, { is: "value", p: from }, args, o); this.copy(made, o); this.copy(this.far("this", "class"), This) }
-        else if (lib) this.call(at, { is: "known", f: this.outer(this.p.symbol(ts.isIdentifier(bs!) ? bs! : (bs as ts.PropertyAccessExpression).name)!, "constructor") }, args)
+        else if (lib) this.call(at, { is: "known", f: this.outer(this.p.symbol(ts.isIdentifier(bs!) ? bs! : (bs as ts.PropertyAccessExpression).name)!, "constructor") }, [This, ...args.slice(1)])
       }
       this.up = up
       if (from) { const s = this.fresh(); this.copy(s, from); this.copy(Static, s) }
@@ -611,9 +616,9 @@ class Writer {
     const e = k.heritageClauses?.find(h => h.token === K.ExtendsKeyword)?.types[0]?.expression
     return e && ts.isIdentifier(e) ? this.classOf(this.p.symbol(e)) : e && ts.isPropertyAccessExpression(e) ? this.classOf(this.p.symbol(e.name)) : undefined
   }
-  accessorOf(type: string, f: FnNode, key: Key) {
-    const how = ts.isGetAccessor(f) ? "get" : "set"
-    for (const word of new Set([`${how} ${"name" in key ? key.name : "index" in key ? key.index : "*"}`, `${how} *`])) this.unit.impls.push({ type, word, fn: this.fn(f) })
+  accessorOf(o: Name, f: FnNode, key: Key) {
+    const how = ts.isGetAccessor(f) ? "get" : "set", v = this.value({ is: "func", func: this.fn(f) })
+    for (const p of new Set([hook(how, key), `<${how} *>`, "{*}", ..."numeric" in key ? [`<${how} ?>`] : []])) this.copy(this.sub(o, p), v)
   }
 
   /** `@f`: a call where the class stands. What it gives takes the place. */
@@ -764,6 +769,7 @@ class Writer {
   /** Which function a call means, and its arguments with `this` first. */
   callee(e: ts.Expression, args: Name[], spread: boolean): [Callee, Name[]] {
     const b = bare(e)
+    if (spread) args = this.each(args)
     const known = (g: FnNode, self: Name): [Callee, Name[]] => [{ is: "known", f: this.entry(g) }, this.fit(g, self, args, spread)]
     const inProject = (g: FnNode | undefined): g is FnNode => !!g && this.p.unitOf.has(g.getSourceFile())
     if (ts.isIdentifier(b)) {
@@ -811,6 +817,8 @@ class Writer {
     if (usesArguments(g)) out.push(this.both(...args))
     return out
   }
+  /** With a spread nobody knows which argument is which. */
+  each(as: Name[]): Name[] { return Array(8).fill(this.both(...as)) }
   args(as: readonly ts.Expression[] | undefined): [Name[], boolean] {
     let spread = false
     const out = (as ?? []).map(a => { if (!ts.isSpreadElement(a)) return this.expr(a); spread = true; return this.iterate(a, this.expr(a.expression), false) })
@@ -835,14 +843,20 @@ class Writer {
     const [as, s] = this.args(e.arguments)
     if (ts.isIdentifier(b) && b.text === "eval" && this.isLibrary(this.p.symbol(b))) return this.call(e, { is: "value", p: this.any("eval") }, as, out) // runs a text here
     const [c, xs] = this.callee(e.expression, as, s)
-    const lib = c.is === "known" && !this.p.units.has(c.f.unit)
-    this.call(e, c, xs, lib ? none : out)
-    return lib ? this.given(this.type(e)) : out
+    return this.ran(e, c, xs, out)
+  }
+  /** The call, and what it gives. Of a library only the type is known here, and that stands beside the result. */
+  ran(e: ts.Expression, c: Callee, args: Name[], out: Name): Name {
+    if (c.is !== "known" || this.p.units.has(c.f.unit)) return this.call(e, c, args, out)
+    const v = this.given(this.type(e))
+    if (!v.text) return this.call(e, c, args)
+    this.copy(this.sub(out, " by its type"), v)
+    return this.call(e, c, args, out)
   }
   runs(at: ts.Node, m: ts.SourceFile) { this.call(at, { is: "known", f: this.fn(m) }, []) }
 
   new_(e: ts.NewExpression): Name {
-    const [as, s] = this.args(e.arguments)
+    const [as0, s] = this.args(e.arguments), as = s ? this.each(as0) : as0
     const b = bare(e.expression)
     const sym = ts.isIdentifier(b) ? this.p.symbol(b) : ts.isPropertyAccessExpression(b) ? this.p.symbol(b.name) : undefined
     const k = ts.isClassExpression(b) ? b : this.classOf(sym)
@@ -854,7 +868,7 @@ class Writer {
       return this.call(e, { is: "known", f: this.ctor(k) }, c && c.parent === k ? this.fit(c, none, as, s) : [none, ...(s ? Array(6).fill(this.both(...as)) : as)], out)
     }
     const l = sym && this.isLibrary(sym) && (ts.isIdentifier(b) || this.ofLibrary(b)) ? this.outer(sym, sym.name) : this.unknownLibrary(b)
-    if (l) { this.call(e, { is: "known", f: l }, [none, ...as]); return this.given(this.type(e)) }
+    if (l) return this.ran(e, { is: "known", f: l }, [none, ...as], out)
     const [o] = this.object()
     this.call(e, { is: "value", p: this.expr(e.expression) }, [o, ...as], out)
     return this.both(o, out)
@@ -903,7 +917,11 @@ class Writer {
         const lib = s ? this.isLibrary(s) : !!this.unknownLibrary(a)
         const d = this.read(a, x, { name: a.name.text }, lib)
         if (a.expression.kind === K.SuperKeyword) this.above(a, s, x, d)
-        return lib ? this.both(d, this.given(this.type(a))) : d
+        if (!lib) return d
+        const part = this.libraryPart(a)
+        if (part && s && s.flags & (F.Method | F.Function)) return this.both(d, this.value({ is: "func", func: part })) // its method as a value
+        if (!part || ts.isCallExpression(a.parent) && a.parent.expression === a) return this.both(d, this.given(this.type(a)))
+        return this.both(d, this.ran(a, { is: "known", f: { ...part, text: `get ${part.text}` } }, [x], this.fresh()))
       }
       case K.ElementAccessExpression: {
         const a = e as ts.ElementAccessExpression
@@ -917,9 +935,7 @@ class Writer {
         const t = e as ts.TaggedTemplateExpression
         const as = ts.isTemplateExpression(t.template) ? t.template.templateSpans.map(s => this.expr(s.expression)) : []
         const [c, xs] = this.callee(t.tag, [this.value({ is: "obj", at: this.library, size: 0 }), ...as], false)
-        const lib = c.is === "known" && !this.p.units.has(c.f.unit), out = this.fresh()
-        this.call(t, c, xs, lib ? none : out)
-        return lib ? this.given(this.type(t)) : out
+        return this.ran(t, c, xs, this.fresh())
       }
       case K.TemplateExpression: {
         const t = e as ts.TemplateExpression
@@ -989,7 +1005,6 @@ class Writer {
   objectLiteral(e: ts.ObjectLiteralExpression): Name {
     const o = this.literal(e), d = { ...o, text: `${o.text} value` }
     this.is(d, { is: "obj", at: o, size: 0 })
-    let inst = false
     for (const p of e.properties) {
       if (p.name && ts.isComputedPropertyName(p.name)) this.text(p.name.expression)
       const k: Key = p.name ? this.p.keyOfName(p.name) : { numeric: false }
@@ -1001,7 +1016,7 @@ class Writer {
         }
         case K.ShorthandPropertyAssignment: this.set(o, k, this.name(p.name)); break
         case K.MethodDeclaration: this.define(p); this.set(o, k, this.value({ is: "func", func: this.entry(p) })); break
-        case K.GetAccessor: case K.SetAccessor: inst = true; this.define(p); this.accessorOf(o.text, p, k); break
+        case K.GetAccessor: case K.SetAccessor: this.define(p); this.accessorOf(o, p, k); break
         case K.SpreadAssignment: { // its parts are parts of this one, so the value is both objects
           const v = this.expr(p.expression)
           this.accessor(p, "get", v, { numeric: false }, [], this.sub(o, "{?}"))
@@ -1011,7 +1026,6 @@ class Writer {
         default: p satisfies never
       }
     }
-    if (inst) this.is(d, { is: "inst", type: o.text })
     if (e.properties.some(inherits)) this.copy(this.far("this of an object", "an object in an object"), d) // the methods of the other one get this one
     return d
   }

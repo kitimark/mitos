@@ -17,7 +17,7 @@ export function reader(root: string) {
       switch (q.is) {
         case "index": {
           const us = [...project().units.keys()].sort()
-          return us.length ? { is: "units", units: us } : { is: "failed", why: `no file is in ${root}` }
+          return us.length ? { is: "units", units: us, asked: [] } : { is: "failed", why: `no file is in ${root}` }
         }
         case "having": return { is: "having", rows: [...project().units].flatMap(([u, f]) => {
           let ws = words.get(u)

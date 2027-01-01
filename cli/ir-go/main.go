@@ -16,6 +16,7 @@ type reader struct {
 	root      string
 	units     map[string]*unit
 	temporary []*module                  // with a go.mod of their own
+	list      []Question                 // what the list of units rests on
 	folders   map[string]string          // of each package, from the root
 	words     map[string]map[string]bool // the words of each unit, if somebody asked
 }
@@ -56,7 +57,7 @@ func (r *reader) answer(q Ask) (Say, error) {
 	switch q.IsAsk {
 	case AskIndex:
 		us, err := r.index(q.Index)
-		return Say{IsSay: SayUnits, Units: us}, err
+		return Say{IsSay: SayUnits, Units: Index{Names: us, Asked: r.list}}, err
 	case AskHaving:
 		rows := make([]Row, 0)
 		for _, u := range sorted(r.units) {
