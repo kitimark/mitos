@@ -289,6 +289,30 @@ def outer (S : Only.Ans) (us : List Unit) : HashSet String := Id.run do
         todo := (next.getD x []).map (·.2.1) ++ todo
   return out
 
+/-- **The names that only tests have**: those of a test, and those of a unit that a test imports and nothing else does but more such units. No answer rests on it: a program
+elsewhere can import such a unit too. -/
+def forTests (shown : String → String) (us : List Unit) : List Cli.Fact := Id.run do
+  let (tests, code) := us.partition (·.test)
+  let by' := code.foldl (init := (∅ : HashMap String (List String))) fun m u => u.imports.foldl (init := m) fun m w => if w == u.name then m else m.alter w fun o => some (u.name :: o.getD [])
+  let mains := code.filter fun u => u.fns.any (·.name.text == s!"{u.name}.main")
+  let imports := HashMap.ofList (code.map fun u => (u.name, u.imports))
+  let mut live : HashSet String := ∅
+  let mut todo := mains.map (·.name)
+  repeat
+    let x :: rest := todo | break
+    todo := rest
+    unless live.contains x do
+      live := live.insert x
+      todo := imports.getD x [] ++ todo
+  -- Without a program here all of it is a library.
+  let mut only : HashSet String := if mains.isEmpty then ∅ else .ofList ((tests.flatMap fun u => u.imports.filter fun w => !u.name.startsWith w).filter fun w => imports.contains w && !live.contains w)
+  repeat
+    let out := only.toList.filter fun w => (by'.getD w []).any (!only.contains ·)
+    if out.isEmpty then break
+    only := out.foldl (·.erase ·) only
+  let names := us.flatMap fun u => if u.test || only.contains u.name then u.decls.map (shown ·.name.text) else (u.decls.filter (·.test)).map (shown ·.name.text)
+  return if names.isEmpty then [] else [.apart Cli.onlyTests (Told.once names)]
+
 /-- The calls that an extension asked for. `vals` says which functions a value can be, so a call through a field or an interface is there too. A function without a name
 belongs to the one around it. Where a call goes to something that is not known, one of these can be missing. -/
 def callsFor (wanted : List String) (shown : String → String) (vals : Name → List Val) (us : List Unit) : List Cli.Fact :=
