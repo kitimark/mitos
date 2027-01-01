@@ -174,7 +174,7 @@ const addresses: Record<string, Form> = {
   built: { top: `function build(o: { kind: string; name?: string; under?: string; query?: URLSearchParams; root?: string }) { let u = o.root === undefined ? "/v1" : o.root; if (o.under !== undefined && o.under.length > 0) { u = u + "/in/" + encodeURIComponent(o.under) } u = u + "/$/" + o.kind; if (o.name !== undefined && o.name.length > 0) u = u + "/" + encodeURIComponent(o.name); if (o.query !== undefined) u = u + "?" + o.query.toString(); return u }`, is: `build({ kind: on ? "one" : "two", name: String(on), query: new URLSearchParams() })` },
   builtShort: { top: `function build(o: { kind: string; name?: string; under?: string }) { let u = ""; if (o.under && o.under.length > 0) u = u + "/in/" + o.under; u = u + "/$/" + o.kind; if (o.name?.length) u += "/" + o.name; return u }`, is: `build({ kind: "one", under: on ? "x" : "" })` },
   builtSuffix: { top: `function build(o: { kind: string; more?: string[] }) { let u = "/$/" + o.kind; if (o.more && o.more.length > 0) u = u + "/" + o.more.join("/"); return u }`, is: `build({ kind: "one", more: on ? ["a", "b"] : [] })`, isHidden: true },
-  addedAfterLoop: { top: `function add(u: string, q?: Record<string, string | undefined>) { if (q) { const all: string[] = []; for (const [k, v] of Object.entries(q)) { if (v === undefined) continue; all.push(k + "=" + v) } if (all.length) { u += "?" + all.join("&") } } return u }`, is: `add("/$/a", on ? { x: "1", y: undefined } : undefined)` },
+  addedAfterLoop: { top: `function add(u: string, q?: Record<string, string | undefined>) { if (q) { const all: string[] = []; for (const [k, v] of Object.entries(q)) { if (v === undefined) continue; all.push(k + "=" + v) } if (all.length) { u += "?" + all.join("&") } } return u }`, is: `add("/$/a", on ? { x: "1", y: undefined } : undefined)`, isHidden: true },
   askedNearTwice: { top: `const settings: { kind?: string } = {};`, before: `settings.kind = on ? "x" : ""; let u = "/$/none"; if (settings.kind) { u = "/$/some"; if (settings.kind) u += "/b"; else u += "/c" }`, is: `u`, isHidden: true },
   // A text whose type says that it is there, and that is empty.
   emptyOwn: { top: word, before: `const w = word(on);`, is: `w ? "/$/p/" + encodeURIComponent(w) + "/x" : "/$/x"`, isHidden: true },
@@ -298,7 +298,7 @@ const senders: Record<string, Sender> = {
   globalAnyKept: { send: `const w: any = globalThis; await w.fetch(@); const f = (globalThis as any).fetch; await f(@)` },
   globalAnyApart: { send: `const { fetch: f } = globalThis as any; await f(@)` },
   globalAnyGiven: { top: `const run = (o: { f: any }, u: any) => o.f(u);`, send: `await run({ f: (globalThis as any).fetch }, @)` },
-  globalKey: { top: `const word: string = "fet" + "ch";`, send: `await (globalThis as any)[word](@)` },
+  globalKey: { top: `const called: string = "fet" + "ch";`, send: `await (globalThis as any)[called](@)` },
   swr: { top: `import useSWR from "swr"; const load = (u: string) => fetch(u);`, send: `await useSWR(String(@), load)` },
   swrFunction: { top: `import useSWR from "swr"; const load = (u: string) => fetch(u);`, send: `await useSWR(() => (on ? String(@) : null), load)` },
   swrList: { top: `import useSWR from "swr"; async function many(key: unknown) { const [base, all] = key as [string, string[]]; if (!all) return; return Promise.all(all.map((x) => { const u = base + "/" + x; return fetch(u) })) }`, send: `await useSWR(() => [String(@), ["one", "two"]], many)` },
@@ -376,7 +376,6 @@ function page(id: string, a: Form, s: Sender, files: number): Record<string, str
   const names = [...flat.matchAll(/\b(?:async function|function|const|let|class) (?:(\w+)|<([\w, ]+)>)/g)].flatMap((m) => m[1] ?? m[2]!.split(", "));
   const types = [...top.matchAll(/\binterface (\w+)/g)].map((m) => m[1]!);
   if (files < 2 || !names.length) return { [id]: done([imports, top, ...body]) };
-  const isClient = /\b(axios|agent)\b/;
   const typed = types.length ? `import type { ${types.join(", ")} } from "./${id}.lib.ts";` : "";
   // A class has one line, and needs no other name of the top but a class or a type.
   const classes = files === 4 ? top.split("\n").flatMap((l) => l.match(/\bclass \w+[^{]*\{.*?\}(?= class | const | interface | function |$)/g) ?? []) : [];
@@ -393,7 +392,7 @@ function page(id: string, a: Form, s: Sender, files: number): Record<string, str
     out[id + ".index"] = done([`export * from "./${id}.lib.ts";`, `export { ${[first + " as default", ...other.map((n) => `${n} as ${n}Too`)].join(", ")} } from "./${id}.lib.ts";`]);
     uses = `import ${first}${more.length ? `, { ${more.map((n) => (other.includes(n) ? `${n}Too as ${n}` : n)).join(", ")} }` : ""} from "./${id}.index.ts";`;
   }
-  out[id] = done([isClient.test(body.join("\n")) ? imports : "", uses, typed, ...body]);
+  out[id] = done([imports, uses, typed, ...body]);
   return out;
 }
 

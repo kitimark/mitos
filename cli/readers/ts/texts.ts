@@ -338,9 +338,9 @@ export class Texts {
       return holds === isAnd ? next : [...this.condition(e.left, holds), ...next];
     }
     if (ts.isIdentifier(e)) {
-      // `const isNew = !id` asks what `!id` asks.
+      // `const isNew = !id` asks what `!id` asks, also in a function inside, since both stay as they are.
       const d = this.p.meaning(e).symbol?.valueDeclaration;
-      if (d && ts.isVariableDeclaration(d) && ts.isIdentifier(d.name) && d.initializer && ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const && functionOf(d) === functionOf(e) && this.isStable(d.initializer) && !ts.isLiteralExpression(bare(d.initializer))) return this.condition(d.initializer, holds);
+      if (d && ts.isVariableDeclaration(d) && ts.isIdentifier(d.name) && d.initializer && ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const && this.isStable(d.initializer) && !ts.isLiteralExpression(bare(d.initializer))) return this.condition(d.initializer, holds);
     }
     return ask(this.of(e), "true", this.isStable(e) ? this.textOf(e) : this.keyNow(e));
   }
