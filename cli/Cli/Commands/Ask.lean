@@ -3,6 +3,7 @@ module
 meta import Mitos.Walk
 meta import Cli.Found.Basic
 public import Cli.Commands.Options
+public import Cli.Commands.Forms
 public import Cli.Unread
 public import Cli.Strays
 public import Cli.Chains
@@ -224,6 +225,58 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
   let r := { r with same := chainLines same o.all o.back (!o.back || same.any (·.handlers.contains s.name)), more := r.more ++ over, late := (http.doubtsOver walked).map ("  ? " ++ ·), over := http.openOver walked, ends := if over.isEmpty then r.ends else [], head := if walked.reached.isEmpty && !http.reached.isEmpty then r.head ++ " without HTTP" else r.head }
   a.lacking [(s.point, s.name)] r (walked.json r http (.arr (same.map (·.json)).toArray))
 
+/-- The languages that declare these names, by their text alone. Then no other reader has to start: no code of one language names a thing of another one. It is `none`
+if that says nothing: a pattern, an operation, or a name that no declaration has. `own` are the readers of `mitos.toml`, which come first if several languages have the name. -/
+def declaredIn (root : String) (own : List String) (names : List String) : IO (Option (List String)) := do
+  let mut out : List String := []
+  for n in names do
+    let last := (n.splitOn "/").getLastD ""
+    if n.contains '*' || n.contains ' ' || n.startsWith "/" || n.contains '/' && !last.contains '.' then return none
+    let some files ← having root (Decl.wordOf n) ((spoken.filterMap (endingsOf.lookup ·.1)).flatten) | return none
+    let files := files.filter (!aside ·)
+    let read ← declsOf root files (Decl.wordOf n)
+    unless read.unread.isEmpty do return none
+    let ds := Decl.meant (Decl.readings [] n) read.decls
+    let langs := (spoken.map (·.1)).filter fun r => ds.any fun d => codeFor r d.file
+    let mine := langs.filter own.contains
+    if langs.isEmpty then return none
+    out := out ++ if mine.isEmpty then langs else mine
+  return some out.eraseDups
+
+/-- The rows of an answer of `uses` for a program: each user, or each place as `file:line:text`. The second list says what can be missing. -/
+def rowsFor (root form : String) (spans : List Span) (all : Bool) (name : String) (j : Lean.Json) : IO (List String × List String) := do
+  let text (k : String) (j : Lean.Json) := (j.getObjValAs? String k).toOption.getD ""
+  let arr (k : String) (j : Lean.Json) := ((j.getObjVal? k).toOption.bind (·.getArr?.toOption)).getD #[] |>.toList
+  let missing := (j.getObjVal? "missing").toOption.getD .null
+  let reasons (k : String) := (arr k missing).flatMap fun d => match (arr "reasons" d).filterMap (·.getStr?.toOption) with | [] => [text "says" d] | rs => rs
+  let word := text "word" missing
+  let uses := arr "uses" j
+  let (wide, sure) := uses.partition fun u => text "grade" u == "wide" && !all
+  let cutTo (xs : List String) := xs.take 5 ++ if xs.length > 5 then [s!"… and {xs.length - 5} more reasons"] else []
+  let brief (w : String) := let l := (w.splitOn "\n").headD ""; if l.length > 200 then (l.take 200).copy ++ " …" else l
+  let why := (if word == "none" then [] else [s!"{name}: uses can be missing: {if word == "resolved" then "the type checker lists what it resolves, and no more" else word}"] ++ cutTo ((reasons "opens" ++ reasons "unless").map brief)) ++
+    if wide.isEmpty then [] else [s!"{name}: {many wide.length "use"} that only fit one of many are left out (--all)"]
+  if form == "name" then return (unique (sure.map (text "name")), why)
+  let places := unique ((sure ++ arr "itself" j).map fun u => (text "name" u, text "at" u))
+  let split (at_ : String) : String × Nat := let ps := at_.splitOn ":"; (":".intercalate ps.dropLast, ((ps.getLastD "").toNat?).getD 0)
+  let w := Cli.word name
+  let mut out := []
+  let mut known : Std.HashMap String (Array String) := {}
+  for (user, at_) in places do
+    let (f, n) := split at_
+    let ls ← match known[f]? with
+      | some ls => pure ls
+      | none => do
+        let ls := ((← (IO.FS.readFile s!"{root}/{f}").toBaseIO).toOption.getD "").splitOn "\n" |>.toArray
+        known := known.insert f ls
+        pure ls
+    -- Lean says that a declaration uses it, and one place. The other lines of that one with the word are of the same use.
+    let more := if !f.endsWith ".lean" then [] else match spans.find? fun s => s.name == user && s.file == f with
+      | some s => (List.range (s.last + 1 - s.first)).filterMap fun i => if hasWord w (ls.getD (s.first + i - 1) "") then some (s.first + i) else none
+      | none => []
+    for n in (if more.contains n || more.isEmpty then n :: more else more).eraseDups.mergeSort do out := out ++ [s!"{f}:{n}:{(ls.getD (n - 1) "")}"]
+  return (unique out, why)
+
 /-- `mitos uses` is `mitos ask --back --direct`. -/
 def askNamed (command : String) (args : List String) : IO UInt32 := do
   let uses := command == "uses"
@@ -235,7 +288,23 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   let folders := (← o.within.mapM (fromRoot root)).eraseDups
   let found ← (unique ((o.names ++ o.to.toList).map fun n => word (withDots (tidy ((n.splitOn ":").getLastD ""))))).mapM fun x => return (x, ← IO.asTask (having root x []) .dedicated)
   let took ← tookAt root o.use fun f => folders.any fun d => (⟨d, false⟩ : Area).hasFile f
-  let w ← wired root (took.elim o.use (·.uses)) (direct := o.direct && o.back)
+  let asked ← readersOf o.lang
+  let names := o.names ++ o.to.toList
+  let wide (only : List String) := wired root (took.elim o.use (·.uses)) (direct := o.direct && o.back) (only := only)
+  let guessed ← if !asked.isEmpty || !uses then pure none else do
+    let text ← if ← System.FilePath.pathExists s!"{root}/mitos.toml" then IO.FS.readFile s!"{root}/mitos.toml" else pure ""
+    let own ← Config.load "mitos.toml" text (took.elim o.use (·.uses))
+    if own.extensions.isEmpty then declaredIn root own.readers names else pure none
+  let first ← wide (guessed.getD asked)
+  -- An operation has users in each language, and a name that is not found can be one of a language that was not read.
+  let sure := guessed.any fun _ => names.all fun n => let all := first.look n; !all.isEmpty && all.all (·.point == "code")
+  let only := if sure then guessed.getD [] else asked
+  let w ← if guessed.isNone || sure then pure first else wide asked
+  if sure && o.use.isEmpty then
+    let said := ", ".intercalate ((spoken.filter fun (r, _, _) => only.contains r).map (·.2.1))
+    let others := (spoken.filter fun (r, _, _) => !only.contains r && reads w.files r).map (·.2.1)
+    unless others.isEmpty || took.isNone && w.config.readers.all (· == "lean") do IO.eprintln s!"mitos: read only {said}, which declares {if names.length == 1 then "the name" else "the names"}"
+  let took := if only.isEmpty then took else none
   -- A name that is not there can be one of a language that was not read. One with a `*` stands for names of each.
   let more := took.any fun t => !t.rest.isEmpty && (o.names ++ o.to.toList).any fun n => n.contains '*' || (w.look n).isEmpty
   -- Else it can still have the same name, or use it. Then the line on stderr says so, and nobody waits.
@@ -249,22 +318,37 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   let w ← if more then wired root use (direct := o.direct && o.back) else pure w
   -- What a test uses is a fair question too, and only then its facts are needed.
   let inTests := o.direct && !o.back && o.names.any (w.look · |>.isEmpty)
-  let w ← if inTests then wired root use (direct := true) else pure w
+  let w ← if inTests then wired root use (direct := true) (only := only) else pure w
   if let some t := took then IO.eprintln s!"mitos: {t.said w (seen.getD [])}"
   else unless w.lost.isEmpty do IO.eprintln s!"mitos: Not read: {reasons (w.lost.map (·.2))}"
   let folders := folders.map fun f => { at_ := f, isFile := w.files.contains f : Area }
   for f in folders do unless w.files.any f.hasFile do throw (.userError s!"no file of this repository is in {f.at_}")
   let scope := Scope.of folders
   let asking : Asking := { o, w, root, scope, homes := w.homes root, unsaid := took.isSome, reading := w.reading, found, tests := o.direct && o.back || inTests }
+  -- What an answer always rests on is for `--all`. "missing" stays, and "wrong" if something is unsure.
+  let short (r : Report) : Report := if !uses || o.all then r else { r with basis := [], weak := r.weak.filter fun (w, _) => w.fits + w.wide > 0 }
   if let [name] := o.names then
     let (r, j) ← asking.answer name
-    IO.println (if o.json then j.pretty else r.text o.all)
+    if ["name", "line"].contains o.form then
+      let (rows, why) ← rowsFor root o.form w.spans o.all name j
+      for l in rows do IO.println l
+      return ← sayOpen why
+    IO.println (if o.json then j.pretty else (short r).text o.all)
     return 0
   -- With several names, one that is not there takes no answer away from the others.
+  if ["name", "line"].contains o.form then
+    let mut (rows, why, lost) := ([], [], false)
+    for name in unique o.names do
+      match ← (asking.answer name).toBaseIO with
+      | .ok (_, j) => let (a, b) ← rowsFor root o.form w.spans o.all name j; (rows, why) := (rows ++ a, why ++ b)
+      | .error e => (why, lost) := (why ++ [toString e], true)
+    for l in unique rows do IO.println l
+    let code ← sayOpen why
+    return if lost then 1 else code
   let mut (reports, all, lost) := (#[], #[], false)
   for name in unique o.names do
     match ← (asking.answer name).toBaseIO with
-    | .ok (r, j) => (reports, all) := (reports.push (.ok r), all.push (j.setObjVal! "asked" name))
+    | .ok (r, j) => (reports, all) := (reports.push (.ok (short r)), all.push (j.setObjVal! "asked" name))
     | .error e => (reports, all, lost) := (reports.push (.error (toString e)), all.push (.mkObj [("asked", name), ("error", toString e)]), true)
   IO.println (if o.json then (Lean.Json.arr all).pretty else together reports.toList o.all)
   return if lost then 1 else 0

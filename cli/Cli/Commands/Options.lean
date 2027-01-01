@@ -39,6 +39,12 @@ structure Options where
   direct : Bool := false
   within : List String := []
   signature : Bool := false
+  /-- The languages to read, and no other. None means all that are here. -/
+  lang : List String := []
+  /-- The form of the answer: `text`, `name`, `line` or `json`. -/
+  form : String := "text"
+  /-- At most so many lines. -/
+  max : Option Nat := none
   names : List String := []
   deriving Inhabited
 
@@ -49,10 +55,19 @@ where
   go (known : List String) : List String → Options → IO Options
   | [], o => pure o
   | a :: as, o => do
-    if a.startsWith "-" && !known.contains a then throw (.userError (unknownOption command a))
+    -- A `-` stands for standard input.
+    if a.startsWith "-" && a != "-" && !known.contains a then throw (.userError (unknownOption command a))
     match a, as with
     | "--use", u :: as => go known as { o with use := o.use ++ [u] }
     | "--use", [] => throw (.userError "--use needs a name")
+    | "--lang", l :: as => go known as { o with lang := o.lang ++ [l] }
+    | "-o", f :: as =>
+      unless ["text", "name", "line", "json"].contains f do throw (.userError s!"-o takes name, line or json, not {f}")
+      go known as { o with form := f, json := f == "json" }
+    | "--max", n :: as => match n.toNat? with
+      | some n => go known as { o with max := some n }
+      | none => throw (.userError s!"--max needs a number of lines, not {n}")
+    | "--lang", [] | "-o", [] | "--max", [] => throw (.userError s!"{a} needs a value")
     | "--in", f :: as => go known as { o with within := o.within ++ [f] }
     | "--signature", _ => go known as { o with signature := true }
     | "--direct", _ => go known as { o with direct := true }
@@ -66,7 +81,7 @@ where
     | "--force", _ => go known as { o with force := true }
     | "--stop", _ => go known as { o with stop := true }
     | "--back", _ => go known as { o with back := true }
-    | "--json", _ => go known as { o with json := true }
+    | "--json", _ => go known as { o with json := true, form := "json" }
     | "--all", _ => go known as { o with all := true }
     | _, _ => go known as { o with names := o.names ++ [a] }
 

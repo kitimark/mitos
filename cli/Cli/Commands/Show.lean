@@ -1,8 +1,7 @@
 module
 
-public import Cli.Commands.Options
-public import Cli.DeclaredIn
-public import Cli.Report
+public import Cli.Commands.Forms
+public import Cli.Commands.At.Hit
 import Cli.Code
 
 public section
@@ -41,23 +40,13 @@ private partial def withWord (root : String) (pattern : Bool) (word : String) (f
   let inside ← (← submodules root folder).mapM (withWord root pattern word ·)
   return own ++ inside.flatten
 
-/-- `a.go:120`, also as `a.go:120:5` and `a.go:120-140`. -/
-private def lineOf (asked : String) : Option (String × Nat) :=
-  let number (s : String) := ((s.splitOn "-").headD "").toNat?
-  match (asked.splitOn ":").reverse with
-  | a :: b :: rest@(_ :: _) => match number b, number a with
-    | some n, some _ => some (":".intercalate rest.reverse, n)
-    | _, some n => some (":".intercalate (b :: rest).reverse, n)
-    | _, _ => none
-  | [a, file] => (number a).map (file, ·)
-  | _ => none
+/-- Where `show` looks. -/
+private structure Where where
+  root : String
+  readers : List String
+  folders : List String
 
-#guard lineOf "a/b.go:12" == some ("a/b.go", 12) && lineOf "b.go:12:5" == some ("b.go", 12) && lineOf "b.go:12-20" == some ("b.go", 12)
-#guard lineOf "b.go:Server.Get" == none && lineOf "Server.Get" == none
-
-/-- A test has names of its own, and few questions are about them. -/
-private def inTest (file : String) : Bool :=
-  file.endsWith "_test.go" || ([".test.", ".spec."].any fun e => (((file.splitOn "/").getLastD "").splitOn e).length > 1) || (file.splitOn "/").contains "__tests__"
+private def Where.has (w : Where) (f : String) : Bool := ofLangs w.readers f && inFolders w.folders f
 
 private def placeOf (d : Decl) : String := s!"{d.file}:{d.first}" ++ if d.last == d.first then "" else s!"-{d.last}"
 
@@ -65,7 +54,7 @@ private def list (ds : List Decl) (limit : Nat := 20) : List String :=
   (ds.take limit).map (fun d => s!"  {d.name}  {placeOf d}") ++ if ds.length > limit then [s!"  … and {ds.length - limit} more"] else []
 
 /-- One question: what to show, and what to say before it. -/
-private def atLine (root file : String) (line : Nat) : IO (List Decl × List String) := do
+private def atLine (root file : String) (line last : Nat) : IO (List Decl × List String) := do
   let here := (← (fromRoot root file).toBaseIO).toOption.getD file
   let file ← if ← System.FilePath.pathExists s!"{root}/{here}" then pure here else
     match (← allFiles root).filter (·.endsWith ("/" ++ clean file)) with
@@ -75,15 +64,18 @@ private def atLine (root file : String) (line : Nat) : IO (List Decl × List Str
   unless showers.any (·.reads file) do throw (.userError s!"{file} is in no language that `mitos show` reads: {shownLanguages}")
   let all ← declsOf root [file]
   unless all.unread.isEmpty do throw (.userError ("\n".intercalate all.unread))
-  if let some d := around all.decls line then return ([d], [])
+  let here := (List.range (last + 1 - line)).filterMap fun i => around all.decls (line + i)
+  unless here.isEmpty do return (here.foldl (fun out d => if out.contains d then out else out ++ [d]) [], [])
   let count := ((← IO.FS.readFile s!"{root}/{file}").splitOn "\n").length
   if line > count then throw (.userError s!"{file} has {count} lines, and no line {line}")
   let next := (all.decls.filter fun d => d.kind != .part && d.first > line).minOn? (·.first)
   throw (.userError (s!"no declaration has line {line} of {file}" ++ match next with | some d => s!". The next one is {d.name}  {placeOf d}" | none => ""))
 
-private def called (root asked : String) : IO (List Decl × List String) := do
+private def called (w : Where) (asked : String) : IO (List Decl × List String) := do
+  let root := w.root
+  let withWord root pattern word := return (← withWord root pattern word).filter w.has
   if (← (fromRoot root asked).toBaseIO).toOption.any (· != "") && (← System.FilePath.pathExists asked) then
-    throw (.userError s!"{asked} is a file or a folder. Give a line of it, as in {asked}:120, or a name")
+    throw (.userError s!"{asked} is a file or a folder. Give a line of it, as in {asked}:120, or a name. `mitos outline {asked}` says what is in it")
   let word := wordOf asked
   if word == "" then throw (.userError s!"{asked} is no name")
   let files ← withWord root (asked.contains '*') word
@@ -119,43 +111,50 @@ private def called (root asked : String) : IO (List Decl × List String) := do
     else [s!"{many files.length "file"} {if files.length == 1 then "has" else "have"} the word {word}, and none declares it: {", ".intercalate (files.take 3)}{if files.length > 3 then ", …" else ""}"]
   throw (.userError ("\n".intercalate (s!"nothing is named {asked}" :: notes ++ broken ++ why)))
 
-/-- More lines than this are cut. In Prometheus, raft, Renovate and zod one of 200 declarations is longer. -/
+/-- More lines than this are not shown. In Prometheus, raft, Renovate and zod one of 200 declarations is longer. -/
 private def limit : Nat := 400
 
-/-- What is shown of one, in lines and in signs, as in an answer of `ask` (`mostRead`). -/
-private def shorten (ls : List (Nat × String)) : List (Nat × String) × Nat := cut (·.2.length) limit mostRead ls
-
-private def linesOf (root : String) (d : Decl) : IO (List (Nat × String)) := return d.text ((← IO.FS.readFile s!"{root}/{d.file}").splitOn "\n")
-
-private def print (root : String) (all : Bool) (d : Decl) : IO String := do
-  let ls ← linesOf root d
-  let (shown, left) := if all then (ls, 0) else shorten ls
-  -- One line can be longer than all that is shown, as in a file that a program made small.
-  let start := match shown, ls with
-    | [], (i, l) :: _ => [s!"{i}\t{l.take 2000} … and {l.length - 2000} more signs in this line"]
-    | _, _ => shown.map fun (i, l) => s!"{i}\t{l}"
+private def print (root : String) (d : Decl) : IO String := do
+  let ls := d.text ((← IO.FS.readFile s!"{root}/{d.file}").splitOn "\n")
   let guess := match d.broken with
     | some n => [s!"? {d.file} has a syntax error in line {n}, or a text that looks like one, so these lines can be wrong"]
     | none => []
-  let more := match left, shown with
-    | 0, _ => []
-    | 1, [] => ["… --all shows it"]
-    | _, [] => [s!"… and {left - 1} more lines, up to line {d.last}. --all shows them"]
-    | _, _ => [s!"… {left} more lines, up to line {d.last}. --all shows them"]
-  return "\n".intercalate (s!"{d.name}  {placeOf d}" :: guess ++ start ++ more)
+  return "\n".intercalate (s!"{d.name}  {placeOf d}" :: guess ++ ls.map fun (i, l) => s!"{i}\t{l}")
+
+/-- The ones that have room, one after the other, and those that have none. -/
+def fits (size : Decl → Nat) : (room : Nat) → List Decl → List Decl × List Decl
+  | _, [] => ([], [])
+  | room, d :: ds => if size d ≤ room then let (a, b) := fits size (room - size d) ds; (d :: a, b) else let (a, b) := fits size room ds; (a, d :: b)
+
+/-- A name from standard input: a line of `mitos outline -o line` or of `rg -n` means its place, and else the line is the name. -/
+private def asks (l : String) : String := match hitOf l with
+  | some (f, a, b) => s!"{f}:{a}-{b}"
+  | none => l.trimAscii.copy
 
 def showNamed (args : List String) : IO UInt32 := do
   let o ← options "show" args
   if o.names.isEmpty then throw (.userError "show takes a name, or a file with a line, as in a.go:120")
   let root ← root
+  let w : Where := { root, readers := ← readersOf o.lang, folders := ← o.within.mapM (fromRoot root) }
+  let given ← if o.names.contains "-" then pure (o.names.filter (· != "-") ++ (lines (← (← IO.getStdin).readToEnd)).map asks) else pure o.names
   let mut (found, notes, lost) := ([], [], [])
-  for asked in unique o.names do
-    match ← (match lineOf asked with | some (f, n) => atLine root f n | none => called root asked).toBaseIO with
+  for asked in unique given do
+    match ← (match hitOf asked with | some (f, a, b) => atLine root f a b | none => called w asked).toBaseIO with
     | .ok (ds, more) => (found, notes) := (found ++ ds, notes ++ more)
     | .error e => lost := lost ++ [toString e]
-  let cuts ← if o.all then pure [] else found.filterMapM fun d => return if (shorten (← linesOf root d)).2 == 0 then none else some d.place
-  let texts ← (once cuts found).mapM (print root o.all)
-  IO.println ("\n\n".intercalate ((if notes.isEmpty then [] else ["\n".intercalate (unique notes)]) ++ texts ++ lost))
+  let most := if o.all then 100000000 else o.max.getD limit
+  -- One line can be longer than all that somebody reads, as in a file that a program made small. So 100 signs are a line at least.
+  let sizes := Std.HashMap.ofList (← found.mapM fun d => return (d.place, max (d.last + 1 - d.first) ((((d.text ((← IO.FS.readFile s!"{root}/{d.file}").splitOn "\n")).map (·.2.length + 1)).sum) / 100)))
+  let size (d : Decl) := sizes.getD d.place 0
+  -- One inside of another that has no room is still shown.
+  let (_, big) := fits size most (once [] found)
+  let (shown, left) := fits size most (once (big.map (·.place)) found)
+  let texts ← shown.mapM (print root)
+  let without ← left.mapM fun d => do
+    let h := Head.of d.file false d.first ((d.text ((← IO.FS.readFile s!"{root}/{d.file}").splitOn "\n")).map (·.2))
+    return s!"  {d.name}  {placeOf d}  {size d} lines  {h.text}"
+  let rest := if left.isEmpty then [] else ["\n".intercalate (s!"Not shown, for more than {most} lines in all (--max {((shown ++ left).map size).sum} shows all):" :: without)]
+  IO.println ("\n\n".intercalate ((if notes.isEmpty then [] else ["\n".intercalate (unique notes)]) ++ texts ++ rest ++ lost))
   return if lost.isEmpty then 0 else 1
 
 end Cli.Commands

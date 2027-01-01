@@ -167,18 +167,24 @@ private def parseConfig (file text : String) (more : List Lean.Name) : IO Config
 /-- What the file itself says, without the wirings that it uses. -/
 def Config.said (file text : String) : IO Config := parseConfig file text [`check, `skip, `ignore, `draft]
 
-/-- The file, with the wirings that it uses. -/
-def Config.load (file text : String) (extra : List String := []) : IO Config := do
+/-- The wiring that brings a reader. -/
+def wiringFor (reader : String) : String := if reader == "lean" then "lean" else "grpc"
+
+/-- The file, with the wirings that it uses. With `only` no other reader than these is in it, and no wiring that has none of them. -/
+def Config.load (file text : String) (extra : List String := []) (only : List String := []) : IO Config := do
   let own ← Config.said file text
   let mut c := own
   let mut used := []
-  for u in own.uses ++ extra do
+  let needed := only.map wiringFor
+  for u in own.uses ++ extra ++ needed do
+    if !needed.isEmpty && (wiringOf u).any (fun n => !needed.contains n && (n != "http" || !needed.contains "grpc")) then continue
     let some n := wiringOf u | throw (.userError s!"{file}: `use` names {u}. Mitos has {wirings}")
     -- The same readers find both, so whoever asks for gRPC gets the routes too. Without them each page would end at the operation that it sends.
     used := used ++ if n == "grpc" then ["grpc", "http"] else [n]
   for u in used.eraseDups do
     let some (_, text) := builtIn.find? (·.1 == u) | throw (.userError s!"{file}: no wiring is named {u}")
     c := (← parseConfig u text [`readers]).append c
+  unless only.isEmpty do c := { c with readers := c.readers.filter only.contains }
   -- A row that no reader and no person can fill is a slip of the pen.
   for w in c.links do
     unless c.wires.any (·.rel == w.rel) do throw (.userError s!"{file}: a link says `{w.rel}`, which no wire follows")
