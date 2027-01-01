@@ -135,7 +135,7 @@ func (w *writer) field(f *types.Var, of, how string) Name {
 	if f.Pkg() != nil {
 		u = f.Pkg().Path()
 	}
-	n := Name{u, f.Name(), how + " " + of + "." + f.Name()}
+	n := ofType(Name{u, f.Name(), how + " " + of + "." + f.Name()}, f.Type())
 	if how == "any" {
 		if f.Pkg() != nil && !w.own(f.Pkg()) {
 			w.lib(n, f.Type()) // the library writes its own fields
@@ -206,7 +206,7 @@ func (w *writer) read(d Name, addr ssa.Value) {
 // each: what is behind an address that is not known. It can be one of a variable or one of an element.
 func (w *writer) each(d, p Name, text bool) {
 	if text {
-		x := w.fresh()
+		x := w.fresh(types.Typ[types.String])
 		w.asText(d, x)
 		d = x
 	}
@@ -227,17 +227,17 @@ func (w *writer) write(addr, v ssa.Value) {
 		w.copyStruct(known(), s, typeName(t), w.source(v), 0)
 		return
 	}
+	a := arrayOf(t)
+	if a != nil && structOf(a.Elem()) != nil {
+		if !c.flat {
+			w.structs(known(), a, 0)
+		}
+		return
+	}
 	if !matters(t) {
 		return
 	}
-	if a := arrayOf(t); a != nil {
-		if structOf(a.Elem()) != nil {
-			if c.flat {
-				return
-			}
-			w.structs(known(), a, 0)
-			return
-		}
+	if a != nil {
 		x := w.inside(v)
 		switch {
 		case c.known:
@@ -269,7 +269,7 @@ func (w *writer) write(addr, v ssa.Value) {
 
 // inside is a new place with each element of an array.
 func (w *writer) inside(v ssa.Value) Name {
-	x := w.fresh()
+	x := w.fresh(v.Type())
 	w.load(x, w.val(v), "[*]")
 	return x
 }
@@ -310,7 +310,7 @@ func (r src) part(i int) (src, *types.Var) {
 func (w *writer) copyStruct(at *Name, s *types.Struct, of string, from src, deep int) {
 	for i := range s.NumFields() {
 		f := s.Field(i)
-		if !matters(f.Type()) || deep > 8 {
+		if deep > 8 || !matters(f.Type()) && structOf(f.Type()) == nil && (arrayOf(f.Type()) == nil || structOf(arrayOf(f.Type()).Elem()) == nil) {
 			continue
 		}
 		q, g := from.part(i)
@@ -340,7 +340,7 @@ func (w *writer) copyStruct(at *Name, s *types.Struct, of string, from src, deep
 			w.meet(cell{known: true, at: *d, field: f, of: of})
 		}
 		if a != nil {
-			w.load(d.sub("[*]"), w.object(o, int(min(a.Len(), indexed))), "[*]")
+			w.load(d.sub("[*]"), w.object(o, int(min(a.Len(), indexed)), f.Type()), "[*]")
 		} else {
 			w.copy(*d, o)
 		}
@@ -361,8 +361,8 @@ func (w *writer) structs(at *Name, a *types.Array, deep int) {
 }
 
 // object is a new place with the address of another one.
-func (w *writer) object(o Name, size int) Name {
-	x := w.fresh()
+func (w *writer) object(o Name, size int, t types.Type) Name {
+	x := w.fresh(t)
 	w.is(x, Val{IsVal: ValObj, Obj: Obj{o, size}})
 	return x
 }

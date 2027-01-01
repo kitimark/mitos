@@ -100,6 +100,9 @@ type module struct {
 	said    map[string]string
 	asm     bool
 	version string
+	cpp     bool
+	failed  string          // why there is nothing in it
+	words   map[string]bool // of its source, if it failed
 	dir     string
 }
 
@@ -452,7 +455,7 @@ func parse(name string, r io.Reader) (m *module, err error) {
 			panic(x)
 		}
 	}()
-	m = &module{name: name, types: map[string]*typ{}, funcs: map[string]*fun{}, globals: map[string]*global{}, alias: map[string]alias{}, lines: map[string]string{}, info: map[string]note{}, odd: map[string]string{}, makes: map[string]bool{}}
+	m = newModule(name)
 	in := bufio.NewReaderSize(r, 1<<20)
 	var f *fun
 	for {
@@ -792,4 +795,8 @@ func (f *fun) local_(name, note string) {
 		f.slots = map[string]string{}
 	}
 	f.slots[name] = note
+}
+
+func newModule(name string) *module {
+	return &module{name: name, types: map[string]*typ{}, funcs: map[string]*fun{}, globals: map[string]*global{}, alias: map[string]alias{}, lines: map[string]string{}, info: map[string]note{}, odd: map[string]string{}, makes: map[string]bool{}}
 }

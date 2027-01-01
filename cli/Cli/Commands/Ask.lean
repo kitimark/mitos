@@ -249,8 +249,8 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   let use := took.elim o.use (·.uses)
   let w ← if more then wired root use (direct := o.direct && o.back) (names := o.direct) else pure w
   -- What a test uses is a fair question too, and only then its facts are needed.
-  let inTests := o.direct && !o.back && o.names.any (w.look · |>.isEmpty)
-  let w ← if inTests then wired root use (direct := true) else pure w
+  let inTests := !(o.direct && o.back) && (o.names ++ o.to.toList).any fun n => !n.contains '*' && (w.look n).isEmpty
+  let w ← if inTests then wired root use (direct := true) (names := o.direct) else pure w
   if let some t := took then IO.eprintln s!"mitos: {t.said w (seen.getD [])}"
   else unless w.lost.isEmpty do IO.eprintln s!"mitos: Not read: {reasons (w.lost.map (·.2))}"
   let folders := folders.map fun f => { at_ := f, isFile := w.files.contains f : Area }

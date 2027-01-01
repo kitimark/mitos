@@ -17,7 +17,7 @@ open Lean Registered
 /-- Each function that the code names, also one that is only handed on. -/
 partial def calledIn (b : IR.FnBody) (out : Array Name) : Array Name :=
   match b with
-  | .vdecl _ _ (.fap f _) b | .vdecl _ _ (.pap f _) b => calledIn b (out.push f)
+  | .vdecl _ _ (.fap f ..) b | .vdecl _ _ (.pap f ..) b => calledIn b (out.push f)
   | .jdecl _ _ v b => calledIn b (calledIn v out)
   | .case _ _ _ alts => alts.foldl (fun out a => calledIn a.body out) out
   | b => if b.isTerminal then out else calledIn b.body out
@@ -51,37 +51,77 @@ def tiedIn (m : Source) : Tied :=
     made := (inits.filter (!·.2.isAnonymous)).map (·.1)
     first := inits.map fun (d, f) => if f.isAnonymous then d else f }
 
+/-- The endings of such files. -/
+def native : List String := ["c", "h", "cc", "hh", "cpp", "hpp", "cxx", "hxx", "inc", "m", "mm", "rs", "zig", "s", "S"]
+
 /-- The words of each file with code in C or in another language that is linked by C names. -/
 def nativeWords (root : String) : IO (Array (String × Std.HashSet String)) := do
-  (← listed root (#["c", "h", "cc", "hh", "cpp", "hpp", "cxx", "hxx", "inc", "m", "mm", "rs", "zig", "s", "S"].map ("*." ++ ·))).toArray.filterMapM fun f => do
+  (← listed root (native.toArray.map ("*." ++ ·))).toArray.filterMapM fun f => do
     let some text ← textOf root f | return none
     return some (f, .ofList ((text.split fun c => !(c.isAlphanum || c == '_')).toList.map (·.copy)))
 
 /-- Types that hold a value which code can change. -/
 def cells : List Name := [``ST.Ref, ``IO.Ref, `IO.Mutex, `Std.Mutex, `Std.BaseMutex, `IO.Promise, `IO.CancelToken]
 
-/-- Whether a type has a place that code can write, and a function can be there: an arrow is somewhere in it or in the structures that it names, or a type that nobody knows. -/
-partial def keepsCode (env : Environment) (type : Expr) : Bool := Id.run do
-  let mut (seen, todo, cell, code) := ((∅ : Std.HashSet Name), [type], false, false)
+/-- Effects are functions only for the kernel. Their arguments count. -/
+private def effects : List Name := [``IO, ``EIO, ``BaseIO, ``ST, ``EST, ``EIO]
+
+private def isProp (env : Environment) (type : Expr) : Bool := Id.run do
+  let some c := type.getAppFn.constName?.bind env.find? | return false
+  let mut t := c.type
+  while t.isForall do t := t.bindingBody!
+  return t.isProp
+
+/-- What can be in a value of one of these types, by the structures that they name: a place that code can write, and a function. A type that nobody knows can have both. -/
+partial def holdsIn (env : Environment) (types : List Expr) : Bool × Bool := Id.run do
+  let mut (seen, todo, cell, code) := ((∅ : Std.HashSet Name), types, false, false)
   while !todo.isEmpty do
     let t :: rest := todo | break
     todo := rest
-    if (t.find? (·.isForall)).isSome then code := true
-    for n in t.getUsedConstants do
-      if seen.contains n then continue
+    if isProp env t then continue
+    match t with
+    | .forallE .. | .bvar _ | .fvar _ => code := true
+    | .mdata _ b => todo := b :: todo
+    | .app .. | .const .. =>
+      let some n := t.getAppFn.constName? | code := true; continue
+      -- Only an argument that is a type can have a value, and not one such as the 8 of `BitVec 8`.
+      let mut kind := ((env.find? n).map (·.type)).getD (mkConst ``Unit)
+      for a in t.getAppArgs do
+        if kind.isForall then
+          if kind.bindingDomain!.isSort && !a.isBVar then todo := a :: todo
+          kind := kind.bindingBody!
+      if seen.contains n || effects.contains n then continue
       seen := seen.insert n
       if cells.contains n then cell := true
       else match env.find? n with
         | some (.inductInfo v) => for c in v.ctors do
             let mut (t, i) := (((env.find? c).map (·.type)).getD (mkConst ``Unit), 0)
             while t.isForall do
-              -- The first ones are the arguments of the type.
-              if i ≥ v.numParams then todo := t.bindingDomain! :: todo
+              -- The first ones are the arguments of the type, and those are there already.
+              if i ≥ v.numParams && !t.bindingDomain!.getAppFn.isBVar then todo := t.bindingDomain! :: todo
               (t, i) := (t.bindingBody!, i + 1)
         | some (.defnInfo v) => todo := v.value :: todo
         | some (.opaqueInfo _) | none => code := true
         | _ => pure ()
-  return cell && code
+    | .lam _ _ b _ => todo := b :: todo
+    | _ => pure ()
+  return (cell, code)
+
+def keepsCode (env : Environment) (type : Expr) : Bool := holdsIn env [type] == (true, true)
+
+/-- Whether no function gets into a function of this type, or out of it. -/
+def isPlain (env : Environment) (type : Expr) : Bool := Id.run do
+  let mut (t, types) := (type, [])
+  while t.isForall do
+    if t.bindingDomain!.isSort then return false
+    (t, types) := (t.bindingBody!, t.bindingDomain! :: types)
+  return !(holdsIn env (t :: types)).2
+
+#guard_msgs in
+run_cmd
+  let env ← getEnv
+  let is (n : Name) : Bool := (env.find? n).any fun c => isPlain env c.type
+  unless [``Nat.repr, ``String.append, ``IO.getEnv, ``IO.FS.readFile, ``Array.size].map is == [true, true, true, true, false] && ![``List.map, ``IO.println, ``Task.spawn, ``Function.comp].any is do throwError "wrong"
 
 /-- Whether a value can put something into `ref`: it is there in another place than behind a function that only reads. -/
 def onlyReads (ref : Name) (value : Expr) : Bool :=

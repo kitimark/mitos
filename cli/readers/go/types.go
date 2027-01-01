@@ -196,15 +196,22 @@ func (w *writer) through(s string, t types.Type, sel *types.Selection, f *types.
 func (w *writer) wrap(n Name, f *types.Func, recv int, to func([]Name) (Callee, []Name)) {
 	d := Fn{Name: n, Method: true}
 	for i := range f.Signature().Params().Len() + recv {
-		d.Params = append(d.Params, n.sub(fmt.Sprintf("(%d)", i)))
+		q := n.sub(fmt.Sprintf("(%d)", i))
+		if i >= recv {
+			q = ofType(q, f.Signature().Params().At(i-recv).Type())
+		}
+		d.Params = append(d.Params, q)
 	}
 	for i := range f.Signature().Results().Len() {
-		d.Outs = append(d.Outs, n.sub(fmt.Sprintf(" result %d", i)))
+		d.Outs = append(d.Outs, ofType(n.sub(fmt.Sprintf(" result %d", i)), f.Signature().Results().At(i).Type()))
 	}
 	callee, args := to(d.Params)
 	w.unit.Fns = append(w.unit.Fns, d)
 	w.calls(Call{Site: Name{w.unit.Name, n.Text, ""}, Callee: callee, Args: args, Outs: d.Outs})
 }
+
+// aView is the word of an object that is no variable and no list (`viewWord` in Ir/Only.lean): what reflection finds in a value, or any struct of a type.
+const aView = " view"
 
 // content is an object with all that reflection finds in a value of this type: what is in its fields, and the type of each part. Reflection calls no
 // method of a field that is not exported, but for what is in an embedded one.
@@ -212,7 +219,7 @@ func (w *writer) content(t types.Type) Name {
 	if n, ok := w.insides.At(t).(Name); ok {
 		return n
 	}
-	n := Name{w.unit.Name, "", fmt.Sprintf("inside %s ~%d", typeName(t), w.insides.Len())}
+	n := Name{w.unit.Name, aView, fmt.Sprintf("inside %s ~%d", typeName(t), w.insides.Len())}
 	w.insides.Set(t, n)
 	w.parts(n.sub("[*]"), t, cell{})
 	return n
@@ -246,7 +253,7 @@ func (w *writer) parts(all Name, t types.Type, at cell) {
 					x = c.at
 				}
 				if arrayOf(f.Type()) != nil {
-					w.load(all, w.object(x, int(min(arrayOf(f.Type()).Len(), indexed))), "[*]")
+					w.load(all, w.object(x, int(min(arrayOf(f.Type()).Len(), indexed)), f.Type()), "[*]")
 				} else {
 					w.copy(all, x)
 				}
@@ -333,13 +340,14 @@ func (w *writer) boxed(to Name, x ssa.Value) {
 	if !at.known || structOf(t) == nil {
 		w.show(to, x.Type())
 	} else if w.rich(t) {
-		o := Name{to.Unit, to.Word, to.Text + " inside"}
+		o := Name{to.Unit, aView, to.Text + " inside"}
 		w.is(to, Val{IsVal: ValObj, Obj: Obj{o, 0}})
 		w.parts(o.sub("[*]"), t, at)
 	}
 }
 
-// matters says if a value of this type can hold or lead to a text, a function or an object with one.
+// matters says if a value of this type can hold or lead to a text, a function or an object with one. A struct of the project, and the address of one, are no
+// such values: each field of it is asked for by its type, a method by its name, and where one gets into an interface its type and what is in it are said there.
 func matters(t types.Type) bool {
 	if b, ok := mattersOf.Load(t); ok {
 		return b.(bool)
@@ -359,6 +367,7 @@ func leads(t types.Type, seen map[types.Type]bool) bool {
 	if p, ok := types.Unalias(t).(*types.TypeParam); ok {
 		return !plain(p)
 	}
+	u := t
 	switch t := t.Underlying().(type) {
 	case *types.Array:
 		if t.Len() == 0 { // the Go tool writes *[0]byte for a pointer to a function of C
@@ -375,6 +384,9 @@ func leads(t types.Type, seen map[types.Type]bool) bool {
 		}
 		return false
 	case *types.Struct:
+		if ownStruct(u) {
+			return false
+		}
 		for f := range t.Fields() {
 			if leads(f.Type(), seen) {
 				return true
@@ -392,6 +404,14 @@ func leads(t types.Type, seen map[types.Type]bool) bool {
 	}
 	return true
 }
+
+// ownStruct says if a struct is of the project. One without a name is.
+func ownStruct(t types.Type) bool {
+	n, ok := types.Unalias(t).(*types.Named)
+	return !ok || isOwn(n.Obj().Pkg())
+}
+
+var isOwn func(*types.Package) bool // it has a unit
 
 // carries says if a function or an object of the project can be in a value of this type. In a text there is none.
 func carries(t types.Type) bool {
@@ -437,14 +457,14 @@ var carriesOf sync.Map
 
 // asText says that only the text of what is at x gets to d, whatever a library puts there.
 func (w *writer) asText(d, x Name) {
-	e := w.fresh()
+	e := w.fresh(types.Typ[types.String])
 	w.is(e, Val{IsVal: ValText})
 	w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepJoin, Join: Join{d, x, e}})
 }
 
 // texts is an object of a library with nothing but texts in it, also in its parts.
 func (w *writer) texts(d Name) {
-	o := Name{w.unit.Name, "", "texts of a library"}
+	o := Name{w.unit.Name, aView, "texts of a library"}
 	w.is(d, Val{IsVal: ValObj, Obj: Obj{o, 0}})
 	for _, x := range []Name{o, o.sub("[*]")} {
 		w.is(x, Val{IsVal: ValObj, Obj: Obj{o, 0}})
