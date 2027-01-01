@@ -784,8 +784,8 @@ export class Texts {
       if (!x || n.parent === d) return false;
       const s = this.symbolAt(n);
       if (s ? !s.declarations?.includes(d) : !this.isUnknownAccess(n)) return false;
-      const w = this.eventAt(x);
-      return w?.kind === "set" || w?.kind === "add";
+      // Only `writeAt` finds a new value. `eventAt` would also follow the calls that get it, and for that it asks `isSet` again, without an end.
+      return writeAt(whole(x)) !== undefined;
     });
   }
 
@@ -1096,7 +1096,7 @@ export class Texts {
   }
 
   /** Whether something is put into this place. */
-  isWritten(x: ts.Expression): boolean { const w = this.eventAt(x); return w?.kind === "set" || w?.kind === "add"; }
+  isWritten(x: ts.Expression): boolean { return writeAt(whole(x)) !== undefined; }
 
   /** The member of `x` that is changed here, `?` if that is not known, and nothing if it is only read. */
   changeOf(x: ts.Expression): string | undefined { const w = this.eventAt(x); return w && (w.kind === "member" ? w.member ?? "?" : "?"); }
