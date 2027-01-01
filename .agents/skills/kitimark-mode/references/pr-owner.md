@@ -4,7 +4,8 @@ Follow `docs/process.md` from issue through verification. One implementer owns f
 and replies. These rules are the same for every agent, from any provider. Never call your own work
 independently reviewed.
 
-1. Branch from the latest `main`. Give each PR one concern: one task, or a few tightly coupled ones.
+1. Branch from the latest `main`. Give each PR one concern: one task, or a few tightly coupled ones. A PR that
+   replaces a part may be as large as that part (`docs/process.md`, Replacing a part).
    A small fix that you meet on the way may come along when it touches no path that the user keeps, and
    the body names it. A plugin PR keeps to its brief. Any other fix that the task does not need goes in
    its own PR. To pick up `main`, rebase instead of merging it in, and only when you need what is there:

@@ -51,6 +51,24 @@ These hold on every branch: `CLAUDE.md`, Attribution; no key, token or ID; no pu
 branch that another agent works on; Fable only when the owner asks; and what stays with the user
 outside the repo (kitimark-mode).
 
+### Replacing a part
+
+Mitos may still change its foundation (the owner, 1 January 2027: "breaking change is acceptable. you can
+revise everything in mitos if it doesn't follow our direction"). So a change that replaces a part, such as
+a reader, a contract or a file format, follows these rules in place of the small-PR ones:
+
+- **One large PR is fine**, and so is one stack. Split it only where that helps somebody who reads it.
+- **No old version stays.** No option, adapter or second format keeps the old way alive. What the new part
+  replaces goes in the same PR or in the same stack, with the tests that only look at its inside.
+- **The stored cases decide.** Before the work, write down what the old part gets right. The new one is ready
+  when it is at least as good, and a wrong "no" counts more than an open answer. The PR body says what got
+  better, what got worse and what was not tried.
+- **Code that nothing uses goes**, also if it is not part of the change. `mitos uses <name>` shows who uses it.
+- **The plan is in the code.** A short README next to the part says what each layer does. No plan, log or
+  brief of the work stays after the merge.
+
+These rules do not touch what decides whether a plugin, a model or a proof is accepted (Trusted changes).
+
 ### Ordinary changes
 
 One implementer owns the change through verification, on any host. Work that one PR finishes needs no
