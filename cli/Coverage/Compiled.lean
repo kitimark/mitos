@@ -204,8 +204,6 @@ def languages : List Language := [
       let names := leanNames (found.names.map (·.2)).eraseDups
       calls.filterMap fun (a, b) => return (← names[a]?, ← names[b]?) }]
 
-
-
 def compare (language checkout : String) : IO UInt32 := do
   let root := (← IO.FS.realPath checkout).toString
   let some l := languages.find? (·.name == language) | throw (.userError s!"there is no such check for {language}. There is one for {", ".intercalate (languages.map (·.name))}")

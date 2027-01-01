@@ -7,7 +7,6 @@ public import Cli.Found.Kept
 public import Cli.Units
 -- The reader for Lean has the text of these, so a change of one has to build this file again.
 import Cli.Registered.Needs
-import Cli.Registered.Quiet
 import Cli.Registered.Runs
 
 public section

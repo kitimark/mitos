@@ -35,7 +35,9 @@ partial def lex (env : Environment) (text : String) : String × Array String := 
     let stx := s.stxStack.back
     words := words ++ namesIn stx
     if c == '"' && coded.errorMsg.isSome && (stx.isStrLit?.getD "").contains '{' then words := words ++ (lex env (stx.isStrLit?.getD "")).2
-    out := out ++ String.Pos.Raw.extract text pos s.pos
+    -- A plain text is no code.
+    let raw := String.Pos.Raw.extract text pos s.pos
+    out := out ++ if c == '"' && !raw.contains '{' then "\"\"" else raw
     pos := s.pos
   return (out, words)
 where
@@ -45,7 +47,7 @@ where
       match x with
       | .ident _ _ n _ => out := out ++ (n.components.map fun c => c.toString (escape := false)).toArray
       -- A word that only some syntax has can be a name for another one.
-      | .atom _ a => if a.any fun c => isIdFirst c then out := out.push (a.dropWhile (!isIdFirst ·)).copy
+      | .atom _ a => if !a.startsWith "\"" && !a.startsWith "}" && a.any fun c => isIdFirst c then out := out.push (a.dropWhile (!isIdFirst ·)).copy
       | _ => pure ()
     return out
 
