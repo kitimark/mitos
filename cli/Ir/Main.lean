@@ -126,12 +126,12 @@ def end' {R} (B : Tables R) (S : Sol) (cs : List (Ir.Unit × Call)) : Nat → Li
                        else end' B S cs n (targets B S c)
       | none => [f]).eraseDups
 
-/-- All places that can be reached from what is in `x`, through lists. -/
-def deep (S : Sol) (x : Name) : List Name :=
+/-- All places that can be reached from what is in `x`, through lists, through the objects of a reader that puts each part also at `{*}`, and through what a function there gives back. -/
+def deep (S : Sol) (outs : Name → List Name) (x : Name) : List Name :=
   let rec go : Nat → List Name → List Name → List Name
     | 0, _, out => out
     | k + 1, new, out =>
-      let ps := (new.flatMap fun p => (S.vals p).flatMap fun | .obj o n => (parts "[*]" n).map (o.sub ·) | _ => []).eraseDups.filter (!out.contains ·)
+      let ps := (new.flatMap fun p => (S.vals p).flatMap fun | .obj o n => ("{*}" :: parts "[*]" n).map (o.sub ·) | .func f => outs f | _ => []).eraseDups.filter (!out.contains ·)
       if ps.isEmpty then out else go k ps (ps ++ out)
   go 6 [x] [x]
 
@@ -144,9 +144,13 @@ def reach (prog root a b : String) : IO UInt32 := do
                     having := fun ws => do match ← pipe.send (.having ws) with | .having r => return r | _ => throw (.userError "no words")
                     read := fun us => do match ← pipe.send (.read us) with | .read r => return r | _ => throw (.userError "no units") }
   let fnsOf (s : State) := HashSet.ofList (s.units.toList.flatMap fun u => u.fns.map (·.name))
+  let outsOf (s : State) : Name → List Name :=
+    let t := group (·.name) (s.units.toList.flatMap (·.fns))
+    fun f => (t.getD f []).flatMap fun F => F.outs.filter (·.text != "")
   let more : M _root_.Unit := do
     let s ← get
     let own := fnsOf s
+    let outs := outsOf s
     for (_, c) in calls s do
       match c.callee with
       | .value p | .method p _ => want p
@@ -154,7 +158,7 @@ def reach (prog root a b : String) : IO UInt32 := do
       let out := match c.callee with | .known f => !own.contains f | _ => true
       if out then for x in c.args do if x.text != "" then
         want x
-        for p in deep s.sol x do want p
+        for p in deep s.sol outs x do want p
   let run : M _root_.Unit := do
     modify fun s => { s with names := names, project := HashSet.ofList names }
     discard <| readUnits E names
@@ -165,6 +169,7 @@ def reach (prog root a b : String) : IO UInt32 := do
   let S := s.sol
   let ok := check T B S s.need.toList
   let own := fnsOf s
+  let outs := outsOf s
   let impls := s.units.toList.flatMap (·.impls)
   let mut next : HashMap String (List (String × String)) := ∅      -- from, to, why
   let mut holes : HashMap String (List String) := ∅
@@ -176,7 +181,7 @@ def reach (prog root a b : String) : IO UInt32 := do
     unless decide (Clear B S c) do holes := holes.insert w (s!"{c.site.text} calls something that is not known" :: holes.getD w [])
     if ts.any (!own.contains ·) || !decide (Clear B S c) then
       for x in c.args do if x.text != "" then
-        for p in deep S x do for v in S.vals p do match v with
+        for p in deep S outs x do for v in S.vals p do match v with
           | .func f => next := next.insert w ((f.text, "a library gets it") :: next.getD w [])
           | .inst t => for i in impls do if i.type == t then next := next.insert w ((i.fn.text, "a library gets it") :: next.getD w [])
           | .any => holes := holes.insert w (s!"{c.site.text} gives a library something that is not known" :: holes.getD w [])
