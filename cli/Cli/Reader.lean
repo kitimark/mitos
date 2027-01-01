@@ -266,23 +266,28 @@ def readCore (rs : List (Reader × String)) (root : String) (onDisk : List Strin
       return (((lines text).map (·.replace "\t" " ")).find? (·.startsWith "module ")).map fun l => (((l.drop 7).toString.splitOn "//").headD "" |>.trimAscii.copy |>.replace "\"" "", ((f.dropSuffix? "go.mod").map (·.copy)).getD "" |> fun d => ((d.dropSuffix? "/").map (·.copy)).getD d)
     let running ← rs.mapM fun (r, prog) => IO.asTask (prio := .dedicated) do
       let exe ← System.FilePath.metadata prog
-      unitsOf root s!"{r.name}-{hash (prog, exe.byteSize, exe.modified.sec, exe.modified.nsec, contract)}" (Ir.start prog [root] root)
+      unitsOf root s!"{r.name}-{hash (prog, exe.byteSize, exe.modified.sec, exe.modified.nsec, contract, Ir.through)}" (Ir.start prog [root] root)
     let kept ← running.mapM fun t => do IO.ofExcept (← IO.wait t)
     let facts ← keptFacts root s!"{if names then "names" else "walk"}{if direct then "-tests" else ""}" (kept.flatMap (·.keys)) do
       let us := (← kept.mapM (·.load)).flatten.map (Ir.Trial.withDecls mods)
       -- A walk from a program must not come to a test.
       let us := if direct then us else us.filter (!·.test)
       let typed := Std.HashMap.ofList (us.flatMap fun u => u.decls.map fun d => (d.name.text, d.shown))
-      let shown (t : String) : String := typed.getD t (Ir.Trial.goName mods t)
+      -- `It.At(of int)` is `It.At` for one argument of the type.
+      let shown (t : String) : String := (typed[t]?).getD <| match t.splitOn "(of " with
+        | g :: r@(_ :: _) => s!"{typed.getD g (Ir.Trial.goName mods g)}(of {"(of ".intercalate r}"
+        | _ => Ir.Trial.goName mods t
       if names then
         -- What JavaScript gets to by a name that only a run knows, no checker says.
         let by_ := if rs.any (·.1.name == "ts") then some "TypeScript" else none
         return Ir.named shown rels name directRefs by_ us
       let s ← Ir.solved (Ir.Trial.rulesOf (rs.map (·.1.name))) Ir.Trial.goWild shown (rels ++ Ir.Program.libraryRels) name walkRefs us
       unless s.ok do throw (.userError "the check refuses the answer")
-      -- A question about `It.At` is one about `It.At(of int)` too.
-      let parts := typed.toList.filterMap fun (_, n) => (genericOf n).map fun g => Ir.Told.link ((us.map (·.name)).headD "") "takes" g n ""
-      return s.facts ++ parts
+      -- What `It.At(of int)` can be, `It.At` can be too.
+      return s.facts ++ s.facts.filterMap fun
+        | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
+        | .hole u h => if h.rel == "takes" then (h.src.name?.bind genericOf).map fun g => .hole u { h with src := .name g } else none
+        | _ => none
     return (rels, ← IO.ofExcept (Found.ofFacts (grounded facts)))
   catch e => return (rels, .fail "reader" name rels (((toString e).take 600).copy))
 

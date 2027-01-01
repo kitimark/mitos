@@ -47,9 +47,12 @@ def start (prog : String) (args : List String) (root : String) : IO Pipe := do
     c.stdin.write (writeNat b.size .empty ++ b); c.stdin.flush
   return { send := fun a => do put a; recv (.ofHandle c.stdout), stop := do put .stop; discard <| c.wait }
 
-/-- The names of all units, and what the reader asked the disk for them. -/
+/-- Code outside that imports one of these was generated for a protocol, so it is read too. -/
+def through : List String := Rows.grpcFacts.packages ++ Rows.httpFacts.packages
+
+/-- The names of all units, also of code outside that was generated for a protocol, and what the reader asked the disk for them. -/
 def Pipe.index (p : Pipe) : IO (List String × List Cli.Question) := do
-  let .units names asked ← p.send (.index []) | throw (.userError "the reader gave no index")
+  let .units names asked ← p.send (.index through) | throw (.userError "the reader gave no index")
   return (names, asked)
 def Pipe.having (p : Pipe) (ws : List String) : IO (List (String × List String)) := do
   let .having rows ← p.send (.having ws) | throw (.userError "the reader did not look for words")
@@ -140,22 +143,38 @@ private def wantHttp (us : List Call) : M _root_.Unit := do
       for a in c.args do want a
       for r in c.args[4]?.toList do for v in ← has r do if let .obj o _ := v then router 12 o
 
+/-- What can run around each operation of this call, by the fields of its first argument. -/
+private def aroundOf (T : Protocol) (c : Call) : List String :=
+  (T.sends.filter (c.callee.static == some ·.callee)).flatMap (·.around) ++ (T.serves.filter (c.callee.static == some ·.callee)).flatMap (·.around)
+private def wantAround (T : Protocol) (cs : List Call) : M _root_.Unit := do
+  for c in cs do
+    let fs := aroundOf T c
+    unless fs.isEmpty do for a in c.args[0]?.toList do
+      want a
+      for v in ← has a do if let .obj o _ := v then for f in fs do want (o.sub f)
+
 /-- Each operation that somebody sends or serves. The rows say it with a call of a function that has the name of the fact. Texts are followed by the older
 meaning, and only if there is such a call. -/
 def operations (shown : String → String) (S : Only.Ans) (us : List Unit) : IO (List Cli.Fact × Bool) := do
   let names := us.map (·.name)
-  let calls := us.flatMap fun u => u.steps.filterMap fun | .call c => if (c.callee.static.any fun f => ["sends HTTP", "serves HTTP", "sends gRPC", "serves gRPC", "serves one gRPC"].contains f) then some (u.name, c) else none | _ => none
-  if calls.isEmpty then return ([], true)
+  let factsOf (u : Unit) := u.steps.filterMap fun | .call c => if (c.callee.static.any fun f => ["sends HTTP", "serves HTTP", "sends gRPC", "serves gRPC", "serves one gRPC"].contains f) then some (u.name, c) else none | _ => none
+  let on := group (·.1) S.goes.toList
+  let to := group (·.2.1) S.goes.toList
+  -- A method of a library behind an interface has its row once for the whole program. Nobody knows there which call gave what, so it is open if somebody comes to it.
+  let (shared, us) := us.partition (·.name == Rows.factUnit)
+  let lost := (shared.flatMap factsOf).filter fun (_, c) => !(beyond to (·.1) [c.site.word] ∅ []).isEmpty
+  let us := us ++ shared.map fun u => { u with steps := [], fns := u.fns.filter fun f => (Rows.fact f.name.text) == f.name }
+  let calls := us.flatMap factsOf
+  if calls.isEmpty && lost.isEmpty then return ([], true)
   let T := Rows.grpcFacts
   let own := HashSet.ofList names
   let E : Ends := { having := fun _ => pure [], read := fun _ => pure [] }
-  let (_, s) ← (solve T E (wantHttp (calls.map (·.2)))).run { units := us.toArray, names, seen := own, project := own }
+  let (_, s) ← (solve T E (do wantHttp (calls.map (·.2)); wantAround T (calls.map (·.2)))).run { units := us.toArray, names, seen := own, project := own }
   let R : Read := { units := us, names, having := fun _ => names }
   let sol := s.sol
   let ok := check T R.tables sol s.need.toList
-  let V : Name → List Val := fun p => if s.need.contains p then sol.vals p else [.any]
-  let on := group (·.1) S.goes.toList
-  let to := group (·.2.1) S.goes.toList
+  -- An argument that is not there has no text.
+  let V : Name → List Val := fun p => if p.text == "" then [] else if s.need.contains p then sol.vals p else [.any]
   -- A handler can be a function that a row made. Then it is all that this one runs.
   let run (h : String) : List String := (beyond on (·.2.1) [h] ∅ []).filter (· != Program.dark)
   let who (c : Call) : List String := beyond to (·.1) [c.site.word] ∅ []
@@ -183,6 +202,24 @@ def operations (shown : String → String) (S : Only.Ans) (us : List Unit) : IO 
         (if os.contains none then fs.map fun f => Told.hole u "serves" (.name (shown f)) (.group httpGroup) s!"{c.site.text} serves a path that is not known" else []) ++
         if hs.contains .any then [Told.hole u "serves" .any (.group httpGroup) s!"{c.site.text} has a handler that is not known"] else []
     else []
+  -- An interceptor of a server serves each of its operations, and one of a client runs for each call.
+  let ofType := group (·.type) (us.flatMap (·.impls))
+  let grpc := grpc ++ calls.flatMap fun (u, c) =>
+    let fs := aroundOf T c
+    let os := c.args[0]?.toList.flatMap V
+    let vs := os.flatMap fun | .obj o _ => fs.flatMap fun f => V (o.sub f) | _ => []
+    let runs := (vs.flatMap fun | .func f => run f.text | .inst t => (ofType.getD t []).map (·.fn.text) | _ => []).eraseDups
+    let dark := !fs.isEmpty && (os.contains .any || vs.contains .any)
+    let sends := c.callee.static == some "sends gRPC"
+    if sends then (who c).flatMap fun a => runs.map (fun f => Told.link u "uses" (shown a) (shown f) c.site.text) ++
+      if dark then [Told.hole u "uses" (.name (shown a)) (.group Told.byHand) s!"{c.site.text} sends, and it is not known what the client runs around it"] else []
+    else
+      let ops := ((T.serves.filter (c.callee.static == some ·.callee)).flatMap fun r => (rows sol r c).map fun (op, _) => (Rows.grpcName op).getD op).eraseDups
+      runs.flatMap (fun f => ops.map fun op => Told.link u "serves" (shown f) op c.site.text) ++
+        if dark then ops.map fun op => Told.hole u "serves" (.group Told.byHand) (.name op) s!"{c.site.text} serves it, and it is not known what the server runs around it" else []
+  let grpc := grpc ++ lost.flatMap fun (u, c) =>
+    let to := if (c.callee.static.getD "").endsWith "HTTP" then Mitos.Region.group httpGroup else .any
+    [Told.hole u (if (c.callee.static.getD "").startsWith "sends" then "sends" else "serves") .any to s!"{c.site.word.drop 6} is called through an interface"]
   let group : Cli.Fact := .group { name := httpGroup, under := some ["GET ", "HEAD ", "POST ", "PUT ", "PATCH ", "DELETE ", "OPTIONS ", "CONNECT ", "TRACE ", "QUERY ", "* "] }
   return (group :: grpc.eraseDups ++ http.eraseDups, ok)
 
@@ -203,7 +240,7 @@ def timed {α : Type} (what : String) (say : α → String) (act : _root_.Unit �
 def solved (L : Only.Rules) (wild : String → Bool) (shown : String → String) (rels : List String) (who : String) (refs : String → Option String) (us : List Unit) : IO Solved := do
   let own := HashSet.ofList (us.map (·.name))
   let sym := bySymbol us
-  let asked := us.flatMap (·.asked)
+  let asked := us.flatMap fun u => u.asked.filter (· matches .file _)
   let grown ← timed "rows" (fun us => s!"{us.length} units, {us.foldl (fun n u => n + u.steps.length) 0} steps") fun _ =>
     let us := Rows.grown us own.contains
     -- What only the core made rests on all that was read.
