@@ -195,8 +195,8 @@ def trap (x : At) (name : String) (args : List At) (outs : List Own) : List Do :
 structure Kept where
   /-- A prototype, or another object whose parts it has. -/
   parts : Bool := true
-  /-- A description, as of `Object.defineProperty`. -/
-  descriptions : Bool := true
+  /-- A description with this key, as of `Object.defineProperty`. -/
+  descriptions : String → Bool := fun _ => true
   proxies : Bool := true
   /-- Somebody makes a part with this name, or has it as a text. -/
   makes : String → Bool := fun _ => true
@@ -213,7 +213,7 @@ def besides (K : Kept) (how name : String) (x : At) (args : List At) (outs : Lis
   let some' := name == "*" || K.makes name
   let hook (o : At) (w : String) (as : List At) (os : List Own) : List Do := if K.hooked w then [.method o w as os] else []
   let all : List Do := if K.parts && some' then [at' (L "q") x " parts", at' (L "q") (V "q") " parts"] else []
-  let desc : List Do := if K.descriptions && some' then near (L "e") x " desc" ++ (if K.parts then near (L "e") (V "q") " desc" else []) ++
+  let desc : List Do := if K.descriptions name && some' then near (L "e") x " desc" ++ (if K.parts then near (L "e") (V "q") " desc" else []) ++
     [at' (L "ds") x " descs", at' (L "ds") (V "q") " descs", at' (L "from") (V "ds") " of"] ++ here (L "e") (V "ds") else []
   let trap (t : String) (args : List At) (outs : List Own) : List Do := if !K.proxies then [] else
     [at' (L "handler") x " handler", at' (L "of") x " target", at' (L "trap") (V "handler") s!".{t}", .call (V "trap") (V "handler" :: V "of" :: args) outs]
@@ -228,10 +228,11 @@ def besides (K : Kept) (how name : String) (x : At) (args : List At) (outs : Lis
   | "has" => trap "has" [no] []
   | _ => trap "deleteProperty" [no] []
 
-/-- The row of such a read or write in the code of the project, if it does anything. The object itself can have the part, too. -/
+/-- The row of such a read or write in the code of the project, if it does anything. The object itself can have an accessor too, if somebody has one with this name. Else the call
+says nothing more: to read a part of what a library gave runs nothing, and gives what the library has there. -/
 def part (K : Kept) (how name : String) : Option Row :=
   let body := besides K how name (a 0) [a 1] [out]
-  if body.isEmpty then none else some { callee := "", word := "", more := true, body }
+  if body.isEmpty then none else some { callee := "", word := "", more := K.hooked s!"{how} {name}", body }
 
 /-- Without the steps that read from a place of this row where nothing is ever put, or that read a part that nobody makes. What is left of them can have no source either, so it goes on until
 nothing changes. A step that gives a text or an object stays. -/
@@ -405,7 +406,20 @@ def plain : List Row :=
    ("RegExp", ["source", "flags", "global", "ignoreCase", "multiline", "sticky", "unicode", "lastIndex"]), ("Error", ["message", "name"])].flatMap fun (T, ps) =>
     ps.map fun p => { row s!"{T}.{p}" (if T == "Error" then [at' out (a 0) s!".{p}"] else []) with callee := s!"js get {T}.{p}" }
 
-def all : List Row := array ++ iterator ++ tables ++ promises ++ objects ++ old ++ functions ++ emitter ++ (emitter.drop 2).map called ++ targets ++ stacks ++ timers ++ errors ++ texts ++ console ++ plain
+/-- Numbers, dates and bytes. Each asks what it gets for its number or text, and gives one, so nothing that it got comes out again. -/
+def numbers : List Row :=
+  let N (names : List String) := texting 1 (names.map fun n => row n [])
+  let T (type : String) (names : List String) := texting 1 (nothing type names)
+  N ["Number", "BigInt", "parseInt", "parseFloat", "isNaN", "isFinite"] ++ [row "Boolean" []] ++ T "NumberConstructor" ["parseInt", "parseFloat"] ++ nothing "NumberConstructor" ["isInteger", "isSafeInteger", "isFinite", "isNaN"] ++
+  T "SymbolConstructor" ["for"] ++ T "StringConstructor" ["fromCharCode", "fromCodePoint"] ++
+  T "Math" ["abs", "acos", "asin", "atan", "atan2", "cbrt", "ceil", "clz32", "cos", "cosh", "exp", "expm1", "floor", "fround", "hypot", "imul", "log", "log10", "log1p", "log2", "max", "min", "pow", "random", "round", "sign", "sin", "sinh", "sqrt", "tan", "tanh", "trunc"] ++
+  T "Number" ["toFixed", "toPrecision", "toExponential", "toString", "valueOf"] ++ T "Date" ["getTime", "getFullYear", "getMonth", "getDate", "getDay", "getHours", "getMinutes", "getSeconds", "getMilliseconds", "getTimezoneOffset", "toISOString", "toString", "valueOf"] ++
+  T "DateConstructor" ["now", "parse", "UTC"] ++ T "String" ["toWellFormed", "isWellFormed"] ++
+  (["Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "Float32Array", "Float64Array", "BigInt64Array", "BigUint64Array"].flatMap fun A =>
+    (["length", "byteLength", "byteOffset"].map fun p => { row s!"{A}.{p}" [] with callee := s!"js get {A}.{p}" })) ++
+  ["ArrayBuffer", "DataView"].map fun A => { row s!"{A}.byteLength" [] with callee := s!"js get {A}.byteLength" }
+
+def all : List Row := array ++ iterator ++ tables ++ promises ++ objects ++ old ++ functions ++ emitter ++ (emitter.drop 2).map called ++ targets ++ stacks ++ timers ++ errors ++ texts ++ console ++ plain ++ numbers
 
 /-- One name for what has more than one. A reader writes `library <package>.<symbol>`, and `js` for what each program has. So `js Array.push` is a row for the
 language, and `js axios.Axios.get` one for a package. A list that is only read is a list. -/

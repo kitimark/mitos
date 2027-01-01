@@ -48,8 +48,22 @@ def find (own : String → Bool) (kept : Script.Kept := {}) : Once Name (Option 
   ⟨ask, 0⟩
 
 /-- These words keep another object beside one, and these a description. -/
-def partWords : List String := ["assign", "create", "setPrototypeOf", "getPrototypeOf", "Proxy"]
-def descriptionWords : List String := ["defineProperty", "defineProperties", "create", "__defineGetter__", "__defineSetter__", "getOwnPropertyDescriptor", "getOwnPropertyDescriptors"]
+def partWords : List String := ["assign", "setPrototypeOf", "Proxy"]
+/-- Here nobody sees which keys a description has. -/
+def descriptionWords : List String := ["defineProperties", "__defineGetter__", "__defineSetter__"]
+
+/-- Is what this place has only looked at in its unit? `Object.getPrototypeOf(x) === Object.prototype` puts nothing into the prototype, and most code that asks for one does this. -/
+def onlySeen (u : Unit) (p : Name) : Bool := Id.run do
+  let mut all : Std.HashSet String := .ofList [p.text]
+  for _ in [0:8] do
+    let n := all.size
+    for s in u.steps do if let .copy d s := s then if all.contains s.text then all := all.insert d.text
+    if all.size == n then break
+  return all.toList.all (fun t => (t.splitOn u.name).head! == "") && !u.steps.any fun
+    | .store p _ s => all.contains p.text || all.contains s.text
+    | .call c => c.args.any fun a => all.contains a.text && !(match c.callee with | .method _ m => m.unit == "" && m.text.startsWith "get " | _ => false)
+    | .copy d s => all.contains s.text && (d.text.contains '{' || d.text.contains '[' || d.text.endsWith " result" || d.text.endsWith " exports")
+    | _ => false
 
 /-- What the code of these units keeps beside an object, and the names that it makes. -/
 def keptIn (us : List Unit) : Script.Kept :=
@@ -67,7 +81,25 @@ def keptIn (us : List Unit) : Script.Kept :=
     | .call c => c.outs.foldl (fun m o => m.insert (last o.text ".")) ((Callee.name c.callee).elim m (symbol m))
     | .store _ p _ => if p.startsWith "." then m.insert (p.drop 1).copy else m
     | _ => m) fun m i => m.insert (last i.word " ")
-  { parts := partWords.any words.contains, descriptions := descriptionWords.any words.contains, proxies := words.contains "Proxy", makes := made.contains, hooked := hooks.contains }
+  -- `Object.create(null)` keeps nothing, and with a second argument it is a description.
+  let calls (w : String) (is : Unit → Call → Bool) : Bool := words.contains w && us.any fun u => u.steps.any fun
+    | .call c => (match c.callee with | .known f => f.unit == "library" && f.text.endsWith ("." ++ w) && is u c | _ => false)
+    | .is _ (.func f) => f.unit == "library" && f.text.endsWith ("." ++ w)
+    | _ => false
+  let given (c : Call) (i : Nat) : Bool := (c.args[i]?).any (·.text != "")
+  let all := descriptionWords.any words.contains || calls "create" fun _ c => given c 2
+  -- The key of `defineProperty` is most often a text that stands there. If one is not, it can be each name.
+  let keys : List (Option String) := if !words.contains "defineProperty" then [] else us.flatMap fun u =>
+    let text := textOf u
+    u.steps.filterMap fun
+      | .call c => (match c.callee with | .known f => if f.unit == "library" && f.text.endsWith ".defineProperty" then some ((c.args[2]?).bind text.ask) else none | _ => none)
+      | .is _ (.func f) => if f.unit == "library" && f.text.endsWith ".defineProperty" then some none else none
+      | _ => none
+  let known : Std.HashSet String := .ofList (keys.filterMap id)
+  let described : String → Bool := if all || keys.contains none then fun _ => true else if keys.isEmpty then fun _ => false else fun n => n == "*" || known.contains n
+  { parts := partWords.any words.contains || calls "create" (fun _ c => given c 1) || calls "getPrototypeOf" fun u c => c.outs.any fun o => o.text != "" && !onlySeen u o
+    descriptions := described
+    proxies := words.contains "Proxy", makes := made.contains, hooked := hooks.contains }
 
 /-! ### Methods of a library that a value of an interface has
 
