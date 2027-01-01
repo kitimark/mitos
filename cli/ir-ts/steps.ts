@@ -3,6 +3,7 @@ import ts from "typescript"
 import { bare, isAssign, required, ways } from "./facts.ts"
 import type { Callee, Fn, Name, Step, Unit, Val } from "./pen.ts"
 import { declare, gaps } from "./refs.ts"
+import { less } from "./less.ts"
 import { isTest } from "./names.ts"
 import { type FnNode, type Key, type Project, isFn } from "./project.ts"
 
@@ -21,6 +22,8 @@ export function write(p: Project, unit: string): Unit {
   p.rests = new Set()
   const w = new Writer(p, unit, f)
   if (!f.isDeclarationFile) w.file()
+const given = new Set(w.unit.fns.flatMap(f => [...f.params, ...f.outs]).map(n => n.text)) // these belong to who calls the function
+  w.unit.steps = less(w.unit.steps, n => n.unit === unit && !n.word && /^ ~\d+$/.test(n.text.slice(unit.length)) && !given.has(n.text))
   declare(p, unit, f, w.unit)
   w.unit.gaps = gaps(p, unit, f)
   const specs = p.said.of(unit).specs
