@@ -252,7 +252,7 @@ def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (di
 /-- What one reader finds for a walk, by itself. -/
 def Reader.found (r : Reader) (root : String) (onDisk : List String) : IO Found := do
   if !r.core then return ← r.read root onDisk []
-  let some (_, f) := (← readCore [r] root onDisk false false).head? | return .fail "reader" r.name r.rels "it gave nothing"
+  let some (_, f) := (← readCore [r] root onDisk [] false false).head? | return .fail "reader" r.name r.rels "it gave nothing"
   return f
 
 end Cli
