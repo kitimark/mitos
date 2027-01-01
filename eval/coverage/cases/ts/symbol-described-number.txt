@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+const o: any = {}
+Object.defineProperty(o, Symbol.toPrimitive, { value: target })
+function start() { return Number(o) }
+start()
+== case
+form: Number asks an object for its number, by a described function
+true: yes
