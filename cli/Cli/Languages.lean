@@ -36,11 +36,11 @@ def needsGrpc (goMod : String) : Bool :=
 def usesFor (root : String) (onDisk : List String) : IO (List String) := do
   let mods ← (onDisk.filter fun f => (f.splitOn "/").getLast! == "go.mod").mapM fun f => IO.FS.readFile s!"{root}/{f}"
   -- `grpc` also follows Go code without gRPC. In a Lean project a small Go program is no reason for each question to need Go.
-  let grpc := reads onDisk "go" && (!hasLean onDisk || mods.any needsGrpc) || reads onDisk "ts" && !hasLean onDisk
+  let grpc := reads onDisk "go" && (!hasLean onDisk || mods.any needsGrpc) || reads onDisk "ts" && !hasLean onDisk || reads onDisk "c" && !hasLean onDisk
   return (if reads onDisk "lean" then ["lean"] else []) ++ if grpc then ["grpc"] else []
 
 /-- Each reader with what people call its languages, and the wiring that brings it. -/
-def spoken : List (String × String × String) := [("go", "Go", "grpc"), ("ts", "TypeScript or JavaScript", "grpc"), ("lean", "Lean", "lean")]
+def spoken : List (String × String × String) := [("go", "Go", "grpc"), ("ts", "TypeScript or JavaScript", "grpc"), ("lean", "Lean", "lean"), ("c", "C or C++", "grpc")]
 
 #guard readers.all fun r => spoken.any (·.1 == r.name)
 
@@ -68,8 +68,8 @@ def codeOfUse (use file : String) : Bool := (spoken.filter (·.2.2 == use)).any 
 def aside (file : String) : Bool := (file.splitOn "/").any ["node_modules", "testdata", "vendor"].contains
 
 /-- Languages for which there is no reader. The list is not complete, and it only finds the word for them. -/
-def noReader : List (String × List String) := [("Python", ["py", "pyi"]), ("Rust", ["rs"]), ("Java", ["java"]), ("Kotlin", ["kt", "kts"]), ("Scala", ["scala"]), ("C", ["c", "h"]),
-  ("C++", ["cc", "cpp", "cxx", "hh", "hpp"]), ("C#", ["cs"]), ("Swift", ["swift"]), ("Ruby", ["rb"]), ("PHP", ["php"]), ("Dart", ["dart"]), ("Elixir", ["ex", "exs"]), ("Haskell", ["hs"]),
+def noReader : List (String × List String) := [("Python", ["py", "pyi"]), ("Rust", ["rs"]), ("Java", ["java"]), ("Kotlin", ["kt", "kts"]), ("Scala", ["scala"]), 
+  ("C#", ["cs"]), ("Swift", ["swift"]), ("Ruby", ["rb"]), ("PHP", ["php"]), ("Dart", ["dart"]), ("Elixir", ["ex", "exs"]), ("Haskell", ["hs"]),
   ("OCaml", ["ml", "mli"]), ("Lua", ["lua"]), ("Zig", ["zig"]), ("shell", ["sh", "bash"]), ("Vue", ["vue"]), ("Svelte", ["svelte"]), ("Astro", ["astro"])]
 
 /-- The readers that nothing here turns on, with their language and what is not there. -/

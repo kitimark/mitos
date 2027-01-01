@@ -21,6 +21,10 @@ setter or a row can answer it.
 
 `far .x` is a part of the global object. `far thrown` is what `throw` gives to each `catch`.
 
+A call of `client.get(x)`, where only a type describes `get` and its comment is `@generated from rpc shop.Orders.Get`, is also a call of `library doc @generated from rpc` with the client, the
+text `shop.Orders.Get` and the arguments. An object that gives such a member, as a server does, calls `library doc given @generated from rpc` with nobody, the text and the function.
+A row can say what they do.
+
 ## What a unit rests on
 
 `asked` has the file, its settings, the paths that an import tried, and the `package.json` of each package that it imports: a package of one version never changes. What the files that
@@ -28,8 +32,6 @@ it imports rest on counts too, and `imports` names them. `rests` has words about
 
 ## What it does not do
 
-- **Doubt a type that is only a number or a text.** A function that is cast to `number` and then given to an `any` is lost (`ts/cast-number-to-any` in the coverage). Without this trust
-  a large program takes ten times as long to solve.
 - **TypeScript 7.** Its checker is another program with another interface. A project that has it is read with 6.0.3.
 - **The markup of a page.** Each word of it can be a use, and it gets what the script has under these words.
 - **Which files of tests run alone.** The old reader said that in a line `alone`.

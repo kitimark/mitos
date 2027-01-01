@@ -16,7 +16,7 @@ ask "C -> Go" "$both" "$roots" mix_up target yes
 ask "C calls a pointer from Go" "$both" "$roots" goCallback back yes
 ask "no link" "$both" "$roots" goQuiet target no
 ask "no link" "$both" "$roots" goCallback target no
-cd "$out/lean" || exit 1; inc=$(lean --print-prefix)/include
+cp "$here/../../../../lean-toolchain" "$out/lean"; cd "$out/lean" || exit 1; inc=$(lean --print-prefix)/include
 lean -c T.c T.lean; ${CLANG:-clang} -w "-I$inc" -c -o mix.o mix.c; leanc -o t T.c mix.o && ./t | tr '\n' ' '; echo
 echo "[$(row "$out/lean" T.c "-I$inc"),$(row "$out/lean" mix.c "-I$inc")]" > compile_commands.json
 ask "Lean -> C" "$c" "$out/lean" main deep yes

@@ -1,8 +1,6 @@
 module
 
 public import CliTest.Suite.Grpc
--- The proofs about what this suite tries out. Nothing else builds them.
-import Cli.Registered.QuietProofs
 
 public section
 

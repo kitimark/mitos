@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -18,7 +19,13 @@ type note struct {
 	line             int
 	size             int
 	def              bool
+	full             bool   // a type that is not only declared
+	link             string // the name for the linker
+	virtual          int    // its place in the table of the class, or -1
 }
+
+// where is where an instruction comes from.
+type where struct{ line, scope string }
 
 // fields reads `a: 1, b: "x, y"`. A name can have a comma and a bracket in it.
 func fields(s string, take func(k, v string)) {
@@ -57,22 +64,32 @@ func (m *module) line(s string) {
 	if !ok {
 		return
 	}
-	n := note{}
-	linked := false
+	n := note{virtual: -1}
 	switch head {
 	case "!DILocation":
+		n := where{}
 		fields(rest, func(f, v string) {
 			if f == "line" {
-				m.lines[k] = v
+				n.line = strings.Clone(v)
+			} else if f == "scope" {
+				n.scope = strings.Clone(v)
 			}
 		})
+		m.spots[strings.Clone(k)] = n
 		return
 	case "!DIFile":
+		name, dir := "", ""
 		fields(rest, func(f, v string) {
 			if f == "filename" {
-				m.lines[k] = v
+				name = v
+			} else if f == "directory" {
+				dir = v
 			}
 		})
+		if !filepath.IsAbs(name) && filepath.IsAbs(dir) {
+			name = filepath.Join(dir, name)
+		}
+		m.lines[k] = name
 		return
 	case "!DICompileUnit":
 		fields(rest, func(f, v string) {
@@ -104,6 +121,7 @@ func (m *module) line(s string) {
 	default:
 		return
 	}
+	fwd := false
 	num := func(v string) int { i, _ := strconv.Atoi(v); return i }
 	fields(rest, func(f, v string) {
 		switch f {
@@ -123,7 +141,9 @@ func (m *module) line(s string) {
 		case "name":
 			n.name = v
 		case "linkageName":
-			linked = true
+			n.link = v
+		case "virtualIndex":
+			n.virtual = num(v)
 		case "baseType", "type", "types", "var", "elements", "nodes":
 			if n.base == "" || f != "type" || head != "!DIMacro" {
 				n.base = v
@@ -145,6 +165,8 @@ func (m *module) line(s string) {
 			n.id = v
 		case "spFlags":
 			n.def = strings.Contains(v, "DISPFlagDefinition")
+		case "flags":
+			fwd = strings.Contains(v, "DIFlagFwdDecl")
 		case "isDefinition":
 			n.def = v == "true"
 		}
@@ -159,8 +181,13 @@ func (m *module) line(s string) {
 	if head == "!DISubprogram" {
 		m.lines[k] = n.file + ":" + strconv.Itoa(n.line)
 	}
-	_ = linked
-	m.info[k] = n
+	n.full = head == "!DICompositeType" && !fwd
+	if n.kind == "subprogram" && !n.def && n.virtual < 0 {
+		return // nobody asks for it: the headers of C++ have very many
+	}
+	n.name, n.id, n.link = strings.Clone(n.name), strings.Clone(n.id), strings.Clone(n.link)
+	n.base, n.scope, n.file = strings.Clone(n.base), strings.Clone(n.scope), strings.Clone(n.file)
+	m.info[strings.Clone(k)] = n
 }
 
 // strip goes through names and const.
@@ -299,6 +326,9 @@ func (m *module) index() {
 			m.named[k] = append([]*typ{t}, m.named[k]...)
 		}
 	}
+	for _, k := range sorted(m.vars) { // the note of the variable itself, and not of where it is
+		m.vars[m.info[k].base] = m.vars[k]
+	}
 	// A struct with no name has the one of its typedef.
 	for _, n := range m.info {
 		if b := m.info[n.base]; n.kind == "typedef" && (b.kind == "structure_type" || b.kind == "union_type") && b.name == "" {
@@ -414,6 +444,52 @@ func (m *module) structOf(id string) *typ {
 	return nil
 }
 
+// called gives the type of a variable with the names that the source has. From Clang 19 on a variable with a value has a type without one, and with the room
+// between its fields: `{ i32, [4 x i8], ptr }`.
+func (m *module) called(t *typ, id string, deep int) *typ {
+	id, n := m.strip(id)
+	t.lay()
+	if deep > 20 || t.name != "" {
+		return t
+	}
+	switch {
+	case t.kind == 'a' && n.kind == "array_type":
+		if e := m.called(t.elem, n.base, deep+1); e != t.elem {
+			return (&typ{kind: 'a', n: t.n, elem: e}).lay()
+		}
+	case t.kind == 's' && n.kind == "array_type": // elements of different forms, such as those of a union
+		_, e := m.strip(n.base)
+		if e.size == 0 || t.size%e.size != 0 {
+			return t
+		}
+		u := *t
+		u.fields = nil
+		for i, f := range t.fields {
+			if t.offs[i]%e.size == 0 && f.lay().size == e.size {
+				f = m.called(f, n.base, deep+1)
+			}
+			u.fields = append(u.fields, f)
+		}
+		return &u
+	case t.kind == 's' && n.kind == "structure_type":
+		u := *t
+		m.index()
+		u.name = m.typeName(id)
+		u.fields = nil
+		for i, f := range t.fields {
+			for _, k := range m.info[n.base].list {
+				if b := m.info[k]; (b.kind == "member" || b.kind == "inheritance") && b.off == t.offs[i] && f.kind != 'p' {
+					f = m.called(f, k, deep+1)
+					break
+				}
+			}
+			u.fields = append(u.fields, f)
+		}
+		return &u
+	}
+	return t
+}
+
 // object gives the struct that a pointer of this type leads to, as the source says it.
 func (m *module) object(id string) *typ {
 	_, n := m.strip(id)
@@ -450,6 +526,9 @@ func (m *module) vague(id string) bool {
 func (m *module) shown(id string) string {
 	n := m.info[id]
 	s := plainName(n.name)
+	if s == "" && n.tag != "" && m.bare != nil && m.bare[id] != n.tag+"." {
+		s = strings.TrimPrefix(m.bare[id], n.tag+".")
+	}
 	if s == "operator()" && m.info[n.scope].name == "" && m.info[n.scope].kind == "structure_type" { // a lambda
 		s = fmt.Sprintf("func@%d", n.line)
 		n = m.info[n.scope]
@@ -463,7 +542,7 @@ func (m *module) shown(id string) string {
 			}
 			s = plainName(o.name) + "." + s
 		case "namespace":
-			if o.name[0] != '(' {
+			if o.name[0] != '(' && o.name != "__cxx11" && o.name != "__1" {
 				s = o.name + "." + s
 			}
 		case "subprogram":

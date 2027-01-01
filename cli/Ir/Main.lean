@@ -21,7 +21,21 @@ def quiet : List String :=
    "fopen", "fclose", "fread", "fwrite", "fgets", "fgetc", "getc", "fseek", "ftell", "rewind", "fflush", "feof", "ferror", "fileno", "sscanf", "fscanf", "__isoc99_sscanf", "__isoc99_fscanf",
    "open", "close", "read", "write", "pread", "pwrite", "lseek", "stat", "fstat", "lstat", "access", "unlink", "mkdir", "rmdir", "rename", "readlink", "getcwd", "fcntl", "ftruncate", "mmap",
    "munmap", "gettimeofday", "time", "localtime", "gmtime", "strftime", "utimes", "abort", "exit", "__assert_fail"]
-def isQuiet (c : Call) : Bool := match c.callee with | .known f => f.unit == "" && quiet.contains f.text | _ => false
+/-- The same for the C++ library (libstdc++), by how the names for the linker start. The code of a template is read from its header, so only what is compiled into the library is here. -/
+def quietCpp : List String :=
+  ["_ZNSo", "_ZNSi", "_ZNSd", "_ZNKSo", "_ZNKSi", "_ZStlsI", "_ZStrsI", "_ZStls", "_ZSt4endl", "_ZSt5flush", "_ZSt7getline", "_ZSt16__ostream_insert",   -- streams
+   "_ZNSt7__cxx11", "_ZNKSt7__cxx11", "_ZNKRSt7__cxx11", "_ZNSs", "_ZNKSs", "_ZNSaI", "_ZStplI", "_ZSteqI",                                             -- strings
+   "_ZNSt13basic_filebuf", "_ZNSt14basic_ifstream", "_ZNSt14basic_ofstream", "_ZNSt13basic_fstream", "_ZNKSt14basic_", "_ZNSt9basic_ios", "_ZNKSt9basic_ios", "_ZNKSt8ios_base", "_ZNSt8ios_base",
+   "_ZSt18_Rb_tree", "_ZSt29_Rb_tree", "_ZSt28_Rb_tree", "_ZNKSt8__detail", "_ZNSt8__detail15_List_node",                                             -- trees, hash tables and lists
+   "_ZNSt9exception", "_ZNKSt9exception", "_ZNSt11logic_error", "_ZNSt13runtime_error", "_ZNSt12out_of_range", "_ZNSt16invalid_argument", "_ZNSt12length_error", "_ZNSt12domain_error", "_ZNSt8bad_cast", "_ZNSt9bad_alloc",
+   "_ZNKSt13runtime_error", "_ZNKSt11logic_error", "_ZSt20__throw", "_ZSt19__throw", "_ZSt17__throw", "_ZSt21__throw", "_ZSt24__throw", "_ZSt25__throw", "_ZSt28__throw", "_ZSt16__throw", "_ZSt18__throw",
+   "_ZNSt18condition_variable", "_ZNSt15__exception_ptr", "_ZNKSt15__exception_ptr", "_ZNSt6chrono", "_ZNSt6locale", "_ZNSt13random_device"]
+/-- These keep an object with virtual methods, or run a function. -/
+def loudCpp : List String := ["basic_streambuf", "_M_start_thread", "__once_proxy", "register_callback"]
+
+def isQuiet (c : Call) : Bool := match c.callee with
+  | .known f => f.unit == "" && (quiet.contains f.text || quietCpp.any (f.text.startsWith ·) && !loudCpp.any fun w => (f.text.splitOn w).length > 1)
+  | _ => false
 
 structure Pipe where
   send : Ask → IO Say
@@ -54,21 +68,24 @@ def start (prog root : String) : IO (Pipe × IO _root_.Unit) := do
 
 def calls (s : State) : List (Ir.Unit × Call) := s.units.toList.flatMap fun u => u.steps.filterMap fun | .call c => some (u, c) | _ => none
 
-/-- All places that can be reached from what is in `x`, through lists, through the objects of a reader that puts each part also at `{*}`, and through what a function there gives back. -/
-def deep (S : Sol) (outs : Name → List Name) (x : Name) : List Name := Id.run do
-  let mut seen : HashSet Name := {x}
-  let mut out := [x]
-  let mut new := [x]
+/-- The places that this value leads to: the parts of an object, also of a reader that puts each part at `{*}` too, and what a function gives back. -/
+def onward (outs : Name → List Name) : Val → List Name
+  | .obj o n => if o == outside then [] else ("{*}" :: parts "[*]" n).map (o.sub ·)
+  | .func f => outs f
+  | _ => []
+
+/-- All places that can be reached from this value, through objects and through what a function there gives back. -/
+def deepFrom (S : Sol) (outs : Name → List Name) (v : Val) : List Name := Id.run do
+  let mut seen : HashSet Name := HashSet.ofList (onward outs v)
+  let mut out := seen.toList
+  let mut new := out
   for _ in [0:8] do
     let mut next := []
-    for p in new do for v in S.vals p do
-      let to := match v with
-        | .obj o n => if o == outside then [] else ("{*}" :: parts "[*]" n).map (o.sub ·)
-        | .func f => outs f
-        | _ => []
-      for q in to do unless seen.contains q do seen := seen.insert q; out := q :: out; next := q :: next
+    for p in new do for v in S.vals p do for q in onward outs v do
+      unless seen.contains q do seen := seen.insert q; out := q :: out; next := q :: next
     new := next
   return out
+def deep (S : Sol) (outs : Name → List Name) (x : Name) : List Name := x :: (S.vals x).flatMap (deepFrom S outs)
 
 /-- Functions of a library that keep argument `i`, and which calls can run it later. By default that is each call of the same type. -/
 def keepRows : List (String × List String × Nat) :=
@@ -99,9 +116,7 @@ def reach (prog root a b : String) : IO UInt32 := do
                       let own := HashSet.ofList names
                       let rs := if noRows then rs else Rows.grown rs own.contains
                       return (rs ++ [bySymbol rs]).map (·.quiet) }
-  let outsOf (s : State) : Name → List Name :=
-    let t := group (·.name) (s.units.toList.flatMap (·.fns))
-    fun f => (t.getD f []).flatMap fun F => F.outs.filter (·.text != "")
+  let outsOf (t : HashMap Name (List Fn)) (f : Name) : List Name := (t.getD f []).flatMap fun F => F.outs.filter (·.text != "")
   let fnsOf (s : State) := HashSet.ofList (s.units.toList.flatMap fun u => u.fns.map (·.name))
   let t0 ← IO.monoMsNow
   let (_, s) ← (do modify fun s => { s with names := names, project := HashSet.ofList names }; discard <| readUnits E names : M _root_.Unit).run {}
@@ -143,13 +158,27 @@ def reach (prog root a b : String) : IO UInt32 := do
     let what := X.vals[big]!.list.take 60 |>.map fun v => (repr X.val[v]!).pretty 100000
     IO.eprintln s!"the largest box: {((inv[big]?).getD default).text}\n  {String.intercalate "\n  " what}"
     return 0
+  if b == "edges" && (← IO.getEnv "WHY") == some "?" then  -- which values are in the most places
+    let mut n : Array Nat := Array.replicate net.valOf.size 0
+    for h in net.has do for v in h do n := n.modify v (· + 1)
+    for (k, v) in (n.zip net.valOf).insertionSort (fun x y => x.1 > y.1) |>.toList.take 40 do IO.println s!"{k} {(repr v).pretty 300}"
+    return 0
+  if b == "edges" then
+    let any ← match ← IO.getEnv "WHY" with   -- another value, by a part of its text
+      | none => pure (net.valIds.getD .any 0)
+      | some w => pure <| (net.valOf.findIdx? fun v => (match v with | .obj o _ => o.text | .func f => f.text | .inst t => t | _ => "") == w).getD 0
+    for u in s.units do for x in u.steps do if let .is d v := x then if net.valIds[v]? == some any then IO.println s!"IS\t{d.text}"
+    for i in [0:net.names.size] do if net.has[i]!.contains any then
+      IO.println s!"{net.names[i]!.text}\t{String.intercalate "\t" (net.to[i]!.toList.map fun j => net.names[j]!.text)}"
+    return 0
   if loud then IO.eprintln s!"solved in {t2-t1} ms, {facts} facts"
   let B := s.read.tables
   let ok := if exact then Only.closed rules code X us else check T B S []
   if !ok then IO.eprintln "the check refuses it"
   let t3 ← IO.monoMsNow
   let own := fnsOf s
-  let outs := outsOf s
+  let byName := group (·.name) (s.units.toList.flatMap (·.fns))
+  let outs := outsOf byName
   let impls := s.units.toList.flatMap (·.impls)
   let mut next : HashMap String (List (String × String)) := ∅      -- from, to, why
   let mut holes : HashMap String (List String) := ∅
@@ -163,7 +192,7 @@ def reach (prog root a b : String) : IO UInt32 := do
     let gets := match keepRows.find? (·.1 == k) with | some (_, g, _) => g | none => if k.endsWith "." then [k, "*" ++ k] else [s!"(*{k}).", s!"({k})."]
     if gets.any (f.startsWith ·) then as else []
   let byType := group (·.type) impls
-  let mut got : HashMap UInt64 (List String × Bool) := ∅
+  let mut got : HashMap Val (List String × Bool) := ∅
   if exact then
     for (a, b, w) in X.goes do
       if b == "?" then holes := holes.insert a (w :: holes.getD a []) else next := next.insert a ((b, w) :: next.getD a [])
@@ -180,23 +209,32 @@ def reach (prog root a b : String) : IO UInt32 := do
     unless decide (Clear B S c) do holes := holes.insert w (s!"{c.site.text} calls something that is not known" :: holes.getD w [])
     if !isQuiet c && (ts.any (!own.contains ·) || !decide (Clear B S c)) then
       for x in c.args do if x.text != "" then
-        -- Many arguments have the same values, and the walk from there is long in a large program.
-        let key := hash (S.vals x)
-        let (fs, dark) ← match got[key]? with
-          | some r => pure r
-          | none =>
-            let mut fs : List String := []
-            let mut dark := false
-            for p in deep S outs x do for v in S.vals p do match v with
-              | .func f => fs := f.text :: fs
-              | .inst t => for i in byType.getD t [] do fs := i.fn.text :: fs
-              | .any => dark := true
-              | _ => pure ()
-            let r := (fs.eraseDups, dark)
-            got := got.insert key r
-            pure r
+        -- Many arguments lead to the same objects, and the walk from there is long in a large program. So each object is asked once.
+        let mut all : HashSet String := ∅
+        let mut open' := false
+        for v in S.vals x do
+          let (fs, d) ← match got[v]? with
+            | some r => pure r
+            | none =>
+              let mut fs : List String := []
+              let mut dark := v == .any
+              for p in deepFrom S outs v do for v in S.vals p do match v with
+                | .func f => fs := f.text :: fs
+                | .inst t => for i in byType.getD t [] do fs := i.fn.text :: fs
+                | .any => dark := true
+                | _ => pure ()
+              match v with
+                | .func f => fs := f.text :: fs
+                | .inst t => for i in byType.getD t [] do fs := i.fn.text :: fs
+                | _ => pure ()
+              let r := ((HashSet.ofList fs).toList, dark)
+              got := got.insert v r
+              pure r
+          all := all.insertMany fs
+          open' := open' || d
+        let fs := all.toList
         next := next.insert w (fs.map (·, "a library gets it") ++ next.getD w [])
-        if dark then holes := holes.insert w (s!"{c.site.text} gives a library something that is not known" :: holes.getD w [])
+        if open' then holes := holes.insert w (s!"{c.site.text} gives a library something that is not known" :: holes.getD w [])
   let all := s.units.toList.flatMap fun u => u.fns.map (·.name.text)
   let abs := ((calls s).filterMap fun (_, c) => match c.callee with | .method _ m => some m.text | _ => none).eraseDups
   let bare (s : String) := String.join ((s.splitOn "[").zipIdx.map fun (p, i) => if i == 0 then p else String.intercalate "]" ((p.splitOn "]").drop 1))

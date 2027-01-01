@@ -90,4 +90,8 @@ def Acts.before (a : Acts) (can here : Name → Bool) : Derive.State Fact :=
 def Acts.after (a : Acts) (can here : Name → Bool) (before : Derive.State Fact) (start more : List Name) : Std.HashSet Fact :=
   before.add (a.rules can here) (3 * (a.size + start.length + more.length)) (((start ++ more).filter can).map .term ++ (more.filter can).map .act)
 
+/-- What `after` has and `before` has not. -/
+def Acts.also (a : Acts) (can here : Name → Bool) (before : Derive.State Fact) (start more : List Name) : Std.HashSet Fact :=
+  before.also (a.rules can here) (3 * (a.size + start.length + more.length)) (((start ++ more).filter can).map .term ++ (more.filter can).map .act)
+
 end Registered

@@ -90,6 +90,7 @@ type module struct {
 	order   []string
 	alias   map[string]alias
 	lines   map[string]string
+	spots   map[string]where // of each instruction
 	info    map[string]note
 	fields  map[string][]string // the notes of each place in a struct
 	structs map[string][]string // the notes of each struct
@@ -100,6 +101,9 @@ type module struct {
 	said    map[string]string
 	asm     bool
 	version string
+	methods map[string]string // the method of a class at each place of its table
+	vars    map[string]string // the variable of each note
+	deps    []string          // the files of the project that it includes
 	cpp     bool
 	failed  string          // why there is nothing in it
 	words   map[string]bool // of its source, if it failed
@@ -552,6 +556,7 @@ func (m *module) global(c *cursor) {
 		}
 		if _, d, ok := strings.Cut(c.s, ", !dbg "); ok {
 			g.dbg = strings.Trim(strings.Fields(d)[0], ",")
+			m.vars[g.dbg] = n
 		}
 		for r := c.s; ; {
 			var ok bool
@@ -642,6 +647,12 @@ func (m *module) instr(c *cursor, f *fun) {
 		c.skip()
 		c.i++
 		f.local_(v.name, "!"+c.word())
+		return
+	}
+	if strings.HasPrefix(c.s, "          to label") && len(f.code) > 0 { // the rest of an invoke
+		if _, d, ok := strings.Cut(c.s, "!dbg "); ok {
+			f.code[len(f.code)-1].dbg = strings.TrimRight(strings.Fields(d)[0], ",")
+		}
 		return
 	}
 	if c.s[0] != ' ' || strings.HasPrefix(c.s, "    ") || strings.HasPrefix(c.s, "  ]") {
@@ -798,5 +809,5 @@ func (f *fun) local_(name, note string) {
 }
 
 func newModule(name string) *module {
-	return &module{name: name, types: map[string]*typ{}, funcs: map[string]*fun{}, globals: map[string]*global{}, alias: map[string]alias{}, lines: map[string]string{}, info: map[string]note{}, odd: map[string]string{}, makes: map[string]bool{}}
+	return &module{name: name, types: map[string]*typ{}, funcs: map[string]*fun{}, globals: map[string]*global{}, alias: map[string]alias{}, lines: map[string]string{}, spots: map[string]where{}, info: map[string]note{}, vars: map[string]string{}, odd: map[string]string{}, makes: map[string]bool{}}
 }
