@@ -125,6 +125,13 @@ structure Found where
 /-- The end of a name, as a source writes it. -/
 def lastPart (name : String) : String := (((name.splitOn "/").getLastD "").splitOn ".").getLastD ""
 
+/-- The generic name of which this one is a part: `It.At` for `It.At(of int)`. -/
+def genericOf (n : String) : Option String := match n.splitOn "(of " with
+  | whole :: _ :: _ => some whole
+  | _ => none
+
+#guard genericOf "a.It.At(of []int, string)" == some "a.It.At" && genericOf "a.It.At" == none
+
 /-- Whether a name is in a folder, or in one below it. -/
 def inFolder (name folder : String) : Bool :=
   (name.dropPrefix? folder).any fun rest => rest.startsWith "." || rest.startsWith "/"

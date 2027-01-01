@@ -145,7 +145,7 @@ def Project.usages (p : Project) (m : Source) : Usages := Id.run do
   for (r, info) in m.index.references do
     let uses := info.usages.map fun u => (u, (⟨u.startPosLine + 1, u.startPosCharacter⟩ : Position))
     -- A variable has a place here too, and it is no name of the project.
-    for (_, at_) in uses ++ (info.definition?.toArray.map fun u => (u, ⟨u.startPosLine + 1, u.startPosCharacter⟩)) do out := { out with told := out.told.insert (at_.line, at_.column) }
+    for (_, at_) in uses ++ (info.definition?.toArray.map fun u => (u, (⟨u.startPosLine + 1, u.startPosCharacter⟩ : Position))) do out := { out with told := out.told.insert (at_.line, at_.column) }
     let .const _ n := r | continue
     let n := n.toName
     for (use, at_) in uses do

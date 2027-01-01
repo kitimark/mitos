@@ -69,6 +69,27 @@ def given : List Row :=
    -- What makes an element calls the function of the component sooner or later. One that is a class stays with the library.
    { row "react.createElement" [.call (a 1) [no, a 2] []] with more := true }, { row "JSX" [.call (a 1) [no, a 2] []] with more := true }]
 
+/-! ### gRPC -/
+
+/-- protobuf-ts. A generated client hands the description of a method on, and that one knows its service. -/
+def protobufTs : List Row :=
+  let R (n : String) := "@protobuf-ts/runtime-rpc." ++ n
+  let op (m : At) : List Do := [at' (l "service") m ".service", at' (l "type") (v "service") ".typeName", at' (l "name") m ".name", .text (l "slash") "/", .join (l "front") (v "type") (v "slash"), .join (l "op") (v "front") (v "name")]
+  [row (R "ServiceType") (born "service" ++ [to self ".typeName" (a 1), to self ".methods" (a 2), at' (l "method") (a 2) "[*]", to (v "method") ".service" self]),
+   row (R "stackIntercept") (op (a 3) ++ [.tell "sends gRPC" [a 2, v "op"], at' (l "ones") (a 4) ".interceptors", at' (l "one") (v "ones") "[*]", .foreign (l "next")] ++
+     ["interceptUnary", "interceptServerStreaming", "interceptClientStreaming", "interceptDuplex"].flatMap fun n => [at' (l "f") (v "one") s!".{n}", .call (v "f") [v "one", v "next", a 3, a 5, a 4] []])] ++
+  ["typeName", "methods"].map (fun n => { row (R s!"*.{n}") [at' out (a 0) s!".{n}"] with callee := s!"js get @protobuf-ts/runtime-rpc.*.{n}" }) ++
+  ["unary", "serverStreaming", "clientStreaming", "duplex"].map fun n => row s!"@protobuf-ts/runtime-rpc.*.{n}" (op (a 1) ++ [.tell "sends gRPC" [a 0, v "op"]])
+
+/-- Connect for JavaScript. The names of the methods are in a description that is packed into one text, so nobody knows them here: each of these is an open place. -/
+def connectEs : List Row :=
+  let sends := ["createClient", "createPromiseClient", "createCallbackClient", "makeAnyClient"].map fun n =>
+    { row s!"@connectrpc/connect.{n}" [.dark (l "op") "the methods of a service are packed into one text", .tell "sends gRPC" [a 2, v "op"]] with more := true }
+  let serves := ["service", "rpc"].map fun n =>
+    { row s!"@connectrpc/connect.ConnectRouter.{n}" [.dark (l "op") "the methods of a service are packed into one text", .give (l "serve") "serve", .tell "serves one gRPC" [v "op", v "serve"], ret (a 0)]
+      [{ name := "serve", params := 0, outs := 0, body := [.foreign (l "w"), at' (l "f") (a 2) "{*}", .put (l "f") (a 2), .call (v "f") [a 2, v "w", v "w"] []] }] with more := true }
+  sends ++ serves
+
 /-! ### Servers -/
 
 /-- A router, as in Go. -/
@@ -112,6 +133,6 @@ def nodeServer : List Row :=
     let (b, r) := route (v "router") no no [.call (a 1) [no, v "w", v "w"] [], .call (a 2) [no, v "w", v "w"] []]
     row n (router (l "router") true ++ b) r
 
-def net : List Row := fetches ++ node ++ axios ++ superagent ++ keyed ++ given ++ express ++ fastify ++ nodeServer
+def net : List Row := fetches ++ node ++ axios ++ superagent ++ keyed ++ given ++ protobufTs ++ connectEs ++ express ++ fastify ++ nodeServer
 
 end Ir.Rows.Script

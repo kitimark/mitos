@@ -119,7 +119,7 @@ structure Here where
 /-- No reader begins a name with this sign. -/
 def sign : String := "‹"
 @[expose] def marked (n : Name) : Bool := n.text.toList.head? == some '‹'
-@[expose] def Here.its (h : Here) (s : String) : Name := ⟨h.unit, "", "‹" ++ (toString h.nr ++ ("› " ++ s))⟩
+@[expose] def Here.its (h : Here) (s : String) : Name := ⟨h.unit, "", "‹" ++ (h.unit ++ (" " ++ (toString h.nr ++ ("› " ++ s))))⟩
 
 @[expose] def Here.own (h : Here) : Own → Name
   | .out i => h.outs[i]?.getD ⟨h.unit, "", ""⟩
@@ -194,6 +194,10 @@ def facts (rs : List Row) : Unit :=
 /-- Where the reader puts what the type of a result says. It counts only if no row says more. -/
 @[expose] def byType (o : Name) : Name := o.sub " by its type"
 
+/-- A table that is made once. A function that gives a function would make it again for each question. -/
+structure Once (α β : Type) where
+  ask : α → β
+
 structure Env where
   find : Name → Option Row
   text : Name → Option String
@@ -228,7 +232,8 @@ structure Env where
       ((if r.more then leave E c else unsaid E r c) ++ x.1, x.2)
     | none => (leave E c, [])
   | .is d (.func f) => match E.find f with
-    | some r => -- a function of a library as a value: it gets a body here
+    | some r => -- a function of a library as a value: it gets a body here, if the row says all
+      if r.more then ([s], []) else
       let h : Here := ⟨u, nr, "", [], [], E.text⟩
       let ps := (List.range r.arity).map fun i => h.own (.par "it" i)
       let os := (List.range r.results).map fun i => h.own (.res "it" i)
@@ -238,7 +243,7 @@ structure Env where
   | s => ([s], [])
 
 /-- The text that a place of this unit surely has: one step writes it, also through copies. -/
-def textOf (u : Unit) : Name → Option String :=
+def textOf (u : Unit) : Once Name (Option String) :=
   let writers := group (·.1) (u.steps.flatMap fun (s : Step) => match s with
     | .call c => c.outs.map fun o => (o, Step.dark o "")
     | .is d _ | .copy d _ | .load d _ _ | .join d _ _ | .dark d _ => [(d, s)]
@@ -249,29 +254,32 @@ def textOf (u : Unit) : Name → Option String :=
       | [(_, .is _ (.text s))] => some s
       | [(_, .copy _ s)] => go n s
       | _ => none
-  go 8
+  ⟨go 8⟩
 
-def typedIn (u : Unit) : Name → Bool :=
+def typedIn (u : Unit) : Once Name Bool :=
   let t := group Name.text ((u.steps.flatMap fun (s : Step) => match s with | .is d _ | .copy d _ => [d] | _ => []).filter (·.text.endsWith " by its type"))
-  fun o => real o && !(t.getD (byType o).text []).isEmpty
+  ⟨fun o => real o && !(t.getD (byType o).text []).isEmpty⟩
 
 @[expose] def grownWith (E : Env) (u : Unit) : Unit :=
   let xs := u.steps.zipIdx.map fun (s, i) => growOne E u.name s i
   { u with steps := xs.flatMap (·.1), fns := u.fns ++ xs.flatMap (·.2) }
 
-@[expose] def _root_.Ir.Unit.withRows (find : Name → Option Row) (u : Unit) : Unit := grownWith ⟨find, textOf u, typedIn u⟩ u
+@[expose] def _root_.Ir.Unit.withRows (find : Name → Option Row) (u : Unit) : Unit := grownWith (let (t, y) := (textOf u, typedIn u); ⟨find, t.ask, y.ask⟩) u
 @[expose] def _root_.Ir.World.withRows (find : Name → Option Row) (rs : List Row) (W : World) : World :=
   { units := W.units.map (·.withRows find), words := fun u w => W.words u w ∨ ∃ r ∈ rs, w ∈ r.adds ∧ W.words u r.word }
 @[expose] def _root_.Ir.Read.withRows (find : Name → Option Row) (rs : List Row) (R : Read) : Read :=
   { R with units := R.units.map (·.withRows find), having := fun w => R.having w ++ (rs.filter (·.adds.contains w)).flatMap fun r => R.having r.word }
 
-/-- The rows by their names, each name asked once. A function that the project itself has is never one of a library. -/
-def table (rs : List Row) (canon : Name → String) (own : String → Bool) : Name → Option Row :=
-  let t := group (·.callee) rs
-  fun n => if own n.unit then none else (t.getD (canon n) []).head?
+/-- A method with this word of a type of the project only. A row asks for it if it says itself what the types of the library do (`methods` in `All.lean`). -/
+def ofProject (word : String) : String := word ++ " of the project"
 
-theorem table_mem {rs canon own n r} (h : table rs canon own n = some r) : r ∈ rs := by
-  unfold table at h; split at h
+/-- The rows by their names, each name asked once. A function that the project itself has is never one of a library. -/
+def table (rs : List Row) (canon : Name → String) (own : String → Bool) : Once Name (Option Row) :=
+  let t := group (·.callee) rs
+  ⟨fun n => if own n.unit then none else (t.getD (canon n) []).head?⟩
+
+theorem table_mem {rs canon own n r} (h : (table rs canon own).ask n = some r) : r ∈ rs := by
+  simp only [table] at h; split at h
   · cases h
   · exact ((mem_group _ _ _ _).1 (List.mem_of_head? h)).1
 
@@ -470,6 +478,8 @@ theorem from_of {E : Env} {u : Unit} {s} (hs : s ∈ (grownWith E u).steps) : Fr
   · rename_i d f
     split at hs
     · rename_i r e
+      split at hs
+      · simp at hs; exact .old (hs ▸ ht)
       rcases List.mem_cons.1 hs with rfl | hs
       · exact .value d f _ ht rfl rfl
       · refine .row _ r f rfl e (Row.fine_at hs) (.inr (.inr ?_)) (.inr ⟨d, ht⟩)
@@ -489,7 +499,9 @@ theorem fn_of {E : Env} {u : Unit} {F} (hF : F ∈ (grownWith E u).fns) : F ∈ 
     · exact Row.fineFn_at (who := c.site.word) hF
     · simp at hF
   · split at hF
-    · rcases List.mem_cons.1 hF with rfl | hF
+    · split at hF
+      · simp at hF
+      rcases List.mem_cons.1 hF with rfl | hF
       · refine ⟨rfl, marked_its _, fun q hq => ?_⟩
         simp only [List.mem_map] at hq; obtain ⟨k, -, rfl⟩ := hq; exact ⟨rfl, rfl⟩
       · exact Row.fineFn_at (who := _) hF

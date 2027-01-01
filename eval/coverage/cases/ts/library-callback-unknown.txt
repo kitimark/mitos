@@ -1,0 +1,7 @@
+== a.ts
+function target() { console.log("HIT"); return 0 }
+function start() { new Uint8Array(1).map(() => target()) }
+start()
+== case
+form: a method of a library that takes a function, on an object of the library
+true: yes

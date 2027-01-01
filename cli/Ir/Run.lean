@@ -4,6 +4,9 @@ public import Ir.Facts
 public import Ir.Solved
 public import Ir.Symbol
 public import Ir.Rows.All
+public import Ir.Rows.Protocol
+public import Ir.Operations
+public import Ir.Solve
 
 public section
 
@@ -46,8 +49,8 @@ def start (prog : String) (args : List String) (root : String) : IO Pipe := do
 
 /-- The names of all units, and what the reader asked the disk for them. -/
 def Pipe.index (p : Pipe) : IO (List String × List Cli.Question) := do
-  let .units names _ ← p.send (.index []) | throw (.userError "the reader gave no index")
-  return (names, [])
+  let .units names asked ← p.send (.index []) | throw (.userError "the reader gave no index")
+  return (names, asked)
 def Pipe.having (p : Pipe) (ws : List String) : IO (List (String × List String)) := do
   let .having rows ← p.send (.having ws) | throw (.userError "the reader did not look for words")
   return rows
@@ -64,8 +67,8 @@ def Pipe.all (p : Pipe) : IO (List String × List Unit) := do
 /-! ### Why a place is open, and where a way is. Only people read this. -/
 
 /-- From each place that a reader does not know, along the ways that values take. -/
-def reasons (us : List Unit) (S : Only.Ans) : Name → Option String := Id.run do
-  let some any := S.valId[Val.any]? | return fun _ => none
+def reasons (us : List Unit) (S : Only.Ans) : HashMap Nat String := Id.run do
+  let some any := S.valId[Val.any]? | return ∅
   let open' (i : Nat) := (Only.at' S.vals i).has any
   let mut why : HashMap Nat String := ∅
   for u in us do for s in u.steps do
@@ -81,33 +84,107 @@ def reasons (us : List Unit) (S : Only.Ans) : Name → Option String := Id.run d
         if !why.contains k && open' k then
           why := why.insert k w
           todo := k :: todo
-  let all := why
-  return fun p => (S.place[p]?).bind (all[·]?)
+  return why
 
 /-- The cause of each open way, and the place of each way. -/
-def told (us : List Unit) (S : Only.Ans) (I : Program.Index S) : (String → String → Option String) × (String → String → String) := Id.run do
-  let why := reasons us S
+def told (us : List Unit) (S : Only.Ans) : (String → String → Option String) × (String → String → String) := Id.run do
+  let all := reasons us S
+  let why (p : Name) := (S.place[p]?).bind (all[·]?)
   let mut cause : HashMap (String × String) String := ∅
   let mut place : HashMap (String × String) String := ∅
-  let mut first : HashMap String String := ∅
+  let mut boxes : HashMap String String := ∅
+  let mut first : HashMap String String := .ofList (us.flatMap fun u => u.fns.map fun F => (F.name.text, F.line))
+  let mut some' : HashSet String := ∅
   for u in us do for s in u.steps do
     let .call c := s | continue
     let (a, at_) := (c.site.word, c.site.text)
     for p in (match c.callee with | .value p | .method p _ => [p] | _ => []) do
       if let some w := why p then
         for e in [" calls something that is not known", " calls a function that the library gives"] do cause := cause.insertIfNew (a, at_ ++ e) w
+    let box := (Only.box c).text
+    place := place.insertIfNew (a, box) at_
+    boxes := boxes.insertIfNew box at_
+    for p in c.args do if let some r := why p then cause := cause.insertIfNew (box, "gives a library something that is not known") s!"{r}, at {at_}"
     match c.callee with
     | .known f => place := place.insertIfNew (a, f.text) at_
-    | .method _ m => place := place.insertIfNew (a, m.text) at_; first := first.insertIfNew a at_
-    | .value _ => first := first.insertIfNew a at_
-    if let some to := I.beyond[(Only.box c).text]? then
-      for (b, w) in to do
-        if b == Program.dark then
-          for p in c.args do if let some r := why p then cause := cause.insertIfNew (a, w) s!"{r}, at {at_}"
-          cause := cause.insertIfNew (a, w) s!"at {at_}"
-        else if !Program.isBox b then place := place.insertIfNew (a, b) at_
-  let (cause', place', first') := (cause, place, first)
-  return (fun a w => cause'[(a, w)]?, fun a b => (place'[(a, b)]?).getD (first'.getD a ""))
+    | .method _ m => place := place.insertIfNew (a, m.text) at_
+    | .value _ => pure ()
+    -- Where a function calls something that only the values say, its first such call is a place to begin.
+    unless c.callee matches .known _ || some'.contains a do some' := some'.insert a; first := first.insert a at_
+  let (cause', place', first', boxes') := (cause, place, first, boxes)
+  return (fun a w => cause'[(a, w)]?, fun a b => ((place'[(a, b)]?).or (boxes'[a]?)).getD (first'.getD a ""))
+
+/-! ### Who sends and who serves -/
+
+/-- Operations of HTTP. A hole that leads only there opens nothing else. -/
+def httpGroup : String := "operations of HTTP"
+
+/-- The functions that a box leads to, or the other way round, through other boxes. -/
+partial def beyond (next : HashMap String (List (String × String × String))) (pick : String × String × String → String) (todo : List String) (seen : HashSet String) (out : List String) : List String :=
+  match todo with
+  | [] => out.eraseDups
+  | t :: todo => if seen.contains t then beyond next pick todo seen out else
+    if Program.isBox t then beyond next pick ((next.getD t []).map pick ++ todo) (seen.insert t) out else beyond next pick todo (seen.insert t) (t :: out)
+
+/-- The places that the name of an operation of HTTP can need. -/
+private def wantHttp (us : List Call) : M _root_.Unit := do
+  let rec router (n : Nat) (r : Name) : M _root_.Unit := do
+    let n + 1 := n | return
+    for f in [" at", " root", " up"] do want (r.sub f)
+    for v in ← has (r.sub " up") do if let .obj o _ := v then router n o
+  for c in us do
+    if c.callee.static == some "sends HTTP" then
+      for a in c.args do want a
+      for o in c.args[3]?.toList do for v in ← has o do if let .obj o _ := v then want (o.sub Rows.Web.has)
+    if c.callee.static == some "serves HTTP" then
+      for a in c.args do want a
+      for r in c.args[4]?.toList do for v in ← has r do if let .obj o _ := v then router 12 o
+
+/-- Each operation that somebody sends or serves. The rows say it with a call of a function that has the name of the fact. Texts are followed by the older
+meaning, and only if there is such a call. -/
+def operations (shown : String → String) (S : Only.Ans) (us : List Unit) : IO (List Cli.Fact × Bool) := do
+  let names := us.map (·.name)
+  let calls := us.flatMap fun u => u.steps.filterMap fun | .call c => if (c.callee.static.any fun f => ["sends HTTP", "serves HTTP", "sends gRPC", "serves gRPC", "serves one gRPC"].contains f) then some (u.name, c) else none | _ => none
+  if calls.isEmpty then return ([], true)
+  let T := Rows.grpcFacts
+  let own := HashSet.ofList names
+  let E : Ends := { having := fun _ => pure [], read := fun _ => pure [] }
+  let (_, s) ← (solve T E (wantHttp (calls.map (·.2)))).run { units := us.toArray, names, seen := own, project := own }
+  let R : Read := { units := us, names, having := fun _ => names }
+  let sol := s.sol
+  let ok := check T R.tables sol s.need.toList
+  let V : Name → List Val := fun p => if s.need.contains p then sol.vals p else [.any]
+  let on := group (·.1) S.goes.toList
+  let to := group (·.2.1) S.goes.toList
+  -- A handler can be a function that a row made. Then it is all that this one runs.
+  let run (h : String) : List String := (beyond on (·.2.1) [h] ∅ []).filter (· != Program.dark)
+  let who (c : Call) : List String := beyond to (·.1) [c.site.word] ∅ []
+  let P : Operations.Program := { protocol := T, read := R, sol, shown := id }
+  let grpc := (Operations.facts P).flatMap fun
+    | .link u l =>
+      let op := (Rows.grpcName l.dst).getD l.dst
+      if l.rel == "serves" then (run l.src).map fun h => .link u { l with src := shown h, dst := op }
+      else (beyond to (·.1) [l.src] ∅ []).map fun a => .link u { l with src := shown a, dst := op }
+    | .hole u h => match h.src with
+      | .name a => (beyond to (·.1) [a] ∅ []).map fun a => .hole u { h with src := .name (shown a) }
+      | _ => [.hole u h]
+    | f => [f]
+  let http := calls.flatMap fun (u, c) =>
+    let known (os : List (Option Cli.Route.Op)) := (os.filterMap id).map Rows.Web.name
+    if c.callee.static == some "sends HTTP" then
+      let os := Rows.Web.sends V c
+      (who c).flatMap fun a => (known os).map (Told.link u "sends" (shown a) · c.site.text) ++
+        if os.contains none then [Told.hole u "sends" (.name (shown a)) (.group httpGroup) s!"{c.site.text} sends a request to an address that is not known"] else []
+    else if c.callee.static == some "serves HTTP" then
+      let os := Rows.Web.serves V c
+      let hs := c.args[3]?.toList.flatMap V
+      let fs := (hs.flatMap fun | .func f => run f.text | _ => []).eraseDups
+      fs.flatMap (fun f => (known os).map (Told.link u "serves" (shown f) · c.site.text)) ++
+        (if os.contains none then fs.map fun f => Told.hole u "serves" (.name (shown f)) (.group httpGroup) s!"{c.site.text} serves a path that is not known" else []) ++
+        if hs.contains .any then [Told.hole u "serves" .any (.group httpGroup) s!"{c.site.text} has a handler that is not known"] else []
+    else []
+  let group : Cli.Fact := .group { name := httpGroup, under := some ["GET ", "HEAD ", "POST ", "PUT ", "PATCH ", "DELETE ", "OPTIONS ", "CONNECT ", "TRACE ", "QUERY ", "* "] }
+  return (group :: grpc.eraseDups ++ http.eraseDups, ok)
 
 /-! ### The answer -/
 
@@ -115,17 +192,36 @@ structure Solved where
   facts : List Cli.Fact
   ok : Bool
 
-def solved (L : Only.Rules) (wild : String → Bool) (shown : String → String) (rels : List String) (who : String) (refs : String → Option String) (us : List Unit) : Solved :=
+/-- With `MITOS_TIMES` each part says how long it took. -/
+def timed {α : Type} (what : String) (say : α → String) (act : _root_.Unit → α) : IO α := do
+  let t ← IO.monoMsNow
+  let x ← IO.lazyPure act
+  let s := say x
+  if (← IO.getEnv "MITOS_TIMES").isSome then IO.eprintln s!"{what}: {(← IO.monoMsNow) - t} ms  {s}"
+  return x
+
+def solved (L : Only.Rules) (wild : String → Bool) (shown : String → String) (rels : List String) (who : String) (refs : String → Option String) (us : List Unit) : IO Solved := do
   let own := HashSet.ofList (us.map (·.name))
   let sym := bySymbol us
-  let us := Rows.grown us own.contains
-  let us := if sym.fns.isEmpty then us else us ++ [{ sym with asked := (us.filter fun u => !u.symbols.isEmpty || !u.needs.isEmpty).flatMap (·.asked) }]
-  let us := us.map (·.quiet)
+  let asked := us.flatMap (·.asked)
+  let grown ← timed "rows" (fun us => s!"{us.length} units, {us.foldl (fun n u => n + u.steps.length) 0} steps") fun _ =>
+    let us := Rows.grown us own.contains
+    -- What only the core made rests on all that was read.
+    (if sym.fns.isEmpty then us else us ++ [sym]).map fun u => if u.asked.isEmpty && !own.contains u.name then { u with asked := asked.take 1 } else u
+  let us := grown.map (·.quiet)
   let K := Only.Code.of us
-  let (S, _) := Only.solved L K us 1000000000
-  let I := Program.index S
-  let (cause, place) := told us S I
+  let (S, _) ← timed "solve" (fun (S, n) => s!"{n} facts, {S.goes.size} ways") fun _ => Only.solved L K us 1000000000
+  let ok ← timed "check" toString fun _ => Only.closed L K S us
+  let (cause, place) ← timed "places" (fun _ => "") fun _ => told us S
   let P : Program := { rules := L, units := us, ans := S, shown, place, cause, wild, rels, who, refs }
-  { facts := P.facts I, ok := Only.closed L K S us && Program.whole I }
+  let facts ← timed "facts" (fun fs => s!"{fs.length}") fun _ => P.facts
+  let (ops, sure) ← operations shown S grown
+  if (← IO.getEnv "MITOS_TIMES").isSome then IO.eprintln s!"operations: {ops.length}, {sure}"
+  return { facts := facts ++ ops, ok := ok && sure }
+
+/-- The facts for a question about who names a thing. Nothing runs in it, so nothing is solved. `by_` resolved the names, if nobody can know more than that. -/
+def named (shown : String → String) (rels : List String) (who : String) (refs : String → Option String) (by_ : Option String) (us : List Unit) : List Cli.Fact :=
+  let P : Program := { rules := {}, units := us, ans := default, shown, rels, who, refs }
+  P.facts ++ (by_.map Cli.Fact.resolves).toList
 
 end Ir

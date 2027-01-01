@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class L extends URLSearchParams { own() { return 1 } }
+const l = new L("a=1")
+function start() { l.forEach(() => target()) }
+start()
+== case
+form: a method that a class has from a library gets a function
+true: yes
