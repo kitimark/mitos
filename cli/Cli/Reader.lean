@@ -5,7 +5,6 @@ public import Cli.Passed
 public import Cli.Store
 public import Cli.Found.Kept
 public import Cli.Units
-import Ir.Trial
 -- The reader for Lean has the text of these, so a change of one has to build this file again.
 import Cli.Registered.Needs
 import Cli.Registered.Quiet
@@ -43,76 +42,28 @@ structure Reader where
   build : String × List String
   /-- What to add to the call for a question about direct uses. Then it reads the tests too, if it does not read them like other code. -/
   direct : List String := []
+  /-- It speaks the contract of `Ir/Basic.lean`. What all of these say is solved as one program. -/
+  core : Bool := false
   /-- The build also needs the text of `file`, because the reader has to fit the project. -/
   fits : Bool := false
 
 def readers : List Reader := [
   { name := "go", file := "go.mod", rels := ["uses", "can-be", "takes", "sends", "serves", "forwards"]
     tool := some ("go", "version")
-    source := [("anyflow.go", include_str ".." / "readers" / "go" / "anyflow.go"), ("asked.go", include_str ".." / "readers" / "go" / "asked.go"),
-      ("asks.go", include_str ".." / "readers" / "go" / "asks.go"), ("before.go", include_str ".." / "readers" / "go" / "before.go"),
-      ("behind.go", include_str ".." / "readers" / "go" / "behind.go"),
-      ("broken.go", include_str ".." / "readers" / "go" / "broken.go"),
-      ("brokenends.go", include_str ".." / "readers" / "go" / "brokenends.go"),
-      ("brokenholes.go", include_str ".." / "readers" / "go" / "brokenholes.go"),
-      ("calls.go", include_str ".." / "readers" / "go" / "calls.go"),
-      ("code.go", include_str ".." / "readers" / "go" / "code.go"),
-      ("connect.go", include_str ".." / "readers" / "go" / "connect.go"),
-      ("expressions.go", include_str ".." / "readers" / "go" / "expressions.go"),
-      ("flow.go", include_str ".." / "readers" / "go" / "flow.go"),
-      ("gateway.go", include_str ".." / "readers" / "go" / "gateway.go"),
-      ("generic.go", include_str ".." / "readers" / "go" / "generic.go"),
-      ("givesback.go", include_str ".." / "readers" / "go" / "givesback.go"),
-      ("grpc.go", include_str ".." / "readers" / "go" / "grpc.go"),
-      ("handover.go", include_str ".." / "readers" / "go" / "handover.go"),
-      ("held.go", include_str ".." / "readers" / "go" / "held.go"),
-      ("holds.go", include_str ".." / "readers" / "go" / "holds.go"),
-      ("implementations.go", include_str ".." / "readers" / "go" / "implementations.go"),
-      ("intercept.go", include_str ".." / "readers" / "go" / "intercept.go"),
-      ("keeps.go", include_str ".." / "readers" / "go" / "keeps.go"),
-      ("library.go", include_str ".." / "readers" / "go" / "library.go"),
-      ("linked.go", include_str ".." / "readers" / "go" / "linked.go"),
-      ("links.go", include_str ".." / "readers" / "go" / "links.go"),
-      ("load.go", include_str ".." / "readers" / "go" / "load.go"),
-      ("lost.go", include_str ".." / "readers" / "go" / "lost.go"),
-      ("main.go", include_str ".." / "readers" / "go" / "main.go"),
-      ("module.go", include_str ".." / "readers" / "go" / "module.go"),
-      ("names.go", include_str ".." / "readers" / "go" / "names.go"),
-      ("onlycalled.go", include_str ".." / "readers" / "go" / "onlycalled.go"),
-      ("out.go", include_str ".." / "readers" / "go" / "out.go"),
-      ("overlay.go", include_str ".." / "readers" / "go" / "overlay.go"),
-      ("pathuse.go", include_str ".." / "readers" / "go" / "pathuse.go"),
-      ("places.go", include_str ".." / "readers" / "go" / "places.go"),
-      ("pools.go", include_str ".." / "readers" / "go" / "pools.go"),
-      ("programs.go", include_str ".." / "readers" / "go" / "programs.go"),
-      ("reachable.go", include_str ".." / "readers" / "go" / "reachable.go"),
-      ("reflection.go", include_str ".." / "readers" / "go" / "reflection.go"),
-      ("registrations.go", include_str ".." / "readers" / "go" / "registrations.go"),
-      ("repair.go", include_str ".." / "readers" / "go" / "repair.go"),
-      ("repository.go", include_str ".." / "readers" / "go" / "repository.go"),
-      ("routepath.go", include_str ".." / "readers" / "go" / "routepath.go"),
-      ("routers.go", include_str ".." / "readers" / "go" / "routers.go"),
-      ("routes.go", include_str ".." / "readers" / "go" / "routes.go"),
-      ("rules.go", include_str ".." / "readers" / "go" / "rules.go"),
-      ("sites.go", include_str ".." / "readers" / "go" / "sites.go"),
-      ("statements.go", include_str ".." / "readers" / "go" / "statements.go"),
-      ("syntax.go", include_str ".." / "readers" / "go" / "syntax.go"),
-      ("tagged.go", include_str ".." / "readers" / "go" / "tagged.go"),
-      ("testonly.go", include_str ".." / "readers" / "go" / "testonly.go"),
-      ("tests.go", include_str ".." / "readers" / "go" / "tests.go"),
-      ("together.go", include_str ".." / "readers" / "go" / "together.go"),
-      ("types.go", include_str ".." / "readers" / "go" / "types.go"),
-      ("unloaded.go", include_str ".." / "readers" / "go" / "unloaded.go"),
-      ("unsure.go", include_str ".." / "readers" / "go" / "unsure.go"),
-      ("valuecalls.go", include_str ".." / "readers" / "go" / "valuecalls.go"),
-      ("values.go", include_str ".." / "readers" / "go" / "values.go"),
-      ("whence.go", include_str ".." / "readers" / "go" / "whence.go"),
-      ("whencelist.go", include_str ".." / "readers" / "go" / "whencelist.go"),
-      ("whenceread.go", include_str ".." / "readers" / "go" / "whenceread.go"),
-      ("workspace.go", include_str ".." / "readers" / "go" / "workspace.go"),
-      ("go.mod", include_str ".." / "readers" / "go" / "go.mod"),
-      ("go.sum", include_str ".." / "readers" / "go" / "go.sum")]
-    direct := ["--direct"]
+    source := [("decls.go", include_str ".." / "ir-go" / "decls.go"),
+      ("go.mod", include_str ".." / "ir-go" / "go.mod"),
+      ("go.sum", include_str ".." / "ir-go" / "go.sum"),
+      ("index.go", include_str ".." / "ir-go" / "index.go"),
+      ("leftout.go", include_str ".." / "ir-go" / "leftout.go"),
+      ("linked.go", include_str ".." / "ir-go" / "linked.go"),
+      ("main.go", include_str ".." / "ir-go" / "main.go"),
+      ("pen.go", include_str ".." / "ir-go" / "pen.go"),
+      ("place.go", include_str ".." / "ir-go" / "place.go"),
+      ("read.go", include_str ".." / "ir-go" / "read.go"),
+      ("schema.go", include_str ".." / "ir-go" / "schema.go"),
+      ("steps.go", include_str ".." / "ir-go" / "steps.go"),
+      ("types.go", include_str ".." / "ir-go" / "types.go")]
+    core := true
     build := ("go", ["build", "-o", "reader", "."]) },
   -- Only the Lean that made a compiled file can read it, so the reader is built with the Lean of the project.
   { name := "lean", file := "lean-toolchain", rels := ["states", "computes", "proves", "names", "runs"], fits := true
@@ -154,16 +105,24 @@ def readers : List Reader := [
     -- `readers/ts/clients.ts` has the same words, for clients and for servers.
     web := some ("\\bfetch\\b|\\bfetchEventSource\\b|\\bEventSource\\b|XMLHttpRequest|WebSocket|sendBeacon|new Request\\b|superagent|axios|[\"'](ky|got|undici|node-fetch|cross-fetch|isomorphic-fetch|" ++
       "ofetch|openapi-fetch|wretch|needle|request|phin|bent|tus-js-client|express|fastify|koa|koa-router|@koa/router|hono(/[^\"']*)?|@hono/[^\"']*|@?hapi(/hapi)?|restify|polka|h3|itty-router|elysia|next|@nestjs/(common|core)|@trpc/server(/[^\"']*)?)[\"']|[\"'](node:)?https?2?[\"']|(\\$|jQuery)\\.(ajax|get|post|getJSON)\\b")
-    source := [("main.ts", include_str ".." / "readers" / "ts" / "main.ts"), ("asked.ts", include_str ".." / "readers" / "ts" / "asked.ts"), ("lines.ts", include_str ".." / "readers" / "ts" / "lines.ts"),
-      ("out.ts", include_str ".." / "readers" / "ts" / "out.ts"), ("names.ts", include_str ".." / "readers" / "ts" / "names.ts"),
-      ("projects.ts", include_str ".." / "readers" / "ts" / "projects.ts"), ("program.ts", include_str ".." / "readers" / "ts" / "program.ts"),
-      ("imports.ts", include_str ".." / "readers" / "ts" / "imports.ts"), ("code.ts", include_str ".." / "readers" / "ts" / "code.ts"),
-      ("written.ts", include_str ".." / "readers" / "ts" / "written.ts"),
-      ("values.ts", include_str ".." / "readers" / "ts" / "values.ts"), ("implementations.ts", include_str ".." / "readers" / "ts" / "implementations.ts"),
-      ("accessors.ts", include_str ".." / "readers" / "ts" / "accessors.ts"), ("alone.ts", include_str ".." / "readers" / "ts" / "alone.ts"), ("implicit.ts", include_str ".." / "readers" / "ts" / "implicit.ts"), ("flow.ts", include_str ".." / "readers" / "ts" / "flow.ts"), ("library.ts", include_str ".." / "readers" / "ts" / "library.ts"), ("rpc.ts", include_str ".." / "readers" / "ts" / "rpc.ts"),
-      ("http.ts", include_str ".." / "readers" / "ts" / "http.ts"), ("clients.ts", include_str ".." / "readers" / "ts" / "clients.ts"), ("texts.ts", include_str ".." / "readers" / "ts" / "texts.ts"), ("route.ts", include_str ".." / "readers" / "ts" / "route.ts"), ("tsconfig.json", include_str ".." / "readers" / "ts" / "tsconfig.json"),
-      ("start.sh", include_str ".." / "readers" / "ts" / "start.sh"), ("package.json", include_str ".." / "readers" / "ts" / "package.json"), ("package-lock.json", include_str ".." / "readers" / "ts" / "package-lock.json")]
-    build := ("npm", ["run", "--silent", "build"]) }]
+    source := [(".gitignore", include_str ".." / "ir-ts" / ".gitignore"),
+      ("facts.ts", include_str ".." / "ir-ts" / "facts.ts"),
+      ("files.ts", include_str ".." / "ir-ts" / "files.ts"),
+      ("less.ts", include_str ".." / "ir-ts" / "less.ts"),
+      ("main.ts", include_str ".." / "ir-ts" / "main.ts"),
+      ("names.ts", include_str ".." / "ir-ts" / "names.ts"),
+      ("package-lock.json", include_str ".." / "ir-ts" / "package-lock.json"),
+      ("package.json", include_str ".." / "ir-ts" / "package.json"),
+      ("pen.ts", include_str ".." / "ir-ts" / "pen.ts"),
+      ("project.ts", include_str ".." / "ir-ts" / "project.ts"),
+      ("refs.ts", include_str ".." / "ir-ts" / "refs.ts"),
+      ("start.sh", include_str ".." / "ir-ts" / "start.sh"),
+      ("start.ts", include_str ".." / "ir-ts" / "start.ts"),
+      ("steps.ts", include_str ".." / "ir-ts" / "steps.ts"),
+      ("tsconfig.json", include_str ".." / "ir-ts" / "tsconfig.json")]
+    core := true
+    -- Node runs TypeScript as it is, so nothing is compiled.
+    build := ("sh", ["-ec", "npm ci --ignore-scripts --no-audit --no-fund >&2; a=app-$$; mkdir ../$a; mv *.ts package.json node_modules ../$a/; sed \"s/APP/$a/\" start.sh > reader; chmod +x reader"]) }]
 
 /-- Whether this file turns the reader on. -/
 def named (r : Reader) (f : String) : Bool :=
@@ -245,9 +204,6 @@ def Reader.read (r : Reader) (root : String) (onDisk : List String) (calls : Lis
     IO.ofExcept (Found.ofFacts (grounded (if direct then facts else forWalk facts)))
   catch e => r.failed root (((toString e).take 600).copy)
 
-/-- The program of a reader that speaks the contract of `Ir/Basic.lean`, for a trial: `MITOS_CORE_go=<program>`. -/
-def Reader.core (r : Reader) (names : Bool) : IO (Option String) := if names && !Ir.Trial.hasRefs r.name then pure none else IO.getEnv s!"MITOS_CORE_{r.name}"
-
 /-- It changes with each change of the contract. -/
 def contract : UInt64 := hash [include_str ".." / "Ir" / "Basic.lean", include_str "Codec.lean"]
 
@@ -256,34 +212,47 @@ def walkRefs (how : String) : Option String := if ["uses", "can-be", "gives", "i
 /-- Who has to change something looks at each place that names it. -/
 def directRefs (how : String) : Option String := if ["gives", "imports", "type", "written", "text", "markup"].contains how then some "uses" else some how
 
-/-- What all of these found, solved as one program. A value can go from one language to another one. -/
-def readCore (rs : List (Reader × String)) (root : String) (onDisk : List String) (direct names : Bool) : IO (List String × Found) := do
-  let rels := unique (rs.flatMap (·.1.rels)) 
-  let name := " and ".intercalate (rs.map (·.1.name))
+/-- All units of these readers, and why a reader has none. -/
+private def unitsOfAll (rs : List Reader) (root : String) (onDisk : List String) : IO (List KeptUnits × List (List String × Found)) := do
+  let running ← rs.mapM fun r => IO.asTask (prio := .dedicated) do
+    let version ← match r.tool with | some (c, version) => sh c #[version] root | none => pure ""
+    unitsOf root s!"{r.name}-{hash (r.source, version, contract, Ir.through)}" do Ir.start (← built r root version onDisk).toString [root] root
+  let mut units := []
+  let mut failed := []
+  for (r, t) in rs.zip running do
+    match ← IO.wait t with
+    | .ok k => units := units ++ [k]
+    | .error e => failed := failed ++ [(r.rels, ← r.failed root (((toString e).take 600).copy))]
+  return (units, failed)
+
+/-- What all of these found, solved as one program. A value can go from one language to another one. `direct`: with the tests. `names`: about who names what. -/
+def readCore (rs : List Reader) (root : String) (onDisk : List String) (direct names : Bool) : IO (List (List String × Found)) := do
+  let (kept, failed) ← unitsOfAll rs root onDisk
+  if kept.isEmpty then return failed
+  let rels := unique (rs.flatMap (·.rels))
+  let name := " and ".intercalate (rs.map (·.name))
   try
-    let mods ← (onDisk.filter fun f => (f.splitOn "/").getLast! == "go.mod").filterMapM fun f => do
-      let text ← IO.FS.readFile s!"{root}/{f}"
-      return (((lines text).map (·.replace "\t" " ")).find? (·.startsWith "module ")).map fun l => (((l.drop 7).toString.splitOn "//").headD "" |>.trimAscii.copy |>.replace "\"" "", ((f.dropSuffix? "go.mod").map (·.copy)).getD "" |> fun d => ((d.dropSuffix? "/").map (·.copy)).getD d)
-    let running ← rs.mapM fun (r, prog) => IO.asTask (prio := .dedicated) do
-      let exe ← System.FilePath.metadata prog
-      unitsOf root s!"{r.name}-{hash (prog, exe.byteSize, exe.modified.sec, exe.modified.nsec, contract)}" (Ir.start prog [root] root)
-    let kept ← running.mapM fun t => do IO.ofExcept (← IO.wait t)
     let facts ← keptFacts root s!"{if names then "names" else "walk"}{if direct then "-tests" else ""}" (kept.flatMap (·.keys)) do
-      let us := (← kept.mapM (·.load)).flatten.map (Ir.Trial.withDecls mods)
+      let us := (← kept.mapM (·.load)).flatten
       -- A walk from a program must not come to a test.
       let us := if direct then us else us.filter (!·.test)
       let typed := Std.HashMap.ofList (us.flatMap fun u => u.decls.map fun d => (d.name.text, d.shown))
-      let shown (t : String) : String := typed.getD t (Ir.Trial.goName mods t)
+      -- `It.At(of int)` is `It.At` for one argument of the type.
+      let shown (t : String) : String := (typed[t]?).getD <| match t.splitOn "(of " with
+        | g :: r@(_ :: _) => s!"{typed.getD g g}(of {"(of ".intercalate r}"
+        | _ => t
       if names then
         -- What JavaScript gets to by a name that only a run knows, no checker says.
-        let by_ := if rs.any (·.1.name == "ts") then some "TypeScript" else none
+        let by_ := if rs.any (·.name == "ts") then some "TypeScript" else none
         return Ir.named shown rels name directRefs by_ us
-      let s ← Ir.solved (Ir.Trial.rulesOf (rs.map (·.1.name))) Ir.Trial.goWild shown (rels ++ Ir.Program.libraryRels) name walkRefs us
+      let s ← Ir.solved shown (rels ++ Ir.Program.libraryRels) name walkRefs us
       unless s.ok do throw (.userError "the check refuses the answer")
-      -- A question about `It.At` is one about `It.At(of int)` too.
-      let parts := typed.toList.filterMap fun (_, n) => (genericOf n).map fun g => Ir.Told.link ((us.map (·.name)).headD "") "takes" g n ""
-      return s.facts ++ parts
-    return (rels, ← IO.ofExcept (Found.ofFacts (grounded facts)))
-  catch e => return (rels, .fail "reader" name rels (((toString e).take 600).copy))
+      -- What `It.At(of int)` can be, `It.At` can be too.
+      return s.facts ++ s.facts.filterMap fun
+        | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
+        | .hole u h => if h.rel == "takes" then (h.src.name?.bind genericOf).map fun g => .hole u { h with src := .name g } else none
+        | _ => none
+    return (rels, ← IO.ofExcept (Found.ofFacts (grounded facts))) :: failed
+  catch e => return (rels, .fail "reader" name rels (((toString e).take 600).copy)) :: failed
 
 end Cli
