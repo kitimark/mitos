@@ -1,0 +1,38 @@
+# The core language, and how every reader meets it
+
+**Goal.** One small language in Lean carries what Mitos knows of a program. A reader for a language only translates into it. What a
+library or a protocol does is a row in Lean. Values are followed in Lean, and a proved check looks at the result. So a repair of the
+mapping is made once, for all languages, and a theorem covers it.
+
+| Layer | Where | Who checks it |
+|---|---|---|
+| Reader: asks the compiler of the language, writes units | `cli/readers/<language>` | cases and real runs |
+| Contract: units in bytes | `Ir/Basic.lean`, and the code made from its schema | `say_back` |
+| Rows: libraries, gRPC, HTTP, links by a symbol | `Ir/Rows/`, `Ir/Symbol.lean` | a person, and one program that runs |
+| Solver: which value gets where | `Ir/Solve.lean`, `Ir/Fast.lean` | not trusted |
+| Check: no value was lost | `Ir/Check.lean`, `Ir/Found.lean` | theorem `found` |
+| Bridge: links, holes and names for the commands | `Ir/Facts.lean` | its own theorem: a hole in the core is a hole in the answer |
+| Commands | `Cli/` | the theorems that are there |
+
+The bridge gives `Cli.Fact`, which is what `Cli/Found.lean` takes today. So the commands and their proofs stay.
+
+## What a unit has
+
+- `decls`: what has a name. `shown` is the name that a person types (the rules are in `readers/README.md`, Names), with its file, its lines and its kind.
+- `refs`: one declaration names another one. It is no step of a run. Types, fields, proofs and lemmas are here, and for Lean almost everything.
+- `fns`, `steps`, `impls`: what runs, and which value gets where.
+- `symbols`, `needs`: names for the linker, for links between languages.
+- `gaps`: what the reader could not say, with the reason and the place.
+- `asked`: what the reader asked the disk. The store rests on it.
+
+## Rules for a reader
+
+1. **It translates and nothing else.** It follows no value. It has no name of a library or a protocol, except what the language itself makes, such as `_Cfunc_` of cgo or `panic`.
+2. **One rule for each construct.** A construct without a rule gives `any` and a gap with its name. It is never left out without a word.
+3. **A wrong "no" is the worst result.** An open place with a reason is a correct one.
+4. **The compiler does the work** of names, types, overloads and instances.
+5. **It says its compiler version,** and takes the version of the language from the project. Facts of two versions never meet.
+6. **It reads what it is asked for**, and holds no object of the compiler after it has written a unit.
+7. **A fix is general.** The case that showed the problem is a test. Its name and its shape are not in the code.
+
+A new step is added to the core only if no mix of the others can say it. The core has no old versions: a message of another form is refused.
