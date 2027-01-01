@@ -75,12 +75,12 @@ def Ran.code? (r : Ran) (want : UInt32) (name : String := "exit code") : CheckM 
 def Ran.says (r : Ran) (parts : List String) : CheckM Unit :=
   for p in parts do expect s!"says {p}" (has (r.out ++ r.err) p) r.show
 
-/-- What `ask` and `uses` say when nothing can be missing, and when something can. Both are answers, so both end with 0. "None that TypeScript resolves" counts as nothing if
-no place comes after it, and as something if one does. -/
-def Ran.whole (r : Ran) (name : String := "nothing can be missing") : CheckM Unit := do r.code? 0; expect name (!has r.out "missing: can be" && !has r.out "not known." && !has r.out "Not resolved, and") r.show
+/-- Whether an answer says that something can be missing. "None that TypeScript resolves" says so only if a place comes after it. -/
+def openText (out : String) : Bool := has out "missing: can be" || has out "Not resolved, and" || has out "Links can be missing there"
 
-def Ran.opens (r : Ran) (name : String := "something can be missing") : CheckM Unit := do
-  r.code? 0; expect name (has r.out "missing: can be" || has r.out "Not resolved, and") r.show
+/-- What `ask` and `uses` say when nothing can be missing, and when something can. Both are answers, so both end with 0. -/
+def Ran.whole (r : Ran) (name : String := "nothing can be missing") : CheckM Unit := do r.code? 0; expect name (!openText r.out && !has r.out "not known.") r.show
+def Ran.opens (r : Ran) (name : String := "something can be missing") : CheckM Unit := do r.code? 0; expect name (openText r.out) r.show
 
 def Ran.silent (r : Ran) (part : String) : CheckM Unit :=
   expect s!"does not say {part}" (!has (r.out ++ r.err) part) r.show
@@ -108,6 +108,10 @@ def flag (j : Json) (k : String) : IO Bool := do IO.ofExcept (← key j k).getBo
 def text (j : Json) (k : String) : IO String := do IO.ofExcept (← key j k).getStr?
 def items (j : Json) (k : String) : IO (List Json) := do return (← IO.ofExcept (← key j k).getArr?).toList
 def texts (j : Json) (k : String) : IO (List String) := do (← items j k).mapM fun x => IO.ofExcept x.getStr?
+
+/-- What comes over HTTP stands apart in an answer. A test that asks for all of it sees both parts. -/
+def overHttp (j : Json) : Option Json := (j.getObjVal? "over_http").toOption
+def allItems (j : Json) (k : String) : IO (List Json) := do return (← items j k) ++ (← (overHttp j).toList.mapM (items · k)).flatten
 
 /-! ### Projects -/
 
@@ -202,17 +206,20 @@ def Project.answer (p : Project) (code : UInt32) (args : List String) : CheckM J
       | .ok m => pure ((m.getObjValAs? String "word").toOption == some "resolved")
       | .error _ => pure false
     let places ← if resolved then do pure !(← items (← key j "missing") "unless").isEmpty else pure false
-    expect s!"is {if code == 0 then "complete" else "open"}" (if resolved then !complete && places == (code != 0) else complete == (code == 0)) r.show
+    let http := (← (overHttp j).mapM (flag · "complete")).getD true
+    expect s!"is {if code == 0 then "complete" else "open"}" (if resolved then !complete && (places || !http) == (code != 0) else (complete && http) == (code == 0)) r.show
     -- The line for people and the field for programs have to say the same.
     if asks then
       if let .ok w := (← key j "missing").getObjValAs? String "word" then
-        expect "`missing` agrees with `complete`" ((w == "can be" || w == "resolved") == !complete) r.show
+        -- An answer that needs only sentences is open if one of them belongs to a hole.
+        let held ← (← items (← key j "missing") "unless").anyM fun u => return !(← texts u "reasons").isEmpty
+        expect "`missing` agrees with `complete`" ((w == "can be" || w == "resolved" || w == "unless" && held) == !complete) r.show
     return j
   | .error e => throw (.userError s!"no JSON: {e}\n{r.show}")
 
 /-- The answer is open, and one of its reasons has this text. -/
 def openFor (j : Json) (why : String) : CheckM Unit := do
-  let reasons ← texts j "open_because"
+  let reasons := (← texts j "open_because") ++ (← (overHttp j).toList.mapM (texts · "open_because")).flatten
   expect s!"open because {why}" (reasons.any (has · why)) s!"{reasons}"
 
 end CliTest

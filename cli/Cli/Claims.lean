@@ -136,6 +136,91 @@ theorem ask_complete (h : Honest G real T has) (start : State) (back : Bool) : �
   obtain ⟨out, ho, hs⟩ := G.assemble.walk_sound (has := has) start back
   exact ⟨out, ho, fun hc => hs T (.inl hc) (fun p hp _ => h.wider p hp) (fun p hp _ => h.wider p hp) h.programs⟩
 
+/-- What is true in the code, without each link to or from an operation of HTTP. -/
+def Gathered.Calls (G : Gathered) (T : String → World) : World := fun l => ∃ u ∈ G.assemble.graph.ledger.units, T u l ∧ httpLink l = false
+
+/-- Then each part without HTTP is true of these links, with the real groups and with those of the program. -/
+theorem Gathered.still_true {g : Groups} (hg : ∀ k n, g k n = true → G.assemble.graph.ledger.inGroup k n = true)
+    (ht : ∀ p ∈ G.assemble.graph.ledger.parts, p.True g (T p.unit)) : ∀ p ∈ G.assemble.butHttp.graph.ledger.parts, p.True g fun l => T p.unit l ∧ httpLink l = false := by
+  have less {p : Part} {W : World} (hp : p.True g W) : p.True g fun l => W l ∧ httpLink l = false := fun l hl hr => hp l hl.1 hr
+  unfold Gathered.assemble Wired.butHttp at *
+  dsimp only at *
+  split
+  · next g' hg' =>
+    obtain ⟨on, he⟩ := Option.dite_none_right_eq_some.1 hg'
+    cases he
+    dsimp only
+    rw [ite_eq_left on, parts_butHttp on]
+    simp only [List.mem_map]
+    rintro _ ⟨p, hp, rfl⟩
+    exact Gathered.but_true (fs := G.founds) hg (ht p hp)
+  · exact fun p hp => less (ht p hp)
+
+/-- The ledger without HTTP is the same one but for its links and holes. -/
+theorem Gathered.still_same (G : Gathered) : (∃ g, G.assemble.butHttp = { G.assemble with graph := g }) ∧ G.assemble.butHttp.graph.ledger.units = G.assemble.graph.ledger.units ∧
+    G.assemble.butHttp.graph.ledger.inGroup = G.assemble.graph.ledger.inGroup ∧ ∀ l ∈ G.assemble.butHttp.graph.ledger.links, l ∈ G.assemble.graph.ledger.links := by
+  unfold Wired.butHttp
+  split
+  · next g hg =>
+    refine ⟨⟨g, rfl⟩, ?_⟩
+    unfold Gathered.assemble at *
+    dsimp only at *
+    obtain ⟨on, he⟩ := Option.dite_none_right_eq_some.1 hg
+    cases he
+    dsimp only
+    rw [ite_eq_left on, parts_butHttp on]
+    exact ⟨rfl, rfl, fun l hl => (mem_butHttp.1 hl).1⟩
+  · exact ⟨⟨_, rfl⟩, rfl, rfl, fun _ h => h⟩
+
+/-- **What an answer says without HTTP stays true, whatever is not known of a page or a route.** This is the first part of an answer to `mitos ask`: if it is `COMPLETE`, what it does
+not list, nothing that runs comes to without a step over HTTP. It says the same as before HTTP was followed. -/
+theorem ask_calls (h : Honest G real T has) (start : State) (back : Bool) : ∃ out : Walked, G.assemble.butHttp.walk start back = pure out ∧
+    (out.answer.complete = true → ∀ t, shownState (shownState t) = shownState t → shownState t ≠ start → (back = true → isPart start (shownState t) = false) →
+      shownState t ∉ out.reached →
+      ∀ i, ¬ Runs (G.assemble.query back) (G.Calls T) G.assemble.staying has (G.assemble.config.begin (G.assemble.from_ back [start])) i t) := by
+  obtain ⟨out, ho, hs⟩ := G.assemble.butHttp.walk_sound (has := has) start back
+  obtain ⟨⟨g, e⟩, units, groups, -⟩ := G.still_same
+  have still := G.still_true (fun _ _ h => h) h.wider
+  rw [← groups] at still
+  refine ⟨out, ho, fun hc => ?_⟩
+  have := hs (fun u l => T u l ∧ httpLink l = false) (.inl hc) (fun p hp _ => still p hp) (fun p hp _ => still p hp) (by rw [e]; exact h.programs)
+  rw [units, e] at this
+  exact this
+
+/-- **The same for `mitos ask A --to B`:** a `NO` without HTTP is one in the code, for each way without a step over HTTP. -/
+theorem ask_no_calls (h : Honest G real T has) (asked goal : String) (A₀ B₀ : List State) (back : Bool) {fits : String → State → Bool} {A B : List State} (he : G.assemble.ends A₀ B₀ back = (A, B))
+    (hA : ∀ s, s ∈ A ↔ Meant fits asked A s ∧ (s.point, s.name) ∈ G.assemble.spots) (hB : ∀ s, s ∈ B ↔ Meant fits goal B s ∧ (s.point, s.name) ∈ G.assemble.spots) :
+    ∃ out : Led, G.assemble.butHttp.lead asked goal A₀ B₀ back = pure out ∧ ∀ g, out.result = .no g → ∀ s t, Meant fits asked A s → Meant fits goal B t → s ≠ t →
+      ∀ s' ∈ G.assemble.config.begin [s], ∀ t' ∈ G.assemble.config.begin [t],
+        ∀ i, ¬ Runs (G.assemble.query back) (G.Calls T) G.assemble.staying has [s'] i t' := by
+  obtain ⟨⟨g, e⟩, units, groups, links⟩ := G.still_same
+  have still := G.still_true (fun _ _ h => h) h.wider
+  rw [← groups] at still
+  have he' : G.assemble.butHttp.ends A₀ B₀ back = (A, B) := by rw [e]; exact he
+  have spots : G.assemble.butHttp.spots = G.assemble.spots := by rw [e]
+  have wires : G.assemble.butHttp.config.wires = G.assemble.config.wires := by rw [e]
+  obtain ⟨r, hr⟩ := G.assemble.butHttp.decide_isSome asked goal A B back
+  obtain ⟨out, ho, hg⟩ := Wired.lead_eq (A₀ := A₀) (B₀ := B₀) (by rw [he']; exact hr)
+  refine ⟨out, ho, fun g' hn => ?_⟩
+  cases (hg g').1 hn
+  have := Wired.decide_no (has := has) (by rw [e]; exact h.programs) hr (by rw [spots, wires]; exact fun l hl => listed_assemble G l (links l hl)) (by rw [spots]; exact hA) (by rw [spots]; exact hB)
+    (Ledger.accounted _ _ (fun u l => T u l ∧ httpLink l = false) fun p hp => still p (List.mem_filter.1 hp).1)
+  rw [units, e] at this
+  exact this
+
+/-- **And for `mitos uses`.** A `COMPLETE` answer has each true use that is no operation of HTTP. That an operation of HTTP uses a function is said by `mitos ask`. -/
+theorem uses_calls (h : Honest G real T has) {homes : Homes} {texts : List (String × Option String)} {start : State} {back signature : Bool} {scope : Scope} {d : Direct}
+    (hd : G.assemble.butHttp.directOf homes texts start back signature scope = some d) (hc : d.complete = true)
+    {file : Name → Path} (hp : homes.True file real) (hf : ∀ c ∈ scope.folders, c.isFile = false → ∀ n, c.path ≠ file n)
+    {s t : State} {l : Link} (hr : G.assemble.butHttp.Counts homes start back signature (G.Calls T) s)
+    (hl : G.Calls T l) (ht : Takes (G.assemble.butHttp.step homes start back) s t l) (hn : scope.Has (file t.name)) :
+    Shown G.assemble.butHttp homes start back scope d s t l := by
+  obtain ⟨-, units, groups, -⟩ := G.still_same
+  have still := G.still_true h.wide h.parts
+  unfold Gathered.Calls at hr hl
+  rw [← units] at hr hl
+  exact Wired.direct_all (W := fun u l => T u l ∧ httpLink l = false) hd hc (groups ▸ h.wide) hp hf still hr hl ht hn
+
 /-- **Whoever leads to a part of a generic name is in the answer about that name.** `p` is a listed part, such as `It.At(of int)` for `It.At`. What leads to it when the code runs is
 in the list of a `COMPLETE` answer to `mitos ask It.At --back`, or it is the name itself or another part of it. -/
 theorem ask_parts (h : Honest G real T has) (start p : State) (hp : (p.point, p.name) ∈ G.assemble.spots) (hpart : isPart start p = true) :
@@ -251,6 +336,12 @@ theorem left_out_opens {u r : String} (h : G.LeftOut u r) (hu : u ∈ G.assemble
 
 /-- info: 'Cli.ask_complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ask_complete
+/-- info: 'Cli.ask_calls' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ask_calls
+/-- info: 'Cli.ask_no_calls' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ask_no_calls
+/-- info: 'Cli.uses_calls' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms uses_calls
 /-- info: 'Cli.ask_parts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ask_parts
 /-- info: 'Cli.ask_no_part' depends on axioms: [propext, Classical.choice, Quot.sound] -/

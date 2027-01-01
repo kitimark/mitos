@@ -17,7 +17,7 @@ structure Judged where
   verdict : Verdict
   notes : List String
 
-def Wired.judge (w : Wired) (r : Rule) : IO Judged := do
+private def Wired.judgeOne (w : Wired) (r : Rule) : IO Judged := do
   let starts := w.look r.start
   let targets := r.never ++ r.must
   -- A name that is not there would make "never" true for no reason.
@@ -51,6 +51,13 @@ def Wired.judge (w : Wired) (r : Rule) : IO Judged := do
     let some b := ask w.graph q.flip goal.toList | throw (.userError "the search did not pass its check")
     if b.complete then return ⟨r, .holds, []⟩
   return ⟨r, .unknown, (unique (more.map (·.why))).map fun d => s!"not known if there are more of {r.start}: {d}"⟩
+
+/-- A rule that holds without HTTP still does if nobody knows what goes over HTTP, and then it says so. -/
+def Wired.judge (w : Wired) (r : Rule) : IO Judged := do
+  let j ← w.judgeOne r
+  if w.still.isNone || j.verdict != .unknown || r.never.isEmpty then return j
+  let near ← w.butHttp.judgeOne r
+  return if near.verdict == .holds then { near with notes := s!"over HTTP it is not known, for {many j.notes.length "reason"}" :: near.notes } else j
 
 def Judged.text (j : Judged) (limit : Nat) : String :=
   let mark := match j.verdict with | .holds => "[holds]" | .broken => "[BROKEN]" | .unknown => "[not known]"

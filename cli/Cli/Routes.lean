@@ -18,8 +18,45 @@ open Mitos Route
 def meets := "meets"
 def byRoute := "HTTP routes"
 
+/-! ### What is known without HTTP -/
+
+/-- What stands in front of the path. A group of a reader has them as folders. -/
+def methods : List String := ["GET ", "HEAD ", "POST ", "PUT ", "PATCH ", "DELETE ", "OPTIONS ", "CONNECT ", "TRACE ", "QUERY ", "* "]
+def overHttp (n : Name) : Bool := methods.any (inFolder n)
+
+/-- Whether a set of names has only operations of HTTP. -/
+def onlyHttp (fs : List Found) : Region → Bool
+  | .any => false
+  | .name n => overHttp n
+  | .group g => fs.any fun f => (f.groups[g]?).any fun r => r.under.any fun u => u.all methods.contains
+
+/-- Only these relations have an operation at an end, and a project can have a million links of others. -/
+def joins (rel : String) : Bool := ["sends", "serves", "forwards", meets].contains rel
+def httpLink (l : Link) : Bool := joins l.rel && (overHttp l.src || overHttp l.dst)
+def httpHole (fs : List Found) (h : Hole) : Bool := joins h.rel && (onlyHttp fs h.src || onlyHttp fs h.dst)
+
+/-- A part without what is only about HTTP. `Cli/Proofs/Routes.lean` proves that it tells the truth about all other links. -/
+def _root_.Mitos.Part.butHttp (fs : List Found) (p : Part) : Part :=
+  { p with links := p.links.filter (!httpLink ·), holes := p.holes.filter (!httpHole fs ·) }
+
+/-- The same with the holes that it leaves out. A project can have half a million holes, so they are looked through once. -/
+def splitHttp (fs : List Found) (p : Part) : Part × List Hole :=
+  let (http, others) := p.holes.partition (httpHole fs)
+  ({ p with links := p.links.filter (!httpLink ·), holes := others }, http)
+
+theorem splitHttp_fst {fs : List Found} {ps : List Part} : (ps.map (splitHttp fs)).map (·.1) = ps.map (·.butHttp fs) := by
+  simp only [List.map_map]
+  refine List.map_congr_left fun p _ => ?_
+  simp [splitHttp, Part.butHttp, List.partition_eq_filter_filter, Function.comp_def]
+
+/-! ### Who meets whom -/
+
 /-- The links with an operation. A project can have a million others. -/
-def operations (ps : List Part) : List Link := ps.flatMap fun p => p.links.filter fun l => l.rel == "sends" || l.rel == "serves" || l.rel == "forwards"
+def operations (ps : List Part) : List Link := ps.flatMap fun p => p.links.filter (joins ·.rel)
+
+theorem mem_operations {ps : List Part} {l : Link} : l ∈ operations ps ↔ l ∈ ps.flatMap (·.links) ∧ joins l.rel = true := by
+  simp only [operations, List.mem_flatMap, List.mem_filter]
+  exact ⟨fun ⟨p, h, h1, h2⟩ => ⟨⟨p, h, h1⟩, h2⟩, fun ⟨⟨p, h, h1⟩, h2⟩ => ⟨p, h, h1, h2⟩⟩
 
 /-- What each client sends, with its place. -/
 def sent (ls : List Link) : List (String × Op × String) :=
@@ -33,11 +70,20 @@ def served (ls : List Link) : List (String × Op) :=
 def meetings (sent : List (String × Op × String)) (served : List (String × Op)) : List Link :=
   sent.flatMap fun (c, o, at_) => (served.filter fun (s, p) => s != c && o.meets p != .no).map fun (s, _) => ⟨meets, c, s, at_⟩
 
-/-- The client and the route of each link where the route takes all that is sent, and no narrower one is there (`Route.clear_narrowest`). -/
-def clearRoutes (sent : List (String × Op × String)) (served : List (String × Op)) : Std.HashSet (String × String) :=
-  .ofList <| ((unique (sent.map (·.1))).filterMap fun n => (Op.of? n).map (n, ·)).flatMap fun (c, o) =>
+/-- The client and the route of each link where the route takes all that is sent, and no narrower one is there (`Route.clear_narrowest`), and of each where it is only there for what
+no other route takes (`Op.fallback`). -/
+def judgedRoutes (sent : List (String × Op × String)) (served : List (String × Op)) : Std.HashSet (String × String) × Std.HashSet (String × String) :=
+  let pairs := ((unique (sent.map (·.1))).filterMap fun n => (Op.of? n).map (n, ·)).flatMap fun (c, o) =>
     let near := served.filter fun (_, p) => o.meets p != .no
-    (near.filter fun (_, p) => o.clear p (near.map (·.2))).map fun (s, _) => (c, s)
+    let others := near.map (·.2)
+    near.map fun (s, p) => ((c, s), o.clear p others, p.fallback others)
+  (.ofList ((pairs.filter (·.2.1)).map (·.1)), .ofList ((pairs.filter (·.2.2)).map (·.1)))
+
+/-- Whether a request with a `{prefix}` can come to a route only if no part stands where both write it: `GET /{prefix}/api/rules` can be `/api/files/{**}`, but then `api/files` is
+the prefix. -/
+def strangeTo (client route : Name) : Bool := match Op.of? client, Op.of? route with
+  | some c, some s => c.prefixed && !c.path.lineUp s.path && !c.path.lineUp s.path.loose
+  | _, _ => false
 
 /-- Where a meeting can be missing. A hole of `sends` or `serves` that has no end is not here: it is a hole at the operation itself, and each question comes there. One that
 ends at an operation, such as `GET /api/{**}`, says what is known of the missing one, so it matters for all that meets it. -/

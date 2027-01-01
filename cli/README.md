@@ -118,8 +118,9 @@ And if a file that somebody generates is not there and nothing asks for a name o
 such as `(x as unknown as Record<string, F>).run`, a getter where the type has a plain value, `Reflect.get`, `Object.getOwnPropertyDescriptors`, and `Object.values(x as any)`.
 
 `ends at HTTP, which is not followed` is the second line of `mitos ask X` if the walk comes to a client of Go such as `http.Client`, with the first place and its line of code.
+It is not there if the answer has a part `over HTTP`.
 "None" is then about what the walk can come to. The clients are a [written list](Cli/RuleBook.lean), so one that is not on it is not seen.
-In TypeScript a request is followed to its operation, such as `GET /api/users/{}`. If that is not known, the request is a reason under `missing`.
+In TypeScript a request is followed to its operation, such as `GET /api/users/{}`. If that is not known, the request is a doubt in the part `over HTTP`.
 
 Two sentences belong to no place: "the code hands it on as data" and "Lean takes it by itself". No reader looks for such links, so nothing is proved about them, and
 `complete` can be true next to them. The proofs speak of all other links, and `lacks_also` says that an answer which needs such a sentence has it.
@@ -331,14 +332,29 @@ method. A question can also write it as code does (`/rules/:id`, `GET /rules/{id
 | `GET /rules/{}` | `GET /rules/new` | `fits`: some of these requests go there |
 | `GET /rules/new` | `GET /rules/new` and `GET /rules/{}` | `written` for the first one, `fits` for the wider one. Go takes the narrowest route, and other routers take the first |
 | `GET /{prefix}/rules` | `GET /rules` | `fits`: a prefix that only the run knows can stand in front |
-| `GET /rules` | `GET /rules/{**}` | `fits`: a name does not say if the request ends with a `/` |
+| `GET /{prefix}/rules` | `GET /assets/{**}` | `wide`: only if the prefix happens to be `assets` |
+| `GET /rules` | `GET /rules/` or `GET /rules/{**}` | `fits`: Go sends such a request on to `/rules/`, and other routers do not |
+| `GET /rules` | `GET /rules` and `* /{**}` | `wide` for the second one: a page for all that is left is not meant if another route is there |
+| `HEAD /rules` | `GET /rules` | `fits`: Go and most others answer it there |
 | `GET /rules` | `POST /rules` | no link |
 
-[It is proved](Cli/Proofs/Route.lean) that a route is left out exactly if it takes no request that the page can send. That takes for granted that a value in `{}` is not empty and has no `/`. If nobody here serves an operation, the answer says
-`DEAD END`. A gateway that makes a call of gRPC out of a request is one more step, `forwards`. Two servers with the same route are both in the answer, since no reader knows
+[It is proved](Cli/Proofs/Route.lean) that a route is left out exactly if it takes no request that the page can send. A request is modelled as a
+method and the decoded parts of its path, and it is taken for granted that a value in `{}` is not empty and has no `/`. If no code that was read serves an operation, the answer says so under
+`DEAD END`. A route that nobody here calls has no such line, since most servers have clients elsewhere. A server in Python or Java is not read, so that is no proof that nobody does. A gateway that makes a call of gRPC out of a request is one more step, `forwards`. Two servers with the same route are both in the answer, since no reader knows
 which address a page asks.
 
-A route that is computed keeps the answer about a page open, and a computed call keeps `--back` open. A client or a router that no reader knows is not seen, and `basis` says so. Not seen either is a host, a proxy that changes the path, or a condition on a header. A `[[link]]` with `sends`, `serves` or `forwards` adds one:
+**What comes over HTTP stands apart, at the end of an answer to `mitos ask`:**
+
+```text
+over HTTP: 55 operations, 235 names more. Links can be missing there, for 1228 reasons (--all)
+  operation GET /api/v1/rules  web/api/v1/api.go:550
+    operation GET /{prefix}/api/v1/rules  web/ui/mantine-ui/src/pages/RulesPage.tsx:102 [fits]
+      => web/ui/mantine-ui/src/pages/RulesPage.RulesPage  web/ui/mantine-ui/src/pages/RulesPage.tsx:102
+```
+
+So a page that is hard to read takes nothing from what is known of the calls: `missing: none` in the first lines is about all ways without a step over HTTP, and [it is proved](Cli/Claims.lean)
+(`ask_calls`). In the JSON this part is `over_http`, with a `complete` of its own. `mitos uses` leaves it out, and a question about an operation of HTTP or with `--to` follows HTTP like any other link.
+A route that is computed keeps this part open, and so does a computed call with `--back`. A client or a router that no reader knows is not seen, and `basis` says so. Not seen either is a host, a proxy that changes the path, or a condition on a header. A `[[link]]` with `sends`, `serves` or `forwards` adds one:
 
 ```toml
 [[link]]

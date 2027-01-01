@@ -1,6 +1,8 @@
 module
 
 public import Cli.Start
+public import Cli.Routes
+import all Cli.Routes
 public import Cli.Found.Keys
 public import Cli.Extension
 public import Mitos.Accounted
@@ -33,8 +35,28 @@ structure Wired where
   files : List String
   /-- Relations of which somebody else than a reader has links. Nobody knows which programs these are in. -/
   foreign : List String
-  /-- The operation of a client and the route that is meant (`clearRoutes`). -/
+  /-- The operation of a client and the route that is meant (`judgedRoutes`). -/
   clear : Std.HashSet (String × String) := {}
+  /-- The same for a route that nobody means. -/
+  fallback : Std.HashSet (String × String) := {}
+  /-- The same graph without HTTP, if there is any. -/
+  still : Option Graph := none
+  /-- The links and holes that `still` lacks. -/
+  overWire : List Link := []
+  openWire : List Hole := []
+
+/-- The end at which a walk stands before it takes a link of this wire. -/
+def standsAt (x : Wire) (back : Bool) : End := if back then x.given.other else x.given
+
+/-- Whether a walk that is at these names can take a step to HTTP, or can miss one. If not, the walk with HTTP finds nothing more (`Cli/Proofs/Routes.lean`), and it is not made. -/
+def Wired.meetsHttp (w : Wired) (back : Bool) (names : HashSet String) : Bool := w.config.wires.any fun x =>
+  let e := standsAt x back
+  w.overWire.any (fun l => l.rel == x.rel && names.contains (l.near e)) || w.openWire.any fun h => h.rel == x.rel && match h.side e with
+    | .name n => names.contains n
+    | r => !onlyHttp w.read r
+
+/-- All that an answer was before HTTP. Each command asks this first, so no doubt about a page takes away what is known of the calls. -/
+def Wired.butHttp (w : Wired) : Wired := match w.still with | some g => { w with graph := g } | none => w
 
 /-- The unit of the links that a person wrote. -/
 def byHand := "mitos.toml"
@@ -197,14 +219,43 @@ def ledger (K := G.known) : Ledger where
   parts := let (all, mine) := ((G.all K).flatMap (·.parts), G.mine K); all ++ G.filled ++ G.apart ++ G.vouched K ++ mine ++ G.routed K (all ++ mine)
   inGroup g n := G.founds.all (·.inside g n)
 
+/-- The parts without HTTP, as `Gathered.assemble` makes them. -/
+theorem parts_butHttp {b c : Bool} {ps : List Part} {fs : List Found} (h : (b && c) = true) : (if b then ps.map (splitHttp fs) else []).map (·.1) = ps.map (·.butHttp fs) := by
+  rw [ite_eq_left (Bool.and_eq_true _ _ ▸ h).1, splitHttp_fst]
+
+theorem mem_butHttp {ps : List Part} {fs : List Found} {L : Ledger} {x : Link} :
+    x ∈ ({ L with parts := ps.map (·.butHttp fs) } : Ledger).links ↔ x ∈ ({ L with parts := ps } : Ledger).links ∧ httpLink x = false := by
+  simp only [Ledger.links, List.flatMap_map, List.mem_flatMap, Part.butHttp, List.mem_filter, Bool.not_eq_true']
+  exact ⟨fun ⟨p, h, h1, h2⟩ => ⟨⟨p, h, h1⟩, h2⟩, fun ⟨⟨p, h, h1⟩, h2⟩ => ⟨p, h, h1, h2⟩⟩
+
 def assemble : Wired :=
   let K := G.known
   let L := G.ledger K
-  let graph : Graph := { Graph.of L with keyOf := nameKeys, keysOf := groupKeys G.founds, keys_ok := fun _ _ _ => groupKeys_ok }
-  { config := G.config, graph, spots := spotsOf K.2 G.config.wires L.links, spans := G.founds.flatMap (·.spans)
+  -- A project can have a million links, so they are looked through once.
+  let ops := operations L.parts
+  let split := if G.config.http then L.parts.map (splitHttp G.founds) else []
+  let http := G.config.http && (ops.any httpLink || split.any (!·.2.isEmpty))
+  let N : Ledger := if http then { L with parts := split.map (·.1) } else L
+  let known := index N.links
+  -- Most links are in both, so they are put into an index once.
+  let more := if http then ops.filter httpLink else []
+  have ok : ∀ {x r e n}, x ∈ (known.over more).look (r, e, n) ↔ x ∈ L.links ∧ x.rel = r ∧ x.near e = n := by
+    intro x r e n
+    simp only [known, more, N, mem_look_over, mem_look]
+    by_cases on : http = true
+    · simp only [on, ite_true, split, parts_butHttp on, List.mem_filter, mem_butHttp, ops, mem_operations]
+      have : httpLink x = true → joins x.rel = true := fun h => by simp only [httpLink, Bool.and_eq_true] at h; exact h.1
+      cases h : httpLink x <;> simp_all [Ledger.links]
+    · simp [on]
+  let graph : Graph := { ledger := L, idx := known.over more, idx_ok := ok, keyOf := nameKeys, keysOf := groupKeys G.founds, keys_ok := fun _ _ _ => groupKeys_ok }
+  let still : Option Graph := if h : http = true then some { ledger := N, idx := known, idx_ok := mem_look, keyOf := nameKeys, keysOf := groupKeys G.founds
+                                                             keys_ok := fun _ _ _ => by simp only [N, h, ite_true]; exact groupKeys_ok } else none
+  let judged := if G.config.http then judgedRoutes (sent ops) (served ops) else (∅, ∅)
+  { config := G.config, graph, still, spots := spotsOf K.2 G.config.wires L.links, spans := G.founds.flatMap (·.spans)
     failed := (G.all K).filterMap (·.failed), read := G.founds, files := G.files
     foreign := G.config.links.map (·.rel) ++ G.wrote.flatMap (·.1.rels)
-    clear := if G.config.http then let ls := operations L.parts; clearRoutes (sent ls) (served ls) else ∅ }
+    overWire := if http then ops.filter httpLink else [], openWire := split.flatMap (·.2)
+    clear := judged.1, fallback := judged.2 }
 
 end Gathered
 

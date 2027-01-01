@@ -100,6 +100,41 @@ def Walked.graded (w : Walked) (code : Code) : List (State × Book.Grade) :=
   let best := own.foldl (init := (∅ : Std.HashMap State Book.Grade)) fun m (s, g) => m.insert s (match m[s]? with | some h => if g.rank < h.rank then g else h | none => g)
   (unique (own.map (·.1))).map fun s => (s, best.getD s .wide)
 
+/-- Operations that lead nowhere. A server of HTTP can be in a language that nobody reads, so of these it only says what was read. -/
+def deadEnds (back : Bool) (stuck : List State) (all : Bool) : List String :=
+  let (http, others) := stuck.partition (overHttp ·.name)
+  let part (head : String) (ss : List State) := if ss.isEmpty then [] else s!"DEAD END, {head}:" :: cutTo (if all then 100000 else 10) (ss.map fun s => s!"  ! {s.point} {s.name}")
+  part s!"nothing here {if back then "leads to" else "follows"}" others ++ part "no code that was read serves it" http
+
+/-- What the walk with HTTP has besides `near`, the one without. The start's own operations are shown with what is next to them, and the rest is a count. An answer that was
+whole without HTTP stays as it was, and this stands under it. -/
+def Walked.overHttp (w near : Walked) (code : Code) (all : Bool) : List String :=
+  let known := Std.HashSet.ofList near.reached
+  let new := w.reached.filter (!known.contains ·)
+  let doubts := let old := Std.HashSet.ofList near.doubts; w.doubts.filter (!old.contains ·)
+  if new.isEmpty && doubts.isEmpty then [] else
+    let count (ss : List State) := ", ".intercalate <| (unique (ss.map (·.point))).map fun p => many (ss.filter (·.point == p)).length (if p == "code" then "name" else p)
+    let open_ := if doubts.isEmpty then "" else s!". Links can be missing there, for {many doubts.length "reason"}"
+    -- Each thing once, with the first place and how sure that step is.
+    let step (hops : List Hop) : List Hop := let first := hops.foldl (init := (∅ : Std.HashMap State Hop)) fun m h => m.insertIfNew h.after h
+      ((unique (hops.map (·.after))).filterMap (first[·]?)).mergeSort fun a b => (w.grade a.link).rank ≤ (w.grade b.link).rank
+    let next (s : State) := step (w.hops.filter fun h => h.before == s && h.after != w.start)
+    let show_ (most : Nat) (pad : String) (hops : List Hop) (more : Hop → List String) : List String :=
+      cutTo most (hops.map fun h => let g := w.grade h.link
+        "\n".intercalate (s!"{pad}{if h.after.point == "code" then "=> " else h.after.point ++ " "}{h.after.name}  {h.link.at_}{if g == .written then "" else s!" [{g.word}]"}" :: more h)) pad
+    -- What a page sends is often sent by a function that it calls, so there the nearest operations are shown. A function of a server has none of its own then.
+    let own := (next w.start).filter (Cli.overHttp ·.after.name)
+    let own := if !own.isEmpty || w.back then own else
+      let first := step (w.hops.filter fun h => Cli.overHttp h.after.name && !Cli.overHttp h.before.name)
+      let far := Std.HashMap.ofList w.answer.nearest
+      first.mergeSort fun a b => far.getD a.after 0 ≤ far.getD b.after 0
+    let near2 := show_ 3 "  " own fun h => show_ 4 "    " (next h.after) fun t => if Cli.overHttp t.after.name then show_ 5 "      " ((next t.after).filter (·.after != h.after)) fun _ => [] else []
+    let stuck := own.map (·.after) |>.filter w.stuck.contains
+    s!"over HTTP: {if new.isEmpty then "nothing more" else count new ++ " more"}{open_}{if all then "" else " (--all)"}" ::
+      (if all then w.lines code w.answer (fun _ => true) new new.length true ++ doubts.map ("  ? " ++ ·) ++ deadEnds w.back (w.stuck.filter fun s => !near.stuck.contains s) true
+       -- What a page sends is a place that a person can read. Behind a server it can be a thousand places.
+       else (if w.back then [] else (doubts.take 2).map ("  ? " ++ ·)) ++ near2 ++ deadEnds w.back stuck false)
+
 def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) : Report :=
   let start := w.start
   let graded := w.graded code
@@ -130,8 +165,7 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) : Report 
   let apart := match apart with
     | none => []
     | some (why, ss) => [({ grade := .wide, through := s!"{count ss} of these only through {why}", names := ss.map (·.name), lines := few ss } : Graded)]
-  let stuck := if w.stuck.isEmpty then [] else
-    s!"DEAD END, nothing here {if w.back then "leads to" else "follows"}:" :: cutTo (if all then 100000 else 10) (w.stuck.map fun s => s!"  ! {s.point} {s.name}")
+  let stuck := deadEnds w.back w.stuck all
   let text := match code.text with
     | none => []
     | some [] => [s!"No file that opens the answer has the word `{lastPart start.name}` in another place of its text."]
@@ -147,7 +181,8 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) : Report 
     groups := part .written w.written sure (roomOf likely.length wide.length) ++ part .fits w.fits likely (roomLeft sure.length wide.length) ++ apart ++ crowd
     more := stuck ++ text, basis := Book.basis (said w.given (w.answer.nearest.map (·.1.point)) (w.hops.flatMap (Place.all ·.link.at_)) (w.doubts.map placeOf)) c.notFollowed.isSome c.http }
 
-def Walked.json (w : Walked) (r : Report) : Lean.Json :=
+/-- `more` is the walk with HTTP, if the answer itself is the one without. -/
+def Walked.json (w : Walked) (r : Report) (more : Option Walked := none) : Lean.Json :=
   let s (s : State) (more : List (String × Lean.Json) := []) : Lean.Json := .mkObj ([("kind", (s.point : Lean.Json)), ("name", s.name)] ++ more)
   let strs (xs : List String) : Lean.Json := .arr (xs.map Lean.Json.str).toArray
   .mkObj (r.json ++ ([("complete", w.answer.complete), ("open_because", strs w.doubts), ("given", strs w.given), ("not_followed", strs w.note.toList),
@@ -156,6 +191,12 @@ def Walked.json (w : Walked) (r : Report) : Lean.Json :=
       | none => .null
       | some (why, ss) => .mkObj [("through", why), ("names", .arr (ss.map (s ·)).toArray)]), ("dead_ends", .arr (w.stuck.map (s ·)).toArray),
     ("reached", .arr (w.reached.map fun x => s x [("grade", (w.best x).1.word)]).toArray),
-    ("hops", .arr (w.hops.map fun h => .mkObj [("from", s h.before), ("rel", h.link.rel), ("to", s h.after), ("at", h.link.at_), ("grade", (w.grade h.link).word)]).toArray)] : List (String × Lean.Json)))
+    ("hops", .arr (w.hops.map fun h => .mkObj [("from", s h.before), ("rel", h.link.rel), ("to", s h.after), ("at", h.link.at_), ("grade", (w.grade h.link).word)]).toArray)] : List (String × Lean.Json)) ++
+    match more with
+    | none => []
+    | some m => let known := Std.HashSet.ofList w.reached
+      [("over_http", .mkObj [("complete", m.answer.complete), ("open_because", strs m.doubts), ("dead_ends", .arr (m.stuck.map (s ·)).toArray),
+        ("reached", .arr ((m.reached.filter (!known.contains ·)).map fun x => s x [("grade", (m.best x).1.word)]).toArray),
+        ("hops", .arr (m.hops.map fun h => .mkObj [("from", s h.before), ("rel", h.link.rel), ("to", s h.after), ("at", h.link.at_), ("grade", (m.grade h.link).word)]).toArray)])])
 
 end Cli

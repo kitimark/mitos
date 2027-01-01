@@ -3,6 +3,7 @@ module
 public import Cli.Direct
 public import Cli.Languages
 public import Cli.RuleBook
+import all Cli.Assemble
 meta import Cli.Homes
 meta import Cli.Languages
 
@@ -146,9 +147,16 @@ def unreadHoles (rels : List String) (files : List (String × String)) : Part wh
   unit := "code that no reader reads"
   holes := files.flatMap fun (f, why) => rels.flatMap fun rel => [{ rel, src := .name f, why }, { rel, dst := .name f, why }]
 
-/-- The same links, and more that is not known. -/
+/-- The same links, and more that is not known, with HTTP and without. -/
 def Wired.blind (w : Wired) (files : List (String × String)) : Wired :=
-  if files.isEmpty then w else { w with graph := w.graph.more (unreadHoles (w.config.wires.map (·.rel)).eraseDups files) rfl }
+  if files.isEmpty then w else
+    let more (g : Graph) := g.more (unreadHoles (w.config.wires.map (·.rel)).eraseDups files) rfl
+    { w with graph := more w.graph, still := w.still.map more }
+
+/-- **What is not known of a file is not known without HTTP either**: the first part of an answer has these doubts too. -/
+theorem blind_butHttp {w : Wired} {files : List (String × String)} : (w.blind files).butHttp.graph = (w.butHttp.blind files).graph := by
+  unfold Wired.blind Wired.butHttp
+  cases h : w.still <;> by_cases f : files.isEmpty = true <;> simp [h, f]
 
 /-- Whether a reader that reads files like this one gives things of this kind. Then its own holes speak of the file. -/
 def sameKind (point file : String) : Bool := codeOfUse (if point == "declaration" then "lean" else "grpc") file

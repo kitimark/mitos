@@ -60,6 +60,7 @@ def oneOfMany : Rule := ⟨"one-of-many", s!"it is one of more than {many} that 
 /-- `Route.clear_narrowest`. -/
 def route : Rule := ⟨"route", "the route takes each request that is sent there, and no narrower one is known", .finds .written, ""⟩
 def oneRoute : Rule := ⟨"one-route", "the route can take a request that is sent there, and it need not", .finds .fits, ""⟩
+def strangeRoute : Rule := ⟨"strange-route", "the route takes the request only if a prefix that nobody knows has its name, or if a narrower one does not", .finds .wide, ""⟩
 /-- An interceptor, or code for tests. The reader says what it is. -/
 def general : Rule := ⟨"general", "only something general leads there", .finds .wide, ""⟩
 
@@ -103,7 +104,7 @@ def ofReason (why : String) : Rule := ((opened.find? fun (signs, _) => signs.any
 /-- What a reader itself says of a hole: a sentence that a person can check once. If it is true, no link is missing there. -/
 def told (sentence : String) : Rule := ⟨"reader: " ++ sentence, sentence, .unless, ""⟩
 
-def book : List Rule := [names, fits, handed, oneOfMany, route, oneRoute, general, data, noTrace] ++ opened.map (·.2) ++ [place]
+def book : List Rule := [names, fits, handed, oneOfMany, route, oneRoute, strangeRoute, general, data, noTrace] ++ opened.map (·.2) ++ [place]
 
 #guard (book.map (·.id)).Nodup
 #guard (ofReason "a.go has the word F, and no reader says anything of it").id == "not-read" && (ofReason "a.ts:4 calls f of a value whose type is any").id == "place"
