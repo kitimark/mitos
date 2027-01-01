@@ -103,12 +103,14 @@ variable (P : Program)
 @[expose] def away (n : Nat) : String := s!"functions that code outside of the project can have, for {n} arguments"
 /-- With how many arguments something is called that is no known function. -/
 @[expose] def counts : List Nat := (P.units.flatMap fun u => u.steps.filterMap fun | .call { callee := .value _, args, .. } => some args.length | _ => none).eraseDups
-/-- Only Go insists on the number. -/
-@[expose] def fitting (sizes : HashMap String Nat) (n : Nat) (f : String) : Bool := match sizes[f]? with | some k => k == n | none => true
+/-- With how many arguments each function can be called as a value. Only Go insists on the number. A method is there with its object, `x.Run`, or takes it first, `T.Run`. -/
+@[expose] def sizes : HashMap String (List Nat) := .ofList (P.fns.filterMap fun F =>
+  if F.line.contains ".go:" then some (F.name.text, if F.method then [F.params.length, F.params.length - 1] else [F.params.length]) else none)
+@[expose] def fitting (sizes : HashMap String (List Nat)) (n : Nat) (f : String) : Bool := match sizes[f]? with | some ks => ks.contains n | none => true
 
 /-- **What outside code can give there, where these are few.** Then each of them is a link of its own, and nothing is open. By the name of the group. -/
 @[expose] def near : HashMap String (List String) :=
-  let sizes : HashMap String Nat := .ofList (P.fns.filterMap fun F => if F.line.contains ".go:" && !F.method then some (F.name.text, F.params.length) else none)
+  let sizes := P.sizes
   match P.given with
   | none => ∅
   | some fs => .ofList (P.counts.filterMap fun n => let few := fs.filter (fitting sizes n); if few.length ≤ 10 then some (away n, few) else none)
@@ -120,7 +122,7 @@ variable (P : Program)
   let is := group (·.word) (P.units.flatMap (·.impls))
   let ds := group (·.name.word) (P.units.flatMap (·.decls))
   let hand := ((values P.units).map (P.shown ·.text)) ++ (P.units.flatMap (·.impls)).map (P.shown ·.fn.text) ++ (P.fns.filter (·.method)).map (P.shown ·.name.text)
-  let sizes : HashMap String Nat := .ofList (P.fns.filterMap fun F => if F.line.contains ".go:" && !F.method then some (F.name.text, F.params.length) else none)
+  let sizes := P.sizes
   P.counts.map (fun n => set (away n) (match P.given with | none => hand | some fs => (fs.filter (fitting sizes n)).map P.shown)) ++ set byHand hand ::
     P.wanted.map (fun m => set (byName m) ((is.getD m []).map (P.shown ·.fn.text) ++ ((fs.getD m []).filter (·.method)).map (P.shown ·.name.text))) ++
     P.units.map (fun u => set (inUnit u.name) (u.fns.map (P.shown ·.name.text) ++ u.decls.map (·.shown))) ++
