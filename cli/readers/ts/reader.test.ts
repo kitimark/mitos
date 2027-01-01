@@ -120,6 +120,21 @@ test("the script of a page is read, and its markup names what it has a word of",
   }
 })
 
+test("a tag with a name of a member that only a type describes", () => {
+  const u = read({ ...settings, "gen.ts": `type Client<T> = { [K in keyof T]: () => void }
+export declare const service: { client: Client<{
+  /**
+   * @generated from rpc shop.v1.Orders.Get
+   */
+  get: { kind: "unary" }
+  /** @deprecated since long ago */
+  old: { kind: "unary" }
+}> }`, "a.ts": "import { service } from './gen'\nexport function f() { service.client.get(); service.client.old() }\nexport const server: typeof service.client = { get() {}, old() {} }" })
+  const docs = u.get("a.ts")!.steps.flatMap(s => s.is === "call" && s.c.callee.is === "known" && s.c.callee.f.text.startsWith("library doc") ? [[s.c.callee.f.text, s.c.site.text]] : [])
+  assert.deepEqual(docs.sort(), [["library doc @generated from rpc", "a.ts:2"], ["library doc given @generated from rpc", "a.ts:3"]])
+  assert(u.get("a.ts")!.steps.some(s => s.is === "is" && s.v.is === "text" && s.v.text === "shop.v1.Orders.Get"))
+})
+
 test("what is missing", () => {
   const u = read({ ...settings, "a.ts": "import { x } from './gone'\nimport y from 'far-away'\nimport './a.css'\nexport const z = [x, y]\neval('1')\nexport const l = (n: string) => import(n)", "b.ts": "export function f( {" })
   const why = (f: string) => u.get(f)!.gaps.map(g => `${g.at} ${g.why.split(".  ")[0]} -> ${g.dst.map(d => d.text)}`)
