@@ -609,7 +609,7 @@ lean/dependency-runs-instance-later	open	open
 lean/deprecated-name	reached	reached
 lean/derive-separate	reached	reached
 lean/deriving	reached	reached
-lean/deriving-handler	open	open
+lean/deriving-handler	reached	reached
 lean/direct	reached	reached
 lean/do-control-info	reached	reached
 lean/do-element	reached	reached
