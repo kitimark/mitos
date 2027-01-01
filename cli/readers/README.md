@@ -302,7 +302,7 @@ place is open, and the rest stays as it is.
 
 ## What `mitos show` asks
 
-`mitos show` has readers of its own, [`show/`](show) for Go and [`show/ts/`](show/ts), since it asks for something else: where the declarations of some files are. They only parse. One gets the root and maybe a word, and on its
+`mitos show` has readers of its own, [`show/`](show) for Go, [`show/ts/`](show/ts) and [`show/c/`](show/c), since it asks for something else: where the declarations of some files are. They only parse. One gets the root and maybe a word, and on its
 input the files, with a zero byte between them. With a word it can leave out each name that does not end with it. Lean needs none, because [`LeanText`](../Cli/LeanText.lean) is a part of `mitos`. The parser of Lean cannot do it: it
 needs what a file imports, built.
 

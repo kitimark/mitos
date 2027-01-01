@@ -10,7 +10,7 @@ macros, overloads, templates, conversions and layouts. Mitos builds the reader w
 | `steps.go` | The steps of a function |
 | `views.go` | Which struct can be read as which other one |
 | `cxx.go` | Virtual calls, exceptions and casts of C++ |
-| `names.go`, `words.go` | Declarations and who names them. What leaves no code, such as a macro, a constant, `sizeof` or a template that nobody uses, is found in the text |
+| `names.go`, `words.go` | Declarations and who names them. What leaves no code, such as a macro, a constant, `sizeof` or a template that nobody uses, is found in the text, by `text.go`, which `mitos show` has too |
 | `asked.go` | What an answer rests on |
 
 ## The rules
@@ -38,6 +38,8 @@ A macro is `src.LIMIT`, and a constant is `Color.RED`.
 - **A pun against the rules of C.** `void *` with a struct whose type differs, where the program has objects of both types and they do not start alike.
 - **Two objects of one type.** A table that only another function calls counts for all users of its type. So an answer can have a name too many (`c/two-shared`).
 - **A branch that the preprocessor takes out.** One set of flags is one program.
+- **In `mitos show`**, which reads only the text: a function that a macro makes, a type inside of a function, and a function that gives back a pointer to a function. One with two
+  heads, in `#if` and `#else`, is shown as two. Of 6,323 functions that Clang sees in sqlite3 and Lean's C++ it finds all but 57.
 - **What a function of the C library does**, if `cli/Ir/Rows/C.lean` has no row for it. Then the answer is open.
 - **A method that is only declared and that nobody calls**: `uses` says which methods can stand for it, and `ask` says that it leads to nothing.
 
