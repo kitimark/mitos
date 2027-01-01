@@ -567,7 +567,7 @@ class Writer {
         for (const x of now) own.add(x)
       }
     }
-    if (k.members.some(m => isStatic(m) && ts.isAccessor(m))) this.is(Static, { is: "inst", type: `${type} static` })
+    if (k.members.some(m => isStatic(m) && ts.isAccessor(m))) { this.is(Static, { is: "inst", type: `${type} static` }) ; this.copy(this.sub(O, ".constructor"), Static) }
     if (base) { this.copy(this.self(base, false), This); this.copy(this.self(base, true), Static) }
     for (const m of k.members) if (isFn(m) && !ts.isConstructorDeclaration(m)) this.define(m, k)
     // what runs where the class stands
