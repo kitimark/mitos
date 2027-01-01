@@ -109,6 +109,8 @@ basis: Go's type checker (go1.27.5, linux/amd64, with tests); walk proved, reade
 **For TypeScript and JavaScript `mitos uses` never says a plain "none".** It says `missing: none that TypeScript resolves`: each reference that the type checker resolves is listed, with each of its lines.
 Then come the places that were not resolved and can reach the name, one line for each kind, with their number and the nearest one, such as `the path of a module is made there when the code runs (4 places): src/load.ts:9 …`.
 Code that looks a name up by a text, a script in a page and a file outside of the project are not seen, so nobody can say more. In the JSON the word is `resolved` and `complete` is false.
+An answer about Go says `none that Go resolves` in the same way if a file or a package is missing or has an error. Else a plain "none" has one limit: what a library finds by a name in a text, with `reflect`, `plugin.Lookup`,
+`json.Unmarshal` or a template, is followed only in [some forms](#how-good-the-grpc-reader-is).
 
 Two sentences belong to no place: "the code hands it on as data" and "Lean takes it by itself". No reader looks for such links, so nothing is proved about them, and
 `complete` can be true next to them. The proofs speak of all other links, and `lacks_also` says that an answer which needs such a sentence has it.
