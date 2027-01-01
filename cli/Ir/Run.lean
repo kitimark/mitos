@@ -275,7 +275,8 @@ def programs (shown : String → String) (rels : List String) (us : List Unit) :
 /-- **The functions that code outside of the project can call**: those that nothing in the project gets to, such as the ones that a library is for. Of a ring that nothing
 else gets to it is the first one. `S` is an answer in which nobody outside calls anything. -/
 def outer (mine : String → Bool) (S : Only.Ans) (us : List Unit) : HashSet String := Id.run do
-  let nobodys := Rows.nobodys S
+  let called := S.goes.fold (init := (∅ : HashSet String)) fun m (a, b, _) => if a == b then m else m.insert b
+  let nobodys := Rows.nobodys called
   let goes := S.goes.toList.filter fun (a, _, _) => a.startsWith "‹" || !nobodys a
   let next := group (·.1) goes
   let into := goes.foldl (init := (∅ : HashSet String)) fun m (a, b, _) => if a == b then m else m.insert b
