@@ -14,20 +14,24 @@ unsafe def tookUnsafe (m : Source) : Option NameSet :=
 /-- The syntax and the words of a piece of a source. -/
 structure Wrote where
   kinds : NameSet := {}
+  /-- Those that are not only in a pattern. A quote there asks for a syntax, and makes none. -/
+  here : NameSet := {}
   words : Std.HashSet String := {}
   /-- Each name in a syntax that is not Lean's, with its place, and each text there. Lean does not say what such a syntax does with them. -/
   idents : Array (Name × Position) := #[]
   texts : List String := []
   deriving Inhabited
 
-partial def wroteIn (map : FileMap) (isForeign : Name → Bool) (stx : Syntax) : Wrote := go false stx {}
+/-- What a piece of a source has. -/
+partial def wroteIn (map : FileMap) (isForeign : Name → Bool) (stx : Syntax) : Wrote := go false false stx {}
 where
-  go (foreign : Bool) (stx : Syntax) (out : Wrote) : Wrote := match stx with
+  go (foreign inPattern : Bool) (stx : Syntax) (out : Wrote) : Wrote := match stx with
     | .node _ k args =>
       let foreign := foreign || isForeign k
-      let out := { out with kinds := out.kinds.insert k }
+      let out := { out with kinds := out.kinds.insert k, here := if inPattern then out.here else out.here.insert k }
       let out := if let some s := stx.isStrLit? then if foreign then { out with texts := s :: out.texts } else out else out
-      args.foldl (fun out x => go foreign x out) out
+      -- The patterns of an alternative are its second part.
+      args.zipIdx.foldl (fun out (x, i) => go foreign (inPattern || k == ``Parser.Term.matchAlt && i == 1) x out) out
     | .ident i _ n _ =>
       let out := { out with words := out.words.insert (lastOf n) }
       match foreign, i.getPos? with
@@ -39,7 +43,7 @@ where
       if a.length > 12 then { out with words := out.words.insertMany ((a.split fun c => !isIdRest c).toList.map (·.copy)) } else out
     | .missing => out
 
-def Wrote.add (a b : Wrote) : Wrote := ⟨b.kinds.foldl (·.insert ·) a.kinds, a.words.insertMany b.words, a.idents ++ b.idents, a.texts ++ b.texts⟩
+def Wrote.add (a b : Wrote) : Wrote := ⟨b.kinds.foldl (·.insert ·) a.kinds, b.here.foldl (·.insert ·) a.here, a.words.insertMany b.words, a.idents ++ b.idents, a.texts ++ b.texts⟩
 
 def holds (map : FileMap) (r : DeclarationRange) (stx : Syntax) : Bool := match stx.getPos?, stx.getTailPos? with
   | some a, some b => !r.pos.lt (map.toPosition a) && !(map.toPosition b).lt r.endPos
