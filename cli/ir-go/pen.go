@@ -32,9 +32,16 @@ func (p *pen) text(s string) {
 	p.nat(i)
 }
 
+func newPen() *pen { return &pen{ids: map[string]int{}} }
+
 func encode(x Say) []byte {
-	p := &pen{ids: map[string]int{}}
+	p := newPen()
 	p.Say(x)
+	return p.all()
+}
+
+// all puts the texts before what was written.
+func (p *pen) all() []byte {
 	head := binary.AppendUvarint(nil, uint64(len(p.texts)))
 	for _, t := range p.texts {
 		head = append(binary.AppendUvarint(head, uint64(len(t))), t...)

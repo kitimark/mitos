@@ -4,7 +4,6 @@ package main
 import (
 	"bufio"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,35 +28,26 @@ func main() {
 		}
 	}()
 	in, out := bufio.NewReader(os.Stdin), bufio.NewWriter(os.Stdout)
-	var asJSON, asBytes int
 	for {
 		q, err := receive(in)
 		if err != nil || q.IsAsk == AskStop {
 			break
 		}
-		a, err := r.answer(q)
+		b, err := r.answer(q)
 		if err != nil {
-			a = Say{IsSay: SayFailed, Failed: err.Error()}
-		}
-		b := encode(a)
-		if os.Getenv("IR_SIZE") != "" {
-			j, _ := json.Marshal(a)
-			asJSON, asBytes = asJSON+len(j), asBytes+len(b)
+			b = encode(Say{IsSay: SayFailed, Failed: err.Error()})
 		}
 		out.Write(binary.AppendUvarint(nil, uint64(len(b))))
 		out.Write(b)
 		out.Flush()
 	}
-	if asBytes > 0 {
-		fmt.Fprintf(os.Stderr, "size: %d bytes, as JSON %d\n", asBytes, asJSON)
-	}
 }
 
-func (r *reader) answer(q Ask) (Say, error) {
+func (r *reader) answer(q Ask) ([]byte, error) {
 	switch q.IsAsk {
 	case AskIndex:
 		us, err := r.index(q.Index)
-		return Say{IsSay: SayUnits, Units: Index{Names: us, Asked: r.list}}, err
+		return encode(Say{IsSay: SayUnits, Units: Index{Names: us, Asked: r.list}}), err
 	case AskHaving:
 		rows := make([]Row, 0)
 		for _, u := range sorted(r.units) {
@@ -72,10 +62,26 @@ func (r *reader) answer(q Ask) (Say, error) {
 				rows = append(rows, Row{u, has})
 			}
 		}
-		return Say{IsSay: SayHaving, Having: rows}, nil
+		return encode(Say{IsSay: SayHaving, Having: rows}), nil
 	default:
-		us, err := r.read(q.Read)
-		return Say{IsSay: SayRead, Read: us}, err
+		p, parts := newPen(), map[string][]byte{} // a unit is bytes as soon as it is made: as values they take gigabytes
+		err := r.read(q.Read, func(u Unit) {
+			p.out = nil
+			p.Unit(u)
+			parts[u.Name] = p.out
+		})
+		p.out = nil
+		p.Say(Say{IsSay: SayRead})
+		p.out = p.out[:len(p.out)-1] // no unit
+		p.nat(len(q.Read))
+		for _, u := range q.Read {
+			if parts[u] == nil && err == nil {
+				err = fmt.Errorf("Go says nothing of %s", u)
+			}
+			p.out = append(p.out, parts[u]...)
+			parts[u] = nil
+		}
+		return p.all(), err
 	}
 }
 

@@ -120,7 +120,7 @@ func (w *writer) val(v ssa.Value) Name {
 			w.is(d, Val{IsVal: ValFunc, Func: Name{"", s, s}})
 			return d
 		}
-		if _, ok := v.Type().Underlying().(*types.Pointer); ok {
+		if _, ok := under(v.Type()).(*types.Pointer); ok {
 			if c := w.cell(v); c.known {
 				w.meet(c)
 				if c.star != nil && w.unsafe { // with the address of one element it can go to the next one
@@ -282,8 +282,8 @@ func (w *writer) value(i ssa.Instruction, v ssa.Value, to Name, live []bool) {
 		if f, ok := i.X.(*ssa.Function); ok && byInterface(f) == nil && onlyStored(i) {
 			return // put says it
 		}
-		if p, ok := i.X.Type().Underlying().(*types.Pointer); ok {
-			if q, ok := i.Type().Underlying().(*types.Pointer); ok {
+		if p, ok := under(i.X.Type()).(*types.Pointer); ok {
+			if q, ok := under(i.Type()).(*types.Pointer); ok {
 				w.alike(p.Elem(), q.Elem())
 			}
 		}
@@ -315,7 +315,7 @@ func (w *writer) value(i ssa.Instruction, v ssa.Value, to Name, live []bool) {
 	case *ssa.Extract:
 		switch t := i.Tuple.(type) {
 		case *ssa.Next:
-			if m, ok := t.Iter.(*ssa.Range).X.Type().Underlying().(*types.Map); ok {
+			if m, ok := under(t.Iter.(*ssa.Range).X.Type()).(*types.Map); ok {
 				w.item(to, t.Iter.(*ssa.Range).X, []types.Type{nil, m.Key(), m.Elem()}[i.Index])
 			}
 		case *ssa.Select:
@@ -342,7 +342,7 @@ func (w *writer) value(i ssa.Instruction, v ssa.Value, to Name, live []bool) {
 	case *ssa.MakeMap, *ssa.MakeChan, *ssa.MakeSlice:
 		w.list(v)
 	case *ssa.Lookup:
-		if m, ok := i.X.Type().Underlying().(*types.Map); ok {
+		if m, ok := under(i.X.Type()).(*types.Map); ok {
 			w.item(commaOk(i.CommaOk), i.X, m.Elem())
 		}
 	case *ssa.Index:
@@ -352,7 +352,7 @@ func (w *writer) value(i ssa.Instruction, v ssa.Value, to Name, live []bool) {
 		case token.MUL:
 			w.read(to, i.X)
 		case token.ARROW:
-			w.item(commaOk(i.CommaOk), i.X, i.X.Type().Underlying().(*types.Chan).Elem())
+			w.item(commaOk(i.CommaOk), i.X, under(i.X.Type()).(*types.Chan).Elem())
 		default:
 			w.unknown(to, i.Type(), "the operator "+i.Op.String())
 		}
@@ -391,7 +391,7 @@ func (w *writer) convert(to Name, x ssa.Value, t types.Type) {
 	switch {
 	case types.Identical(from.Underlying(), t.Underlying()), isUnsafe(t) && !isNumber(from):
 	case isUnsafe(from) && !counted(x):
-		if p, ok := t.Underlying().(*types.Pointer); ok && carries(t) {
+		if p, ok := under(t).(*types.Pointer); ok && carries(t) {
 			w.reinterpret(to, p.Elem())
 		}
 	case !carries(t):
@@ -590,7 +590,7 @@ func (w *writer) call(i ssa.CallInstruction) {
 
 func (w *writer) builtin(name string, args []ssa.Value, v *ssa.Call, at token.Pos) {
 	elem := func(t types.Type) types.Type {
-		switch t := t.Underlying().(type) {
+		switch t := under(t).(type) {
 		case *types.Slice:
 			return t.Elem()
 		case *types.Interface: // `[]E` or a type parameter with lists
