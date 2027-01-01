@@ -233,10 +233,10 @@ def Reader.says (r : Reader) (version : String) (tests : Bool) : String :=
 #guard (readers.map fun r => r.says "go version go1.27.5 linux/amd64\n" false).take 1 == ["Go's type checker (go1.27.5, linux/amd64, without tests)"]
 
 /-- All units of these readers, each with what it rests on, and why a reader has none. -/
-private def unitsOfAll (rs : List Reader) (root : String) (onDisk : List String) (tests : Bool) : IO (List (String × KeptUnits) × List (List String × Found)) := do
+private def unitsOfAll (rs : List Reader) (root : String) (onDisk : List String) (tests : Bool) : IO (List (Reader × String × KeptUnits) × List (List String × Found)) := do
   let running ← rs.mapM fun r => IO.asTask (prio := .dedicated) do
     let version ← match r.tool with | some (c, version) => sh c #[version] root | none => pure ""
-    return (r.says version tests, ← unitsOf root s!"{r.name}-{hash (r.source, version, contract, Ir.through)}" do Ir.start (← built r root version onDisk).toString [root] root)
+    return (r, r.says version tests, ← unitsOf root s!"{r.name}-{hash (r.source, version, contract, Ir.through)}" do Ir.start (← built r root version onDisk).toString [root] root)
   let mut units := []
   let mut failed := []
   for (r, t) in rs.zip running do
@@ -245,20 +245,32 @@ private def unitsOfAll (rs : List Reader) (root : String) (onDisk : List String)
     | .error e => failed := failed ++ [(r.rels, ← r.failed root (((toString e).take 600).copy))]
   return (units, failed)
 
-/-- What all of these found, solved as one program. A value can go from one language to another one. `direct`: with the tests. `names`: about who names what. -/
-def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (direct names : Bool) : IO (List (List String × Found)) := do
-  let (told, failed) ← unitsOfAll rs root onDisk direct
-  let kept := told.map (·.2)
-  if kept.isEmpty then return failed
-  let rels := unique (rs.flatMap (·.rels))
+/-- Languages that can have one program together, since they name each other's functions by a symbol. TypeScript meets them only over an operation. -/
+def islands (rs : List Reader) : List (List Reader) := let (ts, rest) := rs.partition (·.name == "ts"); [rest, ts].filter (!·.isEmpty)
+
+/-- In Lean a declaration is a thing of its own kind, with relations of its own. What its compiled code runs is one of these, and a function of C is code. -/
+def kinds (lean other : String → Bool) : Fact → Fact
+  | .link u l => if l.rel != "uses" then .link u l else
+      .link u { l with rel := if lean l.src then (if other l.dst then "calls" else "runs") else if lean l.dst then "calls Lean" else l.rel }
+  | .hole u h => .hole u { h with rel := if h.rel == "uses" && h.src.name?.any lean then "runs" else h.rel }
+  | .name u rel n f note g s => .name u (if lean n then "computes" else rel) n f note g s
+  | f => f
+
+/-- What these found, solved as one program. A value can go from one language to another one. `direct`: with the tests. `names`: about who names what. `alone`: nobody else
+is read, so what is not known can be anything. -/
+private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool) (root : String) (onDisk calls : List String) (direct names : Bool) : IO (List String × Found) := do
+  let rs := told.map (·.1)
+  let kept := told.map (·.2.2)
+  let rels := unique (rs.flatMap (·.rels)) ++ if rs.length > 1 && rs.any (·.name == "lean") then ["calls", "calls Lean"] else []
   let name := " and ".intercalate (rs.map (·.name))
+  let file := s!"{if names then "names" else "walk"}{if direct then "T" else ""}{if alone then "" else "+"}_{"_".intercalate (rs.map (·.name))}"
   try
-    let facts ← keptFacts root s!"{if names then "names" else "walk"}{if direct then "T" else ""}{if calls.isEmpty then "" else s!"-{hash calls}"}" (kept.flatMap (·.keys)) do
-      let all ← told.mapM fun (who, k) => return (who, ← k.load)
+    let facts ← keptFacts root s!"{file}{if calls.isEmpty then "" else s!"-{hash calls}"}" (kept.flatMap (·.keys)) do
+      let all ← told.mapM fun (_, who, k) => return (who, ← k.load)
       let us := all.flatMap (·.2)
       let whose := Std.HashMap.ofList (all.flatMap fun (who, us) => us.map fun u => (u.name, who))
       -- What only the core made rests on all of them, and one has the name.
-      let who (u : String) := (whose[u]?).getD ((told.head?.map (·.1)).getD "")
+      let who (u : String) := (whose[u]?).getD ((told.head?.map (·.2.1)).getD "")
       let read := us
       -- A walk from a program must not come to a test.
       let us := if direct then us else us.filter (!·.test)
@@ -279,17 +291,27 @@ def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (di
         let runs := Std.HashSet.ofList (u.fns.map (·.name.text))
         { u with decls := u.decls.filter fun d => !["type", "field", "const", "var"].contains d.kind || runs.contains d.name.text || d.file.endsWith ".lean" }
       let disk := Std.HashSet.ofList onDisk
-      let s ← Ir.solved disk.contains shown (rels ++ Ir.Program.libraryRels) who walkRefs us
+      let s ← Ir.solved alone disk.contains shown (rels ++ Ir.Program.libraryRels) who walkRefs us
       unless s.ok do throw (.userError "the check refuses the answer")
       -- What `It.At(of int)` can be, `It.At` can be too.
       -- A name of another language can begin in the same way.
       let programs := if rs.length == 1 then Ir.programs shown (["uses", "can-be", "takes"] ++ Ir.Program.libraryRels) us else []
-      return s.facts ++ Ir.forTests shown read ++ programs ++ Ir.callsFor calls shown s.vals us ++ s.facts.filterMap fun
+      let of (f : String → Bool) := Std.HashSet.ofList (us.flatMap fun u => u.decls.filterMap fun d => if f d.file then some (shown d.name.text) else none)
+      let (lean, other) := if rs.any (·.name == "lean") then (of (·.endsWith ".lean"), of fun f => f != "" && !f.endsWith ".lean") else (∅, ∅)
+      let found := if lean.isEmpty then s.facts else s.facts.map (kinds lean.contains other.contains)
+      return found ++ Ir.forTests shown read ++ programs ++ Ir.callsFor calls shown s.vals us ++ found.filterMap fun
         | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
         | .hole u h => if h.rel == "takes" then (h.src.name?.bind genericOf).map fun g => .hole u { h with src := .name g } else none
         | _ => none
-    return (rels, ← IO.ofExcept (Found.ofFacts (grounded facts))) :: failed
-  catch e => return (rels, .fail "reader" name rels (((toString e).take 600).copy)) :: failed
+    return (rels, ← IO.ofExcept (Found.ofFacts (grounded facts)))
+  catch e => return (rels, .fail "reader" name rels (((toString e).take 600).copy))
+
+/-- What all of these found. In a question about names nothing runs, so each language stands for itself. -/
+def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (direct names : Bool) : IO (List (List String × Found)) := do
+  let (told, failed) ← unitsOfAll rs root onDisk direct
+  let parts := if names then told.map ([·]) else (islands (told.map (·.1))).map fun rs => told.filter fun t => rs.any (·.name == t.1.name)
+  let running ← parts.mapM fun p => IO.asTask (prio := .dedicated) (readOne p (rs.length == 1) root onDisk calls direct names)
+  return (← running.mapM fun t => do IO.ofExcept (← IO.wait t)) ++ failed
 
 /-- What one reader finds for a walk, by itself. -/
 def Reader.found (r : Reader) (root : String) (onDisk : List String) : IO Found := do

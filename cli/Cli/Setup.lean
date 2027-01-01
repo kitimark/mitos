@@ -102,7 +102,7 @@ def filesRead (f : Found) : String :=
 def doctorCode (root : String) (onDisk : List String) (reader language without : String) (tool : Tool) (read : Found → String) : IO Bool := do
   let some r := readers.find? (·.name == reader) | return true
   let there ← tool.found root
-  let f ← r.read root onDisk []
+  let f ← r.found root onDisk
   if let some why := f.failed then
     if there then IO.println s!"{language} could not be read, so {tool.stops} cannot answer:\n  ? {why}"
     -- A few files of JavaScript next to a program in Go. Nothing of that program depends on them.
@@ -126,7 +126,7 @@ def doctor (root : String) : IO UInt32 := do
   let config ← if ← System.FilePath.pathExists file then Config.load "mitos.toml" (← IO.FS.readFile file) else pure {}
   -- A Lean project can have a small Go program that nobody asks about.
   let go := reads onDisk "go" && (!lean || config.readers.contains "go")
-  let modules (f : Found) := many (f.parts.map (·.unit)).eraseDups.length "Go module"
+  let modules (_ : Found) := many (onDisk.filter fun f => (f.splitOn "/").getLast! == "go.mod" && !aside f).length "Go module"
   let goRead ← if go then doctorCode root onDisk "go" "Go" ", without its tests" goTool modules else pure true
   let ts := reads onDisk "ts" && (!lean || config.readers.contains "ts")
   let tsRead ← if ts then doctorCode root onDisk "ts" "TypeScript and JavaScript" "" nodeTool filesRead else pure true

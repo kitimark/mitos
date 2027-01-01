@@ -199,7 +199,7 @@ partial def beyond (next : HashMap String (List String)) (todo : List String) (s
     if Program.isBox t then beyond next (next.getD t [] ++ todo) (seen.insert t) out else beyond next todo (seen.insert t) (t :: out)
 
 /-- Each operation that somebody sends or serves, as the rows say it. A function that a row made stands for those that it runs, and for those that lead to it. -/
-def operations (shown : String → String) (S : Only.Ans) (less : Fewer) (us : List Unit) : List Cli.Fact :=
+def operations (alone : Bool) (shown : String → String) (S : Only.Ans) (less : Fewer) (us : List Unit) : List Cli.Fact :=
   let P := Rows.Project.of us S
   let D := P.ways
   let (sent, served) := (P.sent D, P.served D)
@@ -233,6 +233,8 @@ def operations (shown : String → String) (S : Only.Ans) (less : Fewer) (us : L
   let byHand := match P.byHand with
     | [] => []
     | w :: _ =>
+      -- Nobody here knows what another language sends.
+      if !alone then [Told.hole top "serves" .any (.group httpGroup) w] else
       let routes := (Told.once (served.filterMap fun t => if t.http then t.op else none)).map fun o => ({ op := some o, who := "", at' := "", http := true } : Rows.Told)
       let lost := (Told.once (sent.filterMap fun t => if t.http then t.op else none)).filter fun o => (Rows.routesFor o routes).1.isEmpty
       if lost.isEmpty then [] else [Told.set "operations of HTTP without a route" lost, Told.hole top "serves" .any (.group "operations of HTTP without a route") w]
@@ -346,6 +348,8 @@ def callsFor (wanted : List String) (shown : String → String) (vals : Name →
         if on.contains .any then wanted.map (Cli.Fact.lostCall · s!"{c.site.text} calls something that is not known") else []
       | _ => []
 
+/-- All names of these languages. -/
+def ours : String := "names of this program"
 /-- Who the reader for Go says uses what a package exports. -/
 def importer : String := "code that imports the package"
 /-- It is a name of nobody in the project, so only a question that goes backward comes to it. -/
@@ -366,7 +370,7 @@ def timed {α : Type} (what : String) (say : α → String) (act : _root_.Unit �
   return x
 
 /-- `mine` says which files are of the project. Generated code of a library is read too, and who calls that is no question. -/
-def solved (mine : String → Bool) (shown : String → String) (rels : List String) (who : String → String) (refs : String → Option String) (us : List Unit) : IO Solved := do
+def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (rels : List String) (who : String → String) (refs : String → Option String) (us : List Unit) : IO Solved := do
   let own := HashSet.ofList (us.map (·.name))
   let sym := bySymbol us
   let asked := us.flatMap fun u => u.asked.filter (· matches .file _)
@@ -399,7 +403,13 @@ def solved (mine : String → Bool) (shown : String → String) (rels : List Str
   let hands ← timed "handed" (fun h => s!"{h.only.size} ways, and {h.own.length} of callers") fun _ => Handed.of S vals us
   let P : Program := { rules := L, units := us, ans := S, only := hands.only, own := hands.own, starts := hands.starts, rep := less.rep, few := less.few, via := less.via, rank := less.rank, shown, place, cause, wild := Rows.Rules.wild, rels, who, refs }
   let facts ← timed "facts" (fun fs => s!"{fs.length}") fun _ => P.facts
-  let ops ← timed "operations" (fun fs => s!"{fs.length}") fun _ => operations shown S less grown
+  -- What is not known here is no name that only another language has. An operation can be one.
+  let facts := if alone then facts else facts.map fun
+    | .hole u h => .hole u { h with src := if h.src == .any then .group ours else h.src, dst := if h.dst == .any then .group ours else h.dst }
+    | .group g => .group { g with own := true }
+    | f => f
+  let facts := if alone then facts else .group { name := ours, own := true } :: facts
+  let ops ← timed "operations" (fun fs => s!"{fs.length}") fun _ => operations alone shown S less grown
   -- The other way round, who leads to one of these is not all.
   let why (F : Fn) := s!"{F.line} {Cli.Book.uncalled}"
   let calls := (us.filter (own.contains ·.name)).flatMap fun u => u.fns.filterMap fun F => if out.contains F.name.text then
