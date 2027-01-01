@@ -264,6 +264,9 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
   let w := if overHttp s.name then w else w.butHttp
   if o.direct then
     let d ← w.direct root s o.back o.signature a.scope
+    -- A library in TypeScript has code that only its tests import, since a page of `package.json` exports it. So there a test is what stands in a file of tests.
+    let fileOf := Std.HashMap.ofList (w.spans.map fun s => (s.name, s.file))
+    let d := { d with inTest := fun s => match fileOf[s.name]? with | some f => if codeFor "ts" f then inTest f else d.inTest s | none => d.inTest s }
     let code ← d.code w root
     let r := d.report w.config code o.all
     return ← a.lacking [(s.point, s.name)] r (d.json code r)
@@ -361,7 +364,7 @@ def named (root n : String) : IO String := do
   | none => return n
 
 /-- `mitos uses` is `mitos ask --back --direct`. -/
-def askNamed (command : String) (args : List String) : IO UInt32 := do
+partial def askNamed (command : String) (args : List String) : IO UInt32 := do
   let uses := command == "uses"
   let o ← options command args { back := uses, direct := uses } (also := if uses then ["--back", "--direct", "--to"] else ["--signature"])
   if o.names.isEmpty then throw (.userError s!"{command} takes a name")
@@ -430,6 +433,12 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
         let fs ← fs.filterM fun f => return (← textOf s!"{root}/{f}").any fun t => !isXml f t && writes f t x
         if let f :: more := fs then said := said ++ [says f s!"has the word {x}" more.length]
     unless said.isEmpty do IO.eprintln s!"mitos: not in this answer: {"; ".intercalate said}"
+  -- A variable or a type is no step of a run, so a walk does not have it. Who uses it is what was asked for.
+  if !uses && o.back && !o.direct && o.to.isNone && !took.any (!·.rest.isEmpty) then if let [n] := o.names then
+    if (w.look n).isEmpty && (w.hidden n).isEmpty && (inside (w.part (withDots (tidy n))).2 w.spots).isEmpty then
+      if let some _ ← declaredIn root w.config.readers folders [n] then
+        IO.eprintln s!"mitos: {n} is no function, so nothing runs it. This is who uses it, as `mitos uses {n}`"
+        return ← askNamed "uses" (args.filter (· != "--back"))
   let folders := folders.map fun f => { at_ := f, isFile := w.files.contains f : Area }
   for f in folders do unless w.files.any f.hasFile do throw (.userError s!"no file of this repository is in {f.at_}")
   let scope := Scope.of folders

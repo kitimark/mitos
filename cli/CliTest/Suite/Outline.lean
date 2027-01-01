@@ -78,6 +78,13 @@ def outline_ : Suite where
       p.write "web/main.ts" "import { both } from \"./page\";\nboth();\n"
       let r ← p.run ["unused", "web"]; r.code? 0 "with a start"; r.says ["1 of ", "  web/page.Page  "]; r.silent "  web/page.draw "
       let r ← p.run ["unused", "gone"]; r.code? 1
+    p.case "who comes to a variable is who uses it" do
+      p.write "app/err.go" "package app\n\nimport \"errors\"\n\nvar ErrGone = errors.New(\"gone\")\n\nfunc find() error { return ErrGone }\n"
+      let r ← p.run ["ask", "ErrGone", "--back"]; r.code? 0; r.says ["ErrGone is no function, so nothing runs it", "app.find  app/err.go:7"]
+      let r ← p.run ["ask", "ErrNone", "--back"]; r.code? 1
+    p.case "code that only a test imports is no test" do
+      p.write "web/late.ts" "import { Page } from \"./page\";\nexport const late = (p: Page) => p.open(\"a\");\n"; p.write "web/late.test.ts" "import { late } from \"./late\";\nimport { Page } from \"./page\";\nlate(new Page());\nnew Page().open(\"b\");\n"
+      let r ← p.run ["uses", "Page.open"]; r.code? 0; r.says ["  written\n    web/late.late  web/late.ts:2", "  in tests\n    web/late.test  web/late.test.ts:4"]
     p.case "JSON has the place of each name, and the large parts only on request" do
       let r ← p.run ["ask", "app.Server.Get", "--json"]; r.says ["\"at\": \"app/app.go:21\"", "\"left_out\"", "hops: "]; r.silent "\"hops\":"
       let r ← p.run ["ask", "app.Server.Get", "--json", "--all"]; r.says ["\"hops\":"]; r.silent "left_out"
