@@ -215,15 +215,15 @@ func serveWatch(s *grpc.Server) { s.RegisterService(&watchDesc, watch{}) }\n")
       r.says ["? yes"]; r.silent "This way goes through"
     p.case "names" do
       let r ← p.run ["ask", "Check", "--use", "grpc"]; r.code? 1 "a name of many things"
-      r.says ["code:checkout/cmd/checkout.basket.Check", "operation:mitos.status.v1.Status/Check"]
+      r.says ["  checkout/cmd/checkout.basket.Check  checkout/cmd/checkout/basket.go:7", "  mitos.status.v1.Status/Check"]
       let r ← p.run ["ask", "nope", "--use", "grpc"]; r.code? 1 "no such name"; r.says ["nothing is named nope"]
     p.case "an operation with a dot" do
       for n in ["mitos.status.v1.Status.Check", "v1.Status.Check", "operation:Status.Check"] do
         let r ← p.run ["ask", n, "--back", "--use", "grpc"]; r.code? 0 n; r.says ["operation mitos.status.v1.Status/Check, what reaches it: "]
       let r ← p.run ["ask", "checkout.main", "--to", "v1.Status.Check", "--use", "grpc"]; r.code? 0; r.says ["lead to operation mitos.status.v1.Status/Check? yes"]
-      -- A method has this name too, so nobody can say which one is meant.
-      let r ← p.run ["ask", "Status.Check", "--use", "grpc"]; r.code? 1 "two things"
-      r.says ["2 things are named Status.Check. Which one?", "code:status/internal/handler.Status.Check", "operation:mitos.status.v1.Status/Check"]
+      -- A method has this name too, so each has its answer.
+      let r ← p.run ["ask", "Status.Check", "--use", "grpc"]; r.code? 0 "two things"
+      r.says ["2 things are named Status.Check. Here is each.", "code status/internal/handler.Status.Check", "operation mitos.status.v1.Status/Check"]
       let r ← p.run ["ask", "code:Status.Check", "--back", "--use", "grpc"]; r.code? 0 "the method"; r.says ["code status/internal/handler.Status.Check"]
       -- A name that is typed whole is no question.
       let r ← p.run ["ask", "status/internal/handler.Status.Check", "--back", "--use", "grpc"]; r.code? 0 "the whole name"

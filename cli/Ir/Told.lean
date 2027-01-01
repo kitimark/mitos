@@ -28,6 +28,8 @@ theorem mem_once {x : String} {xs} : x ∈ once xs ↔ x ∈ xs := by simp [once
 @[expose] def byHand : String := "functions that are used as a value, and methods"
 @[expose] def byName (m : String) : String := "methods with the name " ++ m
 @[expose] def byWord (w : String) : String := "names that end with " ++ w
+/-- A set of names that this unit gives. -/
+@[expose] def inSet (u s : String) : String := s!"{s} ({u})"
 @[expose] def inUnit (u : String) : String := "the code of " ++ u
 
 /-- A name is in this region, by the groups of these facts. -/

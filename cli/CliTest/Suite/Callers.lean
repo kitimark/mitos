@@ -328,7 +328,7 @@ def callers : Suite where
       expectEq "what leads to y" (← reached (← q.answer 0 ["ask", "y", "--back"])) ["code:v.B", "code:v.Run"]
       discard <| shown q ["ask", "y", "--back", "--json"]; discard <| shown q ["ask", "Run", "--json"]
       q.append "v.go" "type T struct{}\nfunc (T) Run() {}\n"
-      (← shown q ["ask", "Run"] 1).says ["2 things are named Run. Which one?\n  code:v.Run\n  code:v.T.Run\n"]
+      (← shown q ["ask", "Run"]).says ["2 things are named Run. Here is each.\n", "code v.Run (v.go:3), what does it reach: 2 names\n", "code v.T.Run (v.go:"]
     q.case "one step" do
       (← shown q ["ask", "v.Run", "--direct"]).says ["missing: none", "v.Run (v.go:3), what does it use: nothing\n"]
       let users (more : List String) := do (← items (← q.answer 0 (["uses", v "y", "--json"] ++ more)) "uses").mapM (text · "name")

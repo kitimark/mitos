@@ -53,6 +53,8 @@ def readers : List Reader := [
       ("go.sum", include_str ".." / "readers" / "go" / "go.sum"),
       ("index.go", include_str ".." / "readers" / "go" / "index.go"),
       ("leftout.go", include_str ".." / "readers" / "go" / "leftout.go"),
+      ("together.go", include_str ".." / "readers" / "go" / "together.go"),
+      ("libs.go", include_str ".." / "readers" / "go" / "libs.go"),
       ("unread.go", include_str ".." / "readers" / "go" / "unread.go"),
       ("linked.go", include_str ".." / "readers" / "go" / "linked.go"),
       ("main.go", include_str ".." / "readers" / "go" / "main.go"),
@@ -80,7 +82,7 @@ def readers : List Reader := [
       ("schema.go", include_str ".." / "readers" / "c" / "schema.go"),
       ("steps.go", include_str ".." / "readers" / "c" / "steps.go"),
       ("views.go", include_str ".." / "readers" / "c" / "views.go"),
-      ("words.go", include_str ".." / "readers" / "c" / "words.go")]
+      ("words.go", include_str ".." / "readers" / "c" / "words.go"), ("text.go", include_str ".." / "readers" / "c" / "text.go")]
     build := ("go", ["build", "-o", "reader", "."]) },
   -- Only the Lean that made a compiled file can read it, so the reader is built with the Lean of the project.
   { name := "lean", file := "lean-toolchain", rels := ["states", "computes", "proves", "names", "runs", "uses", "takes"] ++ crossing, fits := true
@@ -226,6 +228,11 @@ private def unitsOfAll (rs : List Reader) (root : String) (onDisk : List String)
   let mut units := []
   let mut failed := []
   for (r, t) in rs.zip running do
+    -- A large project takes a while, and a reader can also be stuck. A person has to know which one it is.
+    for i in [0:10000] do
+      if ← IO.hasFinished t then break
+      if i == 350 then IO.eprintln s!"mitos: still waiting for the reader {r.name}"
+      IO.sleep (if i < 200 then 5 else 200)
     match ← IO.wait t with
     | .ok k => units := units ++ [k]
     | .error e => failed := failed ++ [(r.rels, ← r.failed root (((toString e).take 600).copy))]

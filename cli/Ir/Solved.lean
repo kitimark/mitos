@@ -194,12 +194,14 @@ def solved (L : Rules) (K : Code) (us : List Unit) (stop : Nat) : Ans × Nat := 
     let rs ← N.rings.get
     N.rings.set #[]
     for (a, b) in rs do N.ring a b
-  -- All numbers become those of the place that they are one with.
+  -- All numbers become those of the place that they are one with. Each part is taken out, so that it is not there twice.
+  let take {α : Type} (x : ST.Ref σ α) (e : α) : ST σ α := x.modifyGet fun a => (a, e)
+  take N.tried ∅ |> discard
   let n := (← N.up.get).size
   let mut root := Array.replicate n 0
   for i in [0:n] do root := root.set! i (← N.find i)
-  let to := (← N.to.get).mapIdx fun i b => (b.list.map (root[·]!)).foldl (fun (s : Bag) j => if j == i || s.has j then s else s.add j) {}
-  return ({ place := (← N.place.get).map fun _ i => root[i]!, valId := ← N.valId.get, val := ← N.val.get, actId := ← N.actId.get, act := ← N.act.get, vals := ← N.vals.get,
-            acts := ← N.acts.get, to, goes := ← N.goes.get }, ← N.facts.get)
+  let to := (← take N.to #[]).mapIdx fun i b => (b.list.map (root[·]!)).foldl (fun (s : Bag) j => if j == i || s.has j then s else s.add j) {}
+  return ({ place := (← take N.place ∅).map fun _ i => root[i]!, valId := ← take N.valId ∅, val := ← take N.val #[], actId := ← take N.actId ∅, act := ← take N.act #[],
+            vals := ← take N.vals #[], acts := ← take N.acts #[], to, goes := ← take N.goes ∅ }, ← N.facts.get)
 
 end Ir.Only
