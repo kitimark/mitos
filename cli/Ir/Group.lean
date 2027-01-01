@@ -31,10 +31,5 @@ theorem mem_group (key : α → κ) (xs : List α) (k : κ) (a : α) : a ∈ (gr
     · simp [h, ih]
       rintro e rfl
       exact absurd e h
-theorem some_group (key : α → κ) (xs : List α) (k : κ) : (!((group key xs).getD k []).isEmpty) = true ↔ ∃ x ∈ xs, key x = k := by
-  have := mem_group key xs k
-  cases h : (group key xs).getD k [] with
-  | nil => simp only [h] at this; simpa using fun x hx e => by simpa [hx, e] using this x
-  | cons a r => simp only [h] at this; simpa using ⟨a, (this a).1 (by simp)⟩
 
 end Ir
