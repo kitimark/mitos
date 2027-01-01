@@ -53,7 +53,7 @@ STUB
 chmod +x "$scratch/stub"
 
 # The tree that a lane runs in: stubs for all that ci-lane.sh and oracles.sh start, and a little to read.
-stubs=(bin/{lake,lean,python3,ldd} .lake/build/bin/mitos-{gate,test} eval/score/.lake/build/bin/mitos-score
+stubs=(bin/{lake,lean,python3,ldd,clang} .lake/build/bin/mitos-{gate,test} eval/score/.lake/build/bin/mitos-score
   eval/oracle/{test.sh,trace/fetch-pins.sh})
 mapfile -t -O "${#stubs[@]}" stubs < <(cd "$here" && git ls-files '.github/scripts/*.sh' '.claude/scripts/*.sh')
 (
