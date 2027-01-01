@@ -254,8 +254,15 @@ def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (di
         | _ => t
       if names then
         -- What JavaScript gets to by a name that only a run knows, no checker says.
+        -- A method that an interface only asks for is named if somebody has or calls it.
+        let used := us.foldl (init := (∅ : Std.HashSet String)) fun m u => (m.insertMany (u.fns.map (·.name.text))).insertMany (u.refs.flatMap fun r => [r.src.text, r.dst.text])
+        let us := us.map fun u => { u with decls := u.decls.filter fun d => d.kind != "method" || used.contains d.name.text }
         let by_ := if rs.any (·.name == "ts") then some "TypeScript" else none
         return Ir.forTests shown read ++ Ir.named shown rels name directRefs by_ us ++ Ir.callsFor calls shown (fun _ => []) us
+      -- Nothing runs in a type, a field or a constant, so a walk has none. In Lean each declaration is one.
+      let us := us.map fun u =>
+        let runs := Std.HashSet.ofList (u.fns.map (·.name.text))
+        { u with decls := u.decls.filter fun d => !["type", "field", "const", "var"].contains d.kind || runs.contains d.name.text || d.file.endsWith ".lean" }
       let s ← Ir.solved shown (rels ++ Ir.Program.libraryRels) name walkRefs us
       unless s.ok do throw (.userError "the check refuses the answer")
       -- What `It.At(of int)` can be, `It.At` can be too.

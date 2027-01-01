@@ -57,16 +57,16 @@ theorem of_way (closed : Only.closed P.rules (.of P.units) P.ans P.units = true)
   exact List.mem_append_left _ (hf _)
 
 /-- **Each way that can happen is a link, or some links from one box to the next.** Two functions with one name are one thing. So a walk over these facts comes to all that a
-walk over the program comes to. -/
+walk over the program comes to. The relation is `rel`, or `can-be` for a method that only code outside can have put there. -/
 theorem facts_way (closed : Only.closed P.rules (.of P.units) P.ans P.units = true) {a b w}
     (h : Only.Only P.rules (.of P.units) P.units (.goes a b w)) (d : b ≠ dark) :
-    P.name a = P.name b ∨ (∃ unit at', link unit (rel a b) (P.name a) (P.name b) at' ∈ P.facts) ∨ (isBox a = true ∧ isBox b = true ∧ Kept P.facts (P.name a) (P.name b)) := by
+    P.name a = P.name b ∨ (∃ unit at', link unit (how P.rels a b w) (P.name a) (P.name b) at' ∈ P.facts) ∨ (isBox a = true ∧ isBox b = true ∧ Kept P.facts (P.name a) (P.name b)) := by
   by_cases e : P.name a = P.name b
   · exact .inl e
   refine .inr ?_
   cases k : (P.thin && isBox a && isBox b) with
   | false =>
-    obtain ⟨u, h⟩ := of_way closed h k (f := fun unit => link unit (rel a b) (P.name a) (P.name b) (P.place a b)) fun unit => by simp [ofWay, d, e]
+    obtain ⟨u, h⟩ := of_way closed h k (f := fun unit => link unit (how P.rels a b w) (P.name a) (P.name b) (P.place a b)) fun unit => by simp [ofWay, d, e]
     exact .inl ⟨u, _, h⟩
   | true =>
     simp only [Bool.and_eq_true] at k

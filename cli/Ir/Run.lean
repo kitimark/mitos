@@ -342,7 +342,7 @@ def callsFor (wanted : List String) (shown : String → String) (vals : Name →
         if on.contains .any then wanted.map (Cli.Fact.lostCall · s!"{c.site.text} calls something that is not known") else []
       | _ => []
 
-/-- Nobody of the project is in this group. -/
+/-- It is a name of nobody in the project, so only a question that goes backward comes to it. -/
 def strangers : String := "code outside of the project"
 
 structure Solved where
@@ -373,13 +373,15 @@ def solved (shown : String → String) (rels : List String) (who : String) (refs
   let (S, _) ← solve L us
   let out ← timed "outer" (fun o => s!"{o.size}") fun _ => outer S (us.filter (own.contains ·.name))
   let L := { L with api := fun F => L.api F || out.contains F.name.text }
-  -- Who calls it from outside can give it anything, also a value of a type of the project, and each of these functions.
+  -- Who calls it from outside can give it each of these functions, and an object of each type of the project. The reader for Go says itself which types it can make.
   let named : Name := ⟨"", "", "what code outside of the project names"⟩
   -- A library can find each function by its name.
   let all := us.any fun u => u.steps.any fun | .dark _ w => w == Rows.byItsName | _ => false
   let us := us.map fun u => if !own.contains u.name then u else
-    { u with steps := (u.fns.filter fun F => all || out.contains F.name.text).map (fun F => .is named (.func F.name)) ++
-        (u.fns.filter fun F => out.contains F.name.text).flatMap (fun F => (F.params.filter (·.text != "")).map (.dark · "code outside of the project can call this")) ++ u.steps }
+    let free := u.fns.filter fun F => out.contains F.name.text
+    { u with steps := (if all then u.fns else free).map (fun F => .is named (.func F.name)) ++
+        free.flatMap (fun F => (F.params.filter (·.text != "")).map (.is · Only.lib)) ++
+        (if out.isEmpty || u.decls.any (·.file.endsWith ".go") then [] else (Told.once (u.impls.map (·.type))).map fun t => .is Only.outside (.inst t)) ++ u.steps }
   let (S, _) ← solve L us
   let ok ← timed "check" toString fun _ => Only.closed L (Only.Code.of us) S us
   let (cause, place) ← timed "places" (fun _ => "") fun _ => told us S
@@ -389,9 +391,11 @@ def solved (shown : String → String) (rels : List String) (who : String) (refs
   let ops ← timed "operations" (fun fs => s!"{fs.length}") fun _ => operations shown S less grown
   let vals (p : Name) := ((S.place[p]?).map fun i => (Only.at' S.vals i).list.filterMap (S.val[·]?)).getD []
   -- The other way round, who leads to one of these is not all.
+  let why (F : Fn) := s!"{F.line} nothing that was read calls this"
   let calls := (us.filter (own.contains ·.name)).flatMap fun u => u.fns.filterMap fun F => if out.contains F.name.text then
-    some (Told.hole u.name "uses" (.group strangers) (.name (shown F.name.text)) s!"{F.line} nothing that was read calls this, so code outside of the project or a test can") else none
-  return { facts := facts ++ ops ++ Told.set strangers [] :: calls, vals, ok }
+    some (F, Told.hole u.name "uses" (.name strangers) (.name (shown F.name.text)) (why F)) else none
+  let calls := if calls.isEmpty then [] else .unless "a test or code outside of the project calls what nothing here calls" (calls.map fun (F, _) => why F) false false :: calls.map (·.2)
+  return { facts := facts ++ ops ++ calls, vals, ok }
 
 /-- The facts for a question about who names a thing. Nothing runs in it, so nothing is solved. `by_` resolved the names, if nobody can know more than that. -/
 def named (shown : String → String) (rels : List String) (who : String) (refs : String → Option String) (by_ : Option String) (us : List Unit) : List Cli.Fact :=

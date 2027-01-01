@@ -57,6 +57,11 @@ variable (P : Program)
 @[expose] def rel (a b : String) : String := match isBox a, isBox b with
   | false, false => "uses" | false, true => "gives" | true, true => "keeps" | true, false => "runs it"
 
+/-- The call says only which method, and the object can be this one, since code outside of the project has it. -/
+@[expose] def lent : String := "a value of a library has it"
+/-- The relation for a way. What nobody in the project puts there only fits. -/
+@[expose] def how (rels : List String) (a b w : String) : String := if w = lent && rels.contains "can-be" && !isBox a && !isBox b then "can-be" else rel a b
+
 /-- The relations of `rel`. -/
 @[expose] def libraryRels : List String := ["gives", "keeps", "runs it"]
 
@@ -120,7 +125,7 @@ structure Sites where
 /-- Two functions with one name are one thing for a person. That is no link, unless a function really calls itself. -/
 @[expose] def ofWay (T : Sites) (unit a b w : String) : List Cli.Fact :=
   if b = dark then (ends T a w).map fun r => hole unit (rel a b) (.name (P.name a)) r (w ++ match P.cause a w with | some w => ": " ++ w | none => "")
-  else if P.name a = P.name b ∧ a ≠ b then [] else [link unit (rel a b) (P.name a) (P.name b) (P.place a b)]
+  else if P.name a = P.name b ∧ a ≠ b then [] else [link unit (how P.rels a b w) (P.name a) (P.name b) (P.place a b)]
 
 /-- A question can start at a method of an interface. What it can be is known from the calls. -/
 @[expose] def ofAsk (T : Sites) (wordOf : String → Option String) (unit a b : String) : List Cli.Fact :=
