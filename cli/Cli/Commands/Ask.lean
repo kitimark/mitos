@@ -159,7 +159,13 @@ private def Asking.named (a : Asking) (n : String) : IO (List Mitos.State × Boo
   | [] =>
     let mods ← (a.w.files.filter fun f => (f.splitOn "/").getLast! == "go.mod").filterMapM fun (f : String) =>
       return (modulePath (← IO.FS.readFile (a.root / f))).map (·, folderOf f)
-    return (first (a.w.others (← a.homes) mods n), true)
+    let others := first (a.w.others (← a.homes) mods n)
+    -- An instance without a name has lines all the same, and the reader knows how it is called.
+    let there : Option Span := match others, hitOf n with
+      | [], some (f, l, _) => (a.w.spans.filter fun s => (filesNamed a.w.files f).contains s.file && s.first ≤ l && l ≤ s.last).foldl (init := none) fun (best : Option Span) (s : Span) =>
+          if best.any fun b => b.last - b.first ≤ s.last - s.first then best else some s
+      | _, _ => none
+    return (match there with | some s => (a.w.spots.filter (·.2 == s.name)).map (fun (p, x) => ⟨p, x⟩) | none => others, true)
   | found => return (found, false)
 
 /-- A name that means two or three things asks about each of them, so that nobody has to ask again. More are only listed, since their answers are long. The second is what
@@ -213,6 +219,16 @@ private def Asking.seam (a : Asking) (s : Mitos.State) : IO (List (String × Str
         else isC f && writes f there symbol
       if uses then out := out ++ [(f, s!"{f} has the word {symbol}, and no reader says anything of it: it is of another language. `mitos ask {s.name} --back` follows that")]
   return out
+
+/-- Who gets to a function of Lean after `where` and not to the one around it, such as a theorem about `f.go`. The answer about `f` is complete without them, and who deletes or
+changes `f` needs them. `reached` has those of the answer. Each part comes with them, and with whether that is all. -/
+def apartOf (w : Wired) (s : Mitos.State) (reached : Std.HashSet String) : IO (List (String × List String × Bool)) := do
+  let some own := w.spans.find? (·.name == s.name) | return []
+  let parts := w.spans.filter fun x => x.file == own.file && x.name.startsWith (s.name ++ ".") && own.first ≤ x.first && x.last ≤ own.last && !reached.contains x.name
+  let names := Std.HashSet.ofList (s.name :: parts.map (·.name))
+  (← parts.mapM fun x => do
+    let a := (← w.walk { s with name := x.name } true)
+    return (x.name, unique ((a.answer.nearest.map (·.1.name)).filter fun n => !reached.contains n && !names.contains n), a.answer.complete)) |>.filter (!·.2.1.isEmpty) |> pure
 
 /-- What of the project is not in an answer about these names, for people and for programs. A reader that was asked for and failed is always said, and so is a file
 of another language that could not be read and has the word. -/
@@ -359,7 +375,11 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
   let (walked, code) ← ask w
   let same := if overHttp s.name then w.chains walked walked else []
   let r := walked.report w.config code o.all (chainLines same o.all o.back)
-  if full.still.isNone || overHttp s.name || !full.meetsHttp o.back (.ofList (s.name :: walked.answer.nearest.map (·.1.name))) then return ← a.lacking [(s.point, s.name)] r (walked.json r (same := .arr (same.map (·.json)).toArray))
+  let apart ← if o.back && s.point == "declaration" then apartOf w s (.ofList (walked.answer.nearest.map (·.1.name))) else pure []
+  let r := { r with more := apart.map (fun (x, ns, whole) =>
+    s!"Its `{(x.drop (s.name.length + 1)).copy}` is used apart from it too, by {ns.length} more{if whole then "" else " or others"}: {", ".intercalate (if o.all then ns else ns.take 3)}{if o.all || ns.length ≤ 3 then "" else ", …"} (`mitos ask {x} --back`)") ++ r.more }
+  let withApart (j : Lean.Json) := if apart.isEmpty then j else j.setObjVal! "parts" (.arr (apart.map fun (x, ns, whole) => .mkObj [("name", .str x), ("reached", .arr (ns.map Lean.Json.str).toArray), ("complete", .bool whole)]).toArray)
+  if full.still.isNone || overHttp s.name || !full.meetsHttp o.back (.ofList (s.name :: walked.answer.nearest.map (·.1.name))) then return ← a.lacking [(s.point, s.name)] r (withApart (walked.json r (same := .arr (same.map (·.json)).toArray)))
   let (http, code) ← ask full (if o.all || o.json then none else some code)
   let same := full.chains http walked
   -- A file that was not read counts as one that writes the name. So those of the callers that are shown are read, and then they have the grade that `--json` has.
@@ -371,7 +391,7 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
   let over := http.overHttp walked code o.all (same.flatMap fun c => [c.client, c.route])
   -- What is followed does not end there. Each client that a reader knows is a link or a doubt over HTTP.
   let r := { r with same := chainLines same o.all o.back (!o.back || same.any (·.handlers.contains s.name)), more := r.more ++ over, late := (http.doubtsOver walked).map ("  ? " ++ ·), over := http.openOver walked, ends := if over.isEmpty then r.ends else [], head := if walked.reached.isEmpty && !http.reached.isEmpty then r.head ++ " without HTTP" else r.head }
-  a.lacking [(s.point, s.name)] r (walked.json r http (.arr (same.map (·.json)).toArray))
+  a.lacking [(s.point, s.name)] r (withApart (walked.json r http (.arr (same.map (·.json)).toArray)))
 
 /-- The languages that declare these names, by their text alone. Then no other reader has to start: no code of one language names a thing of another one. It is `none`
 if that says nothing: a pattern, an operation, or a name that no declaration has. If several languages have the name, those of the folders after `--in` come first, and then `own`,

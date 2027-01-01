@@ -49,6 +49,14 @@ export const required = (e: ts.Node): ts.StringLiteralLike | undefined => { cons
 /** What a comment right before a thing says with a tag and a name: `@generated from rpc shop.Orders.Get` gives `@generated from rpc` and the name. */
 export const tags = (comment: string): [string, string][] => [...comment.matchAll(tag)].map(m => [m[1]!.trim(), m[2]!])
 const tag = /^[ \t/*]*(@\w+(?:[ \t]+\w+)*:?)[ \t]+([\w$]+(?:[./][\w$]+)+)[ \t]*(?:\*\/)?[ \t]*\r?$/gm
+/** The same for a name without its front, which the comment of the type around it has: `@generated from protobuf rpc: Get(…)` below `@generated from protobuf service shop.Orders`. The two tags
+ * are the same but for their last word, so no other comment is meant. */
+export const tagsIn = (around: string, comment: string): [string, string][] => {
+  const outer = tags(around)
+  return outer.length ? [...comment.matchAll(short)].flatMap(m => outer.flatMap(([w, n]): [string, string][] => front(w) && front(w) === front(m[1]!) && w !== m[1] ? [[m[1]!.trim(), `${n}.${m[2]}`]] : [])) : []
+}
+const short = /^[ \t/*]*(@\w+(?:[ \t]+\w+)*:?)[ \t]+([\w$]+)(?:\(.*)?[ \t]*(?:\*\/)?[ \t]*\r?$/gm
+const front = (tag: string) => tag.trim().split(/\s+/).slice(0, -1).join(" ")
 /** Does this bring the parts of another object? */
 export const inherits = (p: ts.Node) => ts.isSpreadAssignment(p) || ts.isPropertyAssignment(p) && !ts.isComputedPropertyName(p.name) && p.name.getText().includes("__proto__")
 /** What a file has of steps that others have to know. The first word is the one of `Ir/Mean.lean`, storeWord. */

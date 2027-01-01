@@ -281,6 +281,9 @@ def leanActs : Suite where
       p.write "Acts/Looked.lean" "import Acts.Look\nimport Acts.Quiet\n#count_all\n"
       discard <| must p.dir "lake" #["build"]
       expectEq "who looks" (← opens "quietly") ["Acts/Looked.lean has a command that looks through all declarations"]
+      p.write "Acts/Looked.lean" "import Acts.Look\nimport Acts.Quiet\nopen Lean Elab Command in\nrun_cmd logInfo m!\"{← countAll}\"\n"
+      discard <| must p.dir "lake" #["build"]
+      expectEq "a function that looks" (← opens "quietly") ["Acts/Looked.lean has a command that looks through all declarations"]
       p.write "Acts/Looked.lean" "import Acts.Look\nimport Acts.Quiet\n"
       discard <| must p.dir "lake" #["build"]
       expectEq "and only the command" (← opens "quietly") []
