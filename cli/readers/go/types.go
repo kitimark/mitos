@@ -351,6 +351,15 @@ func matters(t types.Type) bool {
 
 var mattersOf sync.Map
 
+// bare is a type with a name and without a field. It says nothing of itself, and a row can keep something in an object of it.
+func bare(t types.Type) bool {
+	if _, ok := types.Unalias(t).(*types.Named); !ok {
+		return false
+	}
+	s, ok := t.Underlying().(*types.Struct)
+	return ok && s.NumFields() == 0
+}
+
 func leads(t types.Type, seen map[types.Type]bool) bool {
 	if seen[t] {
 		return false
@@ -382,7 +391,7 @@ func leads(t types.Type, seen map[types.Type]bool) bool {
 		}
 		return false
 	case *types.Pointer:
-		return leads(t.Elem(), seen)
+		return bare(t.Elem()) || leads(t.Elem(), seen)
 	case *types.Slice:
 		return leads(t.Elem(), seen)
 	case *types.Chan:
@@ -413,7 +422,7 @@ func carries(t types.Type) bool {
 		case *types.Slice:
 			return in(u.Elem())
 		case *types.Pointer:
-			return in(u.Elem())
+			return bare(u.Elem()) || in(u.Elem())
 		case *types.Chan:
 			return in(u.Elem())
 		case *types.Map:
