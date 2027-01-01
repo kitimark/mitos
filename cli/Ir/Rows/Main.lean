@@ -75,7 +75,11 @@ def askOne (P : Project) (links : HashMap String (List String) × HashMap String
   let all := P.units.flatMap fun u => u.fns.map (·.name.text)
   let abs := (P.calls.filterMap fun c => match c.callee with | .method _ m => some m.text | _ => none).eraseDups
   let bare (s : String) := String.join ((s.splitOn "[").zipIdx.map fun (p, i) => if i == 0 then p else String.intercalate "]" ((p.splitOn "]").drop 1))
-  let named (n : String) := if isOp n then [n] else (all ++ abs).filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}" || ((bare t).replace "(*" "" |>.replace "(" "" |>.replace ")" "").endsWith s!".{n}"
+  let shown := P.units.flatMap fun u => u.decls.filterMap fun d => if d.shown == "" then none else some (d.shown, d.name.text)
+  let named (n : String) := if isOp n then [n] else
+    let ts := (shown.filterMap fun (s, t) => if s == n || s.endsWith s!".{n}" || s.endsWith s!"/{n}" then some t else none) ++ (all ++ abs).filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}" || ((bare t).replace "(*" "" |>.replace "(" "" |>.replace ")" "").endsWith s!".{n}"
+    -- A generic interface has one method for each argument of its type.
+    ts ++ abs.filter fun t => t.contains "(of " && ts.contains (t.splitOn "(of ").head!
   let near (x y : String) := match Cli.Route.Op.of? x, Cli.Route.Op.of? y with | some x, some y => x.meets y != Cli.Route.Meets.no || y.meets x != Cli.Route.Meets.no | _, _ => false
   let wild := (P.calls.filterMap fun c => c.callee.static.bind fun f =>
     if ["(reflect.Value).Set", "(reflect.Value).SetPointer", "(reflect.Value).SetMapIndex", "(reflect.Value).Call"].contains f then some s!"{c.site.text} calls {f}, which can change each value" else none).take 1
