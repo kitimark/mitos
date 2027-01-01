@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <initializer_list>
+static void all(std::initializer_list<void (*)()> l) { for (auto f : l) f(); }
+void start() { all({target}); }
+== case
+form: functions in an initializer_list
+true: yes

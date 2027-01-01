@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <memory>
+struct A { ~A() { target(); } };
+void start() { std::shared_ptr<A> a = std::make_shared<A>(), b = a; }
+== case
+form: the last shared_ptr
+true: yes

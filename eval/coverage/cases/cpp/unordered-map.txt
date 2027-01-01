@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <string>
+#include <unordered_map>
+void start() { std::unordered_map<std::string, void (*)()> m; m["a"] = target; auto it = m.find("a"); it->second(); }
+== case
+form: functions in an unordered_map
+true: yes

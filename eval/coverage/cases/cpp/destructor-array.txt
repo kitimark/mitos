@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+struct A { ~A() { target(); } };
+void start() { delete[] new A[2]; }
+== case
+form: destructors by delete[]
+true: yes

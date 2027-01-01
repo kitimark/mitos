@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+static void bad() { throw 1; }
+void start() { try { bad(); } catch (int) { target(); } }
+== case
+form: a handler of an exception
+true: yes

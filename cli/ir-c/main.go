@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -13,19 +14,25 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
 type reader struct {
-	root  string
-	mods  map[string]*module
-	defs  map[string][]def // who defines a symbol that others can name
-	moves bool             // somewhere bytes go from one object to another one
-	main  bool             // one of the files has the start of a program
-	units map[string]*Unit
-	words map[string]map[string]bool
+	root    string
+	mods    map[string]*module
+	defs    map[string][]def        // who defines a symbol that others can name
+	moves   bool                    // somewhere bytes go from one object to another one
+	main    bool                    // one of the files has the start of a program
+	slots   map[string]map[int]bool // which places of which class somebody calls. -1 is a place that only a run knows
+	classes map[string]bool         // classes with virtual functions that somebody calls
+	local   map[string]bool         // classes whose table is in this program
+	taken   map[string]bool         // functions that somebody uses as a value
+	units   map[string]*Unit
+	places  map[string]map[string]bool // where each name is declared
+	words   map[string]map[string]bool
 }
 
 type def struct {
@@ -69,8 +76,8 @@ func main() {
 			}
 		}
 		for _, m := range r.mods {
-			for k, n := range m.odd {
-				bad[k] += n
+			for k := range m.odd {
+				bad[k]++
 			}
 		}
 		fmt.Fprintf(os.Stderr, "size: %d bytes, %d units, %d steps, %d any, %v, no rule: %v\n", size, len(r.units), steps, dark, time.Since(t0).Round(time.Millisecond), bad)
@@ -114,6 +121,18 @@ type command struct {
 	Arguments                []string
 }
 
+// sources has the files that Clang takes as C and C++.
+var sources = map[string]bool{".c": true, ".cc": true, ".cpp": true, ".cxx": true, ".c++": true, ".C": true}
+
+// plainFlags reads the flags of a project without a database: one in each line of compile_flags.txt, as clangd has it.
+func plainFlags(root string) ([]string, error) {
+	b, err := os.ReadFile(filepath.Join(root, "compile_flags.txt"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return strings.Fields(string(b)), err
+}
+
 // index compiles every file: only that says which file has the function that another one calls.
 func (r *reader) index() ([]string, error) {
 	var cs []command
@@ -121,9 +140,11 @@ func (r *reader) index() ([]string, error) {
 		if err := json.Unmarshal(b, &cs); err != nil {
 			return nil, err
 		}
+	} else if flags, err := plainFlags(r.root); err != nil {
+		return nil, err
 	} else if err := filepath.WalkDir(r.root, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && (strings.HasSuffix(p, ".c") || strings.HasSuffix(p, ".ll")) {
-			cs = append(cs, command{Directory: r.root, File: p})
+		if err == nil && !d.IsDir() && (sources[filepath.Ext(p)] || strings.HasSuffix(p, ".ll")) {
+			cs = append(cs, command{Directory: r.root, File: p, Arguments: append([]string{"clang"}, flags...)})
 		}
 		return err
 	}); err != nil {
@@ -164,19 +185,21 @@ func (r *reader) index() ([]string, error) {
 		r.moves = r.moves || m.moves()
 		for n, f := range m.funcs {
 			if f.body && !f.local {
-				r.defs[n] = append(r.defs[n], def{unit: u, weak: f.weak, isFun: true})
+				if !f.odr || r.defs[n] == nil {
+					r.defs[n] = append(r.defs[n], def{unit: u, weak: f.weak, isFun: true})
+				}
 				if n == "main" {
 					starts++
 				}
 			}
 		}
 		for n, g := range m.globals {
-			if g.defined && !g.local {
+			if g.defined && !g.local && (!g.odr || r.defs[n] == nil) {
 				r.defs[n] = append(r.defs[n], def{unit: u, weak: g.weak})
 			}
 		}
 		for n, a := range m.alias {
-			if !a.local {
+			if !a.local && (!a.odr || r.defs[n] == nil) {
 				r.defs[n] = append(r.defs[n], def{unit: u, weak: a.weak, isFun: a.isFun, to: n})
 			}
 		}
@@ -195,7 +218,58 @@ func (r *reader) index() ([]string, error) {
 			}
 		}
 	}
+	r.classesOf()
 	return sorted(r.mods), nil
+}
+
+// classesOf looks at all files for what is called through a table of virtual functions, and for what is used as a value.
+func (r *reader) classesOf() {
+	r.slots, r.classes, r.local, r.taken = map[string]map[int]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, m := range r.mods {
+		var see func(v value)
+		see = func(v value) {
+			if v.kind == 'g' && m.funcs[v.name] != nil {
+				r.taken[v.name] = true
+			} else if v.kind == 'g' && m.alias[v.name].isFun {
+				r.taken[v.name], r.taken[m.alias[v.name].to] = true, true
+			}
+			for _, s := range v.sub {
+				see(s)
+			}
+		}
+		for n, g := range m.globals {
+			if g.init != nil {
+				see(*g.init)
+			}
+			for _, f := range m.fitsOf(g) {
+				if strings.HasPrefix(n, "_ZTV") && f.class == "_ZTS"+n[4:] || strings.HasPrefix(f.class, m.name+" ") {
+					r.local[f.class] = true
+				}
+			}
+		}
+		for _, f := range m.funcs {
+			for i := range f.code {
+				for _, a := range f.code[i].args {
+					see(a)
+				}
+			}
+			for _, v := range m.virtuals(f) {
+				if v.slot == "" {
+					continue
+				}
+				if r.slots[v.class] == nil {
+					r.slots[v.class] = map[int]bool{}
+				}
+				r.classes[v.class] = true
+				if s := strings.TrimPrefix(v.slot, v.class+"+"); s == v.slot {
+					r.slots[v.class][-1] = true
+				} else {
+					n, _ := strconv.Atoi(s)
+					r.slots[v.class][n] = true
+				}
+			}
+		}
+	}
 }
 
 func (r *reader) compile(c command) (*module, error) {
@@ -230,7 +304,7 @@ func (r *reader) compile(c command) (*module, error) {
 			keep = append(keep, a)
 		}
 	}
-	keep = append(keep, "-O0", "-g", "-S", "-emit-llvm", "-w", "-Xclang", "-disable-llvm-passes", "-o", "-", file)
+	keep = append(keep, "-O0", "-g", "-S", "-emit-llvm", "-w", "-flto", "-fwhole-program-vtables", "-Xclang", "-disable-llvm-passes", "-o", "-", file)
 	clang := os.Getenv("CLANG")
 	if clang == "" {
 		clang = "clang"
@@ -247,6 +321,9 @@ func (r *reader) compile(c command) (*module, error) {
 		return nil, err
 	}
 	m, err := parse(name, p)
+	if m != nil {
+		m.dir = c.Directory
+	}
 	if e := x.Wait(); e != nil {
 		return nil, fmt.Errorf("%s: %s", name, errs.String())
 	}

@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <mutex>
+static std::once_flag once;
+void start() { std::call_once(once, [] { target(); }); }
+== case
+form: std::call_once
+true: yes

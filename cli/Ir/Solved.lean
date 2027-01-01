@@ -176,10 +176,17 @@ def solved (L : Rules) (K : Code) (us : List Unit) (one : HashMap Name Name) (st
   for c in start L K us do
     N.todo.modify (·.push c)
     N.take L K
+  -- First in, first out: a place that waits collects what comes to it, and tells it once.
+  let mut now : Array Nat := #[]
+  let mut at' := 0
   repeat
-    let some p := (← N.work.get).back? | break
+    if at' ≥ now.size then
+      now ← N.work.get
+      at' := 0
+      N.work.set #[]
+    let some p := now[at']? | break
     if (← N.facts.get) > stop then break
-    N.work.modify (·.pop)
+    at' := at' + 1
     if (← N.find p) != p then continue
     let vs := (← N.new.get)[p]!.toList
     N.new.modify (·.set! p #[])

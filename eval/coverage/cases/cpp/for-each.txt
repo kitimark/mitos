@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <algorithm>
+#include <vector>
+void start() { std::vector<void (*)()> v{target}; std::for_each(v.begin(), v.end(), [](auto f) { f(); }); }
+== case
+form: for_each over functions in a vector
+true: yes

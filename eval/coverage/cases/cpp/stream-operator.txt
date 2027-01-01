@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <iostream>
+struct A {}; static std::ostream &operator<<(std::ostream &o, const A &) { target(); return o; }
+void start() { std::cout << A() << std::endl; }
+== case
+form: operator<< of the program
+true: yes

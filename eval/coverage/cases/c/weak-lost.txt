@@ -1,0 +1,10 @@
+== a.c
+#include "head.h"
+__attribute__((weak)) void hook(void) { target(); }
+void start(void) { hook(); }
+== b.c
+#include "head.h"
+void hook(void) { }
+== case
+form: a weak function that another file replaces, the lost one
+true: no

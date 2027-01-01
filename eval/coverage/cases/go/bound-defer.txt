@@ -1,0 +1,10 @@
+== a.go
+package main
+type T struct{}
+func (T) M(f func()) { f() }
+func start() { m := T{}.M; defer m(target) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: bound defer
+true: yes

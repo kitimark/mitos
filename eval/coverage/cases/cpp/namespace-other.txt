@@ -1,0 +1,9 @@
+== a.cpp
+#include "head.h"
+namespace app { void start() {} } namespace lib { void start() { target(); } }
+void start() { app::start(); }
+void other() { lib::start(); }
+== case
+form: two functions start in two namespaces
+true: no
+start: app.start

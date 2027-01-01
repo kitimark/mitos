@@ -43,6 +43,8 @@ def outside : Name := ⟨"", "", "outside"⟩
 @[expose] def ref (a : Name) : Name := ⟨a.unit, boxWord, s!"{a.text} box"⟩
 /-- The box itself is here if it is more than texts and things of a library: a store through it has to reach the objects too. -/
 @[expose] def full (b : Name) : Name := b.sub " if full"
+/-- What the project stores at this path of the objects in the box. One place, so that not each store waits there. -/
+@[expose] def into (b : Name) (f : String) : Name := b.sub s!" put {f}"
 /-- Each object that the project makes. -/
 @[expose] def each : Name := ⟨"", "", "each object"⟩
 
@@ -85,6 +87,9 @@ structure Rules where
   opens : String → List String := fun _ => []
   /-- Another place that gets all that is at this one, for a smaller answer. Each choice is right: what it has too much can only make the answer wider. -/
   as : Name → Name := id
+  /-- Each object of the project that a method is called on stands beside its type (`inst`), and no object of it is a function. Then the object itself says
+  nothing at a call. A promise of the reader: without it a method of a library on an object of the project would be a wrong "no". -/
+  typed : Bool := false
 
 /-- The functions of the project, and the methods of its types. -/
 structure Code where
@@ -143,13 +148,13 @@ variable (L : Rules) (K : Code)
   | .load .., _ => []
   | .store s f, .any => [.link s outside, .on each (.blind f)]
   | .store s f, .obj o _ =>
-    if o = own then [.link s outside] else if o = outside then [.link s outside, .on outside (.store s f)]
-    else if Name.isBox o = true then [.link s (all o), .on (all o) (.store s f)] else [.link s (o.sub f)]
+    if o = own then [.link s outside] else if o = outside then [.link s outside, .link s (into o f), .on outside (.store (into o f) f)]
+    else if Name.isBox o = true then [.link s (into o f), .link (into o f) (all o), .on (all o) (.store (into o f) f)] else [.link s (o.sub f)]
   | .store .., _ => []
   | .blind f, .obj o _ => [.put (o.sub f) .any]
   | .blind _, _ => []
   | .call c, .any => .goes c.site.word "?" s!"{c.site.text} calls something that is not known" :: .on (all own) (.away c) :: c.outs.map (.put · .any)
-  | .call c, .obj o _ => .on (all own) (.away c) ::
+  | .call c, .obj o _ => if L.typed = true ∧ o ≠ outside ∧ Name.isBox o = false then [] else .on (all own) (.away c) :: -- an object of the project is called by its type
       if o = outside then c.outs.map (.put · v) ++ match c.callee with
         | .value _ => [.goes c.site.word "?" s!"{c.site.text} calls a function that the library gives"]
         | .method _ m => [.on (lentBy m.word) (.lent c)]
