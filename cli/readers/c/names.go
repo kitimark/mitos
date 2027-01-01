@@ -194,6 +194,7 @@ func (w *writer) declare() {
 				}
 			} else {
 				last = w.fields(t, shown, "", m.info[n.base].list, last)
+				w.stands(id)
 			}
 			w.unit.Decls = append(w.unit.Decls, Decl{Name: t, Shown: shown, File: f, First: n.line, Last: last, Kind: "type"})
 		}
@@ -283,6 +284,79 @@ func (w *writer) way(id string, off int) []Name {
 	return out
 }
 
+// stands says which virtual method of a class can stand for which one of a class above it. One without code is declared here.
+func (w *writer) stands(id string) {
+	r, m := w.r, w.m
+	for _, e := range m.info[m.info[id].base].list {
+		f := m.info[e]
+		if f.kind != "subprogram" || f.virtual < 0 || f.link == "" {
+			continue
+		}
+		s, file := w.symbol(f.link)[0], r.path(m, f.file)
+		if len(r.defs[f.link]) == 0 && own(file) && !w.names.out[s.Text] {
+			w.names.out[s.Text] = true
+			w.unit.Decls = append(w.unit.Decls, Decl{Name: s, Shown: r.spoken(f.link), File: file, First: f.line, Last: f.line, Kind: "method"})
+		}
+		for _, b := range m.above(id, f, 0) {
+			w.names.ref(w.symbol(b)[0], s, "can-be", place(file, f.line))
+		}
+	}
+}
+
+// above gives the methods that this one of a class takes the place of, in the nearest class of each line above.
+func (m *module) above(id string, f note, deep int) (out []string) {
+	for _, e := range m.info[m.info[id].base].list {
+		b := m.info[e]
+		if b.kind != "inheritance" || deep > 20 {
+			continue
+		}
+		up, _ := m.strip(b.base)
+		found := false
+		for _, e := range m.info[m.info[up].base].list {
+			g := m.info[e]
+			if g.kind == "subprogram" && g.virtual >= 0 && g.link != "" && (g.name == f.name && m.takes(g) == m.takes(f) || g.name[0] == '~' && f.name[0] == '~') {
+				out, found = append(out, g.link), true
+			}
+		}
+		if !found {
+			out = append(out, m.above(up, f, deep+1)...)
+		}
+	}
+	return out
+}
+
+// takes says the types of the arguments of a method, without the object.
+func (m *module) takes(f note) string {
+	s := ""
+	if l := m.info[m.info[f.base].base].list; len(l) > 2 {
+		for _, t := range l[2:] {
+			s += m.canon(t, 0) + " "
+		}
+	}
+	return s
+}
+
+// spoken gives the name for a person of a function that has no code here. A virtual method of the project has its folder too.
+func (r *reader) spoken(link string) string {
+	if r.bodiless == nil {
+		r.bodiless = map[string]string{}
+		for _, u := range sorted(r.mods) {
+			m := r.mods[u]
+			for id, f := range m.info {
+				if f.kind == "subprogram" && f.virtual >= 0 && f.link != "" && r.bodiless[f.link] == "" {
+					if p := r.path(m, f.file); own(p) {
+						r.bodiless[f.link] = inFolder(p, m.shown(id))
+					}
+				}
+			}
+		}
+	}
+	if s := r.bodiless[link]; s != "" {
+		return s
+	}
+	return readable(link)
+}
+
 // decl declares a function and says what its code names.
 func (w *writer) decl(f *fun) {
 	r, m := w.r, w.m
@@ -332,7 +406,7 @@ func (w *writer) decl(f *fun) {
 					x.ref(from, s, "uses", at)
 					if s.Unit == "" && x.out[s.Text] == false {
 						x.out[s.Text] = true
-						w.unit.Decls = append(w.unit.Decls, Decl{Name: s, Shown: readable(s.Text), Kind: "func"})
+						w.unit.Decls = append(w.unit.Decls, Decl{Name: s, Shown: r.spoken(s.Text), Kind: "func"})
 					}
 				} else if g := m.globals[v.name]; g != nil && g.dbg != "" || s.Unit != "" && s.Unit != m.name {
 					x.ref(from, s, "uses", at)
@@ -351,7 +425,7 @@ func (w *writer) decl(f *fun) {
 				if s := m.declared(v.slot); s != "" {
 					if !x.out[v.slot] { // what is called there, for a person
 						x.out[v.slot] = true
-						w.unit.Decls = append(w.unit.Decls, Decl{Name: Name{"", v.slot, v.slot}, Shown: readable(s), Kind: "method"})
+						w.unit.Decls = append(w.unit.Decls, Decl{Name: Name{"", v.slot, v.slot}, Shown: r.spoken(s), Kind: "method"})
 					}
 					x.ref(from, w.symbol(s)[0], "uses", at)
 				}

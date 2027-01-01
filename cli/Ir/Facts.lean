@@ -142,9 +142,10 @@ structure Sites where
   if b = dark then (ends T a w).map fun r => hole unit (rel a b) (.name (P.name a)) r (P.says a w)
   else if P.name a = P.name b ∧ a ≠ b then [] else [link unit (how P.rels a b w) (P.name a) (P.name b) (P.place a b)]
 
-/-- A question can start at a method of an interface. What it can be is known from the calls. -/
-@[expose] def ofAsk (T : Sites) (wordOf : String → Option String) (unit a b : String) : List Cli.Fact :=
-  ((T.asks.getD a []).filter fun m => b = dark ∨ b ≠ m.text ∧ wordOf b = some m.word).map fun m =>
+/-- A question can start at a method of an interface. What it can be is known from the calls. `behind` says whether a function can stand behind a
+method with this word. -/
+@[expose] def ofAsk (T : Sites) (behind : String → String → Bool) (unit a b : String) : List Cli.Fact :=
+  ((T.asks.getD a []).filter fun m => b = dark ∨ b ≠ m.text ∧ behind m.word b).map fun m =>
     if b = dark then hole unit "takes" (.name (P.shown m.text)) (.group (byName m.word)) ((if isBox a then "a library" else P.shown a) ++ " calls it on something that is not known")
     else link unit "takes" (P.shown m.text) (P.shown b) (P.place a b)
 
@@ -201,8 +202,10 @@ structure Sites where
   let T := sites P.units
   let H := P.homes
   let less := P.thin
+  -- In C++ the word of a method is its place in the table of a class, and its function has the word of its symbol.
+  let fits : HashSet (String × String) := .ofList (P.units.flatMap fun u => u.impls.map fun i => (i.word, i.fn.text))
   P.groups ++ P.units.flatMap P.ofUnit ++ ((if less then P.few.map fun (a, b) => link P.home "keeps" (boxName a) (boxName b) "" else []) ++ P.ans.goes.toList.flatMap fun (a, b, w) =>
-    if less && isBox a && isBox b then [] else if P.through a b w then P.handed (P.unitOf H a) a b else P.ofWay T (P.unitOf H a) a b w ++ P.ofAsk T (fun b => (H[b]?).map (·.2)) (P.unitOf H a) a b) ++
+    if less && isBox a && isBox b then [] else if P.through a b w then P.handed (P.unitOf H a) a b else P.ofWay T (P.unitOf H a) a b w ++ P.ofAsk T (fun m b => (H[b]?).any (·.2 == m) || fits.contains (m, b)) (P.unitOf H a) a b) ++
   ((P.own.flatMap fun (a, b, at') => if P.name a = P.name b then [] else [link (P.unitOf H a) (rel a b) (P.name a) (P.name b) at']) ++
   P.starts.flatMap fun (a, b, at') => if isBox a || P.name a = P.name b then [] else [link (P.unitOf H a) "takes" (P.name a) (P.name b) at'])
 
