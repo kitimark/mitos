@@ -77,18 +77,38 @@ func (g *routing) find(from origin, strip string, to *answers, depth int) {
 	switch {
 	case g.w.question != nil:
 		return
+	case from.isList:
+		for _, e := range from.list {
+			g.find(origin{info: from.info, expr: e, frame: from.frame}, strip, to, depth+1)
+		}
+		return
 	case from.unknown || from.expr == nil || depth > 20:
 		to.unknown = to.unknown || from.zero == nil
 		to.nothing = to.nothing || from.zero != nil
 		return
 	}
+	if kv, ok := from.expr.(*ast.KeyValueExpr); ok {
+		from.expr = kv.Value
+	}
 	if from.part > 0 {
-		to.unknown = true
+		r, read := g.w.result(from)
+		if !read {
+			r = lost
+		}
+		g.find(r, strip, to, depth+1)
 		return
 	}
 	static := typeIn(from.info, from.expr)
 	if routerOf(static) != nil {
 		g.toRouter(g.which(from), strip, to)
+		return
+	}
+	if isList(static) {
+		all, known := g.w.elements(from)
+		for _, e := range all {
+			g.find(e, strip, to, depth+1)
+		}
+		to.unknown = to.unknown || !known
 		return
 	}
 	// own is the method of the value, if its type says which one it is.
@@ -97,7 +117,7 @@ func (g *routing) find(from origin, strip string, to *answers, depth int) {
 		own = f
 	}
 	o := g.w.follow(from, always)
-	if g.w.question != nil {
+	if o.isList || g.w.question != nil {
 		g.find(o, strip, to, depth+1)
 		return
 	}
@@ -130,6 +150,11 @@ func (g *routing) find(from origin, strip string, to *answers, depth int) {
 		if isMethod && f.Name() == "ServeHTTP" {
 			g.find(recv, strip, to, depth+1)
 		} else {
+			if isMethod && types.IsInterface(receiverType(f)) {
+				if m := g.w.methodOf(g.w.follow(recv, never), f); m != nil {
+					f = m
+				}
+			}
 			g.serve(server{name: g.r.name(f), of: f.Origin()}, f.Origin(), recv, o.frame, strip, to, depth)
 		}
 		return

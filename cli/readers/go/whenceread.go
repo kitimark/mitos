@@ -5,7 +5,9 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"regexp"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/packages"
 )
@@ -13,9 +15,9 @@ import (
 // What `whence` has to know of the code before it can go back: who puts something into a variable, who calls a function, and what stands around both.
 
 func newWhence(v *values) *whence {
-	w := &whence{v: v, puts: map[*types.Var][]put{}, leaked: map[*types.Var]bool{}, homes: map[*types.Var]any{}, params: map[*types.Var]any{},
-		loops: map[*types.Var]bool{}, callers: map[*types.Func][]*ast.CallExpr{}, infos: map[any]*types.Info{},
-		within: map[any][]*ast.FuncLit{}, exits: map[any][]exit{}, stands: map[*ast.CallExpr][]step{}, walking: map[string]bool{}}
+	w := &whence{v: v, puts: map[*types.Var][]put{}, leaked: map[*types.Var]bool{}, without: map[*types.Var]bool{}, nested: map[*types.Var]bool{}, mixed: map[*types.Var]bool{}, homes: map[*types.Var]any{}, params: map[*types.Var]any{},
+		loops: map[*types.Var]*loop{}, ranges: map[*ast.RangeStmt]*loop{}, callers: map[any][]caller{}, returns: map[any][]result{}, infos: map[any]*types.Info{},
+		within: map[any][]*ast.FuncLit{}, exits: map[any][]exit{}, stands: map[*ast.CallExpr][]step{}, entered: map[string]*frame{}, walking: map[string]bool{}}
 	v.r.each(func(p *packages.Package, node ast.Node, owner types.Object) {
 		r := &whenceReader{whence: w, info: p.TypesInfo}
 		if v, ok := owner.(*types.Var); ok {
@@ -30,8 +32,174 @@ func newWhence(v *values) *whence {
 		}
 		r.read(node, nil)
 	})
+	for _, s := range v.sites { // a call of a function that a variable has
+		if s.call != nil {
+			known := false
+			for _, f := range s.fun {
+				for g := range f.has {
+					c := caller{origin: origin{info: s.info, expr: s.call}, guess: true}
+					known = known || g.lit != nil || g.fn != nil && !v.outer(g.fn)
+					if g.lit != nil {
+						w.callers[g.lit] = append(w.callers[g.lit], c)
+					} else if g.fn != nil && !g.expr {
+						w.callers[g.fn] = append(w.callers[g.fn], c)
+					}
+				}
+			}
+			if !known {
+				w.blind = append(w.blind, origin{info: s.info, expr: s.call})
+			}
+		}
+	}
+	for m, impls := range v.impls {
+		for _, c := range w.callers[m] {
+			c.guess = true
+			for _, f := range impls {
+				w.callers[f] = append(w.callers[f], c)
+			}
+		}
+	}
 	slices.SortFunc(w.functions, func(a, b funcAt) int { return cmp.Compare(a.node.Pos(), b.node.Pos()) })
+	w.changedElsewhere()
 	return w
+}
+
+// changedElsewhere finds the lists and maps that another function or another name of them changes: `fill(routes)`, `maps.Copy(routes, more)`, `x := routes; x[0] = r`.
+// What a library sorts keeps its rows, and loses their places.
+func (w *whence) changedElsewhere() {
+	other := map[*types.Var][]*types.Var{} // for each list, those that are the same one under another name
+	link := func(to *types.Var, info *types.Info, e ast.Expr) {
+		if v := listIn(info, e); v != nil {
+			other[to] = append(other[to], v)
+		}
+	}
+	var changed, sorted []*types.Var
+	for v, puts := range w.puts {
+		if !isList(v.Type()) {
+			continue
+		}
+		for _, p := range puts {
+			if p.expr != nil && p.part == 0 && !p.adds {
+				link(v, p.info, p.expr)
+			}
+		}
+	}
+	lists := func(args []ast.Expr, info *types.Info, to *[]*types.Var) {
+		for _, a := range args {
+			if v := listIn(info, a); v != nil {
+				*to = append(*to, v)
+			}
+		}
+	}
+	for of, calls := range w.callers {
+		f, named := of.(*types.Func)
+		if named && w.v.outer(f) {
+			for _, c := range calls {
+				if args := c.expr.(*ast.CallExpr).Args; sorts(f) {
+					lists(args, c.info, &sorted)
+				} else if !w.keeps(f) {
+					lists(args, c.info, &changed)
+				}
+			}
+			continue
+		}
+		if !w.hasList(of) {
+			continue
+		}
+		for _, c := range calls {
+			for p, o := range w.bind(of, c) {
+				if o.expr != nil && isList(p.Type()) {
+					link(p.Origin(), c.info, o.expr)
+				}
+			}
+		}
+	}
+	for _, c := range w.blind { // a function that a variable has
+		lists(c.expr.(*ast.CallExpr).Args, c.info, &changed)
+	}
+	spread := func(marks map[*types.Var]bool, todo []*types.Var) {
+		for v := range marks {
+			todo = append(todo, other[v]...)
+		}
+		for len(todo) > 0 {
+			v := todo[len(todo)-1]
+			if todo = todo[:len(todo)-1]; !marks[v] {
+				marks[v] = true
+				todo = append(todo, other[v]...)
+			}
+		}
+	}
+	for v, puts := range w.puts {
+		if isList(v.Type()) && slices.ContainsFunc(puts, func(p put) bool { return p.adds || p.unknown && p.in == nil }) {
+			changed = append(changed, other[v]...)
+		}
+	}
+	spread(w.leaked, changed)
+	spread(w.mixed, sorted)
+}
+
+// hasList says that a function gets a list or a map.
+func (w *whence) hasList(of any) bool {
+	var sig *types.Signature
+	switch f := of.(type) {
+	case *types.Func:
+		sig = f.Signature()
+	case *ast.FuncLit:
+		if info := w.infos[of]; info != nil { // nil in code that is not read
+			sig = signature(typeIn(info, f))
+		}
+	}
+	if sig == nil {
+		return false
+	}
+	for p := range sig.Params().Variables() {
+		if isList(p.Type()) {
+			return true
+		}
+	}
+	return sig.Recv() != nil && isList(sig.Recv().Type())
+}
+
+// listIn gives the variable that has this list. An array is none, because each name has a copy.
+func listIn(info *types.Info, e ast.Expr) *types.Var {
+	for {
+		if e = ast.Unparen(e); info.Types[e].IsType() {
+			return nil
+		}
+		if s, ok := e.(*ast.SliceExpr); ok {
+			e = s.X
+		} else if c, ok := e.(*ast.CallExpr); ok && info.Types[c.Fun].IsType() && len(c.Args) == 1 { // `sort.StringSlice(ps)`
+			e = c.Args[0]
+		} else {
+			break
+		}
+	}
+	v, ok := object(info, e).(*types.Var)
+	if !ok || !isList(v.Type()) {
+		return nil
+	}
+	if _, array := v.Type().Underlying().(*types.Array); array {
+		return nil
+	}
+	return v.Origin()
+}
+
+func sorts(f *types.Func) bool {
+	return f.Pkg() != nil && (f.Pkg().Path() == "sort" || f.Pkg().Path() == "slices" && (strings.HasPrefix(f.Name(), "Sort") && f.Name() != "Sorted" || f.Name() == "Reverse"))
+}
+
+// keeps says that a function of a library changes nothing in a list that it gets.
+func (w *whence) keeps(f *types.Func) bool {
+	if f.Pkg() == nil || says(f) || routerPackage(f.Pkg()) {
+		return true
+	}
+	switch f.Pkg().Path() {
+	case "strings", "net/http", "path", "path/filepath", "context":
+		return true
+	case "slices", "maps":
+		return !regexp.MustCompile(`^(Copy|Delete|Insert|Compact|Replace|Grow|Clip)`).MatchString(f.Name())
+	}
+	return false
 }
 
 func (w *whence) declares(info *types.Info, f any, sig *types.Signature) {
@@ -62,6 +230,13 @@ func isAsked(s *types.Signature) bool {
 		}
 	}
 	return false
+}
+
+// result is a statement that returns.
+type result struct {
+	info  *types.Info
+	stmt  *ast.ReturnStmt
+	steps []step
 }
 
 func (r *whenceReader) variable(e ast.Expr) (v *types.Var) {
@@ -175,10 +350,12 @@ func (r *whenceReader) read(node ast.Node, steps []step) {
 			return false
 		case *ast.RangeStmt:
 			r.readAll(steps, x.X)
+			l := &loop{r.info, x, r.of}
+			r.ranges[x] = l
 			for _, e := range []ast.Expr{x.Key, x.Value} {
 				if e != nil {
 					if v := r.variable(e); v != nil {
-						r.loops[v.Origin()], r.homes[v.Origin()] = true, r.of
+						r.loops[v.Origin()], r.homes[v.Origin()] = l, r.of
 					}
 				}
 			}
@@ -209,6 +386,8 @@ func (r *whenceReader) readAll(steps []step, nodes ...ast.Node) {
 func (r *whenceReader) note(x ast.Node, steps []step) {
 	info := r.info
 	switch x := x.(type) {
+	case *ast.ReturnStmt:
+		r.returns[r.of] = append(r.returns[r.of], result{info, x, steps})
 	case *ast.IncDecStmt:
 		r.puts_(x.X, lost, x, steps)
 	case *ast.AssignStmt:
@@ -241,6 +420,8 @@ func (r *whenceReader) note(x ast.Node, steps []step) {
 		if v, ok := object(info, x.X).(*types.Var); ok && x.Op == token.AND && isExact(v.Type()) {
 			r.leaked[v.Origin()] = true
 		}
+	case *ast.CompositeLit:
+		r.literal(x)
 	case *ast.CallExpr:
 		if len(steps) > 0 {
 			r.stands[x] = steps
@@ -258,6 +439,38 @@ type exit struct {
 	block ast.Node
 }
 
+// literal notes the fields that a struct gets.
+func (r *whenceReader) literal(x *ast.CompositeLit) {
+	st := structOf(typeIn(r.info, x))
+	if st == nil {
+		return
+	}
+	set := func(v types.Object, e ast.Expr) {
+		if v, ok := v.(*types.Var); ok {
+			r.puts[v.Origin()] = append(r.puts[v.Origin()], put{origin: origin{info: r.info, expr: e}, in: x, of: r.of})
+		}
+	}
+	keyed := len(x.Elts) == 0
+	for i, e := range x.Elts {
+		if kv, ok := e.(*ast.KeyValueExpr); ok {
+			keyed = true
+			if k, ok := kv.Key.(*ast.Ident); ok {
+				set(r.info.Uses[k], kv.Value)
+			}
+		} else if i < st.NumFields() {
+			set(st.Field(i), e)
+		}
+	}
+	if keyed && len(x.Elts) < st.NumFields() {
+		has := fields(x)
+		for f := range st.Fields() {
+			if has[f.Name()] == nil {
+				r.without[f.Origin()] = true
+			}
+		}
+	}
+}
+
 func (r *whenceReader) call(x *ast.CallExpr) {
 	f := function(r.info, x.Fun)
 	if id, ok := ast.Unparen(x.Fun).(*ast.Ident); ok && r.info.Types[x.Fun].IsBuiltin() && slices.Contains([]string{"copy", "delete", "clear"}, id.Name) && len(x.Args) > 0 {
@@ -266,6 +479,9 @@ func (r *whenceReader) call(x *ast.CallExpr) {
 		}
 	}
 	for _, a := range x.Args { // `json.Unmarshal(text, &config)`
+		if p, ok := typeIn(r.info, a).Underlying().(*types.Pointer); ok && (f == nil || r.v.outer(f)) && !says(f) {
+			r.filled(p.Elem())
+		}
 		if u, ok := ast.Unparen(a).(*ast.UnaryExpr); ok && u.Op == token.AND && (f == nil || r.v.outer(f)) {
 			if v, ok := object(r.info, u.X).(*types.Var); ok {
 				r.leaked[v.Origin()] = true
@@ -273,11 +489,34 @@ func (r *whenceReader) call(x *ast.CallExpr) {
 		}
 	}
 	if f != nil {
-		r.callers[f.Origin()] = append(r.callers[f.Origin()], x)
+		r.callers[f.Origin()] = append(r.callers[f.Origin()], caller{origin: origin{info: r.info, expr: x}})
 		if s, ok := ast.Unparen(x.Fun).(*ast.SelectorExpr); ok && f.Name() == "ServeHTTP" && len(x.Args) == 2 {
 			if !r.asked { // it made the request itself
 				r.drives = append(r.drives, origin{info: r.info, expr: s.X})
 			}
+		}
+	}
+}
+
+// says is for functions that only write down what they get.
+func says(f *types.Func) bool {
+	return f != nil && f.Pkg() != nil && slices.Contains([]string{"fmt", "log", "log/slog", "errors"}, f.Pkg().Path())
+}
+
+// filled notes that code which is not read can set each field of a struct.
+func (w *whence) filled(t types.Type) {
+	n := named(t)
+	if n == nil || n.Obj().Pkg() == nil || !w.v.read[n.Obj().Pkg()] || structOf(t) == nil {
+		return
+	}
+	for f := range structOf(t).Fields() {
+		if f = f.Origin(); w.leaked[f] {
+			continue
+		} else if isExact(f.Type()) {
+			w.leaked[f] = true
+		} else if structOf(f.Type()) != nil && !w.nested[f] {
+			w.nested[f] = true
+			w.filled(f.Type())
 		}
 	}
 }
