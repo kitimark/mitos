@@ -13,19 +13,21 @@ open Lean
 
 namespace Peek
 
--- An object starts with 8 bytes: the count of who has it, its size, the number of its parts and its tag. Seen as an array of bytes its data is behind 24.
-@[inline] private unsafe def byte (o : NonScalar) (i : USize) : UInt8 := (unsafeCast o : ByteArray).uget (i - 24) lcProof
-@[inline] private unsafe def part (o : NonScalar) (i : Nat) : NonScalar := (unsafeCast o : Array NonScalar).uget (USize.ofNat i - 2) lcProof
-@[inline] private unsafe def isNumber (o : NonScalar) : Bool := ptrAddrUnsafe o &&& 1 == 1
-@[inline] private unsafe def tag (o : NonScalar) : UInt8 := byte o 7
-@[inline] private unsafe def parts (o : NonScalar) : UInt8 := byte o 6
+@[extern "mitos_tag"] private unsafe opaque tag (o : @& NonScalar) : UInt8
+@[extern "mitos_parts"] private unsafe opaque parts (o : @& NonScalar) : UInt32
+@[extern "mitos_bytes"] private unsafe opaque bytes (o : @& NonScalar) : UInt32
+@[extern "mitos_part"] private unsafe opaque part (o : @& NonScalar) (i : UInt32) : NonScalar
+@[extern "mitos_behind"] private unsafe opaque behind (o : @& NonScalar) : NonScalar
 
-private unsafe def hasForm (o : NonScalar) : Bool := (tag o == 1 || tag o == 2) && parts o == 2 && byte o 4 == 32
+private unsafe def isNumber (o : NonScalar) : Bool := tag o == 255
+
+/-- `Name.str` and `Name.num` have two parts, and 8 bytes with their hash. -/
+private unsafe def hasForm (o : NonScalar) : Bool := (tag o == 1 || tag o == 2) && parts o == 2 && bytes o == 8
 
 private unsafe def isName (o : NonScalar) : Bool :=
   hasForm o && let (p, s) := (part o 0, part o 1)
     (isNumber p || hasForm p) &&
-      if tag o == 1 then !isNumber s && tag s == 249 && (unsafeCast o : Name).hash == (Name.str (unsafeCast p) (unsafeCast s)).hash
+      if tag o == 1 then tag s == 249 && (unsafeCast o : Name).hash == (Name.str (unsafeCast p) (unsafeCast s)).hash
       else isNumber s && (unsafeCast o : Name).hash == (Name.num (unsafeCast p) (unsafeCast s)).hash
 
 /-- What stands in an entry. -/
@@ -38,23 +40,25 @@ deriving Inhabited
 private unsafe def seenUnsafe (e : EnvExtensionEntry) : Seen := Id.run do
   -- A key of a search tree looks as this one does.
   let key : NonScalar := unsafeCast (Meta.DiscrTree.Key.const `a 0)
-  let isKey (o : NonScalar) : Bool := tag o == tag key && parts o == 2 && !isNumber (part o 0) && isNumber (part o 1) && isName (part o 0)
+  let isKey (o : NonScalar) : Bool := tag o == tag key && parts o == 2 && bytes o == 0 && isNumber (part o 1) && !isNumber (part o 0) && isName (part o 0)
   let mut done : Std.HashSet USize := {}
   let mut out : Seen := {}
   let mut todo : Array NonScalar := #[unsafeCast e]
   while !todo.isEmpty do
     let o := todo.back!
     todo := todo.pop
-    if isNumber o || done.contains (ptrAddrUnsafe o) then continue
-    done := done.insert (ptrAddrUnsafe o)
     let t := tag o
-    if isName o then out := { out with names := out.names.insert (unsafeCast o) }
-    else if t ≤ 243 then
+    if t == 255 || done.contains (ptrAddrUnsafe o) then continue
+    done := done.insert (ptrAddrUnsafe o)
+    if t ≤ 243 then
+      if isName o then
+        out := { out with names := out.names.insert (unsafeCast o) }
+        continue
       if isKey o then out := { out with keys := out.keys.insert (unsafeCast (part o 0)) }
-      for i in [0:(parts o).toNat] do todo := todo.push (part o i)
+      for i in [0:(parts o).toNat] do todo := todo.push (part o i.toUInt32)
     else if t == 246 then todo := todo ++ (unsafeCast o : Array NonScalar)
-    -- A value that is made later, and a task.
-    else if t == 251 || t == 252 then todo := todo.push (part o 0)
+    -- A value that is made later.
+    else if t == 251 then todo := todo.push (behind o)
   return out
 
 @[implemented_by seenUnsafe] opaque seen (e : EnvExtensionEntry) : Seen

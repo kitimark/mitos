@@ -4,7 +4,8 @@ import Lean
 # A source as Lean reads it
 
 Lean parses each source again with the syntax of the modules that it has built. So it is known which syntax a declaration is written with, and nothing is guessed
-from the text. No declaration is elaborated again.
+from the text. No declaration is elaborated again, and no
+`initialize` of the project runs.
 -/
 
 set_option autoImplicit false
@@ -29,7 +30,7 @@ partial def Cmd.inner (stx : Syntax) : Syntax :=
   if stx.isOfKind ``Command.in then Cmd.inner stx[2] else stx
 
 /-- Commands that say what is around the next ones. Lean itself runs these. -/
-def scoping : List Name := [``Command.namespace, ``Command.section, ``Command.end, ``Command.open, ``Command.set_option]
+def scoping : List Name := [``Command.namespace, ``Command.section, ``Command.end, ``Command.open]
 
 def isParserType (type : Lean.Expr) : Bool := [``ParserDescr, ``TrailingParserDescr, ``Parser, ``TrailingParser].any type.isConstOf
 
@@ -91,7 +92,10 @@ partial def commandsIn (env : Environment) (file text : String) (own : Array (Na
     let c : Cmd := { stx, first := at_ stx.getPos?, last := at_ stx.getTailPos?, options := scope.opts, broken := (firstError log).isSome }
     if isTerminalCommand stx then break
     out := out.push c
-    if scoping.contains stx.getKind then
+    -- Lean does not know an option of the project here, because no `initialize` of it runs.
+    if stx.isOfKind ``Command.set_option then
+      state := { state with scopes := state.scopes.modifyHead fun s => { s with opts := s.opts.insert stx[1].getId (.ofBool true) } }
+    else if scoping.contains stx.getKind then
       if let .ok (_, s) ← (((Command.elabCommand stx).run ctx).run { state with messages := {} }).toBaseIO then state := s
     else state := { state with env := ← withLocal state.env scope.opts c own }
   return out

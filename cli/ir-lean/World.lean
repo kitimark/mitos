@@ -101,9 +101,23 @@ private def searchPath (root : String) (packages : List String) : IO SearchPath 
         | _, _, _ => pure ()
   return out.eraseDups
 
+/-- The modules that are built below these folders. -/
+private partial def modulesIn (path : SearchPath) : IO (List Name) := do
+  let rec go (dir : System.FilePath) (m : Name) : IO (List Name) := do
+    unless ← dir.isDir do return []
+    return (← (← dir.readDir).toList.mapM fun e => do
+      if e.fileName.endsWith ".olean" then return [m.str (e.fileName.dropEnd 6).copy]
+      if (e.fileName.splitOn ".").length > 1 then return []
+      go e.path (m.str e.fileName)).flatten
+  return (← path.mapM (go · .anonymous)).flatten
+
 /-- The environment with these files, and for each of them that Lean cannot import the reason. If some do not fit after all, each part is tried. -/
-private partial def importAll (path : SearchPath) (sysroot : System.FilePath) (files : List (Nat × Name)) : IO (List (List Nat × Except String Environment)) := do
+private unsafe def importAll (path : SearchPath) (sysroot : System.FilePath) (files : List (Nat × Name)) : IO (List (List Nat × Except String Environment)) := do
   initSearchPath sysroot path
+  -- Lean loads the syntax only if it may run each `initialize` too. It runs none twice, so it hears that all of them have run.
+  let all ← modulesIn path
+  interpretedModInits.modify fun s => all.foldl (·.insert ·) s
+  enableInitializersExecution
   match ← (importModules (files.toArray.map fun (_, n) => { module := n, importAll := true }) {} (leakEnv := true) (loadExts := true)).toBaseIO with
   | .ok env => return [(files.map (·.1), .ok env)]
   | .error e =>
@@ -142,8 +156,6 @@ unsafe def load (bare : Environment) (root : String) : IO Loaded := do
     | .error e => bad := bad.push (f, e)
   let needs ← neededBy bare root packages
   let imports := importsOf needs (found.map fun f => (f.path, f.package, some f.index.module, some (f.index.directImports.map (·.module.toName))))
-  -- A parser of the project can rest on what an `initialize` of it made.
-  enableInitializersExecution
   let sysroot ← findSysroot
   let mut envs : Std.HashMap Nat Environment := {}
   for t in together found imports do

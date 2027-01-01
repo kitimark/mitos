@@ -15,26 +15,31 @@ unsafe def tookUnsafe (m : Source) : Option NameSet :=
 structure Wrote where
   kinds : NameSet := {}
   words : Std.HashSet String := {}
-  /-- Each name that is written, with its place. -/
+  /-- Each name in a syntax that is not Lean's, with its place, and each text there. Lean does not say what such a syntax does with them. -/
   idents : Array (Name × Position) := #[]
+  texts : List String := []
   deriving Inhabited
 
-def wroteIn (map : FileMap) (stx : Syntax) : Wrote := Id.run do
-  let mut out : Wrote := {}
-  for x in stx.topDown do
-    match x with
-    | .node _ k _ => out := { out with kinds := out.kinds.insert k }
+partial def wroteIn (map : FileMap) (isForeign : Name → Bool) (stx : Syntax) : Wrote := go false stx {}
+where
+  go (foreign : Bool) (stx : Syntax) (out : Wrote) : Wrote := match stx with
+    | .node _ k args =>
+      let foreign := foreign || isForeign k
+      let out := { out with kinds := out.kinds.insert k }
+      let out := if let some s := stx.isStrLit? then if foreign then { out with texts := s :: out.texts } else out else out
+      args.foldl (fun out x => go foreign x out) out
     | .ident i _ n _ =>
-      out := { out with words := out.words.insert (lastOf n) }
-      if let some p := i.getPos? then out := { out with idents := out.idents.push (n.eraseMacroScopes, map.toPosition p) }
+      let out := { out with words := out.words.insert (lastOf n) }
+      match foreign, i.getPos? with
+      | true, some p => { out with idents := out.idents.push (n.eraseMacroScopes, map.toPosition p) }
+      | _, _ => out
     | .atom _ a =>
-      out := { out with words := out.words.insert a }
+      let out := { out with words := out.words.insert a }
       -- A comment of a declaration is a text with names in it.
-      if a.length > 12 then out := { out with words := out.words.insertMany ((a.split fun c => !isIdRest c).toList.map (·.copy)) }
-    | .missing => pure ()
-  return out
+      if a.length > 12 then { out with words := out.words.insertMany ((a.split fun c => !isIdRest c).toList.map (·.copy)) } else out
+    | .missing => out
 
-def Wrote.add (a b : Wrote) : Wrote := ⟨b.kinds.foldl (·.insert ·) a.kinds, a.words.insertMany b.words, a.idents ++ b.idents⟩
+def Wrote.add (a b : Wrote) : Wrote := ⟨b.kinds.foldl (·.insert ·) a.kinds, a.words.insertMany b.words, a.idents ++ b.idents, a.texts ++ b.texts⟩
 
 def holds (map : FileMap) (r : DeclarationRange) (stx : Syntax) : Bool := match stx.getPos?, stx.getTailPos? with
   | some a, some b => !r.pos.lt (map.toPosition a) && !(map.toPosition b).lt r.endPos
@@ -71,11 +76,11 @@ structure Here where
 def forgets (stx : Syntax) : Bool := Id.run do
   for x in stx.topDown do
     if x.isOfKind ``Parser.Command.example || x.isOfKind ``Parser.Command.variable then return true
-    if let some (Syntax.atom _ a) := x.getArgs[0]? then
+    for y in x.getArgs do if let .atom _ a := y then
       if a.startsWith "#" && ((a.drop 1).take 1).copy.any Char.isAlpha || a.startsWith "run_" then return true
   return false
 
-def Project.here (p : Project) (m : Source) : Here := Id.run do
+def Project.here (p : Project) (isForeign : Name → Bool) (m : Source) : Here := Id.run do
   let map := m.text.toFileMap
   let named := (m.data.constNames.foldl (init := (∅ : Std.HashSet Name)) fun s n => s.insert (p.owner n)).toArray
   let mut wrote := {}
@@ -87,10 +92,10 @@ def Project.here (p : Project) (m : Source) : Here := Id.run do
         -- What a command of the project or an attribute made is written with all of the command.
         let whole := !declaring.contains inner.getKind || inner.isOfKind ``Parser.Command.declaration && holds map s.range inner[0]
         within := within.insert n c
-        wrote := wrote.insert n (wroteIn map (if whole then c.stx else smallest map inner s.range))
+        wrote := wrote.insert n (wroteIn map isForeign (if whole then c.stx else smallest map inner s.range))
   let starts := m.spans.toList.filterMap fun (n, s) => if p.known.contains n then some s.range.pos else none
   let quiet := declaring ++ [``Parser.Command.moduleDoc, ``Parser.Command.attribute, ``Parser.Command.import, ``Parser.Command.export, ``Parser.Command.universe,
-    ``Parser.Command.include, ``Parser.Command.omit, ``Parser.Command.grindPattern] ++ scoping
+    ``Parser.Command.include, ``Parser.Command.omit, ``Parser.Command.grindPattern, ``Parser.Command.set_option] ++ scoping
   let silent := m.cmds.filter fun c => c.broken || forgets c.stx || !quiet.contains (Cmd.inner c.stx).getKind && !starts.any c.holds
   let terms := m.data.constants.foldl (init := (∅ : Std.HashMap Name (Std.HashSet Name))) fun t c => t.alter (p.owner c.name) fun s => some ((s.getD {}).insertMany (constantsOf c))
   return { m, map, uses := p.usages m, named, wrote, within, silent, terms }
@@ -101,7 +106,8 @@ def Project.meant (p : Project) (i : Nat) (words : Array String) : List Name :=
 
 /-- The names that are written there and that the index does not have. A tactic of a project can take a name that it does not tell. -/
 def Project.untold (p : Project) (h : Here) (w : Wrote) : List Name :=
-  p.meant h.m.i ((w.idents.filter fun (_, at_) => !h.uses.told.contains (at_.line, at_.column)).map fun (n, _) => lastOf n)
+  p.meant h.m.i ((w.idents.filter fun (_, at_) => !h.uses.told.contains (at_.line, at_.column)).map fun (n, _) => lastOf n) ++
+    w.texts.flatMap fun t => (p.byLast.getD (lastOf t.toName) []).filter (p.can h.m.i)
 
 /-- What acts because of a syntax or a word. -/
 def Registry.called (r : Registry) (p : Project) (i : Nat) (kinds : List Name) (words : List String) : List Entry :=
@@ -144,7 +150,7 @@ def Project.around (p : Project) (r : Registry) (h : Here) : Around :=
   let took := h.m.took
   let took? (f : Nat) : Bool := f == i || took.all fun t => (p.mods[f]?).any fun m => t.contains m.name
   let mine := below.toArray.flatMap fun f => r.byFile.getD f #[]
-  let quiet := mine.filter fun e => e.silent && (!e.byTactic || took? e.file)
+  let quiet := mine.filter fun e => e.silent && (!e.recorded || took? e.file)
   let insts := mine.filterMap fun e => if r.instances.contains e.name && e.ext == Meta.instanceExtension.ext.name then some e else none
   let homeOf (e : Entry) : Nat := p.home i e.name
   let coercions := (insts.filter fun e => r.instances.getD e.name false && (took? e.file || took? (homeOf e))).toList.map (·.name)

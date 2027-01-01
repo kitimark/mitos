@@ -28,20 +28,20 @@ def speaksOf (ext : Name) : Bool :=
     "eqnInfoExt", "noncomputableExt", "elabAsElim", "regularInitAttr", "builtinInitAttr", "externAttr", "exportAttr", "implementedByAttr", "defeqAttr", "backwardDefeqAttr", "aliasExtension",
     "computedFieldAttr", "methodSpecsAttr", "ppNoDotAttr", "neverExtractAttr", "matchPatternAttr", "coeDeclAttr", "cbvOpaqueExt", "instanceNameExt", "irreducibleExt", "smartUnfoldingExt"].contains last
 
-/-- The head of what a type gives in the end, behind the definitions of Lean such as `Macro`. -/
-partial def headOf (env : Environment) (type : Expr) (fuel : Nat := 12) : Option Name :=
+/-- What a type gives in the end, and what that is behind each definition such as `Macro`. -/
+partial def headsOf (env : Environment) (type : Expr) (fuel : Nat := 12) : List Name :=
   match type with
-  | .forallE _ _ b _ | .lam _ _ b _ | .mdata _ b => headOf env b fuel
+  | .forallE _ _ b _ | .lam _ _ b _ | .mdata _ b => headsOf env b fuel
   | _ => match type.getAppFn.constName?, fuel with
-    | some n, fuel + 1 => match env.find? n with
-      | some (.defnInfo v) => (headOf env v.value fuel).orElse fun _ => some n
-      | _ => some n
-    | n, _ => n
+    | some n, fuel + 1 => n :: match env.find? n with
+      | some (.defnInfo v) => headsOf env v.value fuel
+      | _ => []
+    | n, _ => n.toList
 
 /-- Whether Lean runs a value of this type and never puts it into a term, as a macro, a tactic or a `simproc`. -/
 def isProgram (env : Environment) (type : Expr) : Bool :=
   let isOfLean (n : Name) : Bool := (env.getModuleIdxFor? n).any fun i => (env.header.moduleNames.getD i .anonymous).getRoot == `Lean
-  (headOf env type).any fun n => isOfLean n || [``ParserDescr, ``TrailingParserDescr, ``EStateM, ``EST, ``EST.Out, ``ST, ``ST.Out, ``EIO, ``BaseIO, ``MacroM, ``Macro].contains n
+  (headsOf env type).any fun n => isOfLean n || [``ParserDescr, ``TrailingParserDescr, ``IO, ``ST, ``EIO, ``BaseIO, ``MacroM, ``Macro].contains n
 
 /-- One name that an entry has, and what has to be there before it acts. -/
 structure Entry where
@@ -56,6 +56,8 @@ structure Entry where
   silent : Bool
   /-- Only a proof by a tactic takes it. -/
   byTactic : Bool := false
+  /-- It is one of those for which Lean writes down the module if it took one. -/
+  recorded : Bool := false
   /-- The extension is not one of Lean, so only code that is not Lean's finds it. -/
   foreign : Bool := false
   ext : Name
@@ -147,10 +149,14 @@ def Project.entriesOf (p : Project) (m : Source) (rfls weak : NameSet) (useWeak 
       let words := (rest.filter fun n => !n.hasMacroScopes && !n.isAnonymous).map lastOf
       let ours (ns : List Name) : List Name := ((ns.filter p.own).map p.owner).eraseDups
       for c in here do
-        if kinds.contains c then continue
+        -- A command can keep a syntax under a name of its own. Who writes the name runs what is behind the syntax.
+        if kinds.contains c then
+          unless words.isEmpty do out := out.push { name := p.owner c, file := m.i, needs := [], words, silent := true, ext }
+          continue
         let some info := env.find? c | continue
         let others := here.filter (· != c)
-        let pattern := !s.keys.isEmpty || (names.all fun n => n == c || info.type.getUsedConstants.contains n)
+        let foreign := !ofLean.contains ext
+        let pattern := !s.keys.isEmpty || (!foreign || names.length > 1) && (names.all fun n => n == c || info.type.getUsedConstants.contains n)
         let isInstance := ext == Meta.instanceExtension.ext.name
         let needs := if !kinds.isEmpty then [] else
           if isInstance then (if anyOrder then [[]] else [((goalOf env info.type).map fun (_, ns) => ours ns).getD []])
@@ -162,20 +168,15 @@ def Project.entriesOf (p : Project) (m : Source) (rfls weak : NameSet) (useWeak 
           else if library.isEmpty && (!others.isEmpty || !words.isEmpty) then others.map (ours [·])
           else [[]]
         let isProof := info matches .thmInfo _ | .axiomInfo _
-        let foreign := !ofLean.contains ext
         -- `grind` and `ext` write down what they take.
         let isRfl := (rfls.contains c || useWeak && weak.contains c) && ![Meta.Ext.extExtension.ext.name, Meta.Grind.grindExt.ext.name, Meta.Rfl.reflExt.ext.name].contains ext
         let program := !isProof && isProgram env info.type
         -- A set of theorems that a project makes for `simp` is no extension of Lean, and what it has is taken as from one.
-        let silent := if isProof then (if pattern then isRfl else foreign) else program || foreign && !pattern
-        out := out.push { name := p.owner c, file := m.i, needs, kinds, words := if kinds.isEmpty then words else [], silent, ext
-                          byTactic := isProof && pattern || program && (lastOf (headOf0 info.type)).endsWith "improc", foreign := foreign && !pattern }
+        let silent := if isProof then (if pattern then isRfl else foreign) else program || foreign && !pattern || ext == `Lean.Meta.unificationHintExtension
+        out := out.push { name := p.owner c, file := m.i, needs, kinds, words, silent, ext
+                          recorded := isProof && pattern || (headsOf env info.type 0).any [``Meta.Simp.Simproc, ``Meta.Simp.DSimproc].contains
+                          byTactic := isProof && pattern || program && ((headsOf env info.type 0).any fun h => (lastOf h).endsWith "improc"), foreign := foreign && !pattern }
   return out
-where
-  headOf0 (type : Expr) : Name := Id.run do
-    let mut t := type
-    while t.isForall do t := t.bindingBody!
-    return t.getAppFn.constName?.getD .anonymous
 
 /-- The tactic of a default, such as `f._auto_1`. -/
 def isDefault : Name → Bool
@@ -239,7 +240,7 @@ def Project.registry (p : Project) (useWeak : Nat → Bool) : Registry := Id.run
           mine := mine.push { name := n, file := m.i, needs := ((data.filter p.own).map fun x => [p.owner x]), kinds := [], silent := true, ext := derivesBy
                               words := (data.filter fun x => !p.own x).map lastOf }
       -- `toExpr` of a value gives a term with its type, and `quote` a syntax.
-      if (headOf m.env c.type 0).any fun h => h == ``ToExpr || h == ``Quote then
+      if (headsOf m.env c.type 0).any fun h => h == ``ToExpr || h == ``Quote then
         r := { r with quotes := r.quotes.insert n (((c.type.getUsedConstants.toList.filter p.own).map p.owner) ++ r.quotes.getD n []) }
     for e in mine do
       if e.ext == Meta.instanceExtension.ext.name then

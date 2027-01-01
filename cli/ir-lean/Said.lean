@@ -6,6 +6,11 @@ set_option autoImplicit false
 
 open Lean Registered
 
+/-- Whether something other than Lean's own code can run for this syntax. -/
+def Project.isForeign (p : Project) (r : Registry) (m : Source) (k : Name) : Bool :=
+  r.taken.contains k || p.own k || (r.byKind.getD k #[]).any (fun e => (p.below.getD m.i {}).contains e.file) ||
+    !(`Lean).isPrefixOf k && (m.env.getModuleIdxFor? k).any fun i => !isOfLean (m.env.header.moduleNames.getD i .anonymous)
+
 structure Saying where
   refs : Array Ir.Ref := #[]
   gaps : Array Ir.Gap := #[]
@@ -46,8 +51,11 @@ def sayUses : Say Unit := do
   -- What the source names and the compiled files do not keep.
   for ((src, d), l) in h.uses.inside do link p h "names" src d (some l)
   let mut once : Std.HashSet Name := {}
+  let spans := h.m.spans.toList.filter fun (n, _) => p.known.contains n
   for (d, at_) in h.uses.loose do
     let dst := p.owner d
+    -- What stands in a declaration is its own, as a name in a comment of Verso.
+    for (n, s) in spans do if !at_.lt s.range.pos && at_.lt s.range.endPos && !(plain n).isPrefixOf (plain dst) then link p h "names" n dst (some at_.line)
     if p.own d && !once.contains dst then
       once := once.insert dst
       modify fun s => { s with refs := s.refs.push ⟨fileName h.m.path, p.name h.m.i dst, "names", s!"{h.m.path}:{at_.line}"⟩ }
@@ -62,7 +70,7 @@ def saySyntax : Say Unit := do
   let mine := Std.HashSet.ofList (h.within.toList.map fun (_, c) => (c.first.line, c.first.column))
   let mut once : NameSet := {}
   for c in h.m.cmds do unless mine.contains (c.first.line, c.first.column) do
-    for k in (wroteIn h.map c.stx).kinds do if p.own k && !once.contains k then
+    for k in (wroteIn h.map (p.isForeign r h.m) c.stx).kinds do if p.own k && !once.contains k then
       once := once.insert k
       modify fun s => { s with refs := s.refs.push ⟨fileName h.m.path, p.name i (p.owner k), "names", s!"{h.m.path}:{c.first.line}"⟩ }
   for e in r.byFile.getD i #[] do for k in e.kinds do if p.own k then link p h "runs" k e.name
@@ -71,11 +79,6 @@ def saySyntax : Say Unit := do
     if n == c.name then
       for q in r.quotes.getD n [] do if p.own q then link p h "names" n q
       gap p h (p.name i n) ((r.texts.getD n []).filter (· != n)) s!"{p.shown i n} can look up a name that it has as a text"
-
-/-- Whether something other than Lean's own code ran for it. -/
-def ranForeign (w : Wrote) : Bool :=
-  w.kinds.any fun k => r.taken.contains k || p.own k || (r.byKind.getD k #[]).any (fun e => (p.below.getD h.m.i {}).contains e.file) ||
-    !(`Lean).isPrefixOf k && (h.m.env.getModuleIdxFor? k).any fun i => !isOfLean (h.m.env.header.moduleNames.getD i .anonymous)
 
 /-- Whether a tactic can have run for it. A definition can have a proof inside, and an argument can have a tactic as its default. -/
 def canProve (w : Wrote) (terms : Std.HashSet Name) (foreign : Bool) : Bool :=
@@ -113,9 +116,7 @@ def isAbove (a b : Name) : Bool := match startOf h a, startOf h b with
 def sayHidden (around : Around) : Say Unit := do
   let i := h.m.i
   let locals := localInstances p r h
-  let hints := (h.m.data.constants.toList.filter fun c => (h.within[p.owner c.name]?).any fun c => (c.stx.find? fun x => (lastOf x.getKind).endsWith "unif_hint" || (lastOf x.getKind).endsWith "unificationHint" ||
-    x.isOfKind `Lean.«command__Unif_hint____Where_|_-⊢_»).isSome).map fun c => p.owner c.name
-  let coercions := around.coercions ++ hints ++ (locals.filter (·.2)).map (·.1)
+  let coercions := around.coercions ++ (locals.filter (·.2)).map (·.1)
   let options := p.mods.toList.flatMap fun m => if (p.below.getD i {}).contains m.i then m.data.constants.toList.filterMap (fun c => if c.type.getAppFn.isConstOf ``Lean.Option then some c.name else none) else []
   for d in h.named do
     -- A later file can have a part of `f` that Lean made there, such as `f.eq_1`. What was hidden in `f` is said where `f` is.
@@ -123,7 +124,7 @@ def sayHidden (around : Around) : Say Unit := do
     let w := (h.wrote[d]?).getD {}
     let src := p.name i d
     let terms := h.terms.getD d {}
-    let foreign := ranForeign p r h w
+    let foreign := w.kinds.any (p.isForeign r h.m)
     let prove := canProve h w terms foreign
     -- An option that is set for it, or for all below.
     for c in (h.within[d]?).toList do
@@ -141,7 +142,7 @@ def sayHidden (around : Around) : Say Unit := do
     let start := terms.toList.filter p.own |>.map p.owner |>.filter (· != d)
     let written := (h.uses.inside.toList.filter fun ((a, _), _) => a == d).map fun ((_, n), _) => p.owner n
     let known := r.acts.after (p.can i) (p.can i) around.before (start ++ written) []
-    let outer := ((h.within[d]?).map fun c => if isCopy then wroteIn h.map c.stx else w).getD w
+    let outer := ((h.within[d]?).map fun c => if isCopy then wroteIn h.map (p.isForeign r h.m) c.stx else w).getD w
     for e in quiet do
       let acts := if !e.kinds.isEmpty then e.kinds.any fun k => !p.own k && w.kinds.contains k else known.contains (.act e.name) || e.words.any outer.words.contains
       if acts then
@@ -153,7 +154,7 @@ def sayHidden (around : Around) : Say Unit := do
     -- What a coercion leaves can only get lost in a proof, or in a type that is written for a term, as in `(x : t)`.
     let keeps := ![``Parser.Term.byTactic, ``Parser.Term.show, ``Parser.Term.typeAscription, `Lean.calc].any w.kinds.contains
     let isGone (n : Name) : Bool := keeps && !isCopy && (let left := leftOf h.m.env n; !left.isEmpty && !left.any terms.contains)
-    let names := instances.filter fun n => !isGone n && (known.contains (.act n) || locals.any (·.1 == n) || hints.contains n)
+    let names := instances.filter fun n => !isGone n && (known.contains (.act n) || locals.any (·.1 == n))
     unless names.isEmpty do
       -- What an instance asks for can be unfolded with it.
       let asked := around.copied.filter fun n => n != d && !names.contains n && known.contains (.act n) && names.any fun c => (asksFor c).contains ((classOf n).getD .anonymous)
@@ -175,7 +176,8 @@ where
 def sayForgotten : Say Unit := do
   let i := h.m.i
   if h.silent.isEmpty then return
-  let w := h.silent.foldl (fun w c => w.add (wroteIn h.map c.stx)) {}
+  -- Nothing of such a command is kept, so each name in it counts that the index does not have.
+  let w := h.silent.foldl (fun w c => w.add (wroteIn h.map (fun _ => true) c.stx)) {}
   let inside (at_ : Position) : Bool := h.silent.any (·.holds at_)
   let told := (h.uses.loose.toList.filter fun (n, at_) => inside at_ && p.own n).map fun (n, _) => p.owner n
   let untold := p.untold h w
@@ -262,7 +264,7 @@ structure Said where
   deriving Inhabited
 
 def Project.said (p : Project) (r : Registry) (registered : Std.HashSet Name) (m : Source) : Said :=
-  let h := p.here m
+  let h := p.here (p.isForeign r m) m
   let steps : Say Unit := do
     sayOld p h; sayUses p h; saySyntax p r h; sayForgotten p r h
     if m.fresh then sayHidden p r h (p.around r h)
