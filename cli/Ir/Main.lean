@@ -266,6 +266,8 @@ def reach (prog root a b : String) : IO UInt32 := do
     if f.startsWith "set " then [] else
     let gets := match keepRows.find? (·.1 == k) with | some (_, g, _) => g | none => if k.endsWith "." then [k, "*" ++ k] else [s!"(*{k}).", s!"({k})."]
     if gets.any (f.startsWith ·) then as else []
+  let byType := group (·.type) impls
+  let mut got : HashMap UInt64 (List String × Bool) := ∅
   if exact then (next, holes) := linksExact s S own outs
   else for (_, c) in calls s do
     let w := c.site.word
@@ -277,11 +279,23 @@ def reach (prog root a b : String) : IO UInt32 := do
     unless decide (Clear B S c) do holes := holes.insert w (s!"{c.site.text} calls something that is not known" :: holes.getD w [])
     if !isQuiet c && (ts.any (!own.contains ·) || !decide (Clear B S c)) then
       for x in c.args do if x.text != "" then
-        for p in deep S outs x do for v in S.vals p do match v with
-          | .func f => next := next.insert w ((f.text, "a library gets it") :: next.getD w [])
-          | .inst t => for i in impls do if i.type == t then next := next.insert w ((i.fn.text, "a library gets it") :: next.getD w [])
-          | .any => holes := holes.insert w (s!"{c.site.text} gives a library something that is not known" :: holes.getD w [])
-          | _ => pure ()
+        -- Many arguments have the same values, and the walk from there is long in a large program.
+        let key := hash (S.vals x)
+        let (fs, dark) ← match got[key]? with
+          | some r => pure r
+          | none =>
+            let mut fs : List String := []
+            let mut dark := false
+            for p in deep S outs x do for v in S.vals p do match v with
+              | .func f => fs := f.text :: fs
+              | .inst t => for i in byType.getD t [] do fs := i.fn.text :: fs
+              | .any => dark := true
+              | _ => pure ()
+            let r := (fs.eraseDups, dark)
+            got := got.insert key r
+            pure r
+        next := next.insert w (fs.map (·, "a library gets it") ++ next.getD w [])
+        if dark then holes := holes.insert w (s!"{c.site.text} gives a library something that is not known" :: holes.getD w [])
   let all := s.units.toList.flatMap fun u => u.fns.map (·.name.text)
   let abs := ((calls s).filterMap fun (_, c) => match c.callee with | .method _ m => some m.text | _ => none).eraseDups
   let bare (s : String) := String.join ((s.splitOn "[").zipIdx.map fun (p, i) => if i == 0 then p else String.intercalate "]" ((p.splitOn "]").drop 1))
