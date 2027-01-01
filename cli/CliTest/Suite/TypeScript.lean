@@ -349,7 +349,9 @@ export function callN() { s.i.n(); }\n")]
     let sends (op : String) : List String := ["uses", s!"operation:{op}"]
     let whoSends (op : String) : CheckM (List String) := do
       -- The description of the service has the name of each method as a text, and that is a place.
-      return (← (← items (← q.answer 3 (sends op)) "uses").mapM (text · "name")).eraseDups.mergeSort
+      -- Generated code is no user. It stands in a list of its own, and comes first here.
+      let j ← q.answer 3 (sends op)
+      return (← (← items j "through").mapM (text · "name")).eraseDups.mergeSort ++ (← (← items j "uses").mapM (text · "name")).eraseDups.mergeSort
     q.case "who calls an operation through a client of protobuf-ts" do
       for (op, client, users) in [
         -- By the class, and by a type that is made from its interface.
