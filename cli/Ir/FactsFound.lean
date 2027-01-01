@@ -26,8 +26,15 @@ variable {P : Program}
 
 /-- What the facts have of the few ways. -/
 theorem of_few {a b} (t : P.thin = true) (h : (a, b) ∈ P.few) : ∃ unit, link unit "keeps" (boxName a) (boxName b) "" ∈ P.facts := by
-  refine ⟨P.home, List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ ?_))⟩
+  refine ⟨P.home, List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _ ?_)))⟩
   rw [ite_eq_left t]; exact List.mem_map.2 ⟨(a, b), h, rfl⟩
+
+theorem of_mixed {a b w} (t : P.thin = true) (g : (a, b, w) ∈ P.ans.goes) (ba : isBox a = true) (bb : isBox b = true) (n : (isLib a && isLib b) = false) :
+    link P.home "keeps" (P.name a) (P.name b) "" ∈ P.facts := by
+  refine List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_append_right _ ?_)))
+  rw [ite_eq_left t]
+  refine List.mem_map.2 ⟨(P.name a, P.name b), ?_, rfl⟩
+  exact HashSet.mem_toList.2 (HashSet.mem_ofList.2 (List.contains_iff_mem.2 (List.mem_filterMap.2 ⟨(a, b, w), HashSet.mem_toList.2 g, by simp [ba, bb, n]⟩)))
 
 /-- Each way between two boxes is there, by the order. -/
 theorem of_thin (t : P.thin = true) : ∀ n a c, P.rank a = n → (a, c) ∈ P.boxed → Kept P.facts (boxName a) (boxName c) := by
@@ -80,8 +87,12 @@ theorem facts_way (closed : Only.closed P.rules (.of P.units) P.ans P.units = tr
     obtain ⟨⟨t, ba⟩, bb⟩ := k
     refine .inr ⟨ba, bb, ?_⟩
     have hg := HashSet.contains_iff_mem.1 (Only.only_found _ _ closed h)
-    have := of_thin t _ (P.rep a) (P.rep b) rfl (List.mem_filterMap.2 ⟨(a, b, w), HashSet.mem_toList.2 hg, by simp [ba, bb]⟩)
-    simpa [name, ba, bb] using this
+    cases n : isLib a && isLib b with
+    | false => exact .more .here (of_mixed t hg ba bb n)
+    | true =>
+      simp only [Bool.and_eq_true] at n
+      have := of_thin t _ (P.rep a) (P.rep b) rfl (List.mem_filterMap.2 ⟨(a, b, w), HashSet.mem_toList.2 hg, by simp [n.1, n.2]⟩)
+      simpa [name, ba, bb, n.1, n.2] using this
 
 /-- **A way through a parameter is not lost.** A question that starts at the function has it, and somebody else leads to the same thing in its own right, for each question. Which of the
 callers hands over what is the work of `Ir/Handed.lean`. Tests check that, and no proof. -/

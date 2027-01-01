@@ -144,6 +144,32 @@ private def tagged : List (String × String) := [
   ("win.go", "//go:build plan9\n\npackage t\nfunc init() { hook = other }\n"),
   ("y.go", "//go:build extra\n\npackage t\nfunc more() { other() }\n")]
 
+/-- What a library runs of what it was given is one thing, and what a known function of a library runs is code like any other. -/
+def given : List (String × String) := [("go.mod", "module v\n\ngo 1.25\n"), ("v.go", "package v
+
+import (
+	\"expvar\"
+	\"fmt\"
+	\"sort\"
+)
+
+type One struct{}
+
+func (One) String() string { return deep() }
+func deep() string { return \"\" }
+func less(i, j int) bool { return true }
+func Says() { One{}.String() }
+func Prints() { fmt.Println(One{}) }
+func Both() { Says(); Prints() }
+func Sorts(x []int) { sort.Slice(x, less) }
+func Calls() { Sorts(nil); Prints() }
+func Many() { expvar.Publish(\"a\", All{}) }
+
+type All struct{}
+
+func (All) String() string { f1(); return \"\" }
+" ++ "\n".intercalate ((List.range 12).map fun i => s!"func f{i}() \{ f{i + 1}() }") ++ "\nfunc f12() {}\n")]
+
 def library : Suite where
   name := "Library"
   run c := do
@@ -171,6 +197,27 @@ def library : Suite where
       noReach (← w.answer 0 ["ask", "code:w.Ask", "--use", "grpc"]) "code:w.kept"
       -- `other.Give` calls `last.Kept.Go`, and that runs what `Fill` put there.
       reaches (← w.answer 0 ["ask", "code:w.AskOther", "--use", "grpc"]) "code:w.kept"
+    let g ← c.project "given" given
+    g.case "what only a library leads to stands apart" do
+      let lists (args : List String) : CheckM (List String × List String) := do
+        let j ← g.answer 0 (["ask", "--use", "go"] ++ args)
+        let given ← (← items j "only_by_a_library").mapM (text · "name")
+        return ((← (← items j "reached").mapM (text · "name")).filter (!given.contains ·), given)
+      expectEq "only the library" (← lists ["v.Prints"]) ([], ["v.One.String", "v.deep"])
+      expectEq "both, and then the code alone is enough" (← lists ["v.Both"]) (["v.Prints", "v.Says", "v.One.String", "v.deep"], [])
+      expectEq "a known function of a library" (← lists ["v.Calls"]) (["v.Prints", "v.Sorts", "v.less"], ["v.One.String", "v.deep"])
+      expectEq "back" (← lists ["v.One.String", "--back"]) (["v.Says", "v.Both"], ["v.Prints", "v.Calls"])
+      let r ← g.run ["ask", "v.Prints", "--use", "go"]
+      -- The place is where the library gets it, and nothing says that the code writes it.
+      r.says ["what does it reach: 2 names", "  only if a library runs what it was given\n    v.One.String  v.go:15"]
+      expect "it is not written" (!has r.out "the code writes" && !has r.out "  written") r.show
+      let r ← g.run ["ask", "v.Many", "--use", "go"]
+      r.says ["13 names, only if a library runs what it was given, such as v.All.String, v.f1, v.f2 (--all)"]
+      expect "many are a count" (!has r.out "v.f5") r.show
+      (← g.run ["ask", "v.Many", "--use", "go", "--all"]).says ["    v.f12  v.go:"]
+      (← g.run ["ask", "v.Prints", "--to", "v.deep", "--use", "go"]).says ["? yes, only if a library runs what it was given, in 2 steps", "? v.One.String  v.go:15"]
+      let r ← g.run ["ask", "v.Calls", "--to", "v.less", "--use", "go"]
+      expect "a known function is no such way" (has r.out "? yes, in 2 steps") r.show
     let t ← c.project "tagged" tagged
     let tells (tag : Bool) (args : List String) : CheckM Unit := do
       let r ← t.run (["ask"] ++ args ++ ["--use", "grpc"])

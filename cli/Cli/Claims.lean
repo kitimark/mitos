@@ -140,6 +140,16 @@ theorem ask_complete (h : Honest G real T has) (start : State) (back : Bool) : �
   obtain ⟨out, ho, hs⟩ := G.assemble.walk_sound (has := has) start back
   exact ⟨out, ho, fun hc => hs T (.inl hc) (fun p hp _ => h.wider p hp) (fun p hp _ => h.wider p hp) h.programs⟩
 
+/-- **The two lists of `mitos ask`**: what the code comes to by itself, and what only a library leads to, if it runs what it was given. Together they are the list of `ask_complete`, no
+name is in both, and a name is in the first if and only if a way of known links leads there without a step that only a library can take (`ofLibrary`). Of a function of a library that a row
+knows it is known what it runs, so its steps are no such ones. So the second list is not less true than the first one. It only says what it rests on. -/
+theorem ask_apart (G : Gathered) (start : State) (back : Bool) : ∃ out : Walked, G.assemble.walk start back = pure out ∧
+    (∀ s, s ∈ out.reached ↔ s ∈ out.byItself ∨ s ∈ out.byLibrary) ∧ (∀ s ∈ out.byItself, s ∉ out.byLibrary) ∧
+    ∀ s ∈ out.reached, shownState s = s → (s ∈ out.byItself ↔ ∃ t, shownState t = s ∧
+      Reach (G.assemble.asks (G.assemble.from_ back [start]) [] back).query (fun l => l ∈ G.assemble.graph.ledger.links ∧ ofLibrary l = false)
+        (G.assemble.asks (G.assemble.from_ back [start]) [] back).starts t) :=
+  G.assemble.walk_apart start back
+
 /-- What is true in the code, without each link to or from an operation of HTTP. -/
 def Gathered.Calls (G : Gathered) (T : String → World) : World := fun l => ∃ u ∈ G.assemble.graph.ledger.units, T u l ∧ httpLink l = false
 
@@ -338,6 +348,8 @@ theorem left_out_opens {u r : String} (h : G.LeftOut u r) (hu : u ∈ G.assemble
     ∃ o ∈ G.assemble.graph.ledger.holes G.rels, o.rel = r ∧ o.src = .any ∧ o.dst = .any :=
   Gathered.left_out h hu
 
+/-- info: 'Cli.ask_apart' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ask_apart
 /-- info: 'Cli.ask_complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ask_complete
 /-- info: 'Cli.ask_calls' depends on axioms: [propext, Classical.choice, Quot.sound] -/
