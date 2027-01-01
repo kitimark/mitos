@@ -318,7 +318,9 @@ func (w *writer) instr(i ssa.Instruction, d Fn, live []bool) {
 			return
 		}
 		for _, how := range []string{"any", "far"} {
-			w.is(to, Val{IsVal: ValObj, Obj: Obj{w.field(c.field, c.of, how).sub(c.sub), 0}})
+			o := w.field(c.field, c.of, how).sub(c.sub)
+			w.is(to, Val{IsVal: ValObj, Obj: Obj{o, 0}})
+			w.addressed(o, elemOf(v))
 		}
 	case *ssa.IndexAddr:
 		if w.cell(v).known || !matters(v.Type()) {
