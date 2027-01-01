@@ -161,7 +161,27 @@ func (r *reader) unit(p *packages.Package) Unit {
 		w.calls(Call{Site: Name{w.unit.Name, nameOf(m).Text, w.at(m.Pos())}, Callee: Callee{IsCallee: CalleeKnown, Known: nameOf(init)}})
 	}
 	w.leftOut()
+	if p.Name != "main" {
+		w.others()
+	}
 	return w.unit
+}
+
+// others: a program that imports this package can make a value of each exported type, and give it to whoever asks for an interface.
+func (w *writer) others() {
+	all := Name{w.unit.Name, "", w.unit.Name + " as others use it"}
+	for _, name := range w.pkg.Pkg.Scope().Names() {
+		t, ok := w.pkg.Pkg.Scope().Lookup(name).(*types.TypeName)
+		if !ok || !t.Exported() || t.IsAlias() || types.IsInterface(t.Type()) {
+			continue
+		}
+		for _, x := range []types.Type{t.Type(), types.NewPointer(t.Type())} {
+			if types.NewMethodSet(x).Len() > 0 {
+				w.inst(all, x)
+			}
+		}
+	}
+	w.calls(Call{Site: all, Callee: Callee{IsCallee: CalleeKnown, Known: Name{"", "", "code that imports the package"}}, Args: []Name{all}})
 }
 
 // tests gives the declarations and the references of tests, and no steps: a walk from a program must not go through the mock of a test.
@@ -276,9 +296,9 @@ func (w *writer) fresh(t types.Type) Name {
 	return ofType(w.local(fmt.Sprintf(" ~%d", w.n)), t)
 }
 
-// ofType marks a place that can hold only texts (`Name.isText` in Ir/Mean.lean). A question about calls leaves it out.
+// ofType marks a place that can hold only lists of texts (`Name.isText` in Ir/Mean.lean). A question about calls leaves it out.
 func ofType(n Name, t types.Type) Name {
-	if t != nil && !carries(t) && !strings.HasPrefix(n.Text, "'") {
+	if t != nil && !carries(t) && !isString(t) && !strings.HasPrefix(n.Text, "'") {
 		n.Text = "'" + n.Text
 	}
 	return n

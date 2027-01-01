@@ -76,7 +76,8 @@ def value (x : VarId) : IR.Expr → Steps Unit
       f := out
   | .box _ y | .unbox y | .reset _ y => copy (c.var x) (c.var y)
   | .lit (.str s) => say (.is (c.var x) (.text s))
-  | .lit (.num _) | .uproj .. | .sproj .. | .isShared _ => pure ()
+  -- Other plain data: numbers, and what is read out of bytes.
+  | .lit _ | .uproj .. | .sproj .. | .isShared _ => pure ()
 
 def join (j : JoinPointId) (i : Nat) : Ir.Name := c.here s!"block {j.idx} ({i})"
 

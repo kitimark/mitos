@@ -52,6 +52,8 @@ def species (x : At) (args : List At) : List Do :=
 /-- What makes a text of a value asks it. -/
 def texted (x : At) : List Do := [".toString", ".@@toPrimitive", ".valueOf"].flatMap fun m => [at' (l "as text") x m, .call (v "as text") [x] []]
 def unknownText (d : Own) : Do := .words d ["", ""]
+/-- A text that a function makes of `x`, as `trim` does. What it is nobody says, but ` trail` keeps of what it was made, so an address is still one. -/
+def textOf (out : Own) (x : At) : List Do := [unknownText (l "made"), .join (l "trail") x (v "made"), .put out (v "made")]
 
 /-- `f(element, index, list)` with a second argument as `this`. -/
 def each (f : At) (this : At) : List Do := [at' (l "e") (a 0) "[*]", .call f [this, v "e", no, a 0] [l "r"]]
@@ -77,7 +79,7 @@ def array : List Row :=
   A ["reverse", "copyWithin"] [at' (l "e") (a 0) "[*]", to (a 0) "[?]" (v "e"), ret (a 0)] ++
   A ["fill"] (add (a 0) (a 1) ++ [ret (a 0)]) ++
   A ["flat"] (species (a 0) [] ++ [at' (l "e") (a 0) "[*]", at' (l "e") (v "e") "[*]"] ++ list out [v "e"]) ++
-  A ["join", "toString", "toLocaleString"] ([at' (l "e") (a 0) "[*]"] ++ texted (v "e") ++ [unknownText out]) ++
+  A ["join", "toString", "toLocaleString"] ([at' (l "e") (a 0) "[*]"] ++ texted (v "e") ++ textOf out (v "e") ++ [.join (l "between trail") (a 1) (v "made")]) ++
   A ["values"] ([at' (l "e") (a 0) "[*]"] ++ list out [v "e"]) ++
   A ["entries"] ([at' (l "e") (a 0) "[*]", .make (l "pair") "pair", to (v "pair") "[1]" (v "e"), to (v "pair") "[*]" (v "e")] ++ list out [v "pair"]) ++
   nothing "Array" ["includes", "indexOf", "lastIndexOf", "keys"] ++
@@ -183,7 +185,7 @@ def part (how name : String) : Row :=
   let here (d : Own) (o : At) : List Do := if name == "*" then [at' d o "{*}", at' d o "[*]"] else if isIndex name then [at' d o s!"[{name}]", at' d o "[?]"] else [at' d o s!".{name}", at' d o "{?}"]
   let all := [at' (l "q") x " parts", at' (l "q") (v "q") " parts"]
   let desc := near (l "e") x " desc" ++ near (l "e") (v "q") " desc" ++ [at' (l "ds") x " descs", at' (l "ds") (v "q") " descs", at' (l "from") (v "ds") " of"] ++ here (l "e") (v "ds")
-  { callee := "", word := ""
+  { callee := "", word := "", more := true -- the object itself can have it, too
     body := match how with
       | "get" => all ++ desc ++ here out (v "q") ++ here out (v "from") ++ [.method (v "q") s!"get {name}" [x] [out], .method (v "from") s!"get {name}" [x] [out],
           at' out (v "e") ".value", at' (l "g") (v "e") ".get", .call (v "g") [x] [out]] ++ trap x "get" [no, x] [out]
@@ -297,14 +299,14 @@ def errors : List Row :=
 
 /-- A symbol that the first argument can have, in place of the function. -/
 def texts : List Row :=
-  let S (n sym : String) (b : List Do := []) := row s!"String.{n}" ([at' (l "by") (a 1) s!".@@{sym}", .call (v "by") [a 1, a 0, a 2] [out]] ++ b ++ [unknownText out])
+  let S (n sym : String) (b : List Do := []) := row s!"String.{n}" ([at' (l "by") (a 1) s!".@@{sym}", .call (v "by") [a 1, a 0, a 2] [out]] ++ b ++ textOf out (a 0))
   [S "replace" "replace" [.dark (l "m") "a part of a text", .call (a 2) [no, v "m", v "m", v "m", v "m", v "m", v "m"] [l "r"]],
    S "replaceAll" "replace" [.dark (l "m") "a part of a text", .call (a 2) [no, v "m", v "m", v "m", v "m", v "m", v "m"] [l "r"]], S "search" "search"] ++
   rows "String" ["toString", "valueOf"] [ret (a 0)] ++
-  rows "String" ["trim", "trimStart", "trimEnd", "toLowerCase", "toUpperCase", "slice", "substring", "substr", "padStart", "padEnd", "repeat", "charAt", "at", "normalize"] [unknownText out] ++
+  rows "String" ["trim", "trimStart", "trimEnd", "toLowerCase", "toUpperCase", "slice", "substring", "substr", "padStart", "padEnd", "repeat", "charAt", "at", "normalize"] (textOf out (a 0)) ++
   nothing "String" ["charCodeAt", "codePointAt"] ++ rows "String" ["startsWith", "endsWith", "includes", "indexOf", "lastIndexOf", "localeCompare"] (texted (a 1)) ++
-  [row "String.concat" ([.put (l "x") (.from 1)] ++ texted (v "x") ++ [unknownText out]),
-   row "String" (texted (a 1) ++ [unknownText out]), row "encodeURIComponent" (texted (a 1) ++ [unknownText out]), row "encodeURI" (texted (a 1) ++ [unknownText out]),
+  [row "String.concat" ([.put (l "x") (.from 1)] ++ texted (v "x") ++ textOf out (a 0)),
+   row "String" ([.text (l "none") "", .join out (a 1) (v "none"), at' out (a 1) " text"] ++ texted (a 1)), row "encodeURIComponent" (texted (a 1) ++ textOf out (a 1)), row "encodeURI" (texted (a 1) ++ textOf out (a 1)),
    row "JSON.stringify" ([.put (l "x") (a 1), at' (l "x") (v "x") "{*}", at' (l "x") (v "x") "[*]", .method (v "x") "get *" [v "x"] [l "x"], at' (l "f") (v "x") ".toJSON", .call (v "f") [v "x"] [l "x"],
      at' (l "date") (v "x") ".toISOString", .call (v "date") [v "x"] [],
      .call (a 2) [v "x", no, v "x"] [l "x"], unknownText out] ++ trap (v "x") "ownKeys" [] []),

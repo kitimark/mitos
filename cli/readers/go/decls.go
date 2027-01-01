@@ -7,6 +7,7 @@ import (
 	"go/types"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -28,6 +29,53 @@ type declarer struct {
 	// the struct that declares a field
 	fields map[*types.Var]*types.TypeName
 	seen   map[*types.Package]bool
+}
+
+// form is the signature of a method with the whole name of each type. `?` is a type parameter.
+func form(f *types.Func) string {
+	s := f.Signature()
+	in := func(t *types.Tuple) string {
+		var out []string
+		for v := range t.Variables() {
+			if open(v.Type()) {
+				out = append(out, "?")
+			} else {
+				out = append(out, types.TypeString(v.Type(), nil))
+			}
+		}
+		return "(" + strings.Join(out, ", ") + ")"
+	}
+	more := ""
+	if s.Variadic() {
+		more = "..."
+	}
+	return in(s.Params()) + more + in(s.Results())
+}
+
+// methods says what a type has, or what an interface asks for. Which types fit is decided in Ir/Fits.lean, since the two can be in packages that know nothing
+// of each other. The place of the reference has the signature.
+func (d *declarer) methods(of Name, t types.Type) {
+	how, all := "has", t
+	if types.IsInterface(t) {
+		how = "asks"
+	} else {
+		all = types.NewPointer(t)
+	}
+	ms := types.NewMethodSet(all)
+	for i := range ms.Len() {
+		f := ms.At(i).Obj().(*types.Func)
+		if how == "has" && types.IsInterface(f.Signature().Recv().Type()) {
+			continue // the method of a field. The interface itself leads on
+		}
+		n, ok := d.r.instance(f)
+		if !ok {
+			n = d.name(f)
+		}
+		if r := (Ref{of, n, how, form(f)}); n.Text != "" && !d.done[r] {
+			d.done[r] = true
+			d.unit.Refs = append(d.unit.Refs, r)
+		}
+	}
 }
 
 // declare fills `decls` and `refs`. With tests it takes only what the files of the tests have: the package has the rest.
@@ -177,13 +225,25 @@ func (d *declarer) at(p token.Pos) string {
 	return fmt.Sprintf("%s:%d", d.r.rel(q.Filename), q.Line)
 }
 
+// outside says whether a package of somebody else can name it.
+func (d *declarer) outside(o types.Object) bool {
+	if !o.Exported() || o.Pkg() == nil || o.Pkg().Name() == "main" || slices.Contains(strings.Split(o.Pkg().Path(), "/"), "internal") {
+		return false
+	}
+	if f, ok := o.(*types.Func); ok && f.Signature().Recv() != nil {
+		n := named(f.Signature().Recv().Type())
+		return n == nil || n.Obj().Exported()
+	}
+	return true
+}
+
 func (d *declarer) decl(o types.Object, node ast.Node, kind string) Name {
 	n := d.name(o)
 	if n.Text == "" || o.Name() == "_" {
 		return n
 	}
 	a, b := d.p.Fset.Position(node.Pos()), d.p.Fset.Position(node.End())
-	d.unit.Decls = append(d.unit.Decls, Decl{Name: n, Shown: d.shown(o), File: d.r.rel(a.Filename), First: a.Line, Last: b.Line, Kind: kind, Test: d.test})
+	d.unit.Decls = append(d.unit.Decls, Decl{Name: n, Shown: d.shown(o), File: d.r.rel(a.Filename), First: a.Line, Last: b.Line, Kind: kind, Test: d.test, Outside: !d.test && d.outside(o)})
 	return n
 }
 
@@ -230,6 +290,7 @@ func (d *declarer) top(x ast.Decl, inits *int) {
 						d.uses(from, s.Type, o)
 					}
 					if len(s.Values) == len(s.Names) {
+						d.put(n, s.Values[i])
 						d.uses(from, s.Values[i], o)
 					} else if len(s.Values) == 1 {
 						d.uses(from, s.Values[0], o)
@@ -243,6 +304,9 @@ func (d *declarer) top(x ast.Decl, inits *int) {
 // types declares a type with its fields and the methods of an interface.
 func (d *declarer) types(t *types.TypeName, s *ast.TypeSpec) {
 	n := d.decl(t, s, "type")
+	if !t.IsAlias() {
+		d.methods(n, t.Type())
+	}
 	if t.Parent() == t.Pkg().Scope() {
 		d.uses(n, s, t)
 	}
@@ -326,6 +390,22 @@ func (d *declarer) uses(from Name, node ast.Node, owner types.Object) {
 			if o := info.Uses[x]; o != nil {
 				named(o, x.Pos())
 			}
+		case *ast.AssignStmt:
+			if len(x.Lhs) == len(x.Rhs) {
+				for i, l := range x.Lhs {
+					d.put(l, x.Rhs[i])
+				}
+			}
+		case *ast.ValueSpec:
+			for i, v := range x.Values {
+				if len(x.Names) == len(x.Values) {
+					d.put(x.Names[i], v)
+				}
+			}
+		case *ast.KeyValueExpr:
+			if id, ok := x.Key.(*ast.Ident); ok {
+				d.put(id, x.Value)
+			}
 		case *ast.CompositeLit:
 			t := info.TypeOf(x)
 			if t == nil {
@@ -348,6 +428,10 @@ func (d *declarer) uses(from Name, node ast.Node, owner types.Object) {
 		case *ast.SelectorExpr: // the fields on the way that are only there because a struct is embedded
 			if s := info.Selections[x]; s != nil {
 				t := s.Recv()
+				if f, ok := s.Obj().(*types.Func); ok && types.IsInterface(f.Signature().Recv().Type()) {
+					i := f.Signature().Recv().Type() // also one of a library, and one without a name
+					d.methods(Name{"", "", types.TypeString(i, nil)}, i)
+				}
 				for _, i := range s.Index()[:len(s.Index())-1] {
 					if p, ok := t.Underlying().(*types.Pointer); ok {
 						t = p.Elem()
@@ -363,6 +447,28 @@ func (d *declarer) uses(from Name, node ast.Node, owner types.Object) {
 		}
 		return true
 	})
+}
+
+// put: a function goes into a variable of a package or a field under its name. Who calls that one can come to this function.
+func (d *declarer) put(to, value ast.Expr) {
+	o, _ := d.object(to).(*types.Var)
+	f, ok := d.object(value).(*types.Func)
+	if o != nil && ok {
+		d.ref(d.name(o), d.name(f), "can-be", value.Pos())
+	}
+}
+
+// object is what an expression names.
+func (d *declarer) object(e ast.Expr) types.Object {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		return d.p.TypesInfo.ObjectOf(e)
+	case *ast.SelectorExpr:
+		return d.p.TypesInfo.Uses[e.Sel]
+	case *ast.IndexExpr:
+		return d.object(e.X)
+	}
+	return nil
 }
 
 func namedType(t types.Type) *types.TypeName {

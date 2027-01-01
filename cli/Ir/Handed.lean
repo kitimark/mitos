@@ -1,0 +1,240 @@
+module
+
+public import Ir.Facts
+public import Ir.Only
+
+public section
+
+/-!
+# What a function does with what it got
+
+`f` calls its parameter, `a` calls `f(x)` and `b` calls `f(y)`. The exact rule says that `f` leads to `x` and to `y`, so a walk from `a` would come to `y`. Here the way from `f`
+is only for a question that starts at `f`, and each caller has its own way to what it hands over: `a` to `x`, and `b` to `y`.
+
+That holds only where the value lives no longer than the call. So a value in a variable of a file, in a field of `this` or of another language is no parameter any more, and neither is
+one in a function without a name that can run later (`escapes`). Those ways stay as they are.
+-/
+
+namespace Ir.Handed
+open Std
+
+inductive Ask where
+  | run
+  | method (word : String)
+  deriving BEq, Hashable
+
+/-- The function asks this of a part of its parameter. -/
+structure Need where
+  fn : String
+  at' : Nat
+  path : List String
+  ask : Ask
+  deriving BEq, Hashable
+
+/-- Where a value comes from. -/
+inductive Source where
+  | param (fn : String) (at' : Nat) (path : List String)
+  | vals (vs : List Val) (path : List String)
+
+inductive Def where
+  | copy (s : Name)
+  | load (p : Name) (path : String)
+  | val (v : Val)
+  | other
+
+structure World where
+  vals : Name → List Val
+  fns : HashMap String (List Fn)
+  impls : HashMap (String × String) (List String)
+  params : HashMap Name (String × Nat)
+  defs : HashMap Name (List Def)
+  calls : Array (Call × List String)
+  /-- The calls of a function, by their number. -/
+  callers : HashMap String (List Nat)
+  /-- A place that can outlive a call. -/
+  lasting : Name → Bool
+
+def World.follow (W : World) (vs : List Val) : List String → List Val
+  | [] => vs
+  | x :: p => W.follow (vs.flatMap fun
+      | .obj o n => if o == Only.outside || Only.Name.isBox o then [] else (parts x n).flatMap fun y => W.vals (o.sub y)
+      | _ => []) p
+
+def World.targets (W : World) (ask : Ask) (vs : List Val) : List String :=
+  (vs.flatMap fun v => match ask, v with
+    | .run, .func f => if W.fns.contains f.text then [f.text] else []
+    | .method m, .inst t => W.impls.getD (t, m) []
+    | _, _ => []).eraseDups
+
+def World.of (vals : Name → List Val) (us : List Unit) : World := Id.run do
+  let fns := group (·.name.text) (us.flatMap (·.fns))
+  let impls := (group (fun i : Impl => (i.type, i.word)) (us.flatMap (·.impls))).map fun _ is => (is.map (·.fn.text)).filter fns.contains
+  -- Other languages can keep a variable of a function for the next call.
+  let known (u : Unit) : Bool := u.fns.all fun F => let e := (((F.line.splitOn ":").headD "").splitOn ".").getLastD ""; ["", "go", "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"].contains e
+  let mut strange : HashSet String := ∅
+  let mut vars : HashSet String := ∅
+  let mut params : HashMap Name (String × Nat) := ∅
+  let mut defs : HashMap Name (List Def) := ∅
+  for u in us do
+    unless known u do strange := strange.insert u.name
+    for d in u.decls do if ["const", "var", "field"].contains d.kind then vars := vars.insert s!"{d.name.unit} {d.name.word}"
+    for F in u.fns do
+      -- The one that a method is called on is no value that its caller hands over.
+      for (p, i) in F.params.zipIdx do if p.text != "" && !(i == 0 && (F.method || !F.line.contains ".go:")) then params := params.insert p (F.name.text, i)
+  let add (m : HashMap Name (List Def)) (d : Name) (x : Def) := m.alter d fun o => some (x :: o.getD [])
+  for u in us do for s in u.steps do
+    match s with
+    | .copy d s => defs := add defs d (.copy s)
+    | .load d p f => defs := add defs d (.load p f)
+    | .is d v => defs := add defs d (.val v)
+    | .call c => for o in c.outs do defs := add defs o .other
+    | .join .. | .store .. | .dark .. => pure ()
+  let mut calls : Array (Call × List String) := #[]
+  let mut callers : HashMap String (List Nat) := ∅
+  let W : World := { vals, fns, impls, params, defs, calls, callers, lasting := fun n => n.word != "" || strange.contains n.unit || vars.contains ((n.text.splitOn "@").headD "") }
+  for u in us do for s in u.steps do
+    let .call c := s | continue
+    let to := match c.callee with
+      | .known f => if fns.contains f.text then [f.text] else []
+      | .value p => W.targets .run (vals p)
+      | .method p m => W.targets (.method m.word) (vals p)
+    for f in to do callers := callers.alter f fun o => some (calls.size :: o.getD [])
+    calls := calls.push (c, to)
+  return { W with calls, callers }
+
+/-- Where the value at a place comes from, by the steps of its function. A long way is not followed. -/
+def World.trace (W : World) : Nat → Name → List String → List Name → List Source
+  | 0, q, path, _ => [.vals (W.vals q) path]
+  | n + 1, q, path, seen =>
+    if seen.contains q then [] else
+    let here := match W.params[q]? with | some (f, i) => [Source.param f i path] | none => []
+    if path.length > 3 || here.isEmpty && W.lasting q then [.vals (W.vals q) path] else
+    match W.defs.getD q [] with
+    | [] => if here.isEmpty then [.vals (W.vals q) path] else here
+    | ds => here ++ ds.flatMap fun
+      | .copy s => W.trace n s path (q :: seen)
+      | .load p x => W.trace n p (x :: path) (q :: seen)
+      | .val v => [.vals [v] path]
+      | .other => [.vals (W.vals q) path]
+
+/-- The ways of the calls, each from one function to another one. -/
+structure Ways where
+  /-- Ways that do not depend on who calls, with their places. -/
+  own : HashMap String (HashMap String String) := ∅
+  /-- Ways through a parameter. -/
+  takes : HashMap String (HashMap String String) := ∅
+  /-- Functions that read a parameter of one around them, with that one. -/
+  inner : HashSet (String × String) := ∅
+  needs : HashSet String := ∅
+
+private def put (m : HashMap String (HashMap String String)) (a at' : String) (bs : List String) : HashMap String (HashMap String String) :=
+  if bs.isEmpty then m else m.alter a fun o => some (bs.foldl (·.insertIfNew · at') (o.getD ∅))
+
+def World.ways (W : World) (escapes : HashSet String) : Ways := Id.run do
+  let mut w : Ways := {}
+  let mut seen : HashSet Need := ∅
+  let mut todo : List Need := []
+  -- First what each call says by itself, and then what the callers hand over for each thing that somebody needs.
+  for (c, to) in W.calls do
+    let (a, at') := (c.site.word, c.site.text)
+    let (p, ask) ← match c.callee with
+      | .known _ => w := { w with own := put w.own a at' to }; continue
+      | .value p => pure (p, Ask.run)
+      | .method p m => pure (p, Ask.method m.word)
+    for s in W.trace 40 p [] [] do match s with
+      | .vals vs path => w := { w with own := put w.own a at' (W.targets ask (W.follow vs path)) }
+      | .param f i path =>
+        let some q := (W.fns.getD f []).head?.bind (·.params[i]?) | continue
+        let ts := W.targets ask (W.follow (W.vals q) path)
+        if a != f then w := { w with inner := w.inner.insert (a, f) }
+        if escapes.contains a then w := { w with own := put w.own a at' ts } else
+          w := { w with takes := put w.takes a at' ts }
+          let n : Need := ⟨f, i, path, ask⟩
+          unless seen.contains n do seen := seen.insert n; todo := n :: todo
+  repeat
+    let n :: rest := todo | break
+    todo := rest
+    let some q := (W.fns.getD n.fn []).head?.bind (·.params[n.at']?) | continue
+    let all := W.targets n.ask (W.follow (W.vals q) n.path)
+    let mut got : HashSet String := ∅
+    w := { w with takes := put w.takes n.fn "" all }
+    for k in W.callers.getD n.fn [] do
+      let some (c, _) := W.calls[k]? | continue
+      let (a, at') := (c.site.word, c.site.text)
+      let some r := c.args[n.at']? | continue
+      if r.text == "" then continue
+      got := got.insertMany (W.targets n.ask (W.follow (W.vals r) n.path))
+      for s in W.trace 40 r n.path [] do match s with
+        | .vals vs path => w := { w with own := put w.own a at' (W.targets n.ask (W.follow vs path)) }
+        | .param f i path =>
+          let some q := (W.fns.getD f []).head?.bind (·.params[i]?) | continue
+          let ts := W.targets n.ask (W.follow (W.vals q) path)
+          if a != f then w := { w with inner := w.inner.insert (a, f) }
+          if escapes.contains a then w := { w with own := put w.own a at' ts } else
+            w := { w with takes := put w.takes a at' ts }
+            let n : Need := ⟨f, i, path, n.ask⟩
+            unless seen.contains n do seen := seen.insert n; todo := n :: todo
+    -- What gets there in another way, such as from a library, is no caller's.
+    w := { w with own := put w.own n.fn "" (all.filter (!got.contains ·)) }
+  return { w with needs := seen.fold (init := ∅) fun m n => m.insert n.fn }
+
+/-- What a walk follows in place of the ways of the exact rule. -/
+structure Result where
+  /-- Functions that call a parameter, or something in it, or hand it on to one that does. -/
+  needs : HashSet String := ∅
+  /-- These ways are only for a question that starts there. -/
+  only : HashSet (String × String) := ∅
+  /-- A caller leads to what it hands over. -/
+  own : List (String × String × String) := []
+  /-- More that is only for a question that starts there: a function in the middle hands on what it got. -/
+  starts : List (String × String × String) := []
+
+def of (S : Only.Ans) (vals' : Name → List Val) (starts : List String) (us : List Unit) : Result := Id.run do
+  -- Many questions are about the same place, and most places have neither a function nor an object.
+  let table := S.place.fold (init := (∅ : HashMap Name (List Val))) fun m p _ =>
+    match (vals' p).filter fun | .func _ | .inst _ | .obj .. => true | _ => false with | [] => m | vs => m.insert p vs
+  let vals (p : Name) := table.getD p []
+  let W := World.of vals us
+  -- A library can run these at any time.
+  let mut escapes : HashSet String := S.goes.fold (init := ∅) fun m (a, b, w) => if !m.contains b && W.fns.contains b && (w != "" || Program.isBox a && !W.fns.contains a) then m.insert b else m
+  -- An operation leads to these, and no caller is on that way.
+  escapes := escapes.insertMany starts
+  let mut w := W.ways escapes
+  let mut inner := w.inner
+  repeat
+    -- Who calls such a function by itself has to live in the same call: it is the one with the parameter, or another function in that one that stays there.
+    let owners := group (·.1) inner.toList
+    let mut new : List String := []
+    for (a, bs) in w.own do for (b, _) in bs do unless escapes.contains b || a == b do
+      for (_, f) in owners.getD b [] do unless a == f do
+        if !escapes.contains a && ["$", "."].any (fun x => a.startsWith (f ++ x)) then inner := inner.insert (a, f) else new := b :: new
+    if new.isEmpty && inner.size == (owners.fold (fun n _ xs => n + xs.length) 0) then break
+    unless new.isEmpty do
+      escapes := escapes.insertMany new
+      w := W.ways escapes
+      inner := inner.insertMany w.inner
+  -- Who takes such a function has also what that one takes.
+  let mut takes := w.takes
+  let live := (Told.once (inner.toList.map (·.1))).filter fun f => !escapes.contains f && takes.contains f
+  let liveSet := HashSet.ofList live
+  let users := group (·.2) ((w.takes.toList ++ w.own.toList).flatMap fun (a, bs) => bs.toList.filterMap fun (b, _) => if liveSet.contains b && a != b then some (a, b) else none)
+  let mut todo := live
+  repeat
+    let f :: rest := todo | break
+    todo := rest
+    let mine := (takes.getD f ∅).toList
+    for (a, _) in users.getD f [] do
+      let had := takes.getD a ∅
+      let now := mine.foldl (fun m (b, t) => m.insertIfNew b t) had
+      if now.size > had.size then
+        takes := takes.insert a now
+        if liveSet.contains a then todo := a :: todo
+  let own := w.own
+  let pairs := HashSet.ofList ((takes.toList ++ own.toList).flatMap fun (a, bs) => bs.toList.map fun (b, _) => (a, b))
+  let goes := S.goes.fold (init := (∅ : HashSet (String × String))) fun m (a, b, _) => if pairs.contains (a, b) then m.insert (a, b) else m
+  let only := takes.toList.flatMap fun (a, bs) => bs.toList.filterMap fun (b, _) => if (own.getD a ∅).contains b then none else some (a, b)
+  return { needs := w.needs, only := HashSet.ofList only
+           own := own.toList.flatMap fun (a, bs) => bs.toList.filterMap fun (b, t) => if goes.contains (a, b) then none else some (a, b, t)
+           starts := (only.filter fun (a, b) => !goes.contains (a, b)).map fun (a, b) => (a, b, (((takes.getD a ∅)[b]?).getD "")) }
+
+end Ir.Handed

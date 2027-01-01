@@ -106,13 +106,8 @@ structure Registry where
 /-- The names that act, of what is known. -/
 def actsIn (known : Std.HashSet Fact) : List Name := known.toList.filterMap fun | .act n => some n | _ => none
 
-/-- What is known in a source that gets to the names `start`, and where `more` acts, without what `before` has: that is the same for all, and nobody copies it. -/
-def Registry.also (r : Registry) (start more : List Name) : Std.HashSet Fact :=
-  let old := r.before.get
-  let rest (rules : List (Fact × List Fact)) := rules.filterMap fun (x, needs) => if old.known.contains x then none else some (x, needs.filter (!old.known.contains ·))
-  let all (_ : Name) : Bool := true
-  derive (fun x => rest (old.later.getD x [] ++ r.acts.rules all all x)) (3 * (r.acts.size + start.length + more.length))
-    (((start ++ more).map Fact.term ++ more.map Fact.act).filter (!old.known.contains ·))
+/-- What is known in a source that gets to the names `start`, and where `more` acts, without what `before` has. Together they are all (`Acts.mem_also`). -/
+def Registry.also (r : Registry) (start more : List Name) : Std.HashSet Fact := r.acts.also (fun _ => true) (fun _ => true) r.before.get start more
 
 /-- The names that stand in a value as data: `` `f ``, and each name in a quote. The second part has the texts. -/
 def dataIn (value : Expr) : List Name × List String := Id.run do

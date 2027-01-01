@@ -126,8 +126,10 @@ def reach (prog root a b : String) : IO UInt32 := do
   if loud then IO.eprintln s!"read {s.units.size} units, {s.units.foldl (fun n u => n + u.steps.length) 0} steps in {t1-t0} ms"
   let exact := (← IO.getEnv "EXACT").isSome
   let lib' := (← IO.getEnv "API").isSome
-  let rules : Only.Rules := { Rows.Rules.of (s.units.toList.map (·.name)) with api := fun F => lib' && (F.name.word.toList.head?.any Char.isUpper) && !(F.name.unit.splitOn "/").any (· == "internal") }
+  let rules : Only.Rules := Rows.Rules.of (s.units.toList.map (·.name))
   let us := (s.units.toList).map (·.quiet)
+  let used := HashSet.ofList (us.flatMap fun u => u.impls.map (·.fn) ++ u.steps.filterMap fun | .call { callee := .known f, .. } | .is _ (.func f) => some f | _ => none)
+  let rules := if lib' then { rules with api := fun F => !used.contains F.name } else rules
   let code := Only.Code.of us
   let stop := ((← IO.getEnv "STOP").bind String.toNat?).getD 1000000000
   let (X, n) := if exact then Only.solved rules code us stop else default
@@ -148,7 +150,7 @@ def reach (prog root a b : String) : IO UInt32 := do
     let inv := X.place.fold (fun (m : HashMap Nat Name) p i => m.insert i p) ∅
     let tag : Only.Act → String
       | .load .. => "load" | .store .. => "store" | .blind .. => "blind" | .call .. => "call" | .away .. => "away" | .lent .. => "lent" | .out => "out" | .ran .. => "ran"
-      | .fill .. => "fill" | .first => "first" | .look .. => "look" | .gain .. => "gain"
+      | .fill .. => "fill" | .first => "first" | .look .. => "look" | .gain .. => "gain" | .into .. => "into" | .inside .. => "inside"
     for i in [0:X.vals.size] do
       let n := X.vals[i]!.size; let w := X.acts[i]!.list; let e := X.to[i]!.size
       if n == 0 && e == 0 then continue
@@ -250,7 +252,30 @@ def reach (prog root a b : String) : IO UInt32 := do
     if s == n || s.endsWith s!".{n}" || s.endsWith s!"/{n}" then some t else none
   let named (n : String) := if let [base, more] := n.splitOn "(of " then (all ++ abs).filter fun t => (shown base).any (· ++ "(of " ++ more == t) else
     (if !(shown n).isEmpty then shown n else (all ++ abs).filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}" || ((bare t).replace "(*" "" |>.replace "(" "" |>.replace ")" "").endsWith s!".{n}") |> fun ts => ts ++ abs.filter fun t => t.contains "(of " && ts.contains (t.splitOn "(of ").head!
+  if (← IO.getEnv "ANY").isSome then -- where what is not known begins, and how far each of these gets
+    let some any := X.valId[Val.any]? | return 0
+    let has (i : Nat) := (Only.at' X.vals i).has any
+    let inv := X.place.fold (fun (m : HashMap Nat Name) p i => m.insert i p) ∅
+    let mut back : Array Nat := .replicate X.vals.size 0
+    for i in [0:X.to.size] do if has i then for j in X.to[i]!.list do if has j then back := back.modify j (· + 1)
+    IO.println s!"{((List.range X.vals.size).filter has).length} places of {X.vals.size}"
+    let why := HashMap.ofList (us.flatMap fun u => u.steps.filterMap fun | .dark d w => (X.place[d]?).map (·, s!"{d.text}: {w}") | _ => none)
+    let mut rows : Array (Nat × String) := #[]
+    for i in [0:X.vals.size] do if has i && (back[i]! == 0 || why.contains i) then
+      let mut seen : HashSet Nat := {i}
+      let mut todo := [i]
+      repeat
+        let p :: r := todo | break
+        todo := r
+        for q in X.to[p]!.list do unless seen.contains q do seen := seen.insert q; todo := q :: todo
+      rows := rows.push (seen.size, (why[i]?).getD s!"{((inv[i]?).getD default).text}: no step says it")
+    for (n, t) in (rows.qsort fun a b => a.1 > b.1).toList.take 40 do IO.println s!"{n}  {t}"
+    return 0
   if let some w := ← IO.getEnv "SHOW" then
+    if exact then
+      for (n, i) in X.place.toList do if (w.splitOn ";").contains n.text then
+        IO.println s!"{n.text} = {String.intercalate "\n  " ((Only.at' X.vals i).list.map fun v => (repr X.val[v]!).pretty 100000)}"
+      return 0
     for u in s.units do for x in u.steps do if ((repr x).pretty 100000).contains w then IO.println ((repr x).pretty 100000)
     for i in [0:net.names.size] do if net.names[i]!.text.contains w then IO.println s!"{net.names[i]!.text} = {(net.has[i]!.toList.map fun v => (repr net.valOf[v]!).pretty 100000)}"
   if a == "--links" then

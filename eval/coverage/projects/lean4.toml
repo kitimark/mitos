@@ -29,7 +29,7 @@ def main (args : List String) : IO Unit := do
     let to := s!"{root}/.lake/build/lib/lean/{m}"
     if let some d := (System.FilePath.mk to).parent then IO.FS.createDirAll d
     IO.FS.writeFile (to ++ ".trace") ("{\"inputs\":[[\"" ++ s!"{root}/{f}" ++ "\",\"" ++ "".pushn '0' (16 - digits.length) ++ digits ++ "\"]]}")
-    for e in ["olean", "olean.server", "olean.private", "ilean", "ir"] do
+    for e in ["olean", "olean.server", "olean.private", "ilean", "ir.sig", "ir"] do
       if ← System.FilePath.pathExists s!"{lib}/{m}.{e}" then
         discard <| IO.Process.run { cmd := "ln", args := #["-sf", s!"{lib}/{m}.{e}", s!"{to}.{e}"] }
 END

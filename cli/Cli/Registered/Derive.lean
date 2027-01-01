@@ -47,4 +47,10 @@ def Derive.State.add (s : State α) (rules : α → List (α × List α)) (fuel 
 
 def derive (rules : α → List (α × List α)) (fuel : Nat) (start : List α) : Std.HashSet α := (Derive.begin rules fuel start).known
 
+/-- What the rules give if `more` is there too, without what is known already. Nobody copies that, so many can ask the same state. -/
+def Derive.State.also (s : State α) (rules : α → List (α × List α)) (fuel : Nat) (more : List α) : Std.HashSet α :=
+  let new (x : α) : Bool := !s.known.contains x
+  let rest (rs : List (α × List α)) := (rs.filter (new ·.1)).map fun r => (r.1, r.2.filter new)
+  derive (fun x => rest (s.later.getD x [] ++ rules x)) fuel (more.filter new)
+
 end Registered

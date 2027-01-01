@@ -12,7 +12,11 @@ export function declare(p: Project, u: string, f: ts.SourceFile, unit: Unit): vo
   const names = p.namesOf(f)!, test = isTest(u, p.said.of(u).specs)
   const at = (n: ts.Node) => f.getLineAndCharacterOfPosition(n.getStart(f)).line + 1
   // What a file has is no part of it for who asks, so the file itself has no lines.
-  for (const d of names.all) unit.decls.push({ name: d.name, shown: d.shown, file: u, first: d.node === f ? 0 : at(d.lines), last: d.node === f ? 0 : f.getLineAndCharacterOfPosition(d.lines.end).line + 1, kind: d.kind, test, registered: false, note: "" } satisfies Decl)
+  const module = p.files.isLibrary(u) && !test ? p.checker.getSymbolAtLocation(f) : undefined
+  const given = new Set((module ? p.checker.getExportsOfModule(module) : []).flatMap(s => (s.flags & F.Alias ? p.checker.getAliasedSymbol(s) : s).declarations ?? []))
+  // A method is given with its class.
+  const outside = (n: ts.Node): boolean => given.has(n as ts.Declaration) || ts.isClassElement(n) && !(ts.getCombinedModifierFlags(n as ts.Declaration) & ts.ModifierFlags.Private) && given.has(n.parent as ts.Declaration)
+  for (const d of names.all) unit.decls.push({ name: d.name, shown: d.shown, file: u, first: d.node === f ? 0 : at(d.lines), last: d.node === f ? 0 : f.getLineAndCharacterOfPosition(d.lines.end).line + 1, kind: d.kind, test, registered: false, note: "", outside: outside(d.node) } satisfies Decl)
   const refs = new Refs(p, u, f, unit, names)
   refs.go(f, names.all[0]!, false)
   refs.markup(p.files.code(u)?.rest ?? p.files.read(u))
@@ -66,6 +70,19 @@ class Refs {
   /** Each word of what is not read can mean something. */
   markup(rest: string) { for (const w of new Set(rest.match(/[\p{ID_Start}$_][\p{ID_Continue}$-]*/gu) ?? [])) for (const x of new Set([w, w.replace(/-(\w)/g, (_, c: string) => c.toUpperCase()), w.replace(/(?:^|-)(\w)/g, (_, c: string) => c.toUpperCase())])) this.written(this.names.all[0]!, x, this.f) }
 
+  /** `get("one", "name")` names the member, if the parameter is a `keyof Api`, also by a type parameter. */
+  private keyed(n: ts.StringLiteralLike): ts.Symbol[] {
+    const c = this.p.checker, call = n.parent
+    if (!ts.isCallExpression(call) && !ts.isNewExpression(call)) return []
+    const d = c.getResolvedSignature(call)?.declaration, ps = d && !ts.isJSDocSignature(d) ? d.parameters.filter(p => p.name.getText() !== "this") : []
+    const named = (t: ts.TypeNode | undefined) => t && ts.isTypeReferenceNode(t) ? c.getSymbolAtLocation(t.typeName)?.declarations?.find(ts.isTypeParameterDeclaration) : undefined
+    const t = ps[call.arguments!.indexOf(n)]?.type, k = named(t)?.constraint ?? t
+    if (!k || !ts.isTypeOperatorNode(k) || k.operator !== ts.SyntaxKind.KeyOfKeyword) return []
+    const of = named(k.type), i = of ? ps.findIndex(p => named(p.type) === of) : -1
+    if (of && i < 0) return []
+    return this.part(c.getNonNullableType(of ? c.getTypeAtLocation(call.arguments![i] ?? call) : c.getTypeFromTypeNode(k.type)), n.text)
+  }
+
   go(n: ts.Node, src: Named, type: boolean): void {
     const c = this.p.checker
     const own = this.names.at(n)
@@ -75,7 +92,7 @@ class Refs {
     if (ts.isElementAccessExpression(n)) {
       const k = bare(n.argumentExpression)
       if (ts.isStringLiteralLike(k)) { const ss = this.part(c.getTypeAtLocation(n.expression), k.text); if (!ss.length && !this.p.ofPackage(n.expression)) this.written(src, k.text, k); for (const s of ss) this.to(src, s, k) }
-    } else if (ts.isStringLiteralLike(n) && !ts.isLiteralTypeNode(n.parent) && !ts.isElementAccessExpression(n.parent) && !((n.parent as ts.NamedDeclaration).name === n)) this.written(src, n.text, n)
+    } else if (ts.isStringLiteralLike(n) && !ts.isLiteralTypeNode(n.parent) && !ts.isElementAccessExpression(n.parent) && !((n.parent as ts.NamedDeclaration).name === n)) { const ss = this.keyed(n); if (!ss.length) this.written(src, n.text, n); for (const s of ss) this.to(src, s, n) }
     else if (ts.isObjectLiteralExpression(n)) this.gives(n, src)
     else if (ts.isImportDeclaration(n) || ts.isExportDeclaration(n) || ts.isExternalModuleReference(n) || ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || ts.isIdentifier(n.expression) && n.expression.text === "require")) {
       const s = ts.isCallExpression(n) ? n.arguments[0] : ts.isExternalModuleReference(n) ? n.expression : n.moduleSpecifier, m = s && this.p.moduleOf(s, this.f)

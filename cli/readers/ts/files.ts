@@ -34,6 +34,11 @@ export class Files {
   git = false
   private chains = new Map<Conf, string[]>()
 
+  /** Each folder with a package.json, and whether that says what others can import. */
+  private libraries = new Map<string, boolean>()
+  /** Whether code outside of the project can import this file, or one that gives its exports on. */
+  isLibrary(u: string): boolean { for (let d = dirname(u); ; d = dirname(d)) { const is = this.libraries.get(d); if (is !== undefined || d === "." || d === "/") return is ?? false } }
+
   constructor(root: string) {
     this.root = root
     const all = this.listed = this.list().filter(f => !/(^|\/)(node_modules|testdata)\//.test(f))
@@ -42,6 +47,7 @@ export class Files {
     for (const f of all) {
       if (basename(f) === "package.json") {
         const j = json(join(root, f))
+        this.libraries.set(dirname(f), ["main", "module", "exports", "types", "typings"].some(k => k in j))
         if (typeof j["name"] === "string") this.packages.set(j["name"], { dir: dirname(f), exports: j["exports"] ?? { ".": [j["types"] ?? j["typings"], j["main"]] } })
       } else if (basename(f) === "tsconfig.json" || f === "jsconfig.json") this.conf(join(root, f))
     }
@@ -56,7 +62,8 @@ export class Files {
     } catch { /* no Git */ }
     return ts.sys.readDirectory(this.root, [...ends, ".json"], ["**/node_modules", "**/dist", "**/build"], undefined).map(f => relative(this.root, f))
   }
-  private asksGit() { return ["ls-files", "-z", "-co", "--exclude-standard", "--", ...ends.map(e => `*${e}`), "*package.json", "*tsconfig*.json", "jsconfig.json"] }
+  /** Of what Git knows, a file can be gone: `-d` lists those. */
+  private asksGit(which = "-co") { return ["ls-files", "-z", which, "--exclude-standard", "--", ...ends.map(e => `*${e}`), "*package.json", "*tsconfig*.json", "jsconfig.json"] }
 
   private conf(at: string): void {
     if (ts.sys.directoryExists(at)) at = join(at, "tsconfig.json")
@@ -138,7 +145,7 @@ export class Files {
   /** What the disk was asked for the list of files and for their settings. */
   asksIndex(): Question[] {
     const out: Question[] = []
-    if (this.git) out.push({ is: "command", run: ["git", ...this.asksGit()], dir: "" })
+    if (this.git) for (const which of ["-co", "-d"]) out.push({ is: "command", run: ["git", ...this.asksGit(which)], dir: "" })
     else for (const d of new Set([".", ...this.listed.flatMap(f => { const all: string[] = []; for (let d = dirname(f); d !== "."; d = dirname(d)) all.push(d); return all })])) out.push({ is: "folder", path: d, ends: [...ends, ".json"] })
     const files = new Set(this.listed.filter(f => basename(f) === "package.json"))
     for (const c of this.confs) for (const f of this.chain(c)) files.add(f)

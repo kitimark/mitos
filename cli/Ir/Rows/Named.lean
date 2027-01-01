@@ -80,13 +80,13 @@ theorem sends_named {L : Only.Rules} {K : Only.Code} {X : Only.Ans} {us qs : Lis
     {c : Call} {m u b o : Name} (args : c.args = [m, u, b, o]) {V : Web.Vals} (hV : V = (words X us seeds).vals)
     (alone : Web.texts (V b) = []) {folder : List String} {s w : String}
     (url : Text L K us qs u (.text s)) (method : Text L K us qs m (.text w) ∨ (w.toUpper = "GET" ∧ Web.texts (V m) = []))
-    (parts : ∀ k, some k ∈ Web.texts (V u) → some Web.onBase ∉ k ∧ ((client w.toUpper k).isSome → Makes folder k s.toList)) :
+    (parts : ∀ k, some k ∈ Web.texts (V u) → some Web.onBase ∉ k ∧ some Web.glue ∉ k ∧ ((client w.toUpper k).isSome → Makes folder k s.toList)) :
     none ∈ Web.sends V c ∨ ∃ op, some op ∈ Web.sends V c ∧ op.takes ⟨w.toUpper, asked folder s.toList⟩ = true := by
   obtain ⟨x, hx, lx⟩ := words_found seeds cl url
   have lx := lx s (by exact .one)
   rw [← hV] at hx
   have hx := texts_mem hx
-  obtain ⟨clean, makes⟩ := parts _ hx
+  obtain ⟨clean, apart, makes⟩ := parts _ hx
   have hm : ∃ r, (r = none ∨ r = some w.toUpper) ∧ r ∈ Web.methods V m o := by
     have all : ∀ r ∈ (Web.texts (V m)).map (fun k => (k.bind Web.whole).map String.toUpper), r ∈ Web.methods V m o := by
       intro r h; unfold Web.methods; simp only; split
@@ -112,7 +112,7 @@ theorem sends_named {L : Only.Rules} {K : Only.Code} {X : Only.Ans} {us qs : Lis
     exact ⟨none, hm, _, hx, by simp⟩
   have put : client w.toUpper (known x.pieces) ∈ Web.sends V c := by
     simp only [Web.sends, args, urls, List.mem_eraseDups, List.mem_flatMap]
-    exact ⟨_, hm, _, hx, by simp [Web.based, alone, res]⟩
+    exact ⟨_, hm, _, hx, by simp [Web.based, alone, res, apart]⟩
   cases e : client w.toUpper (known x.pieces) with
   | none => left; rwa [e] at put
   | some op => right; rw [e] at put; exact ⟨op, put, client_named (makes (by simp [e])) e⟩

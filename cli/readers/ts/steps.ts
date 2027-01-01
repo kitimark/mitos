@@ -1,6 +1,6 @@
 // The steps of a source file. Each expression gives a step, or `any`.
 import ts from "typescript"
-import { bare, isAssign, required, ways } from "./facts.ts"
+import { bare, isAssign, required, tags, ways } from "./facts.ts"
 import type { Callee, Fn, Name, Step, Unit, Val } from "./pen.ts"
 import { declare, gaps } from "./refs.ts"
 import { less } from "./less.ts"
@@ -554,7 +554,8 @@ class Writer {
         if (e.dotDotDotToken) { this.accessor(e, "get", v, { numeric: false }, [], none); this.bind(e, e.name, v); continue }
         const k = e.propertyName ?? e.name as ts.Identifier
         if (ts.isComputedPropertyName(k)) this.text(k.expression)
-        this.bind(e, e.name, this.read(e, v, this.p.keyOfName(k)), e.initializer)
+        const key = this.p.keyOfName(k), told = this.p.any("way", ways.tag) && "name" in key ? this.toldValue(e, this.c.getPropertyOfType(this.type(n), key.name), v) : none
+        this.bind(e, e.name, told.text ? this.both(this.read(e, v, key), told) : this.read(e, v, key), e.initializer)
       }
       return
     }
@@ -684,6 +685,7 @@ class Writer {
       if (inProject(g) && !ts.isClassLike(g.parent) && !ts.isObjectLiteralExpression(g.parent) && !this.p.writes(word) && !ts.isBinaryExpression(g.parent)) { this.expr(b.expression); return known(g, none) } // of a namespace
       const x = this.expr(b.expression)
       if (ts.isElementAccessExpression(b)) this.text(b.argumentExpression)
+      for (const [what, name] of this.told(s)) this.call(b, { is: "known", f: { unit: "library", word: "", text: `library doc ${what}` } }, [x, this.value({ is: "text", text: name }), ...args])
       const l = s ? this.isLibrary(s) ? this.outer(s, s.name) : undefined : this.unknownLibrary(b)
       if (l) {
         if (!this.ofLibrary(b.expression) && x.text && this.p.makes(word)) this.own(b, x, word, args)
@@ -695,6 +697,29 @@ class Writer {
       return [{ is: "value", p: f }, [x, ...args]]
     }
     return [{ is: "value", p: this.expr(e) }, [none, ...args]]
+  }
+  /** What a comment says of a member that only a type describes, as a generator writes it. A row can know what a call of it does. */
+  told(s: ts.Symbol | undefined): [string, string][] {
+    if (!s || !this.p.any("way", ways.tag)) return []
+    return (s.declarations ?? []).flatMap(d => {
+      if (!ts.isTypeElement(d) || this.p.outside(d)) return []
+      const text = d.getSourceFile().text
+      return (ts.getLeadingCommentRanges(text, d.pos) ?? []).flatMap(c => tags(text.slice(c.pos, c.end)))
+    })
+  }
+  /** Such a member as a value: a function that makes this call. */
+  toldValue(at: ts.Node, s: ts.Symbol | undefined, x: Name): Name {
+    const told = this.told(s)
+    if (!told.length) return none
+    const name = this.local(` told ${++this.n}`), ps = [0, 1, 2, 3].map(i => this.sub(name, `(${i})`)), around = this.w, all = this.p.namesOf(this.f)!
+    let up = at
+    while (!all.at(up) || all.at(up)!.kind === "inner") up = up.parent
+    this.unit.fns.push({ name, line: this.line(at), method: false, params: ps, outs: [none] })
+    this.unit.decls.push({ name, shown: all.at(up)!.shown, file: this.u, first: 0, last: 0, kind: "inner", test: false, registered: false, note: "" })
+    this.w = { name, out: none, async: false }
+    for (const [what, text] of told) this.call(at, { is: "known", f: { unit: "library", word: "", text: `library doc ${what}` } }, [x, this.value({ is: "text", text }), ...ps.slice(1)])
+    this.w = around
+    return this.value({ is: "func", func: name })
   }
   /** Is this a name of a library, or a part of one? */
   ofLibrary(e: ts.Node): boolean {
@@ -779,19 +804,8 @@ class Writer {
 
   // ---- expressions: each kind of syntax has a case, or is not known
   exprs(...es: (ts.Expression | undefined)[]) { for (const e of es) if (e) this.expr(e) }
-  /** The value of an expression. A number leads nowhere and a text is only a text, whatever else could come to its place in an object of a library. */
+  /** The value of an expression. */
   expr(e: ts.Expression): Name {
-    const v = this.value_(e)
-    if (!v.text || !(ts.isPropertyAccessExpression(e) || ts.isIdentifier(e) || ts.isCallExpression(e) || ts.isElementAccessExpression(e) && this.isSure(e.argumentExpression))) return v
-    let up: ts.Node = e
-    while (bare(up.parent) !== up.parent) up = up.parent
-    const t = this.type(e)
-    if (up !== e && !this.plain(this.type(up))) return v // a cast says that it is more than that
-    return !this.plain(t) || t.flags & T.Never ? v : hasText(t) ? this.join(v, this.value({ is: "text", text: "" })) : none
-  }
-  /** A key that is cast to one of a type can be any other one. */
-  isSure(k: ts.Expression) { const b = bare(k); return ts.isStringLiteralLike(b) || b === k && !!(this.type(b).flags & T.NumberLike) }
-  value_(e: ts.Expression): Name {
     this.here = e
     switch (e.kind) {
       case K.NumericLiteral: case K.BigIntLiteral: case K.TrueKeyword: case K.FalseKeyword: case K.NullKeyword: case K.OmittedExpression: case K.RegularExpressionLiteral: return none
@@ -825,8 +839,8 @@ class Writer {
           if (q && q.flags & (F.ValueModule | F.Enum)) return this.p.writes(a.name.text) ? this.both(this.of(s, a), this.read(a, this.expr(a.expression), { name: a.name.text })) : this.of(s, a)
         }
         const x = this.expr(a.expression)
-        const part = this.libraryPart(a)
-        const d = this.read(a, x, { name: a.name.text }, !!part)
+        const part = this.libraryPart(a), told = part ? none : this.toldValue(a, s, x)
+        const r = this.read(a, x, { name: a.name.text }, !!part), d = told.text ? this.both(r, told) : r
         if (a.expression.kind === K.SuperKeyword) this.above(a, s, x, d)
         return part ? this.fromPart(a, part, s, x, d) : d
       }
@@ -946,6 +960,11 @@ class Writer {
       }
     }
     if (inst) this.is(d, { is: "inst", type: o.text })
+    const t = this.p.any("way", ways.tag) ? this.c.getContextualType(e) : undefined
+    for (const p of t && !(t.flags & T.Any) ? e.properties : []) {
+      const k = p.name && this.p.keyOfName(p.name)
+      if (k && "name" in k) for (const [what, name] of this.told(this.c.getPropertyOfType(t!, k.name))) this.call(p, { is: "known", f: { unit: "library", word: "", text: `library doc given ${what}` } }, [none, this.value({ is: "text", text: name }), this.sub(o, path(k))])
+    }
     return d
   }
   /** Is this never undefined? */
@@ -1131,7 +1150,6 @@ class Writer {
   }
 }
 
-const hasText = (t: ts.Type): boolean => t.isUnion() ? t.types.some(hasText) : !!(t.flags & (T.StringLike | T.ESSymbolLike))
 const isExports = (e: ts.Node) => ts.isIdentifier(e) && e.text === "exports" || ts.isPropertyAccessExpression(e) && e.name.text === "exports" && ts.isIdentifier(e.expression) && e.expression.text === "module"
 const globalThis_: Name = { unit: "library", word: "globalThis", text: "library js.globalThis" }
 /** A file without `import` and `export` can be one of CommonJS, whatever the settings say. */

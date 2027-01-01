@@ -3,6 +3,7 @@ module
 public import Ir.Rows.ScriptNet
 public import Ir.Rows.GoNet
 public import Ir.Rows.C
+public import Ir.Rows.Format
 
 public section
 
@@ -80,6 +81,32 @@ def methods (find : Name → Option Row) (us : List Unit) : List Unit :=
       | s => s }) ++
   [{ unit with fns := unit.fns ++ made.flatMap (·.2), steps := made.flatMap (·.1) }]
 
+/-- The functions of an object of a library that have a row, by their last name: `get` and the others of `library axios.axios`. What takes one off, as `const { get } = axios`
+and `axios[key]` do, has that function then. -/
+def membersOf : String → List (String × String) :=
+  let rs := Script.net.filterMap fun r => if r.callee.startsWith "js " && !r.callee.startsWith "js get " && !r.callee.startsWith "js set " && r.callee != "js axios.*.use" then some (r.callee.drop 3).copy else none
+  let front (t : String) := ".".intercalate (t.splitOn ".").dropLast
+  let m := group front rs
+  fun o =>
+    if ["globalThis", "window", "self", "global"].contains o then rs.filterMap fun r => if ["fetch", "EventSource", "WebSocket"].contains r then some (r, s!"library js.{r}") else none else
+    ((m.getD o [] ++ m.getD ((o.splitOn ".").head! ++ ".*") []).map fun r => let n := (r.splitOn ".").getLast!; (n, s!"library {o}.{n}")).eraseDups
+
+/-- Each object of a library with its functions, once for the whole program. -/
+def withMembers (us : List Unit) : List Unit := Id.run do
+  let mut seen : Std.HashSet String := ∅
+  let mut out := []
+  for u in us do
+    let mut more := []
+    for s in u.steps do if let .is _ (.obj o _) := s then if o.unit == "library" && o.text.startsWith "library " && !seen.contains o.text then
+      seen := seen.insert o.text
+      for (n, f) in membersOf ((Script.canon o.text).drop 3).copy do
+        for at_ in ["." ++ n, "{*}"] do more := .is (o.sub at_) (.func ⟨"library", n, f⟩) :: more
+      if o.text == "library axios.axios" || o.text == "library axios.default" then more := .is (o.sub ".defaults") (.obj ⟨"", "", "‹shared› axios"⟩ 0) :: more
+      -- What a package has under a name that is computed, nobody says.
+      unless o.text.startsWith "library js." do more := .is (o.sub "{*}") .any :: more
+    out := (if more.isEmpty then u else { u with steps := u.steps ++ more }) :: out
+  return out.reverse
+
 def grown (us : List Unit) (own : String → Bool) : List Unit :=
   let names (s : Step) : List Name := match s with | .call c => (Callee.name c.callee).toList | .is _ (.func f) => [f] | _ => []
   let beside := us.any fun u => u.steps.any fun s => (names s).any fun n => n.unit == "library" && besideWords.contains (n.text.splitOn "." |>.getLast!) || n.unit == "" && (scripts.ask n).isSome
@@ -88,6 +115,7 @@ def grown (us : List Unit) (own : String → Bool) : List Unit :=
   let idle (s : Step) : Bool := match s with | .call c => (match c.callee with | .method _ m => m.unit == "" && isPart m.text && !hooks.contains m.word | _ => false) | _ => false
   let us := if beside then us else us.map fun u => { u with steps := u.steps.filter (!idle ·) }
   let rows := find own beside
+  let us := withMembers (Format.withFills Go.canon (Format.withUrls (us.map Format.withFormats)))
   let f := rows.ask
   methods f (us.map (·.withRows f))
 

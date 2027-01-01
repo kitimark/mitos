@@ -1,6 +1,7 @@
 module
 
 public import Ir.Solved
+public import Ir.Rows.Basic
 
 public section
 
@@ -285,6 +286,7 @@ def texts (X : Only.Ans) (us : List Unit) (seeds : List Name) : HashMap Spot (Li
   -- What a spot rests on comes first, so most of it is done in one pass.
   let mut todo := order.reverse
   let mut waits := Array.replicate n true
+  let maybe : HashSet Nat := .ofList (us.flatMap fun u => u.steps.flatMap fun | .join _ a b => [a, b].filterMap fun x => if x.text.endsWith ifAny then nr[spot X x]? else none | _ => [])
   repeat
     let i :: more := todo | break
     todo := more
@@ -296,7 +298,7 @@ def texts (X : Only.Ans) (us : List Unit) (seeds : List Name) : HashMap Spot (Li
     for j in links[i]! do for v in vals[j]! do if !set.contains v then set := set.insert v; new := v :: new
     for (a, b) in pairs[i]! do
       -- A part without any text is a number, or comes from a caller that nobody sees.
-      let part (x : Nat) := if cut i x || vals[x]!.isEmpty then [unknown] else vals[x]!
+      let part (x : Nat) := if maybe.contains x && vals[x]!.isEmpty then [] else if cut i x || vals[x]!.isEmpty then [unknown] else vals[x]!
       if (part a).length * (part b).length > most then new := unknown :: new; set := set.insert unknown else
       for v in part a do for w in part b do
         let z := v.join w
@@ -308,6 +310,30 @@ def texts (X : Only.Ans) (us : List Unit) (seeds : List Name) : HashMap Spot (Li
       for j in on[i]! do if !waits[j]! then waits := waits.set! j true; todo := j :: todo
   return (List.range n).foldl (fun m i => m.insert spots[i]! vals[i]!) ∅
 
+/-- The spots that the check refuses. -/
+def refused (X : Only.Ans) (us : List Unit) (T : Table) : List Spot := Id.run do
+  let mut out := []
+  for u in us do for s in u.steps do match s with
+    | .is d v => if v.words then if let some vs := T (spot X d) then unless covered vs v do out := spot X d :: out
+    | .join d a b => if let some vs := T (spot X d) then
+      let ok := match T (spot X a), T (spot X b) with
+        | some as, some bs => vs.contains unknown || [as, [unknown]].any fun as => [bs, [unknown]].any fun bs => as.all fun v => bs.all fun w => covered vs (v.join w)
+        | _, _ => false
+      unless ok do out := spot X d :: out
+    | _ => pure ()
+  for i in [0:X.to.size] do for j in X.to[i]!.list do unless flows T (.nr i) (.nr j) do out := .nr j :: out
+  for i in [0:X.vals.size] do if let some vs := T (.nr i) then
+    unless vs.contains unknown || (Only.at' X.vals i).list.all fun k => (X.val[k]?).all (!strangeVal ·) do out := .nr i :: out
+  return out
+
+/-- What the check refuses is not known, and the rest stays. -/
+def settled (X : Only.Ans) (us : List Unit) (t : HashMap Spot (List Val)) : HashMap Spot (List Val) := Id.run do
+  let mut t := t
+  for _ in [0:100] do
+    if textsOk X us (t[·]?) then return t
+    for s in refused X us (t[·]?) do t := t.insert s [unknown]
+  return t
+
 /-! ### What the names ask for -/
 
 structure Words where
@@ -316,7 +342,7 @@ structure Words where
 
 /-- If the check refuses what was found, no text is known. -/
 def words (X : Only.Ans) (us : List Unit) (seeds : List Name) : Words :=
-  let t := texts X us seeds
+  let t := settled X us (texts X us seeds)
   { ans := X, table := if textsOk X us (t[·]?) then t else ∅ }
 
 /-- What is there that is no text. -/
@@ -341,7 +367,7 @@ theorem words_found {L : Only.Rules} {K : Only.Code} {X : Only.Ans} {us qs : Lis
   unfold words; simp only
   split
   · rename_i ok
-    cases e : (texts X us seeds)[spot X p]? with
+    cases e : (settled X us (texts X us seeds))[spot X p]? with
     | none => simpa [e] using dark
     | some vs => simpa [e] using text_found cl ok h vs e
   · simpa using dark

@@ -56,16 +56,14 @@ structure Ref where
 structure Gap where
   src : Name
   dst : List Name := []
+  /-- It begins with the name of what it is about. -/
   why : String
-  at' : String := ""
 
 inductive Question where
   | file (path : String) | there (path : String) | folder (path : String) (ends : List String) | real (path : String) | command (run : List String)
   deriving BEq, Hashable
 
 structure Unit where
-  /-- The hash of the text that the lines are from. It is only for the lines of JSON. -/
-  of : String := ""
   name : String
   fns : Array Fn := #[]
   steps : Array Step := #[]
@@ -143,9 +141,12 @@ def unit (asked : List Question) (u : Unit) : W := do
   each (fun f => do name f.name; text f.line; bool f.method; each name f.params; each name f.outs) u.fns.toList
   nat 0
   each step u.steps.toList
-  each (fun d => do name d.name; text d.name.text; text d.file; nat d.first; nat d.last; text d.kind; bool false; bool d.registered; text d.note) u.decls.toList
+  each (fun d => do name d.name; text d.name.text; text d.file; nat d.first; nat d.last; text d.kind; bool false; bool d.registered; text d.note; bool false) u.decls.toList
   each (fun r => do name r.src; name r.dst; text r.how; text r.at') u.refs.toList
-  each (fun g => do name g.src; each name g.dst; text g.why; text g.at') u.gaps.toList
+  -- The place is the first word of the reason.
+  each (fun g => do
+    let at_ := (g.why.splitOn " ").headD ""
+    name g.src; each name g.dst; text ((g.why.drop (at_.length + 1)).copy); text at_) u.gaps.toList
   each question asked
   each (fun (s, f) => do text s; name f) u.symbols
   each text u.needs

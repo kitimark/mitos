@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class K { set size(_: number) { target() } }
+export function other() { return Object.assign({}, { a: 1 }) }
+function start() { new K().size = 1 }
+start()
+== case
+form: a setter, in a program that uses Object.assign somewhere else
+true: yes

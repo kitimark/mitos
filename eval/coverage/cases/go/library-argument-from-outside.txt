@@ -1,0 +1,21 @@
+== main.go
+package main
+
+func main() {}
+== lib/lib.go
+package lib
+
+func start(run func()) { run() }
+
+func Start(run func()) { start(run) }
+
+func Given() { Start(func() {}) }
+
+func Target() { println("HIT") }
+== case
+form: a function of a library gets a function, and the users of the library can give it each one that is exported
+true: yes
+truth: hand
+start: lib.Start
+target: lib.Target
+note: a program that calls lib.Start(lib.Target) prints HIT
