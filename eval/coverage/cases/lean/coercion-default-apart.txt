@@ -1,0 +1,15 @@
+== A.lean
+structure Own where
+  n : Nat
+inductive At where
+  | own (o : Own) | none
+instance target : Coe Own At := ⟨.own⟩
+structure Row where
+  n : Nat
+  at_ : At := .own ⟨0⟩
+def start (n : Nat) : Row := { n }
+== case
+form: what a coercion leaves, by the default of a field
+true: no
+truth: hand
+note: start compiles without target. The default of the field has At.own, and start does not write it

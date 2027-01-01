@@ -47,6 +47,14 @@ def impact_ : Suite where
       l.edit "T/B.lean" "theorem apart" "theorem rest : rows = rows := rfl\n\ntheorem apart"; discard <| must l.dir "lake" #["build"]; l.commit
       l.write "data/rows.txt" "b\n"
       let r ← l.run ["impact"]; r.code? 0; r.says ["The text of a changed file is a part of rows (T/A.lean)", "1 theorem to check again:\n  T/B.lean: rest\n"]
+    l.case "a test that calls the change stands before one that only starts the program" do
+      l.append "lakefile.toml" "[[lean_exe]]\nname = \"run\"\nroot = \"T.Main\"\n[[check]]\n"; l.edit "lakefile.toml" "[[check]]\n" ""
+      l.write "T/Main.lean" "import T.A\n\ndef main : IO Unit := IO.println two\n"; l.append "T.lean" "import T.Main\nimport T.Test.Run\n"
+      l.write "T/Test/Run.lean" "def start : IO Unit := do discard <| IO.Process.output { cmd := \"run\" }\n\ndef used : IO Unit := start\n"
+      l.write "mitos.toml" "use = [\"lean\"]\n\n[[link]]\nrel = \"computes\"\nfrom = \"start\"\nto = \"main\"\n\n[[check]]\nrun = \"lake build\"\nwhen = \"always\"\n"
+      discard <| must l.dir "lake" #["build"]; l.commit; l.edit "T/A.lean" "two : Nat := 2" "two : Nat := 1 + 1"
+      let r ← l.run ["impact"]; r.code? 0
+      r.says ["1 check to run (`mitos run` does):\n  lake build\n1 theorem to check again:", "1 file with tests to run again:\n  T/Test: C.lean\n1 more file with tests that only start a program with the change:\n  T/Test: Run.lean\n"]
     l.case "one language on request, next to a link of another wiring" do
       l.write "mitos.toml" "use = [\"lean\", \"grpc\"]\n\n[[link]]\nrel = \"computes\"\nfrom = \"two\"\nto = \"three\"\n"; l.write "go.mod" "module a.test/a\n\ngo 1.24\n"; l.write "a.go" "package a\n\nfunc F() { g() }\n\nfunc g() {}\n"
       let r ← l.run ["uses", "a.g"]; r.code? 0 "Go alone"; r.says ["a.F"]

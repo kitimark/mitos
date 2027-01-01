@@ -147,10 +147,7 @@ private def called (w : Where) (asked : String) (room : Nat) : IO Shows := do
   let alike := own (all.decls.filter fun d => d.kind != .unnamed && lastPart (plain d.name) == word)
   -- A slip of the pen: what is a letter away is meant, and a few others are named.
   let near ← if alike.length == 1 then pure alike else if asked.contains '*' then pure [] else do
-    let every ← declsOf root ((← allFiles root).filter fun f => w.has f && !aside f && showers.any (·.reads f))
-    let ds := own (every.decls.filter fun d => d.kind == .named || d.kind == .part && owner != "")
-    let names := nearestNames 5 (withDots (tidy asked)) (ds.map fun d => ("", plain d.name))
-    pure (names.filterMap fun (_, n) => (ds.find? fun d => plain d.name == n))
+    nearDecls root asked ((← allFiles root).filter w.has)
   let away (d : Decl) := (far? (withDots (tidy asked)) (plain d.name)).getD 9
   -- Two letters that changed places are two edits. In a short name that is another name.
   let close := match near with
@@ -194,6 +191,7 @@ def showNamed (args : List String) : IO UInt32 := do
   let w : Where := { root, readers := ← readersOf o.lang, folders := ← o.within.mapM (fromRoot root) }
   let given ← if o.names.contains "-" then pure (o.names.filter (· != "-") ++ (lines (← (← IO.getStdin).readToEnd)).map asks) else pure (o.names.map fun n => if (n.splitOn "  ").length > 1 then asks n else n)
   let most := if o.all then 100000000 else o.max.getD limit
+  noEmpty "show" given
   let mut (all, lost) := (({} : Shows), [])
   for asked in unique given do
     match ← (match hitOf asked with | some (f, a, b) => atLine root f a b | none => called w asked most).toBaseIO with

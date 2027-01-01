@@ -52,7 +52,10 @@ def outline_ : Suite where
       let r ← p.run ["uses", "app.load", "gone.Name", "-o", "name"]; r.code? 1 "one of two"; r.says ["app.helper", "nothing is named gone.Name"]
     p.case "one language" do
       let r ← p.run ["uses", "draw", "--lang", "typescript"]; r.code? 0; r.says ["web/page.Page.open"]
-      let r ← p.run ["uses", "draw", "--lang", "go"]; r.code? 1; r.says ["web/page.ts has the word draw, and was not read"]
+      let r ← p.run ["uses", "draw", "--lang", "go"]; r.code? 1; r.says ["nothing is named draw", "The word draw is in 1 file that --lang leaves out, such as web/page.ts"]; r.silent "was not read"
+      p.write "py/a.py" "loaad()\n"; let r ← p.run ["uses", "loaad"]; r.code? 1; r.says ["py/a.py has the word loaad, and was not read", "Named alike:\n  app.load  app/app.go:21"]
+      for args in [["ask", ""], ["uses", " ", "--json"], ["ask", "app.load", "--to", ""], ["show", ""]] do
+        let r ← p.run args; r.code? 1 s!"{args}"; r.says ["got an empty name"]; r.silent "has the word"
       let r ← p.run ["uses", "draw", "--lang", "ruby"]; r.code? 1; r.says ["--lang takes go, typescript, lean or c, not ruby"]
     p.case "a line of code is there once" do
       p.write "app/two.go" "package app\n\nfunc a() string { return load() }; func b() string { return load() }\n"
@@ -67,13 +70,28 @@ def outline_ : Suite where
       p.write "app/dead.go" "package app\n\ntype kind struct{}\n\nfunc dead(k kind) { deader() }\n\nfunc deader() {}\n\ntype held struct{}\n\nfunc Keep(h held) {}\n"
       let r ← p.run ["unused", "app"]; r.code? 0
       r.says ["3 of ", "  app.kind  app/dead.go:3", "  app.dead  app/dead.go:5", "  app.deader  app/dead.go:7", "Not seen: a use by a name that only a run knows"]
+      p.write "app/sort.go" "package app\n\nimport \"sort\"\n\ntype list []int\n\nfunc (l list) Len() int { return 0 }\n\nfunc (l list) Less(i, j int) bool { return false }\n\nfunc (l list) Swap(i, j int) {}\n\nfunc Sorted() { sort.Sort(list{}) }\n\ntype alone int\n\nfunc (alone) Size() {}\n"
+      let s ← p.run ["unused", "app"]; s.code? 0 "methods"; s.says ["4 of ", "  app.alone  app/sort.go:15", "3 more names that only an interface or a value can come to", "  app.list.Len  app/sort.go:7"]; s.silent "app.alone.Size"
+      p.remove "app/sort.go"; p.write "many/m.go" ("package many\n\n" ++ String.join ((List.range 45).map fun i => s!"func f{i}() \{}\n"))
+      let s ← p.run ["unused", "."]; s.says ["  45 in many: f0 m.go:3, f1 m.go:4, f2 m.go:5, …", "Each name: --all, or ask about one folder."]; p.remove "many/m.go"
       for n in ["app.held", "app.load", "app.Keep", "helper"] do r.silent s!"  {n}"
       let r ← p.run ["unused", "app", "--from", "app.load"]; r.code? 0 "from one name"; r.says ["  app.Keep  app/dead.go:11"]; r.silent "  app.load "
-      let r ← p.run ["unused", "web"]; r.code? 0 "TypeScript"; r.says ["4 of 4 names", "  web/page.both  web/page.ts:6", "  web/page.draw  web/page.ts:5"]
+      let r ← p.run ["unused", "web"]; r.code? 0 "TypeScript"; r.says ["3 of 4 names", "  web/page.both  web/page.ts:6", "  web/page.draw  web/page.ts:5"]
       -- Who imports one of them uses it, and all that it uses.
       p.write "web/main.ts" "import { both } from \"./page\";\nboth();\n"
-      let r ← p.run ["unused", "web"]; r.code? 0 "with a start"; r.says ["2 of ", "  web/page.Page  "]; r.silent "  web/page.draw "
+      let r ← p.run ["unused", "web"]; r.code? 0 "with a start"; r.says ["1 of ", "  web/page.Page  "]; r.silent "  web/page.draw "
       let r ← p.run ["unused", "gone"]; r.code? 1
+    p.case "who comes to a variable is who uses it" do
+      p.write "app/err.go" "package app\n\nimport \"errors\"\n\nvar ErrGone = errors.New(\"gone\")\n\nfunc find() error { return ErrGone }\n"
+      let r ← p.run ["ask", "ErrGone", "--back"]; r.code? 0; r.says ["ErrGone is no function, so nothing runs it", "app.find  app/err.go:7"]
+      let r ← p.run ["ask", "ErrNone", "--back"]; r.code? 1
+    p.case "a function that a library keeps is one thing" do
+      p.write "app/keep.go" "package app\n\nimport \"reflect\"\n\nfunc target() {}\n\nfunc Start() {\n\tv := reflect.New(reflect.TypeOf(target)).Elem()\n\tv.Set(reflect.ValueOf(target))\n\tv.Interface().(func())()\n}\n"
+      let r ← p.run ["ask", "target", "--back"]; r.code? 0; r.says ["code app.target (app/keep.go:5)"]; r.silent "2 things"; r.silent "code what a library got"
+      let r ← p.run ["ask", "app.Start", "--to", "target"]; r.code? 0; r.says ["? yes"]
+    p.case "code that only a test imports is no test" do
+      p.write "web/late.ts" "import { Page } from \"./page\";\nexport const late = (p: Page) => p.open(\"a\");\n"; p.write "web/late.test.ts" "import { late } from \"./late\";\nimport { Page } from \"./page\";\nlate(new Page());\nnew Page().open(\"b\");\n"
+      let r ← p.run ["uses", "Page.open"]; r.code? 0; r.says ["  written\n    web/late.late  web/late.ts:2", "  in tests\n    web/late.test  web/late.test.ts:4"]
     p.case "JSON has the place of each name, and the large parts only on request" do
       let r ← p.run ["ask", "app.Server.Get", "--json"]; r.says ["\"at\": \"app/app.go:21\"", "\"left_out\"", "hops: "]; r.silent "\"hops\":"
       let r ← p.run ["ask", "app.Server.Get", "--json", "--all"]; r.says ["\"hops\":"]; r.silent "left_out"

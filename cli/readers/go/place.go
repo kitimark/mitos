@@ -152,43 +152,16 @@ func (w *writer) field(f *types.Var, of, how string) Name {
 			}
 		}
 		if f.Exported() && carries(f.Type()) { // reflection gives the address of it
-			w.addressed(w.field(f, of, "far"), f.Type())
+			w.copy(w.field(f, of, "far"), Name{"", "", "outside put " + someField(f.Type())})
 		}
 	}
 	return n
 }
 
-// An address that is not known can only be one of a place with the type that it points to. So a store and a load through it name a part of the object for this
-// type, and each place whose address somebody has is at that part too. Else all that is stored through the addresses that libraries give would meet.
-
-// anyType is the part for who does not know the type: a place in generic code.
-const anyType = " =?"
-
-// pointed are the parts that an access through such an address names.
-func (w *writer) pointed(t types.Type) []string {
-	if open(t) {
-		return []string{""}
-	}
-	out := []string{" =" + types.TypeString(types.Unalias(t).Underlying(), nil), anyType}
-	if w.unsafe { // the address can be one of another type
-		out = append(out, "")
-	}
-	return out
-}
-
-// addressed: somebody has the address of this place.
-func (w *writer) addressed(n Name, t types.Type) {
-	if structOf(t) != nil || arrayOf(t) != nil || !matters(t) {
-		return
-	}
-	part := anyType
-	if !open(t) {
-		part = w.pointed(t)[0]
-	}
-	w.copy(n, n.sub(part))
-	w.copy(n.sub(part), n)
-	w.copy(n, Name{"", "", "outside put " + part}) // `far` in Ir/Only.lean: what is stored through an address that code outside gave
-	w.copy(n, Name{"", "", "outside put "})
+// someField is the part of an object where a store goes too, for the case that the address is one of a field with this type. Only what code outside gives has it, as
+// reflection does: `far` in Ir/Only.lean. To type each address like this, and not only those of fields, was tried: a third more facts, and no answer got narrower.
+func someField(t types.Type) string {
+	return " field " + types.TypeString(types.Unalias(t).Underlying(), nil)
 }
 
 // lib says that the library puts something there.
@@ -259,9 +232,7 @@ func (w *writer) each(d, p Name, t types.Type) {
 		w.asText(d, x)
 		d = x
 	}
-	for _, part := range w.pointed(t) {
-		w.load(d, p, part)
-	}
+	w.load(d, p, "")
 	w.load(d, p, "[*]")
 }
 
@@ -331,8 +302,9 @@ func (w *writer) write(addr, v ssa.Value) {
 	default:
 		x := w.val(v)
 		if _, ok := addr.(*ssa.IndexAddr); !ok {
-			for _, part := range w.pointed(t) {
-				w.store(w.val(addr), part, x)
+			w.store(w.val(addr), "", x)
+			if carries(t) {
+				w.store(w.val(addr), someField(t), x)
 			}
 		}
 		w.store(w.val(addr), "[*]", x)
@@ -439,9 +411,6 @@ func (w *writer) structs(at *Name, a *types.Array, deep int) {
 func (w *writer) object(o Name, size int, t types.Type) Name {
 	x := w.fresh(t)
 	w.is(x, Val{IsVal: ValObj, Obj: Obj{o, size}})
-	if p, ok := under(t).(*types.Pointer); ok {
-		w.addressed(o, p.Elem())
-	}
 	return x
 }
 
