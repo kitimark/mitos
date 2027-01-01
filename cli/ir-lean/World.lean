@@ -39,8 +39,11 @@ structure Source where
   /-- What the compiler kept. -/
   ir : Array IR.Decl
   spans : Std.HashMap Name DeclarationRanges
-  cmds : Array Cmd
   deriving Inhabited
+
+/-- The commands of the source. They are large, so nobody keeps them. The places of another text than the one that was built say nothing. -/
+def Source.commands (m : Source) : IO (Array Cmd) :=
+  if !m.fresh then pure #[] else commandsIn m.env m.path m.text (m.data.constants.filterMap fun c => if isParserType c.type then (m.spans[c.name]?).map fun s => (c, s.range.pos) else none)
 
 /-- A constant that the file can see. Its own can be private, and then the environment can lack it. -/
 def Source.find? (m : Source) (n : Name) : Option ConstantInfo := (m.consts[n]?).orElse fun _ => m.env.find? n
@@ -254,9 +257,6 @@ unsafe def load (root : String) (step : String → IO Unit) : IO Loaded := do
     let some (_, data) := data[f.index.module]? | throw (.userError s!"{f.path} is not in its environment")
     let ext : MapDeclarationExtension DeclarationRanges := declRangeExt
     let spans := Std.HashMap.ofList (entries (Name × DeclarationRanges) ext.name data).toList
-    let own := data.constants.filterMap fun c => if isParserType c.type then (spans[c.name]?).map fun s => (c, s.range.pos) else none
     let fresh := textHash f.text == f.of
-    -- The places of another text say nothing.
-    let cmds ← if fresh then commandsIn env f.path f.text own else pure #[]
-    return { f with i, name := f.index.module, fresh, env, data, consts := .ofList (data.constants.toList.map fun c => (c.name, c)), ir := ← codeOf s!"{root}/{f.base}" data, spans, cmds : Source }).mapM fun t => IO.ofExcept t.get
+    return { f with i, name := f.index.module, fresh, env, data, consts := .ofList (data.constants.toList.map fun c => (c.name, c)), ir := ← codeOf s!"{root}/{f.base}" data, spans : Source }).mapM fun t => IO.ofExcept t.get
   return { mods, bad, files, packages }
