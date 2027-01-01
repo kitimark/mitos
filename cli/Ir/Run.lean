@@ -670,6 +670,15 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
     | _ => (f :: out, seen)
   return { facts := facts ++ ops ++ calls ++ behind ++ reads ++ unknown, vals, lent, fits := (maybe.getD · []), ok }
 
+/-- The names of a unit are in its files, so a gap of it says nothing of another folder. -/
+def placed (us : List Unit) (facts : List Cli.Fact) : List Cli.Fact :=
+  let files := HashMap.ofList (us.filterMap fun u =>
+    let fs := Told.once ((u.decls.map (·.file)).filter (· != "") ++ (if u.decls.isEmpty then [] else u.gaps.filterMap fun g => match g.at'.splitOn ":" with | [f, _] => if f == "" then none else some f | _ => none))
+    if fs.isEmpty then none else some (Told.inUnit u.name, fs))
+  facts.map fun
+    | .group g => .group { g with files := files[g.name]?.or g.files }
+    | f => f
+
 /-- The facts for a question about who names a thing. Nothing runs in it, so nothing is solved. `by_` resolved the names, if nobody can know more than that. -/
 def named (shown : String → String) (rels : List String) (who : String → String) (refs : String → Option String) (by_ : Option String) (us : List Unit) : List Cli.Fact :=
   let P : Program := { rules := {}, units := Fits.join us, ans := default, shown, rels, who, refs }
