@@ -155,7 +155,8 @@ def routes : Suite where
     let q ← c.copy "others" (c.cli / "CliTest/testdata/routers")
     q.case "chi, gorilla, gin, echo and the router of Prometheus say the same" do compare q servers ask ofOthers
     q.case "what a router runs around each handler" do
-      let r ← q.run (ask "GET /chi/health"); r.says ["missing: none, unless a function that is put around a handler, such as one that checks a login, leads there"]
+      -- It is a step on the way, and the handler alone serves the operation.
+      let j ← q.answer 3 (ask "GET /chi/health"); reaches j "code:shop.log.func1"; expectEq "who serves" (← servers j "GET /chi/health") ["shop.health"]
     q.case "a router that is not known where the path is registered" do
       q.write "late.go" "package main\n\nimport (\n\t\"net/http\"\n\n\t\"github.com/go-chi/chi/v5\"\n)\n\nfunc late(http.ResponseWriter, *http.Request) {}\n\nfunc Late(r chi.Router) { r.Get(\"/late\", late) }\n"
       openFor (← q.answer 3 (ask "shop.late" ["--back"])) "late.go:11 serves a path in a router that is not known"
