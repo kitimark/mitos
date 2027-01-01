@@ -47,10 +47,14 @@ inductive Do where
   | put (d : Own) (s : At)
   /-- What is at `s`, if argument `i` is not given. -/
   | without (i : Nat) (d : Own) (s : At)
+  /-- And the same if it is given. -/
+  | given (i : Nat) (d : Own) (s : At)
   | text (d : Own) (s : String)
   /-- A text with a part that is not known between each two pieces. -/
   | words (d : Own) (pieces : List String)
   | make (d : Own) (o : String)          -- a new object with this name
+  /-- The object with this name that the whole program has once: what a library keeps in a variable of its own. -/
+  | shared (d : Own) (o : String)
   | give (d : Own) (f : String)          -- the function `f` of this row
   | load (d : Own) (p : At) (at' : Part)
   | store (p : At) (at' : Part) (s : At)
@@ -157,9 +161,11 @@ def isIndex (s : String) : Bool := s == "0" || s.length < 10 && s.toList.head?.a
 @[expose] def Here.steps (h : Here) (who : String) : Do → List Step
   | .put d s => if real (h.own d) then (h.all s).map (.copy (h.own d)) else []
   | .without i d s => if real (h.own d) && !(h.args[i]?.any real) then (h.all s).map (.copy (h.own d)) else []
+  | .given i d s => if real (h.own d) && h.args[i]?.any real then (h.all s).map (.copy (h.own d)) else []
   | .text d s => if real (h.own d) then [.is (h.own d) (.text s)] else []
   | .words d s => if real (h.own d) then [.is (h.own d) (.mix s)] else []
   | .make d o => if real (h.own d) then [.is (h.own d) (.obj (h.its o) 0)] else []
+  | .shared d o => if real (h.own d) then [.is (h.own d) (.obj ⟨"", "", "‹shared› " ++ o⟩ 0)] else []
   | .give d f => if real (h.own d) then [.is (h.own d) (.func (h.its f))] else []
   | .load d p x => if real (h.own d) then (h.all p).flatMap fun a => (h.out x).map fun f => .load (h.own d) a f else []
   | .store p x s => (h.all p).flatMap fun a => (h.into x).flatMap fun f => (h.all s).map fun v => .store a f v
@@ -295,6 +301,9 @@ theorem fine {r : Row} {who : String} {d : Do} (hd : d ∈ r.dos) {s} (hs : s �
   case without i d a =>
     split at hs <;> simp only [List.mem_map, List.not_mem_nil] at hs
     obtain ⟨a, -, rfl⟩ := hs; exact ⟨by simpa using own_any d, by simp, by simp, by simp, by simp, by simp⟩
+  case given i d a =>
+    split at hs <;> simp only [List.mem_map, List.not_mem_nil] at hs
+    obtain ⟨a, -, rfl⟩ := hs; exact ⟨by simpa using own_any d, by simp, by simp, by simp, by simp, by simp⟩
   case words d a =>
     split at hs <;> simp only [List.mem_singleton, List.not_mem_nil] at hs
     subst hs; exact ⟨by simpa using own_any d, by simp, by simp, by simp, by simp, by simp⟩
@@ -302,6 +311,9 @@ theorem fine {r : Row} {who : String} {d : Do} (hd : d ∈ r.dos) {s} (hs : s �
     split at hs <;> simp only [List.mem_singleton, List.not_mem_nil] at hs
     subst hs; exact ⟨by simpa using own_any d, by simp, by simp, by simp, by simp, by simp⟩
   case make d a =>
+    split at hs <;> simp only [List.mem_singleton, List.not_mem_nil] at hs
+    subst hs; exact ⟨by simpa using own_any d, by simp, by simp, by simp, by simp, by simp⟩
+  case shared d a =>
     split at hs <;> simp only [List.mem_singleton, List.not_mem_nil] at hs
     subst hs; exact ⟨by simpa using own_any d, by simp, by simp, by simp, by simp, by simp⟩
   case give d a =>

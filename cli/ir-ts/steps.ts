@@ -586,7 +586,7 @@ class Writer {
       const up = (args: Name[], at: ts.Node) => {
         if (base) this.call(at, { is: "known", f: this.ctor(base) }, args)
         else if (from) { const o = this.fresh(); this.call(at, { is: "value", p: from }, args, o); this.copy(made, o); this.copy(this.far("this", "class"), This) }
-        else if (lib) this.call(at, { is: "known", f: this.outer(this.p.symbol(ts.isIdentifier(bs!) ? bs! : (bs as ts.PropertyAccessExpression).name)!, "constructor") }, args)
+        else if (lib) this.call(at, { is: "known", f: this.outer(this.p.symbol(ts.isIdentifier(bs!) ? bs! : (bs as ts.PropertyAccessExpression).name)!, "constructor") }, [This, ...args.slice(1)])
       }
       this.up = up
       if (from) { const s = this.fresh(); this.copy(s, from); this.copy(Static, s) }
