@@ -135,7 +135,7 @@ private def unsaid (c : Context) : CheckM Unit := do
     p.write "tool/more.go" "package main\n\nfunc two() {}\n\nfunc more() { two() }\n"
     for args in [["uses", "two"], ["uses", "two", "--json"], ["ask", "two", "--back"]] do
       let r ← p.run args; r.code? 0 s!"{args}"; r.says ["Here too and not read: Go (--use grpc). The word two is there too, in tool/more.go."]
-    let r ← p.run ["uses", "two", "--in", "tool"]; r.code? 1 "two things"; r.says ["2 things are named two. Which one?", "code:tool.two"]
+    let r ← p.run ["uses", "two", "--in", "tool"]; r.code? 0 "two things"; r.says ["2 things are named two, and here is the answer for each: ", "code:tool.two", "tool.more"]
     let r ← p.run ["uses", "declaration:two", "--in", "tool"]; r.code? 0 "the one in Lean"; r.says ["nobody"]
     let r ← p.run ["uses", "tool.two"]; r.code? 0 "the one in Go"; r.says ["tool.more"]
     p.remove "tool/more.go"
@@ -211,7 +211,7 @@ private def unsaid (c : Context) : CheckM Unit := do
     r.says ["save (A.lean:1)", "missing: can be", "mixed has code, and no reader says anything of it: Go (--use grpc reads it); Python (mitos has no reader for it)"]
     -- With both, the name is the one of Lean or the one of Go, and the folder has no Lean.
     for more in [["--use", "grpc"], ["--use", "grpc", "--json"]] do
-      let r ← p.run (["uses", "save", "--in", "main.go"] ++ more); r.code? 1; r.says ["2 things are named save. Which one?", "code:app.save", "declaration:save"]
+      let r ← p.run (["uses", "save", "--in", "main.go"] ++ more); r.code? 0; r.says ["2 things are named save, and here is the answer for each: ", "code:app.save", "declaration:save"]
     let r ← p.run ["uses", "app.save", "--in", "main.go", "--use", "grpc"]; r.code? 0; r.says ["app.main", "missing: none"]
     let r ← p.run ["uses", "save", "--use", "grpc"]; r.code? 0 "without a folder a whole name wins, as before"; r.says ["save (A.lean:1)"]
   p.case "a name that stands only in such code" do
