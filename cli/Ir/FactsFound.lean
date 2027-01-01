@@ -52,13 +52,13 @@ theorem of_thin (t : P.thin = true) : ∀ n a c, P.rank a = n → (a, c) ∈ P.b
 
 /-- What the answer has is in the facts, but for what stands apart. -/
 theorem of_goes {a b w} (g : (a, b, w) ∈ P.ans.goes)
-    (k : (P.thin && isBox a && isBox b) = false) (o : P.through a b w = false) {f : String → Cli.Fact} (hf : ∀ unit, f unit ∈ ofWay P (sites P.units) unit a b w) : ∃ unit, f unit ∈ P.facts := by
+    (k : (P.thin && isBox a && isBox b) = false) (o : P.through a b w = false) {f : String → Cli.Fact} (hf : ∀ unit, f unit ∈ ofWay P P.near (sites P.units) unit a b w) : ∃ unit, f unit ∈ P.facts := by
   refine ⟨P.unitOf P.homes a, List.mem_append_left _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨(a, b, w), HashSet.mem_toList.2 g, ?_⟩)))⟩
   simp only [k, o, Bool.false_eq_true, ite_false]
   exact List.mem_append_left _ (hf _)
 
 theorem of_way (closed : Only.closed P.rules (.of P.units) P.ans P.units = true) {a b w} (h : Only.Only P.rules (.of P.units) P.units (.goes a b w))
-    (k : (P.thin && isBox a && isBox b) = false) (o : P.through a b w = false) {f : String → Cli.Fact} (hf : ∀ unit, f unit ∈ ofWay P (sites P.units) unit a b w) : ∃ unit, f unit ∈ P.facts :=
+    (k : (P.thin && isBox a && isBox b) = false) (o : P.through a b w = false) {f : String → Cli.Fact} (hf : ∀ unit, f unit ∈ ofWay P P.near (sites P.units) unit a b w) : ∃ unit, f unit ∈ P.facts :=
   of_goes (HashSet.contains_iff_mem.1 (Only.only_found _ _ closed h)) k o hf
 
 /-- **Each way that can happen is a link, or some links from one box to the next.** Two functions with one name are one thing. So a walk over these facts comes to all that a
@@ -121,14 +121,24 @@ theorem facts_through (closed : Only.closed P.rules (.of P.units) P.ans P.units 
         exact .inr ⟨u, _, _, (t c b "").1, l⟩
     · cases o
 
-/-- **And one to something that is not known is a hole** from there. Where that is the call of a method, the hole leads to what has its name. -/
+/-- **And one to something that is not known is a hole** from there. Where that is the call of a method, the hole leads to what has its name. Where only few functions can be there
+(`near`), each of them is a link in place of the hole. -/
 theorem facts_open (closed : Only.closed P.rules (.of P.units) P.ans P.units = true) {a w}
-    (h : Only.Only P.rules (.of P.units) P.units (.goes a dark w)) : ∀ r ∈ ends (sites P.units) a w, ∃ unit why, hole unit (rel a dark) (.name (P.name a)) r why ∈ P.facts := by
+    (h : Only.Only P.rules (.of P.units) P.units (.goes a dark w)) : ∀ r ∈ ends (sites P.units) a w,
+      (∃ unit why, hole unit (rel a dark) (.name (P.name a)) r why ∈ P.facts) ∨
+      ∃ fs, nearOf P.near r = some fs ∧ ∀ f ∈ fs, ∃ unit at', link unit (how P.rels a f lent) (P.name a) (P.name f) at' ∈ P.facts := by
   intro r hr
-  have nb : isBox dark = false := by simp [isBox]
-  obtain ⟨u, h⟩ := of_way closed h (by simp [nb]) (by simp [through]) (f := fun unit => hole unit (rel a dark) (.name (P.name a)) r (P.says a w))
-    fun unit => by simp only [ofWay, ite_true]; exact List.mem_map_of_mem hr
-  exact ⟨u, _, h⟩
+  have nb : isBox dark = false := by decide
+  cases n : nearOf P.near r with
+  | none =>
+    obtain ⟨u, h⟩ := of_way closed h (by simp [nb]) (by simp [through]) (f := fun unit => hole unit (rel a dark) (.name (P.name a)) r (P.says a w))
+      fun unit => by simp only [ofWay, ite_true]; exact List.mem_flatMap.2 ⟨r, hr, by simp [n]⟩
+    exact .inl ⟨u, _, h⟩
+  | some fs =>
+    refine .inr ⟨fs, rfl, fun f hf => ?_⟩
+    obtain ⟨u, h⟩ := of_way closed h (by simp [nb]) (by simp [through]) (f := fun unit => link unit (how P.rels a f lent) (P.name a) (P.name f) (P.place a f))
+      fun unit => by simp only [ofWay, ite_true]; exact List.mem_flatMap.2 ⟨r, hr, by simp only [n]; exact List.mem_map.2 ⟨f, hf, rfl⟩⟩
+    exact ⟨u, _, h⟩
 
 theorem ends_some (T : Sites) (a w : String) : ends T a w ≠ [] := by unfold ends; split <;> simp_all
 
