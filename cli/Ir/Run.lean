@@ -84,7 +84,7 @@ def start (prog : String) (args : List String) (root : String) : IO Pipe := do
       discard wait }
 
 /-- Code outside that imports one of these was generated for a protocol, so it is read too. -/
-def through : List String := Rows.grpcFacts.packages ++ Rows.httpFacts.packages
+def through : List String := Rows.grpcPackages
 
 /-- The names of all units, also of code outside that was generated for a protocol, and what the reader asked the disk for them. -/
 def Pipe.index (p : Pipe) : IO (List String × List Cli.Question) := do
@@ -627,7 +627,6 @@ def solved (alone : Bool) (mine : String → Bool) (spells : String → String �
         (if out.isEmpty || u.decls.any (·.file.endsWith ".go") then [] else (Told.once (u.impls.map (·.type))).map fun t => .is Only.outside (.inst t)) ++ u.steps }
   let (S, _) ← solve L us
   let ok ← timed "check" toString fun _ => Only.closed L (Only.Code.of us) S us
-  if let some f := ← IO.getEnv "IR_GOES" then IO.FS.writeFile f ("\n".intercalate (S.goes.toList.map fun (a, b, w) => a ++ "\t" ++ b ++ "\t" ++ w))
   let (cause, place) ← timed "places" (fun _ => "") fun _ => told us S
   let less ← timed "boxes" (fun f => s!"{f.few.length} ways") fun _ => fewer S
   let (ops, starts, passed) ← timed "operations" (fun (fs, _) => s!"{fs.length}") fun _ => operations out shown S less grown

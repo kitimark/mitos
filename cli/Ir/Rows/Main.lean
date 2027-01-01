@@ -47,7 +47,7 @@ def readAll (prog root : String) : IO (List Ir.Unit) := do
   let ask (q : Ask) : IO Say := do
     let b := encode ask q
     c.stdin.write (writeNat b.size .empty ++ b); c.stdin.flush; recv (.ofHandle c.stdout)
-  let .units ns _ ← ask (.index (grpcFacts.packages)) | throw (.userError "no index")
+  let .units ns _ ← ask (.index (grpcPackages)) | throw (.userError "no index")
   let .read us ← ask (.read ns) | throw (.userError "no units")
   let b := encode Ir.ask .stop
   c.stdin.write (writeNat b.size .empty ++ b); c.stdin.flush

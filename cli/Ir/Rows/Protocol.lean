@@ -2,7 +2,8 @@ module
 
 public import Ir.Rows.Basic
 public import Ir.Rows.Http
-public import Ir.Check
+public import Ir.Group
+public import Ir.Text
 public import Ir.Only
 meta import Ir.Basic
 meta import Ir.Rows.Basic
@@ -15,7 +16,7 @@ public section
 /-!
 # What the rows tell of a protocol
 
-A row tells a fact by a call of a function that has the name of the fact: `sends HTTP`. So the rules of `Protocol` have no name of a library, and a new client or
+A row tells a fact by a call of a function that has the name of the fact: `sends HTTP`. So no name of a library is here, and a new client or
 router is only a row. This file says what the arguments of each fact mean, and gives its operations by the values that a solver found.
 
 For HTTP a name can need more than one place: the method, the address, its base, and for a server the routers above. `none` is an operation that is not known.
@@ -24,23 +25,28 @@ For HTTP a name can need more than one place: the method, the address, its base,
 namespace Ir.Rows
 open Cli.Route
 
-/-- gRPC, with Connect. The description of a service is the one that the generated code for Go has. -/
-def grpcFacts : Protocol where
-  name := "gRPC"
-  packages := ["google.golang.org/grpc", "connectrpc.com/connect", "connectrpc.com/connect/v2"]
-  sends := [{ callee := "sends gRPC", word := "sends gRPC", op := 1, around := [" client unary", " client stream", " client stats"] }]
-  serves := [("Methods", "MethodDesc.MethodName", "MethodDesc.Handler", " unary"), ("Streams", "StreamDesc.StreamName", "StreamDesc.Handler", " stream")].map fun (list, op, h, around) =>
-    { callee := "serves gRPC", word := "serves gRPC", table := 1, on := 2, service := ".google.golang.org/grpc.ServiceDesc.ServiceName", list := s!".google.golang.org/grpc.ServiceDesc.{list}",
-      op := s!"google.golang.org/grpc.{op}", handler := s!"google.golang.org/grpc.{h}", around := [around, " stats"] }
-  ones := [{ callee := "serves one gRPC", word := "serves one gRPC", op := 0, handler := 1 }]
-  only := ["google.golang.org/grpc.MethodDesc.Handler", "google.golang.org/grpc.StreamDesc.Handler"]
+/-- The packages of gRPC and Connect. -/
+def grpcPackages : List String := ["google.golang.org/grpc", "connectrpc.com/connect", "connectrpc.com/connect/v2"]
 
-/-- The names of HTTP come from `Web`, so the rules only say who sends and who serves. -/
-def httpFacts : Protocol where
-  name := "HTTP"
-  packages := []
-  sends := [{ callee := "sends HTTP", word := "sends HTTP", op := 1 }]
-  ones := ["serves HTTP", "can serve HTTP"].map fun f => { callee := f, word := f, op := 2, handler := 3 }
+/-- `serves gRPC` serves each row of a table: argument 1 is the description of a service, as the generated code for Go has it. -/
+structure Serves where
+  list : String
+  op : String
+  handler : String
+  /-- Parts of the server, argument 0, with what runs around each operation. Rows fill them. -/
+  around : List String
+def grpcServes : List Serves :=
+  [("Methods", "MethodDesc.MethodName", "MethodDesc.Handler", " unary"), ("Streams", "StreamDesc.StreamName", "StreamDesc.Handler", " stream")].map fun (list, op, h, around) =>
+    { list := s!".google.golang.org/grpc.ServiceDesc.{list}", op := s!"google.golang.org/grpc.{op}", handler := s!"google.golang.org/grpc.{h}", around := [around, " stats"] }
+def serviceName : String := ".google.golang.org/grpc.ServiceDesc.ServiceName"
+
+/-- The operations of such a description, each with its handler. -/
+def Serves.rows (r : Serves) (V : Name → List Val) (table : Name) : List (String × Name) :=
+  let objs (p : Name) := (V p).filterMap fun | .obj o n => some (o, n) | _ => none
+  let texts (p : Name) := (V p).filterMap fun | .text s => some s | _ => none
+  let funcs (p : Name) := (V p).filterMap fun | .func f => some f | _ => none
+  (objs table).flatMap fun (o, _) => (texts (o.sub serviceName)).flatMap fun s => (objs (o.sub r.list)).flatMap fun (l, k) =>
+    (List.range k).flatMap fun i => (texts (l.sub (elem i r.op))).flatMap fun m => (funcs (l.sub (elem i r.handler))).map fun h => (s!"/{s}/{m}", h)
 
 /-- `/shop.Orders/Get`, also behind an address. -/
 def grpcName (s : String) : Option String :=

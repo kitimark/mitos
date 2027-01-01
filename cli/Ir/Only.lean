@@ -1,6 +1,7 @@
 module
 
-public import Ir.Check
+public import Ir.Group
+public import Ir.Text
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -9,8 +10,8 @@ public section
 /-!
 # The exact rule: what code outside can run is only what gets there
 
-`Holds` says that each function that is used as a value can be called with anything. Here that is so only for what gets to code outside of the project. The whole
-project has to be read, and then no promise of a reader is needed, but for the two of `Rules`, `typed` and `funcs`.
+A function that is used as a value can be called with anything only if it gets to code outside. All units that were read count as the project, and what was not read is
+outside. No promise of a reader is needed, but for the two of `Rules`, `typed` and `funcs`.
 
 The meaning is one table, `react`: what follows if a value gets to a place where somebody waits for it. `Only` is all that follows. `Closed` looks at an
 answer, and `only_found` says that an answer that is closed has everything. The solver uses the same table, and nobody trusts it.
