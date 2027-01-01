@@ -44,13 +44,22 @@ def start (prog : String) (args : List String) (root : String) : IO Pipe := do
     c.stdin.write (writeNat b.size .empty ++ b); c.stdin.flush
   return { send := fun a => do put a; recv (.ofHandle c.stdout), stop := do put .stop; discard <| c.wait }
 
-/-- All units of a project. -/
-def Pipe.all (p : Pipe) : IO (List String × List Unit) := do
+/-- The names of all units, and what the reader asked the disk for them. -/
+def Pipe.index (p : Pipe) : IO (List String × List Cli.Question) := do
   let .units names ← p.send (.index []) | throw (.userError "the reader gave no index")
+  return (names, [])
+def Pipe.having (p : Pipe) (ws : List String) : IO (List (String × List String)) := do
+  let .having rows ← p.send (.having ws) | throw (.userError "the reader did not look for words")
+  return rows
+def Pipe.read (p : Pipe) (names : List String) : IO (List Unit) := do
   let .read us ← p.send (.read names) | throw (.userError "the reader gave no units")
   let got := HashSet.ofList (us.map (·.name))
   if let some n := names.find? (!got.contains ·) then throw (.userError s!"the reader did not say what is in {n}")
-  return (names, us)
+  return us
+/-- All units of a project. -/
+def Pipe.all (p : Pipe) : IO (List String × List Unit) := do
+  let (names, _) ← p.index
+  return (names, ← p.read names)
 
 /-! ### Why a place is open, and where a way is. Only people read this. -/
 

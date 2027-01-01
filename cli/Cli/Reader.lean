@@ -4,7 +4,7 @@ public import Cli.Found
 public import Cli.Passed
 public import Cli.Store
 public import Cli.Found.Kept
-public import Ir.Run
+public import Cli.Units
 import Ir.Trial
 -- The reader for Lean has the text of these, so a change of one has to build this file again.
 import Cli.Registered.Needs
@@ -248,6 +248,9 @@ def Reader.read (r : Reader) (root : String) (onDisk : List String) (calls : Lis
 /-- The program of a reader that speaks the contract of `Ir/Basic.lean`, for a trial: `MITOS_CORE_go=<program>`. -/
 def Reader.core (r : Reader) : IO (Option String) := IO.getEnv s!"MITOS_CORE_{r.name}"
 
+/-- It changes with each change of the contract. -/
+def contract : UInt64 := hash [include_str ".." / "Ir" / "Basic.lean", include_str "Codec.lean"]
+
 /-- What all of these found, solved as one program. A value can go from one language to another one. -/
 def readCore (rs : List (Reader × String)) (root : String) (onDisk : List String) (direct : Bool := false) : IO (List String × Found) := do
   let rels := unique (rs.flatMap (·.1.rels))
@@ -256,19 +259,21 @@ def readCore (rs : List (Reader × String)) (root : String) (onDisk : List Strin
     let mods ← (onDisk.filter fun f => (f.splitOn "/").getLast! == "go.mod").filterMapM fun f => do
       let text ← IO.FS.readFile s!"{root}/{f}"
       return (((lines text).map (·.replace "\t" " ")).find? (·.startsWith "module ")).map fun l => (((l.drop 7).toString.splitOn "//").headD "" |>.trimAscii.copy |>.replace "\"" "", ((f.dropSuffix? "go.mod").map (·.copy)).getD "" |> fun d => ((d.dropSuffix? "/").map (·.copy)).getD d)
-    let running ← rs.mapM fun (_, prog) => IO.asTask (prio := .dedicated) do
-      let p ← Ir.start prog [root] root
-      try p.all finally p.stop
-    let us ← running.mapM fun t => do return (← IO.ofExcept (← IO.wait t)).2
-    let us := us.flatten.map (Ir.Trial.withDecls mods)
-    -- A walk from a program must not come to a test.
-    let us := if direct then us else us.filter (!·.test)
-    let names := Std.HashMap.ofList (us.flatMap fun u => u.decls.map fun d => (d.name.text, d.shown))
-    let shown (t : String) : String := names.getD t (Ir.Trial.goName mods t)
-    -- Without the rows of a protocol nobody knows what is sent or served.
-    let s := Ir.solved Ir.Trial.goRules Ir.Trial.goWild shown (rels.filter fun r => !["sends", "serves", "forwards"].contains r) name (fun how => if direct || how != "uses" then some how else none) us
-    unless s.ok do throw (.userError "the check refuses the answer")
-    return (rels, ← IO.ofExcept (Found.ofFacts (grounded (s.facts ++ Ir.Trial.protocols shown us))))
+    let running ← rs.mapM fun (r, prog) => IO.asTask (prio := .dedicated) do
+      let exe ← System.FilePath.metadata prog
+      unitsOf root s!"{r.name}-{hash (prog, exe.byteSize, exe.modified.sec, exe.modified.nsec, contract)}" (Ir.start prog [root] root)
+    let kept ← running.mapM fun t => do IO.ofExcept (← IO.wait t)
+    let facts ← keptFacts root (if direct then "direct" else "walk") (kept.flatMap (·.keys)) do
+      let us := (← kept.mapM (·.load)).flatten.map (Ir.Trial.withDecls mods)
+      -- A walk from a program must not come to a test.
+      let us := if direct then us else us.filter (!·.test)
+      let names := Std.HashMap.ofList (us.flatMap fun u => u.decls.map fun d => (d.name.text, d.shown))
+      let shown (t : String) : String := names.getD t (Ir.Trial.goName mods t)
+      -- Without the rows of a protocol nobody knows what is sent or served.
+      let s := Ir.solved Ir.Trial.goRules Ir.Trial.goWild shown (rels.filter fun r => !["sends", "serves", "forwards"].contains r) name (fun how => if direct || how != "uses" then some how else none) us
+      unless s.ok do throw (.userError "the check refuses the answer")
+      return s.facts ++ Ir.Trial.protocols shown us
+    return (rels, ← IO.ofExcept (Found.ofFacts (grounded facts)))
   catch e => return (rels, .fail "reader" name rels (((toString e).take 600).copy))
 
 end Cli

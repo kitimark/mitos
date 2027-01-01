@@ -30,7 +30,7 @@ private def folderOf (root : String) : IO System.FilePath :=
 
 /-- Write what `name` read, in the place of all that is kept of it. Only the newest is kept: it can be large, and an old one is of no use. A call that was
 stopped leaves a `tmp-` file. -/
-private def put (dir : System.FilePath) (name file : String) (bytes : ByteArray) : IO Unit := do
+def putNewest (dir : System.FilePath) (name file : String) (bytes : ByteArray) : IO Unit := do
   try
     IO.FS.createDirAll dir
     for e in ← dir.readDir do
@@ -52,11 +52,11 @@ def keptText (root name : String) (key : UInt64) (now : IO UInt64) (make : IO St
   alone dir name do
     if let some x ← saved then return x
     let x ← make
-    if (← now) == key then put dir name file (Sealed.close x.toUTF8)
+    if (← now) == key then putNewest dir name file (Sealed.close x.toUTF8)
     return x
 
 /-- The time of this moment, as the disk of `dir` has it. Another clock can say something else. -/
-private def timeAt (dir : System.FilePath) : IO IO.FS.SystemTime := do
+def timeAt (dir : System.FilePath) : IO IO.FS.SystemTime := do
   let own := dir / s!"tmp-time-{← ownName}"
   IO.FS.writeFile own ""
   try return (← own.metadata).modified finally IO.FS.removeFile own
@@ -89,8 +89,8 @@ def keptByAnswers (root name : String) (who : UInt64) (make : IO (List Fact)) : 
     -- If something was written while the reader ran, nobody knows which text it read. One that asked nothing would be right for ever.
     let kept ← match first, ← now with
       | some a, some b => pure <| if asked.isEmpty || (← writtenIn root asked a b) then none else some (Snapshot.save { asked := asked.zip found, facts })
-      | _, _ => pure (some .empty) -- Nothing can be written there, and `put` says so.
-    if let some bytes := kept then put dir name file bytes
+      | _, _ => pure (some .empty) -- Nothing can be written there, and `putNewest` says so.
+    if let some bytes := kept then putNewest dir name file bytes
     return facts
 
 end Cli
