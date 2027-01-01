@@ -34,7 +34,7 @@ structure Ready where
   signs : List (Name × List String)
   /-- What is said of one file rests on all others: another file can have the same name, or register something. So each unit asks for the text of its file, and this. -/
   all : List Ir.Question
-  /-- Something of the project has a C name. Only then a value can go to code in another language, and the steps say which. -/
+  /-- A source in another language has a C name of something in the project. Only then a value can go to code in another language, and the steps say which. -/
   meets : Bool
 
 /-- What everything here rests on. Sources and what Lake says of each build are many, so one number stands for their names and texts. Each other
@@ -73,9 +73,10 @@ unsafe def Ready.of (root : String) : IO Ready := do
   -- Each core looks at the same things. Lean counts who has them, and the cores would wait for each other, so it stops to count.
   let p ← Runtime.markPersistent p
   let r := p.registry fun i => weak.getD i false
+  let words ← nativeWords root
   let out : Ready := {
-    p, r, all := allOf l (← listed root #["*.lean", "lakefile.toml", "*/lakefile.toml"]) (← asked.get), registered := .ofArray (r.entries.map (·.name)), runs := p.runs (← nativeWords root), signs := if p.bad.isEmpty then [] else signsOf p
-    meets := p.mods.any fun m => let t := tiedIn m; !t.externs.isEmpty || !t.exports.isEmpty }
+    p, r, all := allOf l (← listed root #["*.lean", "lakefile.toml", "*/lakefile.toml"]) (← asked.get), registered := .ofArray (r.entries.map (·.name)), runs := p.runs words, signs := if p.bad.isEmpty then [] else signsOf p
+    meets := p.mods.any fun m => let t := tiedIn m; (t.externs.flatMap (·.2) ++ t.exports.map (·.1)).any fun c => words.any fun (_, ws) => ws.contains c }
   let out ← Runtime.markPersistent out
   step s!"registry, {r.entries.size} entries, and what runs"
   return out
