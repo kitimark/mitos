@@ -1,0 +1,44 @@
+module
+
+public import CliTest.Kit
+public import Coverage.StaleWorlds
+
+public section
+
+/-!
+# An old answer after an edit
+
+A few steps for each language. `mitos-coverage stale` does many, with other seeds (`eval/coverage/README.md`).
+-/
+
+namespace CliTest.Suite
+open Coverage.Stale
+
+/-- `mitos` with a reader for Go that forgets what it asked (`Speak.forgets`). -/
+private def forgetful (c : Context) (mitos : String) : CheckM String := do
+  let bin := c.tmp / "forgets"
+  IO.FS.createDirAll bin
+  let real := (← must c.tmp "sh" #["-c", "command -v go"]).trimAscii
+  IO.FS.writeFile (bin / "go") ("\n".intercalate ["#!/bin/sh", s!"[ \"$1\" = build ] || exec '{real}' \"$@\"", s!"'{real}' build -o '{bin}/real' . || exit 1",
+    s!"printf '#!/bin/sh\\nexec \"%s\" --reader forgets \"%s\" \"$@\"\\n' '{← IO.appPath}' '{bin}/real' > reader", "chmod +x reader", ""])
+  IO.FS.writeFile (bin / "mitos") s!"#!/bin/sh\nexport GOCACHE=\"$('{real}' env GOCACHE)\"\nPATH='{bin}':\"$PATH\" XDG_CACHE_HOME='{bin}/cache' exec '{mitos}' \"$@\"\n"
+  for f in ["go", "mitos"] do discard <| must bin "chmod" #["+x", f]
+  return (bin / "mitos").toString
+
+def stale : Suite where
+  name := "Stale"
+  run c := do
+    let mitos := (c.cli / ".lake" / "build" / "bin" / "mitos").toString
+    for w in ← worlds c.cli do
+      group w.language do
+        let hs ← tryAll mitos w 1 3 4 (smaller := false)
+        expect "most steps change an answer" ((hs.map (·.mattered)).sum * 3 > (hs.map (·.steps)).sum) (report w.language hs)
+        expect "no old answer stays" (hs.all fun h => h.found.isEmpty && h.unsteady.isEmpty) (report w.language hs)
+    group "a reader that forgets its questions" do
+      let honest := (← tryAll mitos go 1 2 6 (smaller := false)).flatMap (·.found)
+      let hs ← tryAll (← forgetful c mitos) go 1 2 6
+      let found := hs.flatMap (·.found)
+      expect "has more old answers than the real one" (found.length > honest.length) (report "go" hs)
+      expect "with the edit that shows it" (found.any fun d => d.small && !(d.edit.contains ';')) (report "go" hs)
+
+end CliTest.Suite

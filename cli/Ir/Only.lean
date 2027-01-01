@@ -56,7 +56,9 @@ itself. A reader gives it this word. With many values in one interface, all list
 @[expose] def gone (o : Name) : Name := o.sub " got outside"
 /-- What is in some box. What it leads to is said here once, and not for each box. -/
 @[expose] def given : Name := ⟨"", "", "given"⟩
-/-- What is stored at this part of an object that nobody knows. Each object of the project can be that one, so who reads this part of an object gets it too. -/
+/-- What is stored at this part of an object that nobody knows, `any`. Only a `dark` step gives such a value, so each object of the project can be that one, also one that never
+left it, and who reads this part of an object gets it too. A value that came from outside is no such one: it is `outside`, and what is stored through it is at `far`, which
+only an object that got outside reads. So a reader must not say `dark` of what it knows to come from outside. -/
 @[expose] def somewhere (path : String) : Name := ⟨"", "", s!"somewhere {path}"⟩
 /-- And all of it, at any part. -/
 @[expose] def someBox : Name := ⟨"", boxWord, "stored somewhere box"⟩
@@ -117,6 +119,12 @@ structure Rules where
   asks : Impl → Bool := fun _ => true
   /-- The reader says that no code outside asks for this method. Then a library does not run it, but it can give the value back, and the project calls it. -/
   unasked : Impl → Bool := fun _ => false
+  /-- A value whose method is this function can stand where this method of an interface is called. Otherwise only the word of the method is compared, and a value that came back
+  from outside is anything that got there, where many have a word such as `Close`. -/
+  stands : Name → Name → Bool := fun _ _ => true
+  /-- A part with this name only says how a row made an object of this program, such as what a prototype gave it. A value from outside gives itself for each name that is read, and has
+  no such part. A promise of the rows: a part that code outside can fill, such as the entries of a map, is no such one. -/
+  slot : String → Bool := fun _ => false
   /-- This function of a library finds methods by their name or number, with reflection, in what it gets. -/
   finds : Name → Bool := fun _ => false
   /-- And can find this one. -/
@@ -136,7 +144,8 @@ structure Code where
   /-- The places that something other than a store writes. -/
   writes : HashSet Name := ∅
 
-/-- Something can be at this part of an object. Most parts that are read are never written, such as the methods of each thing in a list. -/
+/-- Something can be at this part of an object. Most parts that are read are never written, such as the methods of each thing in a list. Who leaves a value out of the units
+before they come here, such as a text, has to leave the step that writes it: a part that a step writes is live, whatever it writes. -/
 @[expose] def Code.live (K : Code) (o : Name) (f : String) : Bool := f == "[*]" || f == "" || K.paths.contains f || K.writes.contains (o.sub f)
 
 /-- The names that a step or the end of a function reads. -/
@@ -234,13 +243,16 @@ variable (L : Rules) (K : Code)
 /-- To read, write, ask for or delete a part of an object is no call of a method: `get size`. What runs for it has a type, or a row says it. -/
 @[expose] def ofPart (c : Call) : Bool := match c.callee with | .method _ m => ["get ", "set ", "has ", "delete "].any (m.word.startsWith ·) | _ => false
 
+/-- This function can be the one that the call means. -/
+@[expose] def means (c : Call) (f : Name) : Bool := match c.callee with | .method _ m => L.stands m f | _ => true
+
 @[expose] def ofValue (c : Call) : Bool := match c.callee with | .value _ => true | _ => false
 
 /-- **The table.** -/
 @[expose] def react (w : Act) (v : Val) : List Clause :=
   match w, v with
   | .load d _, .any => [.put d .any]
-  | .load d f, .obj o n => if o = outside ∨ Name.isBox o = true then [.put d v] else if Name.closed o f = true then [] else ((parts f n).filter (K.live o)).flatMap fun x => .link (o.sub x) d :: if K.paths.contains x then [.link (somewhere x) d, .on (gone o) (.look d x)] else []
+  | .load d f, .obj o n => if o = outside ∨ Name.isBox o = true then (if L.slot f = true then [] else [.put d v]) else if Name.closed o f = true then [] else ((parts f n).filter (K.live o)).flatMap fun x => .link (o.sub x) d :: if K.paths.contains x then [.link (somewhere x) d, .on (gone o) (.look d x)] else []
   | .load .., _ => []
   | .store s f, .any => [.link s outside, .link s (somewhere f), .link s (all someBox)] ++ asBox someBox -- the place is not known, and what gets there is
   | .store s f, .obj o _ =>
@@ -256,10 +268,10 @@ variable (L : Rules) (K : Code)
         | .known _ => []
       else if o = own then [] else if Name.isBox o = true then .put (all (box c)) v :: (match c.callee with | .method _ m => [.on (backBy m.word) (.lent c)] | _ => []) else [] -- a method is called on what the library got
   | .call c, .func f => match c.callee with | .value _ => goTo L K c f | _ => []
-  | .call c, .inst t => match c.callee with | .method _ m => ((K.methods t).filter (·.word == m.word)).flatMap fun i => goTo L K c i.fn | _ => []
+  | .call c, .inst t => match c.callee with | .method _ m => ((K.methods t).filter (·.word == m.word)).flatMap fun i => if means L c i.fn = true then goTo L K c i.fn else [] | _ => []
   | .call _, _ => []
   | .away c, v => if v = lib then ext L c none else []
-  | .lent c, .func f => .goes c.site.word f.text "a value of a library has it" :: (K.fns f).flatMap fun F => (F.params.drop 1).map (.put · lib) ++ F.outs.map (.link · outside)
+  | .lent c, .func f => if means L c f = true then .goes c.site.word f.text "a value of a library has it" :: (K.fns f).flatMap fun F => (F.params.drop 1).map (.put · lib) ++ F.outs.map (.link · outside) else []
   | .lent _, _ => []
   | .out, .func f => (K.fns f).flatMap fun F => F.params.map (.put · lib) ++ F.outs.map (.link · outside)
   | .out, .inst t => ((seen L K t).filter L.unasked).map (fun i => .put (backBy i.word) (.func i.fn)) ++ (seen L K t).flatMap fun i => .put (lentBy i.word) (.func i.fn) :: (K.fns i.fn).flatMap fun F =>
@@ -438,15 +450,15 @@ theorem only_found {S : Ans} {us : List Unit} (h : closed L K S us = true) {x} (
 /-! ### What the library is believed to do
 
 `L.asks`, `L.finds` and `L.shows` are what a reader says of code outside. What that code really does is `A`, `F` and `M`, which nobody here knows. The promise is that it
-does no more than the reader says, and it stands in the statement. -/
+does no more than the reader says, and it stands in the statement. `L.stands` is the same for the language: what really can stand behind a method of an interface is `H`. -/
 
-/-- The same rules for a library that asks for these methods, finds methods with reflection in these functions, and finds these. -/
-@[expose] def Rules.really (L : Rules) (A : Impl → Bool) (F : Name → Bool) (M : Impl → Bool) : Rules := { L with asks := A, finds := F, shows := M }
+/-- The same rules for a library that asks for these methods, finds methods with reflection in these functions, and finds these, and a language in which these can stand behind a method. -/
+@[expose] def Rules.really (L : Rules) (A : Impl → Bool) (F : Name → Bool) (M : Impl → Bool) (H : Name → Name → Bool) : Rules := { L with asks := A, finds := F, shows := M, stands := H }
 
-variable {L K} {A : Impl → Bool} {F : Name → Bool} {M : Impl → Bool}
+variable {L K} {A : Impl → Bool} {F : Name → Bool} {M : Impl → Bool} {H : Name → Name → Bool}
 
 section Less
-variable (ha : ∀ i, A i = true → L.asks i = true) (hf : ∀ f, F f = true → L.finds f = true) (hm : ∀ i, M i = true → L.shows i = true)
+variable (ha : ∀ i, A i = true → L.asks i = true) (hf : ∀ f, F f = true → L.finds f = true) (hm : ∀ i, M i = true → L.shows i = true) (hh : ∀ m f, H m f = true → L.stands m f = true)
 
 theorem more {p q : Prop} [Decidable p] [Decidable q] {a : List Clause} {x} (f : p → q) (h : x ∈ if p then a else []) : x ∈ if q then a else [] := by
   split at h
@@ -454,7 +466,7 @@ theorem more {p q : Prop} [Decidable p] [Decidable q] {a : List Clause} {x} (f :
   · cases h
 
 include hf in
-theorem ext_less {c f x} (h : x ∈ ext (L.really A F M) c f) : x ∈ ext L c f := by
+theorem ext_less {c f x} (h : x ∈ ext (L.really A F M H) c f) : x ∈ ext L c f := by
   simp only [ext, Rules.really, List.mem_append] at h ⊢
   rcases h with (h | h) | h
   · exact .inl (.inl h)
@@ -466,13 +478,18 @@ theorem ext_less {c f x} (h : x ∈ ext (L.really A F M) c f) : x ∈ ext L c f 
   · exact .inr h
 
 include hf in
-theorem goTo_less {c f x} (h : x ∈ goTo (L.really A F M) K c f) : x ∈ goTo L K c f := by
+theorem goTo_less {c f x} (h : x ∈ goTo (L.really A F M H) K c f) : x ∈ goTo L K c f := by
   unfold goTo at h ⊢; split at h
   · exact ext_less hf h
   · exact h
 
-include ha hf hm in
-theorem react_less {w v x} (h : x ∈ react (L.really A F M) K w v) : x ∈ react L K w v := by
+theorem real (hh : ∀ m f, H m f = true → L.stands m f = true) {c f} (y : means (L.really A F M H) c f = true) : means L c f = true := by
+  simp only [means, Rules.really] at y ⊢; split at y
+  · exact hh _ _ y
+  · rfl
+
+include ha hf hm hh in
+theorem react_less {w v x} (h : x ∈ react (L.really A F M H) K w v) : x ∈ react L K w v := by
   have sub {p q : Impl → Bool} (l : List Impl) (h : ∀ i, p i = true → q i = true) : ∀ i ∈ l.filter p, i ∈ l.filter q := fun i hi => by
     rw [List.mem_filter] at hi ⊢; exact ⟨hi.1, h _ hi.2⟩
   cases w with
@@ -481,8 +498,16 @@ theorem react_less {w v x} (h : x ∈ react (L.really A F M) K w v) : x ∈ reac
     | func f => simp only [react] at h ⊢; split at h <;> first | exact goTo_less hf h | exact h
     | inst t =>
       simp only [react] at h ⊢; split at h
-      · rw [List.mem_flatMap] at h ⊢; obtain ⟨i, hi, h⟩ := h; exact ⟨i, hi, goTo_less hf h⟩
+      · rw [List.mem_flatMap] at h ⊢; obtain ⟨i, hi, h⟩ := h; refine ⟨i, hi, ?_⟩; split at h
+        · rename_i y; rw [ite_eq_left (real hh y)]; exact goTo_less hf h
+        · cases h
       · exact h
+    | _ => exact h
+  | lent c =>
+    cases v with
+    | func f =>
+      simp only [react] at h ⊢
+      exact more (real hh) h
     | _ => exact h
   | away c =>
     simp only [react] at h ⊢; split at h
@@ -524,8 +549,8 @@ theorem react_less {w v x} (h : x ∈ react (L.really A F M) K w v) : x ∈ reac
     | _ => exact h
   | _ => cases v <;> exact h
 
-include ha hf hm in
-theorem only_less {us x} (o : Only (L.really A F M) K us x) : Only L K us x := by
+include ha hf hm hh in
+theorem only_less {us x} (o : Only (L.really A F M H) K us x) : Only L K us x := by
   induction o with
   | start h =>
     refine .start ?_
@@ -539,15 +564,15 @@ theorem only_less {us x} (o : Only (L.really A F M) K us x) : Only L K us x := b
         cases s with
         | call c => simp only [ofStep] at h ⊢; split at h <;> first | exact goTo_less hf h | exact h
         | _ => exact h
-  | react _ _ h i1 i2 => exact .react i1 i2 (react_less ha hf hm h)
+  | react _ _ h i1 i2 => exact .react i1 i2 (react_less ha hf hm hh h)
   | link _ _ i1 i2 => exact .link i1 i2
 end Less
 
 /-- **What can happen is in an answer that is closed**, if code outside asks for no other method than the reader says, and finds none with reflection where the reader
-says that it does not. -/
+says that it does not, and if nothing else stands behind a method of an interface than `L.stands` says. -/
 theorem really_found {S : Ans} {us : List Unit} (asks : ∀ i, A i = true → L.asks i = true) (finds : ∀ f, F f = true → L.finds f = true)
-    (shown : ∀ i, M i = true → L.shows i = true) (h : closed L K S us = true) {x} (o : Only (L.really A F M) K us x) : S.Has x = true :=
-  only_found L K h (only_less asks finds shown o)
+    (shown : ∀ i, M i = true → L.shows i = true) (stands : ∀ m f, H m f = true → L.stands m f = true) (h : closed L K S us = true) {x} (o : Only (L.really A F M H) K us x) : S.Has x = true :=
+  only_found L K h (only_less asks finds shown stands o)
 
 /-- info: 'Ir.Only.really_found' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms really_found

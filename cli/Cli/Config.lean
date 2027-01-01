@@ -66,15 +66,21 @@ def Config.append (a b : Config) : Config :=
 /-- What code outside of the project got. It is a kind of thing for a walk, and no question is about one. -/
 def library := "library"
 
-/-- From an operation to a function that runs before its handler. -/
+/-- From an operation to a function that runs before its handler, and to what such a function runs. -/
 def middleware := "runs first"
+/-- From an operation to middleware that hands its request on to this handler. It stands around other handlers too, so no walk goes on from it: what it runs besides has links of its own. -/
+def passes := "goes through"
+/-- As `runs first`, where only the type says that this one can run. -/
+def middlewareFits := "can run first"
+/-- From an operation to what its middleware gives a library. -/
+def middlewareGives := "gives first"
 
 /-- The wires that lead through a library, for each kind of code. No person has to write them. -/
 def Config.withLibrary (c : Config) : Config :=
   let kinds := ((c.wires.filter fun w => w.rel == "uses" || w.rel == "runs").map (·.target)).eraseDups
   { c with wires := (c.wires ++ kinds.flatMap fun k => ([⟨k ++ " at the start", "takes", false, library⟩, ⟨k, "gives", false, library⟩, ⟨library, "keeps", false, library⟩, ⟨library, if k == "declaration" then runsLean else "runs it", false, k⟩] ++
       -- Middleware is a step on the way from an operation to its handler, and serves nothing.
-      (if k != "declaration" && c.wires.any (·.target == "operation") then [⟨"operation", middleware, false, k⟩] else []) : List Wire)).eraseDups }
+      (if k != "declaration" && c.wires.any (·.target == "operation") then [⟨"operation", middleware, false, k⟩, ⟨"operation", passes, false, k ++ " at the start"⟩, ⟨"operation", middlewareFits, false, k⟩, ⟨"operation", middlewareGives, false, library⟩] else []) : List Wire)).eraseDups }
 
 /-- Whether what a client sends over HTTP is followed to the routes that can take it. -/
 def Config.http (c : Config) : Bool := c.wires.contains ⟨"operation at the start", meets, false, "operation"⟩

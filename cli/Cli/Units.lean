@@ -127,15 +127,16 @@ partial def unitsOf (root who : String) (start : IO Ir.Pipe) : IO KeptUnits := d
           some <$> timeAt dir
         catch _ => pure none
       let index := Shelf.same old.asked at'
-      let (names, asked) ← if index then pure (old.names, old.asked.map (·.1)) else (← run).index
-      -- If each file is as it was, so is each word.
-      let still := index && old.rows.length == names.length && old.rows.all fun r => Shelf.same r.asked at'
+      -- If each file is as it was, so is each word. If not, the reader runs, and has to look for the units first: that list is the newer one, since a file can
+      -- name another unit now.
+      let still := index && old.rows.length == old.names.length && old.rows.all fun r => Shelf.same r.asked at'
+      let (names, asked) ← if still then pure (old.names, old.asked.map (·.1)) else (← run).index
       let words := unique (old.rows.flatMap fun r => r.rests.map (·.1))
       let had := HashMap.ofList (old.rows.flatMap (·.rests))
       let ask (ws : List String) : IO (String → List String) := do
         if ws.isEmpty then return fun _ => []
         let p ← run
-        if index then discard p.index
+        if still then discard p.index
         let rows ← p.having ws
         let m := HashMap.ofList (ws.map fun w => (w, (rows.filter (·.2.contains w)).map (·.1)))
         return fun w => m.getD w []
@@ -143,19 +144,23 @@ partial def unitsOf (root who : String) (start : IO Ir.Pipe) : IO KeptUnits := d
       let good := old.good names at' having
       -- A file that was cut or changed is as if it were not there.
       let good ← good.filterM fun r => (dir / s!"{r.key}").pathExists
+      -- What was kept and what is new come in the order of the reader, or the same project has two answers.
+      let turn := HashMap.ofList names.zipIdx
+      let inTurn {α : Type} (name : α → String) (xs : List α) : List α := xs.mergeSort fun a b => turn.getD (name a) 0 ≤ turn.getD (name b) 0
+      let good := inTurn (·.name) good
       let has := HashSet.ofList (good.map (·.name))
       let todo := names.filter (!has.contains ·)
-      if todo.isEmpty && index then
+      if todo.isEmpty && still then
         let keys := good.map fun r => (r.name, r.key)
         let load := do
           let us ← good.mapM fun r => return (r, ← unitOf dir r)
           match us.find? (·.2.isNone) with
-          | none => return us.filterMap (·.2)
+          | none => return inTurn (·.name) (us.filterMap (·.2))
           | some (r, _) => again r keys
         return { keys, load }
       let new ← if todo.isEmpty then pure [] else do
         let p ← run
-        if index then discard p.index
+        if still then discard p.index
         p.read todo
       let rested ← ask (unique (new.flatMap (·.rests)))
       let files := new.map fun u => let b := Codec.encode Ir.unitc u; (u, hash b, b)
@@ -164,7 +169,7 @@ partial def unitsOf (root who : String) (start : IO Ir.Pipe) : IO KeptUnits := d
       let late ← match first, ← try some <$> timeAt dir catch _ => pure none with
         | some a, some b => writtenIn root all a b
         | _, _ => pure true
-      let keys := good.map (fun r => (r.name, r.key)) ++ files.map fun (u, k, _) => (u.name, k)
+      let keys := inTurn (·.1) (good.map (fun r => (r.name, r.key)) ++ files.map fun (u, k, _) => (u.name, k))
       unless late do
         try
           let now := HashMap.ofList (all.zip (← answers root all))
@@ -179,7 +184,7 @@ partial def unitsOf (root who : String) (start : IO Ir.Pipe) : IO KeptUnits := d
       return { keys, load := do
                 let us ← good.mapM fun r => return (r, ← unitOf dir r)
                 match us.find? (·.2.isNone) with
-                | none => return us.filterMap (·.2) ++ new
+                | none => return inTurn (·.name) (us.filterMap (·.2) ++ new)
                 | some (r, _) => again r keys }
     finally if let some p := ← pipe.get then p.stop
 

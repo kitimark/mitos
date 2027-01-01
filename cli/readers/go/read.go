@@ -256,6 +256,9 @@ type said struct {
 	text string
 }
 
+// ownVal is a value that a library made by itself: nothing of the project is in it (`own` in Ir/Only.lean).
+var ownVal = Val{IsVal: ValObj, Obj: Obj{Name{"", " box", "its own box"}, 0}}
+
 // libVal is a value of the code outside of the project.
 var libVal = Val{IsVal: ValObj, Obj: Obj{Name{"", "", "outside"}, 0}}
 
@@ -416,12 +419,12 @@ func inOrder[V any](m map[*ast.Ident]V) []*ast.Ident {
 }
 
 // linknames gives the two names of each `//go:linkname local remote`.
-func linknames(files []*ast.File) (out [][2]string) {
+func linknames(files []*ast.File) (out []link) {
 	for _, f := range files {
 		for _, g := range f.Comments {
 			for _, c := range g.List {
 				if s := strings.Fields(c.Text); len(s) == 3 && s[0] == "//go:linkname" && !strings.HasPrefix(strings.TrimLeft(s[1], "_"), "cgo") {
-					out = append(out, [2]string{s[1], s[2]})
+					out = append(out, link{s[1], s[2], c.Pos()})
 				}
 			}
 		}

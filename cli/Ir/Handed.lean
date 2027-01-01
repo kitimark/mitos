@@ -20,7 +20,7 @@ open Std
 
 inductive Ask where
   | run (args : Nat)
-  | method (word : String)
+  | method (m : Name)
   deriving BEq, Hashable
 
 /-- The function asks this of a part of its parameter. -/
@@ -46,7 +46,9 @@ inductive Def where
 structure World where
   vals : Name → List Val
   fns : HashMap String (List Fn)
-  impls : HashMap (String × String) (List String)
+  impls : HashMap (String × String) (List Name)
+  /-- `Rules.stands` -/
+  stands : Name → Name → Bool
   params : HashMap Name (String × Nat)
   defs : HashMap Name (List Def)
   calls : Array (Call × List String)
@@ -59,7 +61,7 @@ structure World where
 def World.targets (W : World) (ask : Ask) (vs : List Val) : List String :=
   (vs.flatMap fun v => match ask, v with
     | .run _, .func f => if W.fns.contains f.text then [f.text] else []
-    | .method m, .inst t => W.impls.getD (t, m) []
+    | .method m, .inst t => ((W.impls.getD (t, m.word) []).filter (W.stands m)).map (·.text)
     | _, _ => []).eraseDups
 
 /-- The answers so far. Many objects share their parts, so each place is looked at once for each path and question. -/
@@ -89,9 +91,9 @@ def World.from (W : World) (ask : Ask) (v : Val) : List String → StateM Memo (
     | .obj o n => if o == Only.outside || Only.Name.isBox o then return [] else return (← (parts x n).mapM fun y => W.at ask p (o.sub y)).flatten.eraseDups
     | _ => return []
 
-def World.of (vals : Name → List Val) (us : List Unit) : World := Id.run do
+def World.of (stands : Name → Name → Bool) (vals : Name → List Val) (us : List Unit) : World := Id.run do
   let fns := group (·.name.text) (us.flatMap (·.fns))
-  let impls := (group (fun i : Impl => (i.type, i.word)) (us.flatMap (·.impls))).map fun _ is => (is.map (·.fn.text)).filter fns.contains
+  let impls := (group (fun i : Impl => (i.type, i.word)) (us.flatMap (·.impls))).map fun _ is => (is.map (·.fn)).filter (fns.contains ·.text)
   -- Other languages can keep a variable of a function for the next call.
   let known (u : Unit) : Bool := u.fns.all fun F => let e := (((F.line.splitOn ":").headD "").splitOn ".").getLastD ""; ["", "go", "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "c", "h", "cc", "cpp", "cxx", "hpp", "hh", "hxx"].contains e
   let mut strange : HashSet String := ∅
@@ -114,13 +116,13 @@ def World.of (vals : Name → List Val) (us : List Unit) : World := Id.run do
     | .join .. | .store .. | .dark .. => pure ()
   let mut calls : Array (Call × List String) := #[]
   let mut callers : HashMap String (List Nat) := ∅
-  let W : World := { vals, fns, impls, params, defs, calls, callers, lasting := fun n => n.word != "" || strange.contains n.unit || vars.contains ((n.text.splitOn "@").headD "") }
+  let W : World := { vals, fns, impls, stands, params, defs, calls, callers, lasting := fun n => n.word != "" || strange.contains n.unit || vars.contains ((n.text.splitOn "@").headD "") }
   for u in us do for s in u.steps do
     let .call c := s | continue
     let to := match c.callee with
       | .known f => if fns.contains f.text then [f.text] else []
       | .value p => W.targets (.run 0) (vals p)
-      | .method p m => W.targets (.method m.word) (vals p)
+      | .method p m => W.targets (.method m) (vals p)
     for f in to do callers := callers.alter f fun o => some (calls.size :: o.getD [])
     calls := calls.push (c, to)
   return { W with calls, callers }
@@ -171,7 +173,7 @@ def World.ways (W : World) (escapes : HashSet String) : StateM Memo Ways := do
     let (p, ask) ← match c.callee with
       | .known _ => w := { w with own := put w.own a at' to }; continue
       | .value p => pure (p, Ask.run c.args.length)
-      | .method p m => pure (p, Ask.method m.word)
+      | .method p m => pure (p, Ask.method m)
     for s in W.trace p [] do match s with
       | .place q path => w := { w with own := put w.own a at' (← W.at ask path q) }
       | .val v path => w := { w with own := put w.own a at' (← W.from ask v path) }
@@ -224,12 +226,12 @@ structure Result where
   /-- More that is only for a question that starts there: a function in the middle hands on what it got. -/
   starts : List (String × String × String) := []
 
-def of (S : Only.Ans) (vals' : Name → List Val) (starts : List String) (us : List Unit) : Result := Id.run do
+def of (L : Only.Rules) (S : Only.Ans) (vals' : Name → List Val) (starts : List String) (us : List Unit) : Result := Id.run do
   -- Many questions are about the same place, and most places have neither a function nor an object.
   let table := S.place.fold (init := (∅ : HashMap Name (List Val))) fun m p _ =>
     match (vals' p).filter fun | .func _ | .inst _ | .obj .. => true | _ => false with | [] => m | vs => m.insert p vs
   let vals (p : Name) := table.getD p []
-  let W := World.of vals us
+  let W := World.of L.stands vals us
   -- A library can run these at any time.
   let mut escapes : HashSet String := S.goes.fold (init := ∅) fun m (a, b, w) => if !m.contains b && W.fns.contains b && (w != "" || Program.isBox a && !W.fns.contains a) then m.insert b else m
   -- An operation leads to these, and no caller is on that way.

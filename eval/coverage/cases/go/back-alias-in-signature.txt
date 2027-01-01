@@ -1,0 +1,29 @@
+== go.mod
+module v
+
+go 1.27
+== a.go
+package main
+
+import "sync"
+
+type Bytes = []byte
+type Any = interface{}
+type W interface{ Put(Bytes, rune, Any) (n int, err error) }
+type real struct{}
+
+func (real) Put(p []uint8, c int32, x any) (int, error) { target(); return 0, nil }
+
+func target() { println("HIT") }
+
+var held sync.Map
+
+func start() {
+	held.Store("a", real{})
+	v, _ := held.Load("a")
+	v.(W).Put(nil, 'a', 1)
+}
+func main() { start() }
+== case
+form: a value that a library gives back, and the interface and the method write the same type in two ways
+true: yes

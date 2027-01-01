@@ -228,12 +228,19 @@ def givenOutside : String := "what code outside of the project gives"
 /-- The end of what `Ir/Only.lean` says of a call of something that came from a library. -/
 def libraryGives : String := " calls a function that the library gives"
 
-/-- Each operation that somebody sends or serves, as the rows say it, and the functions that one leads to. A function that a row made stands for those that it runs, and for those that lead to it. -/
-def operations (out : HashSet String) (shown : String → String) (S : Only.Ans) (less : Fewer) (us : List Unit) : List Cli.Fact × List String :=
+/-- An operation that goes through middleware leads to all that this runs, without the handlers of other operations. -/
+structure Passed where
+  op : String
+  middleware : String
+  /-- The handlers that it hands its requests to. -/
+  handed : List String
+
+/-- Each operation that somebody sends or serves, as the rows say it, the functions that one leads to, and the middleware between the two. A function that a row made stands for those that it runs, and for those that lead to it. -/
+def operations (out : HashSet String) (shown : String → String) (S : Only.Ans) (less : Fewer) (us : List Unit) : List Cli.Fact × List String × List Passed :=
   let P := Rows.Project.of us S
   let D := P.ways
   let (sent, served) := (P.sent D, P.served D)
-  if sent.isEmpty && served.isEmpty then ([], []) else
+  if sent.isEmpty && served.isEmpty then ([], [], []) else
   let ways := less.few ++ (S.goes.fold (init := (∅ : HashSet (String × String))) fun m (a, b, _) =>
     if Program.isBox a != Program.isBox b && b != Program.dark then m.insert (less.rep a, less.rep b) else m).toList
   let on := (group (·.1) ways).map fun _ xs => xs.map (·.2)
@@ -256,6 +263,19 @@ def operations (out : HashSet String) (shown : String → String) (S : Only.Ans)
     let hs := t.handlers.flatMap fun h => if Program.isBox h then beyond on [less.rep h] ∅ [] else [h]
     ((runs.getD t.who []).filter fun f => !f.endsWith (Rows.ofProject "") && !Program.isBox f && !t.not.contains f && (hs.isEmpty || hs.contains f) == handler).flatMap fun f =>
     if f.endsWith " bound" then (bound.getD f []).map (·.2) else [f]
+  -- What a route runs besides its handler. What a library gets there is one thing, and it leads on by itself.
+  let direct := group (·.1) (S.goes.fold (init := []) fun m (a, b, _) => if Program.isBox a && b != Program.dark then (a, b) :: m else m)
+  let first (t : Rows.Told) (op : String) : List Cli.Fact :=
+    let hs := t.handlers.flatMap fun h => if Program.isBox h then beyond on [less.rep h] ∅ [] else [h]
+    (Told.once ((direct.getD t.who []).map (·.2))).flatMap fun f => if t.not.contains f || t.steps.contains f || t.handlers.contains f then [] else
+      if f.endsWith " bound" then ((bound.getD f []).filter fun (_, g) => home.contains g).map fun (_, g) => Told.link (home.getD g top) "runs first" op (shown g) t.at'
+      else if f.endsWith (Rows.ofProject "") then []
+      else if Program.isBox f then
+        -- In one thing with the route there is its middleware too, and no walk may go on from that. With very much in it the walk comes there anyway.
+        let gs := if less.rep f != less.rep t.who then [] else (runs.getD t.who []).filter fun g => home.contains g && !Program.isBox g && !t.not.contains g && !hs.contains g && !t.steps.contains g
+        if less.rep f == less.rep t.who && gs.length ≤ Cli.Book.many then gs.map fun g => Told.link (home.getD g top) "runs first" op (shown g) t.at'
+        else [Told.link top "gives first" op (Program.boxName (less.rep f)) t.at']
+      else if home.contains f && !hs.contains f then [Told.link (home.getD f top) "runs first" op (shown f) t.at'] else []
   -- What a helper sends for its callers is at its parameter, `get(…)`. A question about `get` has it, and one about a caller only what this one asks for.
   let between (t : Rows.Told) : List Cli.Fact := (t.through.filter fun f => !Program.isBox f).flatMap fun f =>
     let at' := s!"{shown f}(…)"
@@ -305,8 +325,21 @@ def operations (out : HashSet String) (shown : String → String) (S : Only.Ans)
       let who := who ++ t.handlers.flatMap fun f => if f.endsWith " bound" then (bound.getD f []).map (·.2) else if home.contains f && !Program.isBox f then [f] else []
       if !t.http && nobody t.at' then [] else unseen t who ++ wrote t who ++ fact "serves" (Told.once (who ++ t.makers.filter (home.contains ·))) t ++
         -- Middleware runs before the handler. It is a step on the way, and serves nothing.
-        (t.op.elim [] fun op => (Told.once (run t false)).filterMap fun f => if home.contains f then some (Told.link (home.getD f top) "runs first" op (shown f) t.at') else none)),
-    served.flatMap run)
+        (t.op.elim [] fun op => first t op ++
+          t.steps.map fun f => Told.link (home.getD f top) "goes through" op (shown f) t.at')),
+    served.flatMap run,
+    let inside := P.inside D
+    let handed := HashMap.ofList ((Told.once (served.flatMap (·.steps))).map fun f => (f, (inside.handed f).map shown))
+    (served.foldl (init := (∅ : HashMap (String × String) Passed)) fun m t => t.op.elim m fun op => t.steps.foldl (init := m) fun m f => m.insertIfNew (op, f) ⟨op, shown f, handed.getD f []⟩).values)
+
+/-- All that middleware leads to besides the handlers, for each operation that goes through it. -/
+def beside (ps : List Passed) (facts : List Cli.Fact) : List Cli.Fact :=
+  let by_ := group (·.middleware) ps
+  let rel (r : String) : String := if r == "can-be" then "can run first" else if r == "gives" then "gives first" else "runs first"
+  if ps.isEmpty then [] else facts.flatMap fun
+    | .link u l => if l.rel == "takes" then [] else ((by_.getD l.src []).filter fun p => !p.handed.contains l.dst).map fun p => .link u { l with src := p.op, rel := rel l.rel }
+    | .hole u h => if h.rel == "takes" then [] else ((h.src.name?.map (by_.getD · [])).getD []).map fun p => .hole u { h with src := .name p.op, rel := rel h.rel }
+    | _ => []
 
 /-- What can be at a place. -/
 def valsOf (S : Only.Ans) (p : Name) : List Val := ((S.place[p]?).map fun i => (Only.at' S.vals i).list.filterMap (S.val[·]?)).getD []
@@ -596,17 +629,18 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
   if let some f := ← IO.getEnv "IR_GOES" then IO.FS.writeFile f ("\n".intercalate (S.goes.toList.map fun (a, b, w) => a ++ "\t" ++ b ++ "\t" ++ w))
   let (cause, place) ← timed "places" (fun _ => "") fun _ => told us S
   let less ← timed "boxes" (fun f => s!"{f.few.length} ways") fun _ => fewer S
-  let (ops, starts) ← timed "operations" (fun (fs, _) => s!"{fs.length}") fun _ => operations out shown S less grown
+  let (ops, starts, passed) ← timed "operations" (fun (fs, _) => s!"{fs.length}") fun _ => operations out shown S less grown
   -- Not every language sends and serves here. A fact of a relation that nobody asked this reader for would refuse the whole answer.
   let ops := ops.filter fun | .link _ l => rels.contains l.rel | .hole _ h => rels.contains h.rel | _ => true
   let vals := valsOf S
-  let hands ← timed "handed" (fun h => s!"{h.only.size} ways, and {h.own.size} of callers") fun _ => Handed.of S vals starts us
+  let hands ← timed "handed" (fun h => s!"{h.only.size} ways, and {h.own.size} of callers") fun _ => Handed.of L S vals starts us
   -- A variable that others can read has a place with its own name only in Go. Where it has none, nobody knows what is in it.
   let given := if all || shared.any (fun d => !(S.place.contains d.name || d.file.endsWith ".go")) then none else
     some (Told.once (open'.toList.filter defined.contains ++ (Only.outside :: shared.map (·.name)).flatMap (has S fun f => out.contains f && !gave.contains f && !taken.contains f)))
   -- Nobody calls those of `out`, and nobody gave away those that are not in `gave`. So each is there as one that can be called, and not as one that somebody gave away.
   let P : Program := { rules := L, units := us, ans := S, only := hands.only, own := hands.own, giver := hands.giver, starts := hands.starts, rep := less.rep, few := less.few, via := less.via, rank := less.rank, shown, place, cause, wild := Rows.Rules.wild, rels, who, refs, given }
   let facts ← timed "facts" (fun fs => s!"{fs.length}") fun _ => P.facts
+  let facts := beside passed facts ++ facts
   -- What a library got is no name of a source. But a name without a file could be in any group, so each open place would stand behind it.
   -- It is a name of what the library keeps, and no code. So a question never means it.
   let boxed := facts.foldl (init := (∅ : HashSet String)) fun m f => match f with
@@ -675,7 +709,7 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
   let more := (us.filter (own.contains ·.name)).flatMap fun u => u.fns.flatMap fun F =>
     if open'.contains F.name.text && !out.contains F.name.text then
       (hands.needs.getD F.name.text []).eraseDups.flatMap fun ask =>
-        let g := match ask with | .run n => if counts.contains n then Program.away n else Told.byHand | .method m => Told.byName m
+        let g := match ask with | .run n => if counts.contains n then Program.away n else Told.byHand | .method m => Told.byName m.word
         [Told.hole u.name "takes" (.name (shown F.name.text)) (.group g) s!"{F.line} {Cli.Book.given}"]
     else []
   -- **Where the project puts nothing, only code outside can put something**, such as into a field that others can name. Else the call would go nowhere without a word.

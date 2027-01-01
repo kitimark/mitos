@@ -1,6 +1,7 @@
 module
 
 public import Ir.Only
+meta import Ir.Only
 
 public section
 
@@ -203,5 +204,20 @@ def solved (L : Rules) (K : Code) (us : List Unit) (stop : Nat) : Ans × Nat := 
   let to := (← take N.to #[]).mapIdx fun i b => (b.list.map (root[·]!)).foldl (fun (s : Bag) j => if j == i || s.has j then s else s.add j) {}
   return ({ place := (← take N.place ∅).map fun _ i => root[i]!, valId := ← take N.valId ∅, val := ← take N.val #[], actId := ← take N.actId ∅, act := ← take N.act #[],
             vals := ← take N.vals #[], acts := ← take N.acts #[], to, goes := ← take N.goes ∅ }, ← N.facts.get)
+
+/-! ### Two kinds of a store through a value that is not known
+
+An object never leaves the project. A store through a value that a `dark` step gave can write it, and one through a value that came from outside cannot. -/
+
+private def stores (x : Step) : List Unit :=
+  let n (t : String) : Name := ⟨"u", t, t⟩
+  [{ name := "u", impls := []
+     fns := [{ name := n "start", line := "", method := false, params := [], outs := [] }, { name := n "target", line := "", method := false, params := [], outs := [] }]
+     steps := [.is (n "o") (.obj (n "object") 0), x, .is (n "t") (.func (n "target")), .store (n "x") ".f" (n "t"), .load (n "f") (n "o") ".f",
+       .call { site := ⟨"u", "start", "1"⟩, callee := .value (n "f"), args := [], outs := [] }] }]
+private def ways (x : Step) : Bool := let us := stores x; let (S, _) := solved {} (Code.of us) us 100000; closed {} (Code.of us) S us && S.goes.contains ("start", "target", "")
+
+#guard ways (.dark ⟨"u", "x", "x"⟩ "nobody knows")
+#guard !ways (.is ⟨"u", "x", "x"⟩ (.obj outside 0))
 
 end Ir.Only

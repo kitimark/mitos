@@ -55,6 +55,7 @@ import CliTest.Suite.Show
 import CliTest.Suite.Sends
 import CliTest.Suite.Skills
 import CliTest.Suite.Spelled
+import CliTest.Suite.Stale
 import CliTest.Suite.StandsIn
 import CliTest.Suite.Still
 import CliTest.Suite.Swaps
@@ -83,7 +84,7 @@ namespace CliTest
 def suites : List Suite := [
   Suite.coverage, Suite.acme, Suite.agents, Suite.before, Suite.callers, Suite.madeUpCase, Suite.cheats, Suite.checks, Suite.config, Suite.connect, Suite.contract, Suite.direct, Suite.ends, Suite.first, Suite.forms, Suite.get,
   Suite.goBroken, Suite.grpc, Suite.hidden, Suite.holes, Suite.impact_, Suite.imports, Suite.kit, Suite.lean, Suite.leanActs, Suite.leanRan, Suite.leanUnfolds, Suite.library,
-  Suite.lines, Suite.names, Suite.outline_, Suite.pages, Suite.programs, Suite.testsAlone, Suite.projects, Suite.reader, Suite.reads_, Suite.routes, Suite.runs, Suite.scripts, Suite.sends, Suite.show_, Suite.skills, Suite.standsIn, Suite.swaps, Suite.targets, Suite.still, Suite.redChecks, Suite.leanRuns, Suite.random, Suite.spelled, Suite.ran, Suite.requests_, Suite.meets_,
+  Suite.lines, Suite.names, Suite.outline_, Suite.pages, Suite.programs, Suite.testsAlone, Suite.projects, Suite.reader, Suite.reads_, Suite.routes, Suite.runs, Suite.scripts, Suite.sends, Suite.show_, Suite.stale, Suite.skills, Suite.standsIn, Suite.swaps, Suite.targets, Suite.still, Suite.redChecks, Suite.leanRuns, Suite.random, Suite.spelled, Suite.ran, Suite.requests_, Suite.meets_,
   Suite.typescript, Suite.keptUnits, Suite.uses, Suite.values, Suite.written, Suite.yaml_]
 
 structure Options where
@@ -153,6 +154,7 @@ open CliTest in
 public def main (args : List String) : IO UInt32 := do
   if let ["--reader", "hides", real, root] := args then Speak.hides real root; return 0
   if let ["--reader", "edits", real, root] := args then Speak.edits real root; return 0
+  if let ["--reader", "forgets", real, root] := args then Speak.forgets real root; return 0
   let o ← match options args {} with
     | .ok o => pure o
     | .error e => IO.eprintln e; return 2

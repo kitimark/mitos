@@ -69,6 +69,7 @@ type fun struct {
 	types  map[string]*typ // what an object without a type is used as
 }
 type global struct {
+	section string // where the linker puts it
 	name    string
 	typ     *typ
 	init    *value
@@ -566,6 +567,9 @@ func (m *module) global(c *cursor) {
 		if !outside {
 			v := c.value(g.typ)
 			g.init = &v
+		}
+		if _, d, ok := strings.Cut(c.s, ", section \""); ok {
+			g.section, _, _ = strings.Cut(d, "\"")
 		}
 		if _, d, ok := strings.Cut(c.s, ", !dbg "); ok {
 			g.dbg = strings.Trim(strings.Fields(d)[0], ",")
