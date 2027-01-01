@@ -82,13 +82,18 @@ def filesNamed (files : List String) (path : String) : List String :=
 /-- A name with the whole import path of Go, in the form of the readers. `mods` has the path and the folder of each module. -/
 def fromImport (mods : List (String × String)) (a : String) : Option String :=
   let fits := mods.filter fun (m, _) => m != "" && (a.startsWith (m ++ "/") || a.startsWith (m ++ "."))
-  (fits.mergeSort fun x y => x.1.length ≥ y.1.length).head?.map fun (m, dir) =>
+  -- The package at the root of `x.dev/raft/v3` is `raft` in the code, and `v3` here.
+  let atRoot := mods.findSome? fun (m, dir) => match dir, (m.splitOn "/").reverse with
+    | "", v :: p :: _ => if v.startsWith "v" && v.length > 1 && (v.drop 1).all Char.isDigit then (a.dropPrefix? (p ++ ".")).map fun rest => s!"{v}.{rest}" else none
+    | _, _ => none
+  (·.or atRoot) <| (fits.mergeSort fun x y => x.1.length ≥ y.1.length).head?.map fun (m, dir) =>
     let rest := (a.drop m.length).copy
     if dir != "" then dir ++ rest else if rest.startsWith "/" then (rest.drop 1).copy else (m.splitOn "/").getLastD "" ++ rest
 
 #guard let mods := [("x.dev/shop", ""), ("x.dev/shop/api", "api/go")]
   fromImport mods "x.dev/shop/app.Server.Get" == some "app.Server.Get" && fromImport mods "x.dev/shop.Run" == some "shop.Run" &&
     fromImport mods "x.dev/shop/api/v1.Get" == some "api/go/v1.Get" && fromImport mods "x.dev/shopping.Get" == none
+#guard fromImport [("x.dev/raft/v3", "")] "raft.step" == some "v3.step" && fromImport [("x.dev/raft", "")] "raft.step" == none
 
 /-- An operation of HTTP as people write it: `/rules/:id`, `get /rules/{id}/` and `GET /files/{path...}`. Without a method it is one for each. -/
 def requestOf (asked : String) : Option (Option String × String) :=
