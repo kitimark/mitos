@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"strings"
 
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
@@ -142,6 +143,7 @@ func (w *writer) function(f *ssa.Function) {
 		d.Outs = append(d.Outs, w.local(fmt.Sprintf(" result %d", i)))
 	}
 	w.unit.Fns = append(w.unit.Fns, d)
+	w.symbol(f, d)
 	if f.Blocks == nil { // written in another language
 		for _, o := range d.Outs {
 			w.is(o, anyVal)
@@ -150,6 +152,32 @@ func (w *writer) function(f *ssa.Function) {
 	for _, b := range f.Blocks {
 		for _, i := range b.Instrs {
 			w.instr(i, d)
+		}
+	}
+}
+
+// symbol says which function of another language is meant, and by which name others call this one. These names are made by the Go tool itself.
+func (w *writer) symbol(f *ssa.Function, d Fn) {
+	if s, ok := strings.CutPrefix(f.Name(), "_Cfunc_"); ok {
+		w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: Call{Site: Name{w.unit.Name, w.name.Text, d.Line}, Callee: Callee{Known: Name{"", s, s}}, Args: d.Params, Outs: d.Outs}})
+		for _, b := range f.Blocks { // and through the function that the tool makes: only that sees what is in the Go file
+			for _, i := range b.Instrs {
+				if u, ok := i.(*ssa.UnOp); ok {
+					if g, ok := u.X.(*ssa.Global); ok && strings.HasSuffix(g.Name(), f.Name()) {
+						w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: Call{Site: Name{w.unit.Name, w.name.Text, d.Line}, Callee: Callee{Known: Name{"", g.Name(), g.Name()}}}})
+					}
+				}
+			}
+		}
+	}
+	if s, ok := strings.CutPrefix(f.Name(), "_cgoexp_"); ok {
+		_, s, _ = strings.Cut(s, "_")
+		for _, b := range f.Blocks {
+			for _, i := range b.Instrs {
+				if c, ok := i.(ssa.CallInstruction); ok && c.Common().StaticCallee() != nil {
+					w.unit.Impls = append(w.unit.Impls, Impl{"symbol", s, nameOf(c.Common().StaticCallee())})
+				}
+			}
 		}
 	}
 }
@@ -183,6 +211,15 @@ func (w *writer) val(v ssa.Value) Name {
 		w.is(d, anyVal)
 		return d
 	case *ssa.Global, *ssa.Alloc, *ssa.FieldAddr, *ssa.IndexAddr, *ssa.FreeVar:
+		s, ok := strings.CutPrefix(v.Name(), "__cgofn_") // where the linker puts the address of a symbol
+		if !ok {
+			s, ok = strings.CutPrefix(v.Name(), "__cgo_")
+		}
+		if ok {
+			d := w.fresh()
+			w.is(d, Val{IsVal: ValFunc, Func: Name{"", s, s}})
+			return d
+		}
 		if c := w.cell(v); c.known {
 			d := w.fresh()
 			w.is(d, Val{IsVal: ValObj, Obj: Obj{c.at, c.size}})
@@ -512,6 +549,9 @@ func (w *writer) instr(i ssa.Instruction, d Fn) {
 				w.copy(to, w.val(i.X))
 			} else {
 				w.is(to, anyVal)
+				if matters(i.X.Type()) { // the same address with another type
+					w.copy(to, w.val(i.X))
+				}
 			}
 		case *ssa.MakeInterface:
 			if matters(i.X.Type()) {

@@ -1,6 +1,7 @@
 module
 
 import Ir.Library
+import Ir.Symbol
 import Ir.Solve
 import Ir.Found
 import Ir.Go
@@ -52,6 +53,16 @@ def grpcModels : List Model :=
    "WithDefaultServiceConfig", "WithBlock", "WithUserAgent", "WithAuthority", "WithMaxMsgSize", "WithInitialWindowSize", "WithInitialConnWindowSize", "WithReturnConnectionError",
    "Creds", "MaxRecvMsgSize", "MaxSendMsgSize", "MaxConcurrentStreams", "KeepaliveParams", "KeepaliveEnforcementPolicy", "ConnectionTimeout", "NumStreamWorkers",
    "ReadBufferSize", "WriteBufferSize", "InitialWindowSize", "InitialConnWindowSize", "SharedWriteBuffer", "WaitForHandlers"].map fun f => { callee := g f, fields := [] }
+
+/-- What the C library calls nothing of, and hands to nobody: a person reads this row. What such a function gives back stays unknown. -/
+def quiet : List String :=
+  ["free", "realloc", "calloc", "malloc", "memset", "memcpy", "memmove", "memcmp", "memchr", "strlen", "strnlen", "strcmp", "strncmp", "strcasecmp", "strncasecmp", "strcpy", "strncpy",
+   "strcat", "strncat", "strchr", "strrchr", "strstr", "strspn", "strcspn", "strpbrk", "strtok", "strtol", "strtoul", "strtoll", "strtoull", "strtod", "strdup", "strndup", "strerror",
+   "atoi", "atol", "atof", "getenv", "printf", "fprintf", "sprintf", "snprintf", "vprintf", "vfprintf", "vsprintf", "vsnprintf", "puts", "fputs", "fputc", "putc", "putchar", "perror",
+   "fopen", "fclose", "fread", "fwrite", "fgets", "fgetc", "getc", "fseek", "ftell", "rewind", "fflush", "feof", "ferror", "fileno", "sscanf", "fscanf", "__isoc99_sscanf", "__isoc99_fscanf",
+   "open", "close", "read", "write", "pread", "pwrite", "lseek", "stat", "fstat", "lstat", "access", "unlink", "mkdir", "rmdir", "rename", "readlink", "getcwd", "fcntl", "ftruncate", "mmap",
+   "munmap", "gettimeofday", "time", "localtime", "gmtime", "strftime", "utimes", "abort", "exit", "__assert_fail"]
+def isQuiet (c : Call) : Bool := match c.callee with | .known f => f.unit == "" && quiet.contains f.text | _ => false
 
 structure Pipe where
   send : Ask → IO Say
@@ -138,11 +149,22 @@ def deep (S : Sol) (x : Name) : List Name :=
 /-- Does `a` lead to `b`? Only for the trial: reads the whole project. A call whose function is not known, and what a library gets, are marked. -/
 def reach (prog root a b : String) : IO UInt32 := do
   let T : Protocol := { name := "", packages := [] }
-  let (pipe, stop) ← start prog root
-  let .units names ← pipe.send (.index []) | throw (.userError "no index")
+  -- More than one reader: `go,c` and `dir,dir`. Each has its own units, and `link` joins them.
+  let pipes ← ((prog.splitOn ",").zip (root.splitOn ",")).mapM fun (p, r) => start p r
+  let stop := for (_, s) in pipes do s
+  let mut whose : List (Pipe × List String) := []
+  for (p, _) in pipes do
+    let .units ns ← p.send (.index []) | throw (.userError "no index")
+    whose := (p, ns) :: whose
+  let names := whose.flatMap (·.2)
+  let all := whose
   let E : Ends := { limit := 100000
-                    having := fun ws => do match ← pipe.send (.having ws) with | .having r => return r | _ => throw (.userError "no words")
-                    read := fun us => do match ← pipe.send (.read us) with | .read r => return r | _ => throw (.userError "no units") }
+                    having := fun ws => return (← all.mapM fun (p, _) => do match ← p.send (.having ws) with | .having r => return r | _ => throw (.userError "no words")).flatten
+                    read := fun us => do
+                      let rs ← all.mapM fun (p, ns) => do match ← p.send (.read (us.filter ns.contains)) with | .read r => return r | _ => throw (.userError "no units")
+                      let us := rs.flatten ++ [link rs.flatten]
+                      -- This question is not about texts, and a large program has thousands of them in one place.
+                      return us.map fun u => { u with steps := u.steps.filter fun | .is _ (.text _) => false | _ => true } }
   let fnsOf (s : State) := HashSet.ofList (s.units.toList.flatMap fun u => u.fns.map (·.name))
   let more : M _root_.Unit := do
     let s ← get
@@ -152,7 +174,7 @@ def reach (prog root a b : String) : IO UInt32 := do
       | .value p | .method p _ => want p
       | _ => pure ()
       let out := match c.callee with | .known f => !own.contains f | _ => true
-      if out then for x in c.args do if x.text != "" then
+      if out && !isQuiet c then for x in c.args do if x.text != "" then
         want x
         for p in deep s.sol x do want p
   let run : M _root_.Unit := do
@@ -174,7 +196,7 @@ def reach (prog root a b : String) : IO UInt32 := do
     for t in ts do next := next.insert w ((t.text, "") :: next.getD w [])
     for t in ts do if !own.contains t && names.contains t.unit then holes := holes.insert w (s!"{c.site.text} calls {t.text}, which has no code" :: holes.getD w [])
     unless decide (Clear B S c) do holes := holes.insert w (s!"{c.site.text} calls something that is not known" :: holes.getD w [])
-    if ts.any (!own.contains ·) || !decide (Clear B S c) then
+    if !isQuiet c && (ts.any (!own.contains ·) || !decide (Clear B S c)) then
       for x in c.args do if x.text != "" then
         for p in deep S x do for v in S.vals p do match v with
           | .func f => next := next.insert w ((f.text, "a library gets it") :: next.getD w [])
@@ -185,7 +207,7 @@ def reach (prog root a b : String) : IO UInt32 := do
   let named (n : String) := all.filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}" || (t.replace "(*" "" |>.replace "(" "" |>.replace ")" "").endsWith s!".{n}"
   let as := named a
   let bs := named b
-  if as.isEmpty || bs.isEmpty then IO.println s!"NAME {a} {as.length} {b} {bs.length}"; return 2
+  if as.isEmpty || (bs.isEmpty && b != "*") then IO.println s!"NAME {a} {as.length} {b} {bs.length}"; return 2
   let mut seen : HashSet String := HashSet.ofList as
   -- The language calls each init before main.
   let inits := if a == "main" then all.filter fun t => (t.splitOn ".init").length > 1 else []
@@ -200,6 +222,14 @@ def reach (prog root a b : String) : IO UInt32 := do
       hs := holes.getD x [] ++ hs
       for (y, _) in next.getD x [] do unless seen.contains y do
         seen := seen.insert y; todo := y :: todo
+  if b == "*" then
+    for x in (all.filter seen.contains).eraseDups do IO.println x
+    IO.println s!"{hs.eraseDups.length} holes, check {ok}"
+    let vs := (calls s).filterMap fun (_, c) => match c.callee with | .value _ => some (c.site.text, (targets B S c).length, decide (Clear B S c)) | _ => none
+    IO.println s!"{vs.length} calls of a value, {(vs.filter (!·.2.2)).length} open, targets: {(vs.map (·.2.1)).mergeSort}"
+    if (← IO.getEnv "IR_EDGES").isSome then for (x, ys) in next do for (y, _) in ys.eraseDups do IO.println s!"EDGE {x} {y}"
+    for h in hs.eraseDups.take 12 do IO.println s!"  {h}"
+    return 0
   let yes := bs.any seen.contains
   IO.println s!"{if yes then "YES" else if hs.isEmpty then "NO" else "OPEN"} check {ok} {if yes then "" else (hs.eraseDups.take 2).toString}"
   return 0
