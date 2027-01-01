@@ -25,10 +25,10 @@ import (
 //   - What is changed through a pointer, by a closure, by another function or in an earlier turn of a loop is not known.
 
 // Above these numbers of calls around a place, of steps back and of ways to try, a value counts as not known.
-const mostCalls, mostSteps, mostWays = 12, 60, 4000
+const mostCalls, mostSteps, mostWays = 12, 60, 40000
 
 // These stop what goes in circles: how deep one value can stand in others, and how much one route can cost. Then it is a hole.
-const mostDeep, mostWork = 300, 400000
+const mostDeep, mostWork = 300, 4000000
 
 // origin is an expression in one frame. With `part` it is one of the values that it gives, counted from 1.
 type origin struct {
@@ -408,7 +408,7 @@ func (w *whence) eachCall(of any, try func(), some *bool) bool {
 			first := len(w.chain) == 1
 			if first { // each caller has its own share, so one that is hard to follow does not make the others a hole
 				n := len(calls) * len(binds)
-				w.ways, w.work, w.mostWays, w.mostWork = 0, 0, max(mostWays/n, 200), max(mostWork/n, 20000)
+				w.ways, w.work, w.mostWays, w.mostWork = 0, 0, max(mostWays/n, 2000), max(mostWork/n, 200000)
 			}
 			whole := w.answer(try, some)
 			if !whole && first {
