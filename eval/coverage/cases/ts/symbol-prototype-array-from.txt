@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+const o: any = Object.create({ get [Symbol.iterator]() { target(); return [][Symbol.iterator].bind([]) } })
+function start() { return Array.from(o) }
+start()
+== case
+form: Array.from finds the iterator in the prototype
+true: yes

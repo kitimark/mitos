@@ -31,6 +31,8 @@ row "WeakRef"   (born "ref" ++ [to self " value" (a 1)])        -- a constructor
 - A result that the row does not write is what its type says, or a value of the library.
 - `Made` is a function that the library makes and hands out, such as `resolve` of a promise or `cancel` of a context.
 - `tell` is a fact of a protocol: `sends HTTP`, `serves HTTP`, `sends gRPC`, `serves gRPC`, `serves one gRPC`. `GoNet.lean` has their arguments.
+- A call into a library that can get to gRPC and is not read is an open place for the operations, unless `Go.known` lists its package. The reader for Go finds these functions by name
+  (`readers/go/speaks.go`), so some of them may send nothing.
 - `since` and `before` are versions. No row has one today, since the major version is in the import path. Nothing reads them before a reader gives the version of a package.
 
 **A person reads each row, and a program shows it.** `programs/` has one small function for each, which really runs:

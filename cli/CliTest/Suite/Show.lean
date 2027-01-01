@@ -174,10 +174,11 @@ private def go (c : Context) : CheckM Unit := do
       let r ← p.run ["show", s!"a/a.go:{l}"]; r.code? 0; r.says [s!"a.Server.Get  a/a.go:{get.first}-{get.last}\n"]
     let some addr := marks.find? (·.name == "Server.addr") | throw (.userError "no mark")
     let r ← p.run ["show", s!"a.go:{addr.last}:5"]; r.code? 0 "in a field"; r.says ["a.Server  a/a.go:"]
-    let r ← p.run ["show", "a/a.go:1"]; r.code? 1; r.says ["no declaration has line 1 of a/a.go. The next one is import"]
+    let r ← p.run ["show", "a/a.go:1"]; r.code? 0 "outside of a declaration"; r.says ["a/a.go:1-11\n1\t// Package a is a part."]
+    let r ← p.run ["show", "a/a.go:1-4"]; r.code? 0 "the import, and the lines before it"; r.says ["a/a.go:1-2\n1\t// Package a is a part.\n2\tpackage a\n\nimport", "4\timport \"fmt\""]; r.silent "type Kind"
     let r ← p.run ["show", "a/a.go:999"]; r.code? 1; r.says ["and no line 999"]
-  p.case "two with one name are listed, and several names are answered in one call" do
-    let r ← p.run ["show", "Server"]; r.code? 1; r.says ["2 declarations are named Server. Which one?", "a.Server  a/a.go:", "b.Server  b/b.go:3-4"]
+  p.case "two with one name are both shown, and several names are answered in one call" do
+    let r ← p.run ["show", "Server"]; r.code? 0; r.says ["2 things are named Server. Here is each.", "a.Server  a/a.go:", "b.Server  b/b.go:3-4"]
     let r ← p.run ["show", "b.Server", "NoSuch", "Kind"]; r.code? 1
     r.says ["// Server is another one.", "nothing is named NoSuch", "type Kind int"]
   p.case "what is in another answer is not shown again" do
@@ -189,11 +190,25 @@ private def go (c : Context) : CheckM Unit := do
     let r ← p.run ["show", "Server.Get2"]; r.code? 0; r.says ["a/a_test.go:3"]
   p.case "a long one is cut, and says so" do
     p.write "c/c.go" ("package c\n\nfunc Long() {\n" ++ String.join (List.replicate 500 "\tprintln()\n") ++ "}\n")
-    let r ← p.run ["show", "Long"]; r.code? 0; r.says ["402\tprintln()".replace "\t" "\t\t", "… 102 more lines, up to line 504. --all shows them"]; r.silent "403\t"
+    let r ← p.run ["show", "Long"]; r.code? 0; r.says ["402\t\tprintln()\n… 102 more lines: mitos show c/c.go:403-504"]; r.silent "403\t"
+    let r ← p.run ["show", "c/c.go:403-504"]; r.code? 0 "the rest"
+    r.says ["func Long()\n… 400 lines before these: mitos show c/c.go:3-402\n403\t\tprintln()", "504\t}"]; r.silent "402\t"; r.silent "more lines"
+    let r ← p.run ["show", "c/c.go:450"]; r.code? 0 "around a line"; r.says ["func Long()", "450\t", "504\t}"]; r.silent "300\t"
+    let r ← p.run ["show", "Long", "--max", "20"]; r.says ["22\t", "… 482 more lines: mitos show c/c.go:23-504"]; r.silent "23\t"
     p.write "c/w.go" ("package c\n\nvar Wide = \"" ++ String.join (List.replicate 30000 "x") ++ "\"\n\nfunc Wider() {\n\tprintln(Wide)\n\tprintln(\"" ++ String.join (List.replicate 30000 "y") ++ "\")\n}\n")
     let r ← p.run ["show", "Wide", "Wider"]; r.code? 0; expect "it is short" (r.out.length < 3000) s!"{r.out.length}"
-    r.says ["more signs in this line\n… --all shows it", "6\t\tprintln(Wide)\n… 2 more lines, up to line 8. --all shows them"]
+    r.says ["more signs in this line (--all)\n\nc.Wider", "6\t\tprintln(Wide)\n7\t", "8\t}"]
+    expect "the whole line on request" ((← p.run ["show", "Wide", "--all"]).out.length > 30000)
     let r ← p.run ["show", "Long", "--all"]; r.code? 0; r.says ["504\t}"]; r.silent "more lines"
+  p.case "one call is enough" do
+    p.write "h/h.go" ("package h\n\n" ++ String.join ((List.range 9).map fun i => s!"type T{i} struct\{}\n\nfunc (T{i}) Many() \{\n{String.join (List.replicate 28 "\tprintln()\n")}}\n\n"))
+    let r ← p.run ["show", "Many"]; r.code? 0; r.says ["9 declarations are named Many. Here are 4, and the others are named at the end.", "h.T3.Many  h/h.go:", "Also named Many:\n  h.T4.Many  h/h.go:"]
+    let r ← p.run ["show", "Sizee"]; r.code? 0 "one letter away"; r.says ["nothing is named Sizee. This is the nearest name, a.Size:", "Size = 3"]
+    let r ← p.run ["show", "Gettter.Get"]; r.code? 0 "in the type"; r.says ["Getter"]
+    let r ← p.run ["show", "root.go"]; r.code? 0 "a short file"; r.says ["root.go:1-3\n1\tpackage shop", "3\tfunc Run() {}"]
+    let r ← p.run ["show", "h/h.go", "--max", "50"]; r.code? 1 "a long file"; r.says ["h/h.go has 299 lines", "mitos outline h/h.go"]
+    let r ← p.run ["show", "go.mod:3"]; r.code? 0 "no code"; r.says ["3\tgo 1.24"]
+    let r ← p.run ["show", "b.Server  b/b.go:3-4"]; r.code? 0 "a line of an answer"; r.says ["b.Server  b/b.go:3-4"]
   p.case "the text of now is read, also in a new file" do
     p.edit "root.go" "func Run() {}" "// Run runs.\nfunc Run() { println(1) }"
     p.write "n/n.go" "package n\n\nfunc Fresh() {}\n"
@@ -543,11 +558,67 @@ private def lean (c : Context) : CheckM Unit := do
     expect "there are many" (count > 1000) s!"{count}"
     expectEq "each is found" wrong []
 
+private def cText := r#"#include <vector>
+// [LIMIT
+#define LIMIT(x) \
+  ((x) + 1)
+// ]
+namespace n {
+// [n.Color
+/* A color. */
+enum class Color { RED, GREEN };
+// ]
+// [n.Shape
+// A shape.
+struct Shape {
+  int side = 1;
+// [n.Shape.area
+  virtual int area() const { return side * side; }
+// ]
+// [n.Shape.operator==
+  bool operator==(const Shape &s) const {
+    return side == s.side;
+  }
+// ]
+};
+// ]
+// [n.Shape.more
+template <class T>
+T Shape::more(T x) {
+  if (x) { return "}"; }
+  return x;
+}
+// ]
+}  // namespace n
+// [pair
+typedef struct {
+  int a, b;
+} pair;
+// ]
+// [table
+static const pair table[] = {
+  {1, 2},
+};
+// ]
+// [start
+int start()
+{
+  return LIMIT(table[0].a);
+}
+// ]
+"#
+
+private def c_ (c : Context) : CheckM Unit := do
+  let (text, marks) := marked cText
+  let p ← c.project "show-c" [("a.cpp", text)]
+  p.case "each form of C and C++ is shown whole" do whole p "a.cpp" text marks
+
 def show_ : Suite where
   name := "Show"
   run c := do
     go c
     ts c
     lean c
+    c_ c
 
 end CliTest.Suite

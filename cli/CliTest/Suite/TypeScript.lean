@@ -87,10 +87,10 @@ export function user() { const { getUser } = client; return getUser({}); }
 export function later() { const f = client.listApiKeys; return f({}); }
 export function text() { return client.toString$({}); }
 export function handed(run: (f: unknown) => void) { run(client.listApiKeys); }\n"
-      let why (line name : String) := s!"web/src/keys.ts:{line} calls {name} of a value whose type is any"
+      let why (line name : String) := s!"web/src/keys.ts:{line} calls {name} of a value that nobody knows"
       let j ← p.answer 3 ["ask", "ListAPIKeys", "--back"]
       openFor j (why "3" "listApiKeys"); openFor j (why "5" "listApiKeys")
-      openFor j "web/src/keys.ts:7 takes listApiKeys of a value whose type is any"
+      openFor j "web/src/keys.ts:7 takes listApiKeys of a value that nobody knows"
       openFor (← p.answer 3 ["ask", "k.Keys/get_user", "--back"]) (why "4" "getUser")
       openFor (← p.answer 3 ["ask", "k.Keys/toString", "--back"]) (why "6" "toString$")
       openFor (← p.answer 3 ["ask", "keys.listKeys"]) (why "3" "listApiKeys")
@@ -98,10 +98,10 @@ export function handed(run: (f: unknown) => void) { run(client.listApiKeys); }\n
       r.silent "? no,"; r.silent "? no\n"
       -- Another operation is not meant.
       discard <| p.answer 0 ["ask", "Orders/Get", "--back"]
-    p.case "a text that spells an operation in another way" do
+    p.case "a page that spells an operation in another way" do
       p.append "mitos.toml" "[[link]]\nrel = \"serves\"\nfrom = \"server/store.Find\"\nto = \"k.Keys/ListAPIKeys\"\n"
       p.write "web/keys.vue" "<script>client.listApiKeys({})</script>\n"
-      openFor (← p.answer 3 ["ask", "ListAPIKeys", "--back"]) "web/keys.vue is not read, and its text has the name"
+      openFor (← p.answer 3 ["ask", "ListAPIKeys", "--back"]) "web/keys.vue:1 calls listApiKeys of a value that nobody knows"
     p.case "an import that is not there" do
       p.edit page "\nexport class" "import { heading } from \"./gone\";\n\nexport class"
       p.edit page returned "return heading(title);"
@@ -109,18 +109,15 @@ export function handed(run: (f: unknown) => void) { run(client.listApiKeys); }\n
     p.case "a client that is not read" do
       p.edit page "\nexport class" "import { createChannel } from \"nice-grpc\";\n\nexport class"
       openFor (← p.answer 3 opens) "web/src/page.ts:3 uses nice-grpc, and this client of gRPC is not read"
-    p.case "a file that is not read" do
+    p.case "a page with a script" do
       p.write "web/old.vue" "<script>
 import { createClient } from \"@connectrpc/connect\";
 import { Orders } from \"./gen/orders/v1/orders_pb.js\";
 import { ordersClient } from './src/client'; ordersClient();
 export const drop = (transport, id) => createClient(Orders, transport).cancel({ id });
 </script>\n"
-      let why := "web/old.vue is not read, and its text has the name"
-      openFor (← p.answer 3 ["ask", "client.ordersClient", "--back"]) why
-      openFor (← p.answer 3 ["ask", "Orders/Cancel", "--back"]) why
-      openFor (← p.answer 3 ["ask", "Orders/Cancel"]) why
-      -- Its text has no `get`.
+      reaches (← p.answer 0 ["ask", "client.ordersClient", "--back"]) "code:web/old"
+      reaches (← p.answer 0 ["ask", "Orders/Cancel", "--back"]) "code:web/old.drop"
       discard <| p.answer 0 ["ask", "Orders/Get", "--back"]
     p.case "a client and a server in JavaScript" do
       p.write "web/old.js" "const { createClient } = require('@connectrpc/connect');

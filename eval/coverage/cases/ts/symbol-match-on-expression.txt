@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+const r: any = /a/
+r[Symbol.match] = target
+function start() { return "a".match(r) }
+start()
+== case
+form: a regular expression gets a function for match
+true: yes

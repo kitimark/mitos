@@ -103,14 +103,20 @@ def protobufTs : List Row :=
   ["typeName", "methods"].map (fun n => { row (R s!"*.{n}") [at' out (a 0) s!".{n}"] with callee := s!"js get @protobuf-ts/runtime-rpc.*.{n}" }) ++
   ["unary", "serverStreaming", "clientStreaming", "duplex"].map fun n => row s!"@protobuf-ts/runtime-rpc.*.{n}" (op (a 1) ++ [.tell "sends gRPC" [a 0, v "op"]])
 
-/-- Connect for JavaScript. The names of the methods are in a description that is packed into one text, so nobody knows them here: each of these is an open place. -/
+/-- Connect for JavaScript. The types of a service come from its description, and there the code that was generated says at each method which operation it is. The reader gives
+what a comment says with `@generated from rpc`: at a call of such a member, and at an object that has one. -/
 def connectEs : List Row :=
-  let sends := ["createClient", "createPromiseClient", "createCallbackClient", "makeAnyClient"].map fun n =>
-    { row s!"@connectrpc/connect.{n}" [.dark (l "op") "the methods of a service are packed into one text", .tell "sends gRPC" [a 2, v "op"]] with more := true }
-  let serves := ["service", "rpc"].map fun n =>
-    { row s!"@connectrpc/connect.ConnectRouter.{n}" [.dark (l "op") "the methods of a service are packed into one text", .give (l "serve") "serve", .tell "serves one gRPC" [v "op", v "serve"], ret (a 0)]
-      [{ name := "serve", params := 0, outs := 0, body := [.foreign (l "w"), at' (l "f") (a 2) "{*}", .put (l "f") (a 2), .call (v "f") [a 2, v "w", v "w"] []] }] with more := true }
-  sends ++ serves
+  let op : List Do := [.text (l "mark") dotted, .join (l "op") (v "mark") (a 1)]
+  let serve (h : At) : Made := { name := "serve", params := 0, outs := 0, body := [.foreign (l "w"), .call h [no, v "w", v "w"] []] }
+  [row "doc @generated from rpc" (op ++ [.tell "sends gRPC" [a 0, v "op"]]),
+   row "doc given @generated from rpc" (op ++ [.give (l "serve") "serve", .tell "serves one gRPC" [v "op", v "serve"]]) [serve (a 2)]] ++
+  ["createClient", "createPromiseClient", "createCallbackClient", "makeAnyClient"].map (fun n =>
+    -- Each member of a client sends. A call of one without a comment, as through `any`, is an operation that nobody knows.
+    row s!"@connectrpc/connect.{n}" [.make out "client", .give (l "member") "member", to out "{?}" (v "member")]
+      [{ name := "member", params := 2, outs := 1, body := [.dark (l "op") "a member of a client without the comment of generated code", .tell "sends gRPC" [v "op", v "op", .own (.par "member" 1)], .foreign (.res "member" 0)] }]) ++
+  -- An object that somebody else gives can serve each operation of the service.
+  [{ row "@connectrpc/connect.ConnectRouter.service" [.tell "serves gRPC by" [a 2], .foreign (l "w"), ret (a 0)] with more := true },
+   { row "@connectrpc/connect.ConnectRouter.rpc" [.dark (l "op") "the description of a method", .give (l "serve") "serve", .tell "serves one gRPC" [v "op", v "serve"], ret (a 0)] [serve (a 2)] with more := true }]
 
 /-! ### Servers -/
 
