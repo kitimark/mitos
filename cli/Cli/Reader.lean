@@ -306,8 +306,7 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
         return (u.name, (if files.isEmpty || !modules.isEmpty || cut then none else some ("\n".intercalate texts)), paths)
       let paths := blind.flatMap (·.2.2)
       let blind := Std.HashMap.ofList (blind.map fun (u, t, _) => (u, t))
-      let spells (u w : String) : Bool := match blind[u]? with | some (some text) => text.contains w | _ => true
-      let s ← Ir.solved alone disk.contains spells (fun u => paths.any fun p => u == p || u.startsWith (p ++ "/")) shown (rels ++ Ir.Program.libraryRels) who walkRefs us
+      let s ← Ir.solved alone disk.contains (fun u => (blind[u]?).join) (fun u => paths.any fun p => u == p || u.startsWith (p ++ "/")) shown (rels ++ Ir.Program.libraryRels) who walkRefs us
       unless s.ok do throw (.userError "the check refuses the answer")
       -- What `It.At(of int)` can be, `It.At` can be too.
       -- A name of another language can begin in the same way.
@@ -323,11 +322,11 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
     return (rels, ← IO.ofExcept (Found.ofFacts (grounded facts)))
   catch e => return (rels, .fail "reader" name rels (((toString e).take 600).copy))
 
-/-- What all of these found. In a question about names nothing runs, so each language stands for itself. -/
-def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (direct names : Bool) : IO (List (List String × Found)) := do
+/-- What all of these found. In a question about names nothing runs, so each language stands for itself. `others`: more languages are here, and the question does not come to them. -/
+def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (direct names : Bool) (others : Bool := false) : IO (List (List String × Found)) := do
   let (told, failed) ← unitsOfAll rs root onDisk direct
   let parts := if names then told.map ([·]) else (islands (told.map (·.1))).map fun rs => told.filter fun t => rs.any (·.name == t.1.name)
-  let running ← parts.mapM fun p => IO.asTask (prio := .dedicated) (readOne p (rs.length == 1) root onDisk calls direct names)
+  let running ← parts.mapM fun p => IO.asTask (prio := .dedicated) (readOne p (rs.length == 1 && !others) root onDisk calls direct names)
   return (← running.mapM fun t => do IO.ofExcept (← IO.wait t)) ++ failed
 
 /-- What one reader finds for a walk, by itself. -/

@@ -1,0 +1,69 @@
+module
+
+public import Ir.Told
+
+public section
+
+/-!
+# What code can do that nobody could read
+
+A package of Go that does not compile has no steps, so it could call anything. But Go has rules that hold for its text too: a package can name only what it imports and what begins with a
+capital letter, and it writes the name. So most of the project is out of its reach, and a question about that stays closed. The text is there even where the compiler gives up.
+
+It can still come to a method without its name, by a value that it hands to somebody else, and to a function that is a value. Those count if their package can be reached at all.
+-/
+
+namespace Ir.Blind
+open Std
+
+/-- The paths that a file of Go imports, each on a line of its own. -/
+def importsOf (text : String) : List String := (text.splitOn "\n").filterMap fun l =>
+  let l := (((l.trimAscii.copy.dropPrefix? "import ").map (·.copy)).getD l).trimAscii.copy
+  match l.splitOn "\"" with
+  | [name, path, rest] => if (name.trimAscii.copy.all fun c => c.isAlphanum || c == '_' || c == '.') && (rest.trimAscii.copy == "" || rest.trimAscii.copy.startsWith "//") then some path else none
+  | _ => none
+
+#guard importsOf "package a\nimport \"x/y\"\nimport (\n\tz \"x/z\" // it\n\t_ \"q\"\n)\nvar s = \"no\"\nfunc f() { g(\"x\") }" == ["x/y", "x/z", "q"]
+
+/-- How far the code of a package gets. -/
+structure Reach where
+  unit : String
+  /-- The packages of the project that it imports, also through others. -/
+  packages : HashSet String
+  /-- Something that it imports is not there, and that can import anything. Or somebody hands it values of other packages. -/
+  wide : Bool
+  /-- It can use a library that sends or serves. -/
+  net : Bool
+  text : String
+
+/-- `text` is the text of a package that nobody could read, if it is known. `handed` says that other code calls this one. -/
+def reach (text : String → Option String) (units : HashMap String Unit) (handed : String → Bool) (u : Unit) : Option Reach := do
+  let own ← text u.name
+  guard (!(u.decls.map (·.file) ++ u.gaps.map fun g => ((g.at'.splitOn ":").headD "")).any fun f => f != "" && f.contains '.' && !f.endsWith ".go")
+  return Id.run do
+    let mut seen : HashSet String := ∅
+    let mut wide := handed u.name
+    let mut net := false
+    let mut todo := [u.name]
+    repeat
+      let x :: rest := todo | break
+      todo := rest
+      if seen.contains x then continue
+      seen := seen.insert x
+      let some v := units[x]? | continue
+      if v.gaps.any (·.src.text == "") then
+        let some t := text x | wide := true; net := true; continue
+        -- A package outside of the project knows nothing of it. One that is not found can be of the project.
+        if v.gaps.any fun g => (g.why.splitOn "could not import").length > 1 || (g.why.splitOn "not found").length > 1 then wide := true; net := true
+        for p in importsOf t do
+          if units.contains p then todo := p :: todo
+          else if p.startsWith "net" || ((p.splitOn "/").headD "").contains '.' then net := true
+      else todo := v.imports ++ todo
+    return { unit := u.name, packages := seen, wide, net, text := own }
+
+/-- Whether this code can come to a function in one step. `valued`: it is somewhere as a value. -/
+def Reach.has (r : Reach) (valued : Bool) (F : Fn) : Bool :=
+  F.name.unit == r.unit || (r.wide || r.packages.contains F.name.unit) &&
+    (valued || ((F.name.word.toList.head?.any (·.isUpper)) && (F.method || r.text.contains F.name.word)))
+
+end Ir.Blind

@@ -223,7 +223,7 @@ private def Asking.lacking (a : Asking) (names : List (String × String)) (r : R
   let r := { r with more := r.more ++ failed ++ notes }
   if !a.o.json then return (r, j)
   -- Here nobody has to add a wiring: the language was left out on purpose.
-  let dark := a.w.darkHere.map fun (l, why) => (l, if a.apart && why.startsWith "--use" then s!"it does not declare the name (--lang {langOf l})" else why)
+  let dark := a.w.darkHere.map fun (l, why) => (l, if a.apart && why.startsWith "--use" then s!"{if a.o.direct then "it does not declare the name" else "nothing here comes to it"} (--lang {langOf l})" else why)
   let who := reasonsBy a.w (((j.getObjVal? "open_because").toOption.bind (·.getArr?.toOption)).getD #[] |>.toList.filterMap (·.getStr?.toOption))
   let j := j.setObjVal! "open_by" (.arr (who.map fun (why, by_, rule) => .mkObj [("reason", why), ("by", by_), ("rule", rule)]).toArray)
   return (r, (j.setObjVal! "not_read" (rows "language" (if a.w.config.extensions.isEmpty then dark else a.w.lost.map (·.2)))).setObjVal! "files_not_read" (rows "file" missed))
@@ -382,6 +382,14 @@ def named (root n : String) : IO String := do
   | some d => return if d.kind == .named then d.name else n
   | none => return n
 
+/-- Whether a walk from here comes to something that two languages have in common: an operation, a topic, or a place where one of these can be and nobody knows which. Code of Go,
+C and Lean can call each other, and TypeScript meets them only there. So a walk that comes to none of these needs no facts of the other side. -/
+def crosses (w : Wired) (start : Mitos.State) (back : Bool) : IO Bool := do
+  let code (point : String) : Bool := ["code", "declaration", library].any fun k => point == k || point.startsWith (k ++ " at ")
+  let inside := Std.HashSet.ofList ((w.config.wires.filter fun x => code x.source && code x.target).map (·.rel))
+  let a ← w.walk start back
+  return !code start.point || a.hops.any (fun h => !code h.before.point || !code h.after.point) || a.answer.holes.any (!inside.contains ·.rel)
+
 /-- Whether only a reader gives a name like this: `Run.func1`, `default`. -/
 def madeUp (x : String) : Bool := x == "" || ["default", "constructor", "init"].contains x || (x.dropPrefix? "func").any (·.all Char.isDigit) || !x.all fun c => c.isAlphanum || c == '_' || c == '$'
 
@@ -431,10 +439,23 @@ partial def askNamed (command : String) (args : List String) : IO UInt32 := do
     let text ← if ← System.FilePath.pathExists s!"{root}/mitos.toml" then IO.FS.readFile s!"{root}/mitos.toml" else pure ""
     let own ← Config.load "mitos.toml" text (took.elim o.use (·.uses))
     if own.extensions.isEmpty then declaredIn root (if took.isSome then [] else own.readers) folders names else pure none
-  let first ← wide ((guessed.map (·.1)).getD asked)
+  -- A walk needs the languages that can call each other, and the other ones only if it comes to what they share.
+  let side ← if o.direct || !asked.isEmpty || !folders.isEmpty then pure none else do
+    let text ← if ← System.FilePath.pathExists s!"{root}/mitos.toml" then IO.FS.readFile s!"{root}/mitos.toml" else pure ""
+    let own ← Config.load "mitos.toml" text (took.elim o.use (·.uses))
+    if !own.extensions.isEmpty || !own.links.isEmpty then pure none else do
+      let some (langs, []) := ← declaredIn root own.readers [] names | pure none
+      let (ts, rest) := own.readers.partition (· == "ts")
+      let side := if langs.all ts.contains then ts else if langs.all rest.contains then rest else []
+      if side.isEmpty || side.length == own.readers.length then pure none else do
+        let w ← wired root (took.elim o.use (·.uses)) (only := side) (others := true)
+        let found := names.map w.look
+        if !w.failed.isEmpty || found.any (·.isEmpty) || (← (found.headD []).anyM (crosses w · o.back)) then pure none else
+        if o.to.isNone && (← (found.drop 1).flatten.anyM (crosses w · o.back)) then pure none else pure (some (side, w))
+  let first ← match side with | some (_, w) => pure w | none => wide ((guessed.map (·.1)).getD asked)
   -- An operation has users in each language, and a name that is not found can be one of a language that was not read.
   let sure := guessed.any fun _ => names.all fun n => let all := first.look n; !all.isEmpty && all.all fun s => ["code", "declaration"].contains s.point
-  let only := if sure then (guessed.map (·.1)).getD [] else asked
+  let only := if let some (side, _) := side then side else if sure then (guessed.map (·.1)).getD [] else asked
   let w ← if guessed.isNone || sure then pure first else wide asked
   let others := (guessed.map (·.2)).getD []
   let took := if only.isEmpty then took else none

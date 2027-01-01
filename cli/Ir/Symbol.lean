@@ -17,6 +17,9 @@ namespace Ir
 
 def symbol (s : String) : Name := ⟨"", s, s⟩
 
+/-- Why nobody knows what a symbol does. -/
+def noSymbol : String := "no unit gives this symbol"
+
 /-- Each once, and the first one where it was. A large program has more than 10,000 symbols. -/
 private def each (xs : List String) : List String :=
   (xs.foldl (init := ((∅ : Std.HashSet String), #[])) fun (seen, out) x => if seen.contains x then (seen, out) else (seen.insert x, out.push x)).2.toList
@@ -36,7 +39,7 @@ def bySymbol (us : List Unit) : Unit :=
   let dark := lost.map fun s =>
     let on : Name := { symbol s with text := s!"{s} code" }
     let F : Fn := { name := symbol s, line := s!"the symbol {s}", method := false, params := [], outs := [] }
-    (F, [Step.dark on "no unit gives this symbol", Step.call { site := ⟨"", s, s!"the symbol {s}"⟩, callee := .value on, args := [], outs := [] }])
+    (F, [Step.dark on noSymbol, Step.call { site := ⟨"", s, s!"the symbol {s}"⟩, callee := .value on, args := [], outs := [] }])
   let all := made ++ dark
   { name := "", fns := all.map (·.1), impls := [], steps := all.flatMap (·.2) }
 
