@@ -689,6 +689,10 @@ def solved (alone : Bool) (mine : String → Bool) (spells : String → String �
       let folder := ("/".intercalate (((g.at'.splitOn ":").headD "").splitOn "/").dropLast)
       let names := s!"names in {folder}/"
       .group { name := names, under := some (if folder == "" then [""] else [folder ++ "/", folder ++ "."]) } :: rels.map fun rel => Told.hole u.name rel (.group names) .any (saysGap g)
+  -- Two such files can be in one folder, and a group is described once.
+  let unread := (unread.foldl (init := ((∅ : HashSet String), #[])) fun (seen, fs) f => match f with
+    | .group g => if seen.contains g.name then (seen, fs) else (seen.insert g.name, fs.push f)
+    | f => (seen, fs.push f)).2.toList
   let facts := facts ++ unread
   -- What is not known here is no name that only another language has. An operation can be one, so those stay as they are.
   let facts := if alone then facts else facts.map fun
