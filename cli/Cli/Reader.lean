@@ -83,7 +83,7 @@ def readers : List Reader := [
       ("schema.go", include_str ".." / "readers" / "c" / "schema.go"),
       ("steps.go", include_str ".." / "readers" / "c" / "steps.go"),
       ("views.go", include_str ".." / "readers" / "c" / "views.go"),
-      ("words.go", include_str ".." / "readers" / "c" / "words.go"), ("text.go", include_str ".." / "readers" / "c" / "text.go")]
+      ("track.go", include_str ".." / "readers" / "c" / "track.go"), ("words.go", include_str ".." / "readers" / "c" / "words.go"), ("text.go", include_str ".." / "readers" / "c" / "text.go")]
     build := ("go", ["build", "-o", "reader", "."]) },
   -- Only the Lean that made a compiled file can read it, so the reader is built with the Lean of the project.
   { name := "lean", file := "lean-toolchain", rels := ["states", "computes", "proves", "names", "runs", "uses", "takes"] ++ crossing, fits := true

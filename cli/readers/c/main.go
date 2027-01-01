@@ -49,6 +49,11 @@ type reader struct {
 	holes    []Gap
 	extra    []Decl // what only the text has
 	spans    map[string][]span
+	objects  map[string]string
+	lookers  map[*fun]*writer
+	holds    map[Name][]value_
+	exposed  map[Name]bool
+	sites    map[Name][]site_
 	failed   []*module // the files that do not compile
 	first    bool
 	bodiless map[string]string          // the names of virtual methods, by their symbol
@@ -102,7 +107,11 @@ func (r *reader) answer(q Ask) []byte {
 		for _, u := range sorted(r.mods) {
 			var has []string
 			for _, w := range q.Having {
-				if strings.HasPrefix(w, rests) && w == r.around() || !strings.HasPrefix(w, rests) && r.wordsOf(u)[w] {
+				if strings.HasPrefix(w, objects(u)) {
+					if w == r.leads(u) {
+						has = append(has, w)
+					}
+				} else if strings.HasPrefix(w, rests) && w == r.around() || !strings.HasPrefix(w, rests) && r.wordsOf(u)[w] {
 					has = append(has, w)
 				}
 			}

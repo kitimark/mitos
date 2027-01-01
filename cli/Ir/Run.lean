@@ -235,7 +235,10 @@ def operations (out : HashSet String) (shown : String → String) (S : Only.Ans)
   let (who, runs) := (all to sent, all on served)
   let bound := group (·.1) (S.goes.fold (init := []) fun m (a, b, _) => if a.endsWith " bound" && b != Program.dark then (a, b) :: m else m)
   -- A method that is a value stands for the methods that it runs.
-  let run (t : Rows.Told) := ((runs.getD t.who []).filter fun f => !f.endsWith (Rows.ofProject "") && !Program.isBox f && !t.not.contains f).flatMap fun f =>
+  let run (t : Rows.Told) (handler : Bool := true) :=
+    -- A handler that a library made, as in `gin.WrapF(h)`, stands for those that it runs.
+    let hs := t.handlers.flatMap fun h => if Program.isBox h then beyond on [less.rep h] ∅ [] else [h]
+    ((runs.getD t.who []).filter fun f => !f.endsWith (Rows.ofProject "") && !Program.isBox f && !t.not.contains f && (hs.isEmpty || hs.contains f) == handler).flatMap fun f =>
     if f.endsWith " bound" then (bound.getD f []).map (·.2) else [f]
   -- What a helper sends for its callers is at its parameter, `get(…)`. A question about `get` has it, and one about a caller only what this one asks for.
   let between (t : Rows.Told) : List Cli.Fact := (t.through.filter fun f => !Program.isBox f).flatMap fun f =>
@@ -272,13 +275,17 @@ def operations (out : HashSet String) (shown : String → String) (S : Only.Ans)
     | none => []
   -- One operation can be said many times, such as once for each way to it.
   let one (ts : List Rows.Told) : List Rows.Told := (ts.foldl (init := (([] : List Rows.Told), (∅ : HashSet (String × Option String × String × Bool × List String)))) fun (out, seen) t =>
-    let k := (t.who, t.op, t.at', t.http, t.through ++ "" :: t.not ++ "" :: t.makers ++ "" :: t.methods); if seen.contains k then (out, seen) else (t :: out, seen.insert k)).1.reverse
+    let k := (t.who, t.op, t.at', t.http, t.through ++ "" :: t.not ++ "" :: t.makers ++ "" :: t.methods ++ "" :: t.handlers); if seen.contains k then (out, seen) else (t :: out, seen.insert k)).1.reverse
   let group : Cli.Fact := .group { name := httpGroup, under := some ["GET ", "HEAD ", "POST ", "PUT ", "PATCH ", "DELETE ", "OPTIONS ", "CONNECT ", "TRACE ", "QUERY ", "* "] }
   (group :: methods.map (fun m => .group { name := ofMethod m, under := some [m ++ " ", "* "] }) ++ ((one sent).flatMap (fun t => fact "sends" (who.getD t.who []) t ++ between t) ++ (one served).flatMap fun t =>
     if t.who == "" then [Told.hole top "serves" .any (if t.http then .group httpGroup else .any) s!"{t.at'} serves operations that are not known"] else
       -- The code at the route calls `newHandler(s)`, and that is the name that people ask about.
       let who := run t
-      if !t.http && nobody t.at' then [] else unseen t who ++ wrote t who ++ fact "serves" (Told.once (who ++ t.makers.filter (home.contains ·))) t),
+      -- The handler inside its middleware is not run by the route itself.
+      let who := who ++ t.handlers.flatMap fun f => if f.endsWith " bound" then (bound.getD f []).map (·.2) else if home.contains f && !Program.isBox f then [f] else []
+      if !t.http && nobody t.at' then [] else unseen t who ++ wrote t who ++ fact "serves" (Told.once (who ++ t.makers.filter (home.contains ·))) t ++
+        -- Middleware runs before the handler. It is a step on the way, and serves nothing.
+        (t.op.elim [] fun op => (Told.once (run t false)).filterMap fun f => if home.contains f then some (Told.link (home.getD f top) "runs first" op (shown f) t.at') else none)),
     served.flatMap run)
 
 /-- What can be at a place. -/
@@ -541,7 +548,9 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   let lent := Told.once (has S (fun _ => false) Only.outside)
   let out ← timed "outer" (fun o => s!"{o.size}") fun _ => outer mine S (us.filter (own.contains ·.name))
   -- The first answer has no calls from outside yet, so what is outside there was given away by the project.
-  let gave := HashSet.ofList ((valsOf S Only.outside).filterMap fun | .func f => some f.text | _ => none)
+  -- And what stands somewhere as a value: a function that nobody calls yet can give it to who calls it from outside, as `With` gives an option.
+  let gave := HashSet.ofList (((valsOf S Only.outside).filterMap fun | .func f => some f.text | _ => none) ++
+    us.flatMap fun u => u.steps.filterMap fun | .is d (.func f) => if d == Only.outside then none else some f.text | _ => none)
   let L := { L with api := fun F => L.api F || out.contains F.name.text }
   -- Functions that the project uses as a value, such as one that `Update` gives back. Outside can have these without a name.
   let types := HashSet.ofList (us.flatMap fun u => u.decls.filterMap fun d => if d.kind == "type" then some d.name.text else none)
@@ -565,6 +574,8 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   let (cause, place) ← timed "places" (fun _ => "") fun _ => told us S
   let less ← timed "boxes" (fun f => s!"{f.few.length} ways") fun _ => fewer S
   let (ops, starts) ← timed "operations" (fun (fs, _) => s!"{fs.length}") fun _ => operations out shown S less grown
+  -- Not every language sends and serves here. A fact of a relation that nobody asked this reader for would refuse the whole answer.
+  let ops := ops.filter fun | .link _ l => rels.contains l.rel | .hole _ h => rels.contains h.rel | _ => true
   let vals := valsOf S
   let hands ← timed "handed" (fun h => s!"{h.only.size} ways, and {h.own.size} of callers") fun _ => Handed.of S vals starts us
   -- A variable that others can read has a place with its own name only in Go. Where it has none, nobody knows what is in it.

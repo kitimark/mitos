@@ -3,6 +3,7 @@ package main
 
 import (
 	"fmt"
+	"go/constant"
 	"go/types"
 	"os"
 	"strings"
@@ -62,7 +63,7 @@ func main() {
 		}
 		return f.Package() != nil && own[f.Package().Pkg.Path()] && (f.Synthetic == "" || f.Name() == "init" || strings.Contains(f.Synthetic, "instance"))
 	}
-	seen := map[string]bool{}
+	lines, dead := map[string]string{}, map[string]string{}
 	for f, n := range g.Nodes {
 		if !mine(f) {
 			continue
@@ -77,11 +78,60 @@ func main() {
 			} else if e.Site != nil && e.Site.Common().StaticCallee() == nil {
 				how = "value"
 			}
-			s := name(f) + "\t" + name(e.Callee.Func) + "\t" + how
-			if !seen[s] {
-				seen[s] = true
-				fmt.Println(s + "\t" + prog.Fset.Position(e.Pos()).String())
+			s := name(f) + "\t" + name(e.Callee.Func)
+			to := lines
+			if e.Site != nil && !runs(e.Site) {
+				to, how = dead, "dead"
+			}
+			if to[s] == "" {
+				to[s] = s + "\t" + how + "\t" + prog.Fset.Position(e.Pos()).String()
 			}
 		}
 	}
+	for s, l := range dead { // only if it is called nowhere else
+		if lines[s] == "" {
+			lines[s] = l
+		}
+	}
+	for _, l := range lines {
+		fmt.Println(l)
+	}
+}
+
+// runs says that this is not behind a constant that is false, such as `if debug`. The compiler leaves such code out.
+func runs(i ssa.Instruction) bool {
+	f := i.Parent()
+	live := map[*ssa.BasicBlock]bool{}
+	todo := []*ssa.BasicBlock{f.Blocks[0], f.Recover}
+	for len(todo) > 0 {
+		b := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if b == nil || live[b] {
+			continue
+		}
+		live[b] = true
+		next := b.Succs
+		if i, ok := b.Instrs[len(b.Instrs)-1].(*ssa.If); ok {
+			if c, ok := i.Cond.(*ssa.Const); ok && c.Value != nil {
+				if next = b.Succs[:1]; !constant.BoolVal(c.Value) {
+					next = b.Succs[1:]
+				}
+			}
+		}
+		todo = append(todo, next...)
+	}
+	if !live[i.Block()] {
+		return false
+	}
+	if f.Parent() == nil {
+		return true
+	}
+	for _, b := range f.Parent().Blocks { // it is made in code that runs
+		for _, i := range b.Instrs {
+			if m, ok := i.(*ssa.MakeClosure); ok && m.Fn == f {
+				return runs(m)
+			}
+		}
+	}
+	return true
 }

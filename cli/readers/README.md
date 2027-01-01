@@ -1,7 +1,8 @@
 # What a reader prints
 
-A reader is a program that turns code into links for `mitos ask`. Mitos runs it with the root of the repository, and
-reads one JSON object per line from its output. The core knows no language: a new language is a new reader.
+This is for who writes an [extension](../README.md#write-an-extension-in-lean), or looks for how a name is written. An extension reads a project and prints one JSON object per line. The
+readers that come with Mitos do not print these lines: they write units of the [IR](../Ir/README.md), and Mitos makes the same links and holes of them. So what stands here about links,
+holes and names is true of both.
 
 Every line has `unit`, the thing that was read as one, such as one Go module, except `apart`, `unless`, `resolves`, `program` and `alone`, and a group can leave it out.
 

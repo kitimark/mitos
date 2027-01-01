@@ -72,7 +72,7 @@ variable (P : Program)
 @[expose] def how (rels : List String) (a b w : String) : String := if w = lent && rels.contains "can-be" && !isBox a && !isBox b then "can-be" else rel a b
 
 /-- The relations of `rel`. -/
-@[expose] def libraryRels : List String := ["gives", "keeps", "runs it"]
+@[expose] def libraryRels : List String := ["gives", "keeps", "runs it", "runs first"]
 
 /-- How the name of a box begins. -/
 @[expose] def boxHead : String := "what a library got: "
