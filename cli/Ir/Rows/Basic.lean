@@ -21,6 +21,9 @@ open Ir
 /-- What a library gives by a name that only a run knows. It can be each function of the program. -/
 def byItsName : String := "a function by its name"
 
+/-- A part of a text that is there only if it has a text. Any other part without one is not known. -/
+def ifAny : String := " if any"
+
 /-- A place that the row can write. -/
 inductive Own where
   | out (i : Nat)                        -- result `i` of the call

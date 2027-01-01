@@ -367,7 +367,7 @@ def solved (shown : String → String) (rels : List String) (who : String) (refs
     let us := Rows.grown us own.contains
     -- What only the core made rests on all that was read.
     (if sym.fns.isEmpty then us else us ++ [sym]).map fun u => if u.asked.isEmpty && !own.contains u.name then { u with asked := asked.take 1 } else u
-  let us := grown.map (·.quiet)
+  let us := Rows.heard grown
   let L := Rows.Rules.of own.toList
   let solve (L : Only.Rules) (us : List Unit) := timed "solve" (fun (S, n) => s!"{n} facts, {S.goes.size} ways") fun _ => Only.solved L (Only.Code.of us) us 1000000000
   let (S, _) ← solve L us
