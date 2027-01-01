@@ -93,8 +93,11 @@ def leanRan : Suite where
       p.case name do
         expectEq "forward" (← text (← p.answer 0 ["ask", user, "--to", value]) "leads") "yes"
         reaches (← p.answer 0 ["ask", value, "--back"]) s!"declaration:{user}"
-    p.case "a name in a text, an extension, and a deriving handler" do
-      for (user, name, why) in [("found", "looked", "which name that looked up"), ("remembers", "noticed", "noticed is registered in kept"), ("instMadeTwo", "maker", "a deriving handler")] do
+    p.case "the only deriving handler of a class" do
+      expectEq "forward" (← text (← p.answer 0 ["ask", "instMadeTwo", "--to", "maker"]) "leads") "yes"
+      reaches (← p.answer 0 ["ask", "maker", "--back"]) "declaration:instMadeTwo"
+    p.case "a name in a text, and an extension" do
+      for (user, name, why) in [("found", "looked", "which name that looked up"), ("remembers", "noticed", "noticed is registered in kept")] do
         openFor (← p.answer 3 ["ask", user, "--to", name]) why
         openFor (← p.answer 3 ["ask", name, "--back"]) (if user == "remembers" then why else s!"{user} can")
       discard <| p.answer 0 ["ask", "free"]
@@ -116,5 +119,10 @@ def leanRan : Suite where
       reaches (← p.answer 0 ["ask", "noted"]) "declaration:plainly"
       discard <| p.answer 0 ["ask", "apart"]
       for n in ["noted", "apart"] do noReach (← p.answer 0 ["ask", "size", "--back"]) s!"declaration:{n}"
+    p.case "a class with two deriving handlers" do
+      p.write "K/Second.lean" "import K.Syntax\nopen Lean Elab\ndef nameOf (n : Name) : Name := n\ninitialize registerDerivingHandler (nameOf ``Made) fun _ => return false\n"
+      p.write "K/Third.lean" "import K.Second\nstructure Three where\n  n : Nat\nderiving Made\n"
+      discard <| must p.dir "lake" #["build"]
+      openFor (← p.answer 3 ["ask", "instMadeThree", "--to", "maker"]) "a deriving handler"
 
 end CliTest.Suite

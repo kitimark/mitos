@@ -37,11 +37,16 @@ def nothing (w : Wired) (root name : String) (missed : List (String × String)) 
   let holes := w.graph.ledger.parts.flatMap (·.holes)
   -- The file says more than a group with its names.
   let filed := Std.HashSet.ofList (holes.filterMap fun h => h.src.name?.map fun _ => h.why)
+  -- A file can have thousands of holes, and it is looked at once.
+  let mut looked : Std.HashMap String (Option Bool) := {}
   for h in holes.filter fun h => h.src.name?.isSome || !filed.contains h.why do
     let file := h.src.name?.getD ""
     if doubts.length < 5 && !doubts.contains h.why then
-      let text ← (IO.FS.readFile (root / file)).toBaseIO
-      if name.contains '*' || (match text with | .ok t => parts.all (hasWord · t) | .error _ => h.src.name?.isNone) then
+      let has ← match looked[file]? with
+        | some x => pure x
+        | none => pure <| (← (IO.FS.readFile (root / file)).toBaseIO).toOption.map fun t => parts.all (hasWord · t)
+      looked := looked.insert file has
+      if name.contains '*' || has.getD h.src.name?.isNone then
         doubts := doubts ++ [h.why]
   -- Those with the same last part come first, for a wrong folder or type. Then come those that are a letter or two away.
   let asked : String := (w.part (withDots (tidy name))).2
