@@ -74,7 +74,11 @@ func nameOf(f *ssa.Function) Name {
 		f = o
 	}
 	if o, ok := f.Object().(*types.Func); ok {
-		return funcName(o)
+		n := funcName(o)
+		if o.Name() == "init" || o.Name() == "_" { // a package can have many
+			n.Text = o.Pkg().Path() + "." + f.Name()
+		}
+		return n
 	}
 	u := ""
 	if p := f.Package(); p != nil {

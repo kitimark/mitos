@@ -24,6 +24,13 @@ def grpc : Protocol where
       list := s!".google.golang.org/grpc.ServiceDesc.{list}", op := s!"google.golang.org/grpc.{op}", handler := s!"google.golang.org/grpc.{h}" }
   only := ["google.golang.org/grpc.MethodDesc.Handler", "google.golang.org/grpc.StreamDesc.Handler"]
 
+/-- The second protocol is a table only: the reader, the meaning, the check and the theorem stay as they are. -/
+def http : Protocol where
+  name := "HTTP"
+  packages := ["net/http"]
+  ones := [{ callee := "(*net/http.ServeMux).HandleFunc", word := "HandleFunc", op := 1, handler := 2 },
+    { callee := "net/http.HandleFunc", word := "HandleFunc", op := 0, handler := 1 }]
+
 structure Pipe where
   send : Ask → IO Say
 
@@ -68,6 +75,13 @@ structure Sent where
 
 def served (T : Protocol) (s : State) : List Served :=
   (calls s).flatMap fun (_, c) => T.serves.flatMap fun r => if c.callee.static == some r.callee then (rows s.sol r c).map fun (o, h) => ⟨o, h, c⟩ else []
+def servedOne (T : Protocol) (s : State) : List (Option String × Option Name × Call) :=
+  (calls s).flatMap fun (_, c) => T.ones.flatMap fun r => if c.callee.static == some r.callee then
+    match c.args[r.op]?, c.args[r.handler]? with
+    | some a, some b => (s.sol.vals a).flatMap fun x => (s.sol.vals b).map fun y =>
+      (match x with | .text t => some t | _ => none, match y with | .func f => some f | _ => none, c)
+    | _, _ => []
+  else []
 def sent (T : Protocol) (s : State) : List Sent :=
   (calls s).flatMap fun (_, c) => T.sends.flatMap fun r => if c.callee.static == some r.callee then
     match c.args[r.op]? with
@@ -88,7 +102,7 @@ public def main (args : List String) : IO UInt32 := do
   | ["schema"] => IO.print Sch.goFile; return 0
   | "who" :: prog :: root :: word :: flags =>
     let t0 ← IO.monoMsNow
-    let T := grpc
+    let T := if flags.contains "--http" then http else grpc
     let (pipe, stop) ← start prog root
     let .units names ← pipe.send (.index T.packages) | throw (.userError "no index")
     let E : Ends := {
@@ -151,6 +165,12 @@ public def main (args : List String) : IO UInt32 := do
         unless check T B bad s.need.toList do caught := caught + 1
       IO.eprintln s!"took away one value {n} times: refused {caught}"
     let mut holes : List String := []
+    if flags.contains "--http" then
+      let mut ls : List String := []
+      for (o, f, c) in servedOne T s do match o, f with
+        | some o, some f => if hit o || word == "all" then ls := s!"{o}  {short f.text}  {(B.fns f).head?.map (·.line) |>.getD "?"}   by {c.site.text}" :: ls
+        | _, _ => holes := s!"{c.site.text}  {o.getD "?"}  {(f.map (short ·.text)).getD "a handler that is not known"}" :: holes
+      for l in ls.eraseDups.mergeSort do IO.println l
     for op in ops do
       IO.println op
       for x in sv do if x.op == op then
@@ -177,7 +197,7 @@ public def main (args : List String) : IO UInt32 := do
           if lines.isEmpty then IO.println s!"  sent from  nowhere, only {short fn} in the generated client does"
     for x in se do if x.op.isNone then holes := s!"{x.call.site.text}  {short x.fn} sends an operation that is not known" :: holes
     if s.loose then holes := "a table of a server is made at run time" :: holes
-    if ops.isEmpty then IO.println s!"no operation {word} is sent or served"
+    if ops.isEmpty && !flags.contains "--http" then IO.println s!"no operation {word} is sent or served"
     if holes.isEmpty && ok then IO.println "missing: none"
     else
       IO.println s!"missing: can be, {holes.eraseDups.length} places"
