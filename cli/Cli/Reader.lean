@@ -114,7 +114,22 @@ def readers : List Reader := [
       ("tsconfig.json", include_str ".." / "readers" / "ts" / "tsconfig.json")]
     core := true
     -- Node runs TypeScript as it is, so nothing is compiled.
-    build := ("sh", ["-ec", "npm ci --ignore-scripts --no-audit --no-fund >&2; a=app-$$; mkdir ../$a; mv *.ts package.json node_modules ../$a/; sed \"s/APP/$a/\" start.sh > reader; chmod +x reader"]) }]
+    build := ("sh", ["-ec", "npm ci --ignore-scripts --no-audit --no-fund >&2; a=app-$$; mkdir ../$a; mv *.ts package.json node_modules ../$a/; sed \"s/APP/$a/\" start.sh > reader; chmod +x reader"]) },
+  -- Clang says what the code does. A project that has no file with its flags needs none, if each file compiles by itself.
+  { name := "c", file := "compile_commands.json", rels := ["uses", "can-be", "takes"]
+    tool := some ("clang", "--version"), compiled := false, endings := [".c", ".cc", ".cpp", ".cxx", ".c++", ".C"]
+    source := [("cxx.go", include_str ".." / "ir-c" / "cxx.go"),
+      ("debug.go", include_str ".." / "ir-c" / "debug.go"),
+      ("go.mod", include_str ".." / "ir-c" / "go.mod"),
+      ("llvm.go", include_str ".." / "ir-c" / "llvm.go"),
+      ("main.go", include_str ".." / "ir-c" / "main.go"),
+      ("names.go", include_str ".." / "ir-c" / "names.go"),
+      ("pen.go", include_str ".." / "ir-c" / "pen.go"),
+      ("schema.go", include_str ".." / "ir-c" / "schema.go"),
+      ("steps.go", include_str ".." / "ir-c" / "steps.go"),
+      ("views.go", include_str ".." / "ir-c" / "views.go")]
+    core := true
+    build := ("go", ["build", "-o", "reader", "."]) }]
 
 /-- Whether this file turns the reader on. -/
 def named (r : Reader) (f : String) : Bool :=
@@ -162,7 +177,7 @@ def built (r : Reader) (root version : String) (onDisk : List String) : IO Syste
       IO.eprintln s!"mitos: building the reader {r.name}, once"
       -- Inside of `lake`, this variable names the Lean of another project.
       let chosen ← IO.getEnv "GOTOOLCHAIN"
-      let env := ("ELAN_TOOLCHAIN", none) :: if r.name == "go" then goFor version chosen else []
+      let env := ("ELAN_TOOLCHAIN", none) :: if r.build.1 == "go" then goFor version chosen else []
       discard <| sh r.build.1 r.build.2.toArray own.toString env.toArray
       IO.FS.rename (own / "reader") exe
     finally IO.FS.removeDirAll own
