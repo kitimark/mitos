@@ -1,6 +1,5 @@
 // The reader for TypeScript and JavaScript. It answers what mitos asks, and knows no protocol and no library.
 import { realpathSync } from "node:fs"
-import { pathToFileURL } from "node:url"
 import { type Ask, type Say, type Unit, decode, encode, natAt } from "./pen.ts"
 import { Project } from "./project.ts"
 import { write } from "./steps.ts"
@@ -42,4 +41,3 @@ export async function serve(root: string, input: AsyncIterable<Buffer>, out: (b:
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await serve(process.argv[2] ?? ".", process.stdin, b => { process.stdout.write(b) })
