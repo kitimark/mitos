@@ -19,7 +19,7 @@ file is not tested.
 
 | Project | Deleted | What was wrong |
 |---|---|---|
-| Batteries | 1,630 | `#print prefix` and `#lint-` look through all declarations, and no answer said so |
+| Batteries | 1,650 | `#print prefix` and `#lint-` look through all declarations, and no answer said so |
 | `cli/` of this repository | 600 | nothing in the links. A place such as `a.lean:33` could mean a declaration of another file with the same name |
 
 Both are fixed. About two of three answers that were compared in Batteries were open, mostly for a simp theorem that holds by `rfl`, and an open answer is not tested by this.
