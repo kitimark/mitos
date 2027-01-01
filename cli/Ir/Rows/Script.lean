@@ -304,7 +304,7 @@ def texts : List Row :=
   rows "String" ["trim", "trimStart", "trimEnd", "toLowerCase", "toUpperCase", "slice", "substring", "substr", "padStart", "padEnd", "repeat", "charAt", "at", "normalize"] [unknownText out] ++
   nothing "String" ["charCodeAt", "codePointAt"] ++ rows "String" ["startsWith", "endsWith", "includes", "indexOf", "lastIndexOf", "localeCompare"] (texted (a 1)) ++
   [row "String.concat" ([.put (l "x") (.from 1)] ++ texted (v "x") ++ [unknownText out]),
-   row "String" (texted (a 1) ++ [unknownText out]), row "encodeURIComponent" (texted (a 1) ++ [unknownText out]), row "encodeURI" (texted (a 1) ++ [unknownText out]),
+   row "String" ([.text (l "none") "", .join out (a 1) (v "none")] ++ texted (a 1)), row "encodeURIComponent" (texted (a 1) ++ [unknownText out]), row "encodeURI" (texted (a 1) ++ [unknownText out]),
    row "JSON.stringify" ([.put (l "x") (a 1), at' (l "x") (v "x") "{*}", at' (l "x") (v "x") "[*]", .method (v "x") "get *" [v "x"] [l "x"], at' (l "f") (v "x") ".toJSON", .call (v "f") [v "x"] [l "x"],
      at' (l "date") (v "x") ".toISOString", .call (v "date") [v "x"] [],
      .call (a 2) [v "x", no, v "x"] [l "x"], unknownText out] ++ trap (v "x") "ownKeys" [] []),

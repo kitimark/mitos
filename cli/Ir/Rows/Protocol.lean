@@ -73,6 +73,8 @@ def resolved (k : Known) : Option Known :=
     match url with
     | some '/' :: _ => resolved' (host ++ url)
     | none :: _ => none
+    -- Only another query, or nothing: the path stays.
+    | [] | some '?' :: _ | some '#' :: _ => resolved' (base.takeWhile (fun | some c => !stop c | none => true) ++ url)
     | _ => resolved' (host ++ (folder.reverse.dropWhile (· != some '/')).reverse ++ url)
 where resolved' (k : Known) : Option Known := if k.contains (some onBase) then none else some k
 /-- What is known of the texts at a place. `none`: nothing. -/
@@ -162,7 +164,7 @@ def serves (V : Vals) (c : Call) : List (Option Op) :=
 def has : String := " has"
 /-- The methods of a request. Without one it is GET. An object of options that only perhaps has one gives both. -/
 def methods (V : Vals) (method options : Name) : List (Option String) :=
-  let lacks := (V options).any fun | .obj o _ => !(V (o.sub has)).contains (.text "method") | .any => true | _ => false
+  let lacks := options.text != "" && (V options).any fun | .obj o _ => !(V (o.sub has)).contains (.text "method") | .any | .text _ | .mix _ => true | _ => false   -- a text is an address, as in `axios(url)`
   let ms := (texts (V method)).map fun k => (k.bind whole).map String.toUpper
   if ms.isEmpty || lacks then some "GET" :: ms else ms
 /-- An address behind each base. -/
@@ -200,6 +202,7 @@ private def asks (m u b o : List Val) (more : List (String × List Val) := []) :
 #guard asks [] [.text "/users"] [.text "/api"] [] == ["GET /api/users"] && asks [] [.text "users"] [.text "https://x.y/api/"] [] == ["GET /{prefix}/api/users"] && asks [] [.mix ["", "/users"]] [] [] == ["GET /{prefix}/users"]
 #guard asks [.text "PUT"] [.text "/a"] [] [.obj (n "o") 0] == ["GET /a", "PUT /a"] && asks [.text "PUT"] [.text "/a"] [] [.obj (n "o") 0] [("o has", [.text "method"])] == ["PUT /a"]
 #guard asks [] [.text "http://h.x/a/\u0005b"] [] [] == ["GET /{prefix}/a/b"] && asks [] [.text "http://h.x/a/\u0005/b"] [] [] == ["GET /{prefix}/b"]
+#guard asks [] [.text "http://h.x/a/b?c\u0005?d"] [] [] == ["GET /{prefix}/a/b"]
 #guard grpcName "https://h/shop.Orders/Get" == some "shop.Orders/Get"
 
 end Web

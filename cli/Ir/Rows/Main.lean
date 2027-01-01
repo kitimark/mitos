@@ -3,6 +3,7 @@ module
 import Ir.Rows.Operations
 import Ir.Rows.Rules
 import Ir.Symbol
+import Cli.Reader
 
 /-!
 # A small program for the rows
@@ -11,6 +12,7 @@ import Ir.Symbol
   mitos-rows ask <reader>,... <folder>,... <a> <b>    does `a` lead to `b`, also through an operation?
   mitos-rows questions <reader>,... <folder>,...      the same for each line `<a> tab <b>` of the input
   mitos-rows show <reader>,... <folder>,... <word>    the steps and the values of each place with this word in its name
+  mitos-rows facts <go|ts> <folder>                   the operations as `mitos` has them, one JSON object a line. `testdata/shapes` reads it
   mitos-rows used <reader>,... <folder>,...           how many calls each row has
   mitos-rows unused <reader>,... <folder>,...         the rows that nothing in these folders calls
   mitos-rows missing <reader>,... <folder>,...        the functions of libraries without a row that cause most open places
@@ -199,6 +201,19 @@ def used (progs roots : String) : IO _root_.Unit := do
       if names.contains n then count := count.insert n (count.getD n 0 + 1)
   for (w, n) in (count.toArray.qsort fun x y => x.2 > y.2 || x.2 == y.2 && x.1 < y.1) do IO.println s!"{n}\t{w}"
 
+/-- What `mitos` says of the operations of this Git folder. -/
+def facts (reader root : String) : IO UInt32 := do
+  let some r := Cli.readers.find? (·.name == reader) | IO.eprintln s!"there is no reader {reader}"; return 2
+  let git ← IO.Process.output { cmd := "git", args := #["ls-files", "-co", "--exclude-standard"], cwd := some root }
+  let mut bad := false
+  for (_, f) in ← Cli.readCore [r] root ((git.stdout.splitOn "\n").filter (· != "")) false false do
+    if let some why := f.failed then IO.eprintln why; bad := true
+    let line (xs : List (String × String)) := IO.println (Lean.Json.mkObj (xs.map fun (k, v) => (k, Lean.Json.str v))).compress
+    for l in f.links do if ["sends", "serves", "forwards"].contains l.rel then line [("rel", l.rel), ("from", l.src), ("to", l.dst), ("at", l.at_)]
+    for h in f.holes do
+      line ([("rel", h.rel), ("hole", h.why), ("from", h.src.name?.getD "")] ++ match h.dst with | .name n => [("to", n)] | .group g => [("among", g)] | .any => [])
+  return if bad then 1 else 0
+
 public def main (args : List String) : IO UInt32 := do
   match args with
   | ["ops", p, r] => ops (← project p r); return 0
@@ -210,6 +225,7 @@ public def main (args : List String) : IO UInt32 := do
       if let [a, b] := (line.dropEndWhile (· == '\n')).toString.splitOn "\t" then discard <| askOne P links a b
       line ← (← IO.getStdin).getLine
     return 0
+  | ["facts", r, d] => facts r d
   | ["used", p, r] => used p r; return 0
   | ["unused", p, r] => unused p r; return 0
   | ["missing", p, r] => missing (← project p r); return 0
