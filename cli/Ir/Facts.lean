@@ -41,7 +41,9 @@ structure Program where
   rank : String → Nat := fun _ => 0
   /-- Ways that depend on who calls: they are only for a question that starts there, and `own` has those of each caller (`Ir/Handed.lean`). -/
   only : HashSet (String × String) := ∅
-  own : List (String × String × String) := []
+  own : HashMap (String × String) String := ∅
+  /-- For each of these ways somebody else who leads to the same. Nobody trusts it: `through` looks. -/
+  giver : HashMap (String × String) String := ∅
   starts : List (String × String × String) := []
   /-- Functions that code outside of the project can have: it can name them, or somebody gave them away. Without a list it can be each one that is used as a value. -/
   given : Option (List String) := none
@@ -97,8 +99,12 @@ variable (P : Program)
 /-- The words that a gap or a reference leads to. -/
 @[expose] def words : List String := once (P.units.flatMap fun u => (u.gaps.flatMap (·.dst) ++ u.refs.map (·.dst)).filterMap fun n => if n.text = "" && n.word != "" then some n.word else none)
 
-/-- All that a function can be which code outside gives. -/
-@[expose] def away : String := "functions that code outside of the project can have"
+/-- All that a function can be which code outside gives, if it is called with so many arguments. -/
+@[expose] def away (n : Nat) : String := s!"functions that code outside of the project can have, for {n} arguments"
+/-- With how many arguments something is called that is no known function. -/
+@[expose] def counts : List Nat := (P.units.flatMap fun u => u.steps.filterMap fun | .call { callee := .value _, args, .. } => some args.length | _ => none).eraseDups
+/-- Only Go insists on the number. -/
+@[expose] def fitting (sizes : HashMap String Nat) (n : Nat) (f : String) : Bool := match sizes[f]? with | some k => k == n | none => true
 
 /-- A method counts also if no value of its type gets into an interface by a step: reflection can make one. -/
 @[expose] def groups : List Cli.Fact :=
@@ -106,8 +112,8 @@ variable (P : Program)
   let is := group (·.word) (P.units.flatMap (·.impls))
   let ds := group (·.name.word) (P.units.flatMap (·.decls))
   let hand := ((values P.units).map (P.shown ·.text)) ++ (P.units.flatMap (·.impls)).map (P.shown ·.fn.text) ++ (P.fns.filter (·.method)).map (P.shown ·.name.text)
-  set away ((P.given.map (·.map P.shown)).getD hand) ::
-  set byHand hand ::
+  let sizes : HashMap String Nat := .ofList (P.fns.filterMap fun F => if F.line.contains ".go:" && !F.method then some (F.name.text, F.params.length) else none)
+  P.counts.map (fun n => set (away n) (match P.given with | none => hand | some fs => (fs.filter (fitting sizes n)).map P.shown)) ++ set byHand hand ::
     P.wanted.map (fun m => set (byName m) ((is.getD m []).map (P.shown ·.fn.text) ++ ((fs.getD m []).filter (·.method)).map (P.shown ·.name.text))) ++
     P.units.map (fun u => set (inUnit u.name) (u.fns.map (P.shown ·.name.text) ++ u.decls.map (·.shown))) ++
     P.words.map fun w => set (byWord w) ((fs.getD w []).map (P.shown ·.name.text) ++ (ds.getD w []).map (·.shown))
@@ -124,7 +130,7 @@ structure Sites where
   let blank : HashSet Name := .ofList (us.flatMap fun u => u.steps.filterMap fun | .dark d _ | .is d .any => some d | _ => none)
   us.foldl (init := ⟨∅, ∅⟩) fun t u => u.steps.foldl (init := t) fun t s => match s with
     | .call c =>
-      let add (r : Mitos.Region) := [(" calls something that is not known", r), (" calls a function that the library gives", if r = .group byHand then .group away else r)].foldl (init := t.ends) fun m (w, r) =>
+      let add (r : Mitos.Region) := [(" calls something that is not known", r), (" calls a function that the library gives", if r = .group byHand then .group (away c.args.length) else r)].foldl (init := t.ends) fun m (w, r) =>
         m.alter (c.site.word, c.site.text ++ w) fun o => let rs := o.getD []; some (if rs.contains r then rs else r :: rs)
       match c.callee with
       | .known _ => t
@@ -193,7 +199,10 @@ method with this word. -/
 @[expose] def home : String := (P.units.map (·.name)).headD ""
 @[expose] def unitOf (H : HashMap String (String × String)) (a : String) : String := ((H[a]?).map (·.1)).getD P.home
 
-@[expose] def through (a b w : String) : Bool := w == "" && b != dark && P.only.contains (a, b)
+/-- Whether this way is only for a question that starts there. Then somebody else leads to the same in its own right, so nothing that runs can be lost by it. -/
+@[expose] def through (a b w : String) : Bool := w == "" && b != dark && P.only.contains (a, b) && match P.giver[(a, b)]? with
+  | some c => c != a && (P.own.contains (c, b) || P.ans.goes.contains (c, b, "") && !P.only.contains (c, b) && !(isBox c && isBox b))
+  | none => false
 /-- A way through a parameter. A library is no start of a question. -/
 @[expose] def handed (unit a b : String) : List Cli.Fact :=
   if isBox a || P.name a = P.name b then [] else [link unit "takes" (P.name a) (P.name b) (P.place a b)]
@@ -206,7 +215,7 @@ method with this word. -/
   let fits : HashSet (String × String) := .ofList (P.units.flatMap fun u => u.impls.map fun i => (i.word, i.fn.text))
   P.groups ++ P.units.flatMap P.ofUnit ++ ((if less then P.few.map fun (a, b) => link P.home "keeps" (boxName a) (boxName b) "" else []) ++ P.ans.goes.toList.flatMap fun (a, b, w) =>
     if less && isBox a && isBox b then [] else if P.through a b w then P.handed (P.unitOf H a) a b else P.ofWay T (P.unitOf H a) a b w ++ P.ofAsk T (fun m b => (H[b]?).any (·.2 == m) || fits.contains (m, b)) (P.unitOf H a) a b) ++
-  ((P.own.flatMap fun (a, b, at') => if P.name a = P.name b then [] else [link (P.unitOf H a) (rel a b) (P.name a) (P.name b) at']) ++
+  ((P.own.toList.flatMap fun ((a, b), at') => if P.name a = P.name b then [] else [link (P.unitOf H a) (rel a b) (P.name a) (P.name b) at']) ++
   P.starts.flatMap fun (a, b, at') => if isBox a || P.name a = P.name b then [] else [link (P.unitOf H a) "takes" (P.name a) (P.name b) at'])
 
 end Program

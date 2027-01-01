@@ -106,6 +106,20 @@ def one (cli : System.FilePath) (s : Suite) : IO Done := do
   let (_, checks) ← (IO.FS.withTempDir fun tmp => group s.name (s.run ⟨cli, tmp⟩) : CheckM Unit).run #[]
   return ⟨s.name, checks, (← IO.monoMsNow) - t⟩
 
+/-- How long a suite can take, in minutes. The one that asks each case of `eval/coverage` takes longer than all others. -/
+def limit (s : Suite) : Nat := if s.name == "Coverage" then 60 else 10
+
+/-- One that waits for ever would say nothing at all, and nobody would know which one it is. What it started ends with this program. -/
+def within (cli : System.FilePath) (s : Suite) : IO Done := do
+  let t ← IO.monoMsNow
+  let run ← IO.asTask (one cli s) .dedicated
+  repeat
+    if ← IO.hasFinished run then return ← IO.ofExcept run.get
+    if (← IO.monoMsNow) - t > limit s * 60000 then
+      return ⟨s.name, #[{ name := s!"{s.name}: ends within {limit s} minutes", ok := false, detail := "it still runs" }], (← IO.monoMsNow) - t⟩
+    IO.sleep 50
+  throw (.userError "unreachable")
+
 /-- `jobs` workers take the next suite until none is left. -/
 def all (cli : System.FilePath) (todo : List Suite) (jobs : Nat) : IO (List Done) := do
   let left ← IO.mkRef todo
@@ -114,7 +128,7 @@ def all (cli : System.FilePath) (todo : List Suite) (jobs : Nat) : IO (List Done
     for _ in todo do
       let next ← left.modifyGet fun | [] => (none, []) | s :: ss => (some s, ss)
       let some s := next | break
-      out := (← one cli s) :: out
+      out := (← within cli s) :: out
     return out
   let tasks ← (List.range (min jobs todo.length)).mapM fun _ => IO.asTask worker .dedicated
   return (← tasks.mapM fun t => do IO.ofExcept t.get).flatten
@@ -145,4 +159,6 @@ public def main (args : List String) : IO UInt32 := do
   for d in done do IO.println d.text
   let failed := done.filter (·.checks.any (!·.ok))
   IO.println s!"{done.length} suites, {(done.map (·.checks.size)).sum} checks, {failed.length} suites failed"
-  return if failed.isEmpty && done.length == todo.length then 0 else 1
+  let code : UInt8 := if failed.isEmpty && done.length == todo.length then 0 else 1
+  -- A suite that is stuck would keep the program here.
+  (← IO.getStdout).flush; IO.Process.exit code
