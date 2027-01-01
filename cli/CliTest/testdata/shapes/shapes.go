@@ -29,6 +29,9 @@ type kind struct{ name, new, typ, handler, args, call, get string }
 
 var kinds = []kind{
 	{"std", "http.NewServeMux()", "*http.ServeMux", "http.HandlerFunc", "w http.ResponseWriter, r *http.Request", "w, r", "HandleFunc"},
+	{"chi", "chi.NewRouter()", "chi.Router", "http.HandlerFunc", "w http.ResponseWriter, r *http.Request", "w, r", "HandleFunc"},
+	{"mux", "mux.NewRouter()", "*mux.Router", "http.HandlerFunc", "w http.ResponseWriter, r *http.Request", "w, r", "HandleFunc"},
+	{"gin", "gin.New()", "gin.IRouter", "gin.HandlerFunc", "c *gin.Context", "c", "GET"},
 }
 
 type shape struct {
@@ -390,6 +393,10 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/gin-gonic/gin"
+	"github.com/go-chi/chi/v5"
+	"github.com/gorilla/mux"
 )
 
 var flag = os.Getenv("FLAG") != ""
@@ -401,6 +408,9 @@ var _ = path.Join
 var _ = strings.Join
 var _ = sort.Strings
 var _ = slices.Max[[]int]
+var _ chi.Router
+var _ *mux.Router
+var _ = gin.New
 ` + tops.String() + "\nfunc main() {\n\troot := http.NewServeMux()\n" + roots.String() + `	for _, q := range os.Args[1:] {
 		w := httptest.NewRecorder()
 		method, path, _ := strings.Cut(q, " ")

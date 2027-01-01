@@ -33,6 +33,22 @@ private def compare (p : Project) (links : Json → String → IO (List String))
     let .ok j := Json.parse r.out | throw (.userError r.show)
     expectEq s!"{op} for {request}" (← links j op) [who]
 
+/-- A `HEAD` has no text, so it is not here. -/
+private def ofOthers : List (String × String) := [
+  ("GET /chi/health", "GET /chi/health"), ("GET /chi/users/", "GET /chi/users"), ("POST /chi/users/", "POST /chi/users"),
+  ("GET /chi/users/7/", "GET /chi/users/{}"), ("PUT /chi/users/7/name", "PUT /chi/users/{}/name"), ("GET /chi/files/a/b", "GET /chi/files/{**}"),
+  ("GET /chi/admin/deep/7", "GET /chi/admin/deep/{}"), ("DELETE /chi/admin/any", "* /chi/admin/any"), ("GET /chi/std/x", "* /chi/std/x"),
+  ("GET /gorilla/health", "* /gorilla/health"), ("GET /gorilla/users", "GET /gorilla/users"), ("POST /gorilla/users", "POST /gorilla/users"),
+  ("GET /gorilla/v2/users/ann", "GET /gorilla/v2/users/{}"), ("GET /gorilla/v2/files/a/b", "* /gorilla/v2/files/{**}"),
+  ("GET /gorilla/static/a/b", "* /gorilla/static/{**}"), ("GET /gin/health", "GET /gin/health"), ("GET /gin/v1/users", "GET /gin/v1/users"),
+  ("GET /gin/v1/users/7", "GET /gin/v1/users/{}"), ("PATCH /gin/v1/users/7", "PATCH /gin/v1/users/{}"),
+  ("PUT /gin/v1/users/7/all", "* /gin/v1/users/{}/all"), ("GET /gin/v1/files/a/b", "GET /gin/v1/files/{**}"),
+  ("GET /echo/health", "GET /echo/health"), ("GET /echo/v1/users", "GET /echo/v1/users"), ("GET /echo/v1/users/7", "GET /echo/v1/users/{}"),
+  ("POST /echo/v1/users", "POST /echo/v1/users"), ("PUT /echo/v1/users/7", "PUT /echo/v1/users/{}"),
+  ("PATCH /echo/v1/users/7", "PATCH /echo/v1/users/{}"), ("GET /echo/files/a/b", "* /echo/files/{**}"), ("GET /route/health", "GET /route/health"),
+  ("GET /route/v1/label/x/values", "GET /route/v1/label/{}/values"), ("DELETE /route/v1/label/x", "DELETE /route/v1/label/{}"),
+  ("GET /route/v1/files/a/b", "GET /route/v1/files/{**}")]
+
 /-- Routes whose path and handler stand at the call. -/
 private def direct : List (String × String) := [
   ("GET /items", "GET /items"), ("GET /v1/items/7", "GET /v1/items/{}"), ("GET /files/a/b", "* /files/{**}"), ("GET /page", "* /page"), ("GET /first", "* /first"), ("GET /second", "* /second")]
@@ -48,6 +64,22 @@ private def ofGo : List (String × String) := [
   ("GET /api/v1/items", "GET /api/v1/items"), ("POST /api/v1/items", "POST /api/v1/items"), ("GET /api/v1/items/7", "GET /api/v1/items/{}"),
   ("DELETE /api/v1/items/7", "DELETE /api/v1/items/{}"), ("GET /api/v1/items/7/files/a/b", "GET /api/v1/items/{}/files/{**}"),
   ("GET /api/v1/stats", "* /api/v1/stats"), ("GET /api/v1/health", "* /api/v1/health")]
+
+/-- What `testdata/corners` answers: truths, switches, chains, sorted lists, groups, and routes of gorilla that other statements change. -/
+private def ofCorners : List String := [
+  "GET /one/a/b/x", "GET /one/x", "GET /two/r/user", "GET /two/r/admin", "GET /two/t/a/on", "GET /two/t/b/not", "GET /two/t/c/on", "GET /two/ro",
+  "PUT /two/ro", "PUT /two/rw", "GET /two/rw", "GET /two/k/a", "GET /two/k/b", "GET /two/k/c", "GET /two/k/d", "GET /three/x", "GET /three/y",
+  "GET /three/z", "GET /three/zz", "GET /four/s/a", "GET /four/s/b", "GET /four/s/c/first", "GET /four/s/d/first", "GET /four/s/e/low", "GET /four/s/f/low",
+  "GET /four/s/e", "GET /four/s/f", "GET /five/g/a", "OPTIONS /five/g/any", "OPTIONS /five/q", "POST /five/g/f", "GET /five/g/f", "POST /five/g/h",
+  "GET /five/g/h", "GET /five/other/x", "GET /six/c/a", "POST /six/c/a"]
+
+/-- What `testdata/snippets` answers. Each is a way in which a path and a handler were once taken from two places. -/
+private def ofSnippets : List String := [
+  "GET /std/t1/a", "GET /std/t1/b", "GET /std/t1/c", "GET /std/t1/d", "GET /std/t2/a", "GET /std/t2/b", "GET /std/t2/p1", "GET /std/t2/one", "GET /std/t2/x",
+  "GET /std/t2/y", "GET /std/t3/a", "GET /std/t3/b", "GET /std/t3/c", "GET /std/t3/d", "GET /std/t6/z", "GET /std/t6b/z", "GET /std/t7/a", "GET /std/t7q/b",
+  "GET /std/t8/x", "GET /std/t8/y", "GET /std/t9/z", "GET /std/t9b/z", "GET /std/m1/a", "GET /std/m1/b", "GET /std/pct%2Fa/x", "GET /chi/c5/z",
+  "POST /chi/c5/z", "GET /chi/c7/a", "GET /chi/c8/b", "GET /chi/c9/a", "GET /chi/c9/none", "GET /gin/v/x", "POST /gin/v/x", "GET /gin/v/a", "GET /gin/w/a",
+  "GET /gin/w/b", "GET /gin/none", "GET /mux/r/a", "GET /mux/r/b", "PUT /mux/r/b", "GET /mux/none", "GET /echo/e/a", "GET /echo/e/none"]
 
 end Routes
 
@@ -104,12 +136,26 @@ def routes : Suite where
         let j ← odd.answer 3 (ask h ["--back"])
         for n in lines do openFor j s!"main.go:{n} serves a path that is computed"
       openFor (← odd.answer 3 (ask "odd.bySelf.ServeHTTP" ["--back"])) "looks at the path of a request by itself"
+    let q ← c.copy "others" (c.cli / "CliTest/testdata/routers")
+    q.case "chi, gorilla, gin, echo and the router of Prometheus say the same" do compare q servers ask ofOthers
+    q.case "what a router runs around each handler" do
+      let r ← q.run (ask "GET /chi/health"); r.says ["missing: none, unless a function that is put around a handler, such as one that checks a login, leads there"]
+    q.case "a router that is not known where the path is registered" do
+      q.write "late.go" "package main\n\nimport (\n\t\"net/http\"\n\n\t\"github.com/go-chi/chi/v5\"\n)\n\nfunc late(http.ResponseWriter, *http.Request) {}\n\nfunc Late(r chi.Router) { r.Get(\"/late\", late) }\n"
+      openFor (← q.answer 3 (ask "shop.late" ["--back"])) "late.go:11 serves a path in a router that is not known"
+    let mods := c.cli / "CliTest/testdata/routers"
     let reader := (c.tmp / "routes-reader").toString
     discard <| must (c.cli / "readers/go") "go" #["build", "-o", reader, "."]
     let shapes := (c.tmp / "shapes").toString
     discard <| must (c.cli / "CliTest/testdata/shapes") "go" #["build", "-o", shapes, "shapes.go"]
     let project (name code : String) : CheckM Project := do
-      c.project name [("go.mod", "module shop\n\ngo 1.26\n"), ("main.go", code)]
+      c.project name [("go.mod", ← IO.FS.readFile (mods / "go.mod")), ("go.sum", ← IO.FS.readFile (mods / "go.sum")), ("main.go", code)]
+    let given ← project "snippets" (← IO.FS.readFile (c.cli / "CliTest/testdata/snippets/main.go"))
+    given.case "a path never gets the handler of another one" do
+      let r ← exec given.dir shapes (#["check", given.dir.toString, reader] ++ ofSnippets); r.code? 0; r.says ["51 right, "]
+    let corners ← project "corners" (← IO.FS.readFile (c.cli / "CliTest/testdata/corners/main.go"))
+    corners.case "a known value decides, and what is not followed is a hole" do
+      let r ← exec corners.dir shapes (#["check", corners.dir.toString, reader] ++ ofCorners); r.code? 0; r.says ["25 right, "]
     -- Longer runs are by hand, with other seeds (`testdata/shapes/shapes.go`).
     for seed in ["1", "2"] do
       let p ← project s!"shapes{seed}" (← must c.tmp shapes #["write", seed, "50"])
