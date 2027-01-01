@@ -32,6 +32,10 @@ structure Program where
   refs : String → Option String := some
   /-- After a call of it a function that it got can be anywhere, as with reflection. -/
   wild : String → Bool := fun _ => false
+  /-- Boxes that have each other are one. It can be any function: to take two for one only adds ways. -/
+  rep : String → String := id
+  /-- Ways between boxes that stand for all of them. Nobody trusts them: `thin` looks. -/
+  few : List (String × String) := []
   /-- The relations that the readers of these units can report. -/
   rels : List String
   who : String
@@ -44,7 +48,7 @@ variable (P : Program)
 /-- Something that is not known. -/
 @[expose] def dark : String := "?"
 /-- What only the core has a name for: what a library got, and a function that a row of a library makes. -/
-@[expose] def isBox (t : String) : Bool := t.endsWith " box" || t.startsWith "‹"
+@[expose] def isBox (t : String) : Bool := t != dark && (t.endsWith " box" || t.startsWith "‹")
 
 /-- A box is a thing of its own kind for a walk, so the relation says which ends are one. `Cli.libraryWires` follows these. -/
 @[expose] def rel (a b : String) : String := match isBox a, isBox b with
@@ -53,8 +57,25 @@ variable (P : Program)
 /-- The relations of `rel`. -/
 @[expose] def libraryRels : List String := ["gives", "keeps", "runs it"]
 
+@[expose] def boxName (t : String) : String := "what a library got: " ++ (if t.endsWith " box" then (t.dropEnd 4).copy else t)
 /-- The name of an end. -/
-@[expose] def name (t : String) : String := if isBox t then "what a library got: " ++ (if t.endsWith " box" then (t.dropEnd 4).copy else t) else P.shown t
+@[expose] def name (t : String) : String := if isBox t then boxName (P.rep t) else P.shown t
+
+/-! A library keeps what it gets, and one box has the others in it, so nearly each box leads to each other one. A few ways say the same. -/
+
+/-- All that these lead to. -/
+@[expose] def reach (next : String → List String) : Nat → List String → HashSet String → HashSet String
+  | 0, _, seen | _, [], seen => seen
+  | n + 1, t :: todo, seen => if seen.contains t then reach next n todo seen else reach next n (next t ++ todo) (seen.insert t)
+
+/-- The ways between two boxes. -/
+@[expose] def boxed : List (String × String) := P.ans.goes.toList.filterMap fun x => if isBox x.1 && isBox x.2.1 then some (P.rep x.1, P.rep x.2.1) else none
+
+/-- Each way between two boxes is one of the few, or some of them one after the other. -/
+@[expose] def thin : Bool :=
+  let m := group (·.1) P.few
+  let next := fun a => (m.getD a []).map (·.2)
+  (group (·.1) P.boxed).toList.all fun (a, xs) => let all := reach next (P.few.length * 2 + P.ans.goes.size + 2) [a] ∅; xs.all fun x => x.1 == a && all.contains x.2
 
 /-! ### Groups of names -/
 
@@ -146,12 +167,17 @@ structure Sites where
 @[expose] def ofUnit (u : Unit) : List Cli.Fact :=
   P.rels.map (.read u.name · P.who) ++ u.asked.map (.asked (some u.name) ·) ++ u.decls.map (let holds := inside u; P.decl u holds) ++ u.refs.flatMap (P.ref u) ++ u.gaps.flatMap (P.gap u) ++ u.steps.flatMap (P.loose u)
 
+/-- The unit of each function, and its word. -/
+@[expose] def homes : HashMap String (String × String) := .ofList (P.units.flatMap fun u => u.fns.map fun F => (F.name.text, (u.name, F.name.word)))
+@[expose] def home : String := (P.units.map (·.name)).headD ""
+@[expose] def unitOf (H : HashMap String (String × String)) (a : String) : String := ((H[a]?).map (·.1)).getD P.home
+
 @[expose] def facts : List Cli.Fact :=
   let T := sites P.units
-  let homes : HashMap String (String × String) := .ofList (P.units.flatMap fun u => u.fns.map fun F => (F.name.text, (u.name, F.name.word)))
-  let home := (P.units.map (·.name)).headD ""
-  let of (a : String) := ((homes[a]?).map (·.1)).getD home
-  P.groups ++ P.units.flatMap P.ofUnit ++ P.ans.goes.toList.flatMap fun (a, b, w) => P.ofWay T (of a) a b w ++ P.ofAsk T (fun b => (homes[b]?).map (·.2)) (of a) a b
+  let H := P.homes
+  let less := P.thin
+  P.groups ++ P.units.flatMap P.ofUnit ++ ((if less then P.few.map fun (a, b) => link P.home "keeps" (boxName a) (boxName b) "" else []) ++ P.ans.goes.toList.flatMap fun (a, b, w) =>
+    if less && isBox a && isBox b then [] else P.ofWay T (P.unitOf H a) a b w ++ P.ofAsk T (fun b => (H[b]?).map (·.2)) (P.unitOf H a) a b)
 
 end Program
 

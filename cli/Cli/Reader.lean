@@ -105,8 +105,7 @@ def readers : List Reader := [
     -- `readers/ts/clients.ts` has the same words, for clients and for servers.
     web := some ("\\bfetch\\b|\\bfetchEventSource\\b|\\bEventSource\\b|XMLHttpRequest|WebSocket|sendBeacon|new Request\\b|superagent|axios|[\"'](ky|got|undici|node-fetch|cross-fetch|isomorphic-fetch|" ++
       "ofetch|openapi-fetch|wretch|needle|request|phin|bent|tus-js-client|express|fastify|koa|koa-router|@koa/router|hono(/[^\"']*)?|@hono/[^\"']*|@?hapi(/hapi)?|restify|polka|h3|itty-router|elysia|next|@nestjs/(common|core)|@trpc/server(/[^\"']*)?)[\"']|[\"'](node:)?https?2?[\"']|(\\$|jQuery)\\.(ajax|get|post|getJSON)\\b")
-    source := [(".gitignore", include_str ".." / "ir-ts" / ".gitignore"),
-      ("facts.ts", include_str ".." / "ir-ts" / "facts.ts"),
+    source := [("facts.ts", include_str ".." / "ir-ts" / "facts.ts"),
       ("files.ts", include_str ".." / "ir-ts" / "files.ts"),
       ("less.ts", include_str ".." / "ir-ts" / "less.ts"),
       ("main.ts", include_str ".." / "ir-ts" / "main.ts"),
@@ -244,13 +243,13 @@ def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (di
       if names then
         -- What JavaScript gets to by a name that only a run knows, no checker says.
         let by_ := if rs.any (·.name == "ts") then some "TypeScript" else none
-        return Ir.named shown rels name directRefs by_ us ++ Ir.callsFor calls shown us
+        return Ir.named shown rels name directRefs by_ us ++ Ir.callsFor calls shown (fun _ => []) us
       let s ← Ir.solved shown (rels ++ Ir.Program.libraryRels) name walkRefs us
       unless s.ok do throw (.userError "the check refuses the answer")
       -- What `It.At(of int)` can be, `It.At` can be too.
       -- A name of another language can begin in the same way.
       let programs := if rs.length == 1 then Ir.programs shown (["uses", "can-be", "takes"] ++ Ir.Program.libraryRels) us else []
-      return s.facts ++ programs ++ Ir.callsFor calls shown us ++ s.facts.filterMap fun
+      return s.facts ++ programs ++ Ir.callsFor calls shown s.vals us ++ s.facts.filterMap fun
         | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
         | .hole u h => if h.rel == "takes" then (h.src.name?.bind genericOf).map fun g => .hole u { h with src := .name g } else none
         | _ => none
