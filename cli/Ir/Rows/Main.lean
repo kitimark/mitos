@@ -10,6 +10,7 @@ import Ir.Symbol
 
   mitos-rows ops <reader>,... <folder>,...            the operations that the project sends and serves
   mitos-rows ask <reader>,... <folder>,... <a> <b>    does `a` lead to `b`, also through an operation?
+  mitos-rows show <reader>,... <folder>,... <word>    the steps and the values of each place with this word in its name
   mitos-rows missing <reader>,... <folder>,...        the functions of libraries without a row that cause most open places
 -/
 
@@ -188,8 +189,19 @@ def askOne (P : Project) (a b : String) : IO UInt32 := do
       if x == "" then break
   return 0
 
+def showPlaces (P : Project) (w : String) : IO _root_.Unit := do
+  for u in P.units do for x in u.steps do
+    let t := (repr x).pretty 1000000
+    if t.contains w then IO.println t
+  let names := P.ans.place.fold (fun (m : HashMap Nat (List Name)) p i => m.insert i (p :: m.getD i [])) ∅
+  let name (i : Nat) := ((names.getD i []).head?.getD default).text
+  for (p, i) in P.ans.place.toList do if p.text.contains w then
+    IO.println s!"{p.text} = {((P.words.vals p).map fun v => (repr v).pretty 1000000)}"
+    IO.println s!"    from {((P.words.back.getD i []).map name).take 12}"
+
 public def main (args : List String) : IO UInt32 := do
   match args with
   | ["ops", p, r] => ops (← project p r); return 0
+  | ["show", p, r, w] => showPlaces (← project p r) w; return 0
   | ["ask", p, r, a, b] | ["reach", p, r, a, b] => askOne (← project p r) a b
   | _ => IO.eprintln "mitos-rows ops|ask|missing <readers> <folders> ..."; return 2

@@ -181,7 +181,7 @@ def grpc : List Row :=
    row s!"{G}NewServer" (built 0 serv), { row s!"{G}NewClient" (built 1 conn) with results := 2 }, { row s!"{G}Dial" (built 1 conn) with results := 2 }, { row s!"{G}DialContext" (built 2 conn) with results := 2 }] ++
   ["WithTransportCredentials", "WithInsecure", "WithPerRPCCredentials", "WithDefaultCallOptions", "WithKeepaliveParams", "WithResolvers", "WithDefaultServiceConfig", "WithBlock", "WithUserAgent", "WithAuthority", "WithMaxMsgSize", "WithInitialWindowSize",
    "WithInitialConnWindowSize", "WithReturnConnectionError", "Creds", "MaxRecvMsgSize", "MaxSendMsgSize", "MaxConcurrentStreams", "KeepaliveParams", "KeepaliveEnforcementPolicy", "ConnectionTimeout", "NumStreamWorkers", "ReadBufferSize", "WriteBufferSize",
-   "InitialWindowSize", "InitialConnWindowSize", "SharedWriteBuffer", "WaitForHandlers"].map (fun f => row (G ++ f) []) ++
+   "InitialWindowSize", "InitialConnWindowSize", "SharedWriteBuffer", "WaitForHandlers"].map (fun f => row (G ++ f) [.make out "option"]) ++
   [send s!"({G}ClientConnInterface).Invoke" 2 "client unary" true, send s!"(*{G}ClientConn).Invoke" 2 "client unary" false, send s!"({G}ClientConnInterface).NewStream" 3 "client stream" true, send s!"(*{G}ClientConn).NewStream" 3 "client stream" false] ++
   -- What generated code writes into these is only read there, and the rows above say what the server does with it.
   ["ServiceDesc", "MethodDesc", "StreamDesc", "UnaryServerInfo", "StreamServerInfo"].map (fun t => { callee := s!"set {G}{t}", word := "", body := [] }) ++
