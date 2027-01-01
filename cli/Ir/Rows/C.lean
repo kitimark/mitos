@@ -44,7 +44,7 @@ def calls : List Row :=
    row "ftw" [run (a 1)], row "nftw" [run (a 1)], row "scandir" [run (a 2), run (a 3)], row "twalk" [run (a 1)], row "tdestroy" [run (a 1)]]
 
 /-- They call nothing and keep nothing: they take only numbers, texts, and structs of the library with no pointer to code in them. -/
-def plain : List String :=
+def calm : List String :=
   ["chdir", "chmod", "fchmod", "chown", "fchown", "lchown", "symlink", "link", "remove", "mkstemp", "mkstemp64", "mkdtemp", "fsync", "fdatasync", "flock", "lockf",
     "ftruncate64", "lseek64", "fseeko", "ftello", "truncate", "utime", "futimens", "utimensat", "umask", "stat64", "fstat64", "lstat64", "statfs", "statfs64",
     "fstatfs", "fstatfs64", "statvfs", "pathconf", "sysconf", "__sysconf", "getrusage", "getrlimit", "getrlimit64", "setrlimit", "setrlimit64", "getpriority",
@@ -77,7 +77,7 @@ def quiet : List Row :=
     "gettimeofday", "time", "strftime", "utimes", "abort", "__assert_fail", "pthread_mutex_init", "pthread_mutex_lock", "pthread_mutex_unlock", "pthread_mutex_destroy", "pthread_cond_init", "pthread_cond_wait", "pthread_cond_signal", "pthread_cond_broadcast",
     "pthread_cond_destroy", "pthread_detach", "pthread_self", "sleep", "usleep", "nanosleep", "abs", "labs", "rand", "srand", "isatty", "getpid", "fopen", "fopen64", "pclose",
     -- libuv
-    "uv_os_free_group", "uv_os_free_passwd", "uv_freeaddrinfo"] ++ plain |>.map fun f => row f []) ++
+    "uv_os_free_group", "uv_os_free_passwd", "uv_freeaddrinfo"] ++ calm |>.map fun f => row f []) ++
   -- New memory, and the same memory at another place.
   (["mmap", "mmap64"].map fun f => row f [.make out "memory"]) ++ [row "mremap" [.put out (a 0)]] ++
   -- They give back a place in what they got.
