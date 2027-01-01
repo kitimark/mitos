@@ -236,7 +236,7 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   let folders := (← o.within.mapM (fromRoot root)).eraseDups
   let found ← (unique ((o.names ++ o.to.toList).map fun n => word (withDots (tidy ((n.splitOn ":").getLastD ""))))).mapM fun x => return (x, ← IO.asTask (having root x []) .dedicated)
   let took ← tookAt root o.use fun f => folders.any fun d => (⟨d, false⟩ : Area).hasFile f
-  let w ← wired root (took.elim o.use (·.uses)) (direct := o.direct && o.back)
+  let w ← wired root (took.elim o.use (·.uses)) (direct := o.direct && o.back) (names := o.direct)
   -- A name that is not there can be one of a language that was not read. One with a `*` stands for names of each.
   let more := took.any fun t => !t.rest.isEmpty && (o.names ++ o.to.toList).any fun n => n.contains '*' || (w.look n).isEmpty
   -- Else it can still have the same name, or use it. Then the line on stderr says so, and nobody waits.
@@ -247,7 +247,7 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   let more := more || seen.isNone
   let took := if more then took.map (·.all) else took
   let use := took.elim o.use (·.uses)
-  let w ← if more then wired root use (direct := o.direct && o.back) else pure w
+  let w ← if more then wired root use (direct := o.direct && o.back) (names := o.direct) else pure w
   -- What a test uses is a fair question too, and only then its facts are needed.
   let inTests := o.direct && !o.back && o.names.any (w.look · |>.isEmpty)
   let w ← if inTests then wired root use (direct := true) else pure w

@@ -130,12 +130,21 @@ structure Sites where
 
 /-! ### All facts -/
 
-@[expose] def decl (u : Unit) (d : Decl) : Cli.Fact :=
+/-- The lines of the functions in each thing that has some, such as a class. -/
+@[expose] def inside (u : Unit) : HashMap String (List Nat) :=
+  u.decls.foldl (init := ∅) fun m d => if d.kind = "func" ∨ d.kind = "method" then
+    m.alter (".".intercalate (d.shown.splitOn ".").dropLast) fun o => some (d.first :: o.getD []) else m
+
+/-- Whether it has lines of its own. A name with lines takes over what is in them, so a module, a class with methods in it, and a function without a name have none. -/
+@[expose] def lined (holds : HashMap String (List Nat)) (d : Decl) : Bool :=
+  d.first != 0 && d.kind != "inner" && d.kind != "module" && !(holds.getD d.shown []).any fun n => d.first ≤ n && n ≤ d.last
+
+@[expose] def decl (u : Unit) (holds : HashMap String (List Nat)) (d : Decl) : Cli.Fact :=
   .name u.name (P.rels.headD "uses") d.shown (if d.file = "" then none else some d.file) (if d.note = "" then none else some d.note) d.registered
-    (if d.first = 0 || d.kind = "inner" then none else some ⟨d.shown, d.file, d.first, d.last, ""⟩)
+    (if lined holds d then some ⟨d.shown, d.file, d.first, d.last, ""⟩ else none)
 
 @[expose] def ofUnit (u : Unit) : List Cli.Fact :=
-  P.rels.map (.read u.name · P.who) ++ u.asked.map (.asked (some u.name) ·) ++ u.decls.map (P.decl u) ++ u.refs.flatMap (P.ref u) ++ u.gaps.flatMap (P.gap u) ++ u.steps.flatMap (P.loose u)
+  P.rels.map (.read u.name · P.who) ++ u.asked.map (.asked (some u.name) ·) ++ u.decls.map (let holds := inside u; P.decl u holds) ++ u.refs.flatMap (P.ref u) ++ u.gaps.flatMap (P.gap u) ++ u.steps.flatMap (P.loose u)
 
 @[expose] def facts : List Cli.Fact :=
   let T := sites P.units

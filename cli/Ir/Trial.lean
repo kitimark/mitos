@@ -34,6 +34,7 @@ def goName (mods : List (String × String)) (text : String) : String :=
 #guard goName [("x/m", "")] "x/m.start$1" == "m.start" && goName [("m", "")] "(io.Closer).Close" == "io.Closer.Close"
 
 def withDecls (mods : List (String × String)) (u : Unit) : Unit :=
+  if !u.decls.isEmpty then u else
   let calls := u.fns.filterMap fun F => if F.name.text == u.name ++ ".main" then u.fns.findSome? fun (G : Fn) =>
     if G.name.text == u.name ++ ".init" then some (Step.call { site := ⟨u.name, F.name.text, F.line⟩, callee := .known G.name, args := [], outs := [] }) else none else none
   { u with
