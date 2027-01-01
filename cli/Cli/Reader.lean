@@ -271,9 +271,9 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
       let asked := us.foldl (init := (∅ : Std.HashSet String)) fun m u => u.asked.foldl (fun m q => match q with | .file p => m.insert p | _ => m) m
       let others ← (onDisk.filter fun f => f.endsWith ".go" && !f.endsWith "_test.go" && !has.contains f).foldlM (init := (∅ : Std.HashSet String)) fun m f => do
         let text ← try IO.FS.readFile s!"{root}/{f}" catch _ => pure ""
-        -- A file that only imports has no declaration. One that the build leaves out says so, or its name has a system.
+        -- A file that only imports has no declaration. One that the build leaves out says so, or its name has a system, or it has C and nothing here compiles that.
         let parts := ((f.dropEnd 3).copy.splitOn "_").drop 1
-        if asked.contains f && !text.contains "//go:build" && !parts.any (["aix", "android", "darwin", "dragonfly", "freebsd", "illumos", "ios", "js", "linux", "netbsd", "openbsd", "plan9", "solaris",
+        if asked.contains f && !text.contains "//go:build" && !text.contains "import \"C\"" && !parts.any (["aix", "android", "darwin", "dragonfly", "freebsd", "illumos", "ios", "js", "linux", "netbsd", "openbsd", "plan9", "solaris",
           "wasip1", "windows", "386", "amd64", "arm", "arm64", "loong64", "mips", "mips64", "mips64le", "mipsle", "ppc64", "ppc64le", "riscv64", "s390x", "wasm"].contains ·) then return m
         -- The imports stand before the first declaration, each in quotes.
         return ((text.splitOn "\nfunc ").headD "").splitOn "\"" |>.foldl (·.insert ·) m

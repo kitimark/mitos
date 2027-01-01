@@ -120,6 +120,13 @@ def statement (ls : List String) : List String :=
 
 #guard statement ["f(a,", "  b)", "g(c)"] == ["f(a,", "  b)"] && statement ["f(a)", "g(c)"] == ["f(a)"]
 
+/-- Whether what stands on the first line goes on in the second one: a bracket is open, or one of them has the sign for it at that end. -/
+def goesOn (l next : String) : Bool :=
+  let (a, b) := (l.trimAscii.copy, next.trimAscii.copy)
+  (statement [l, next]).length == 2 || [".", ",", "=", "&&", "||", "+", "?", ":", "=>", "return", "<", "["].any (a.endsWith ·) || [".", "?", ":", "&&", "||", "+", "="].any (b.startsWith ·)
+
+#guard goesOn "  return api" "    .load()" && goesOn "f(" "x)" && goesOn "const a =" "  b" && !goesOn "func a() { f() }" "func b() { g() }"
+
 /-- Whether the code writes the name that a link leads to, at one of the places of the link. A call can go on in the next line, and what a library gets stands in the brackets. Only Go and TypeScript are looked at,
 with the relation of their readers: Lean says itself that a term has a name, also if a tactic put it there. A file that cannot be shown counts as one that does. -/
 def Code.writes (c : Code) (l : Link) : Bool :=
@@ -128,7 +135,8 @@ def Code.writes (c : Code) (l : Link) : Bool :=
     | some ls => (Place.all l.at_).any fun p => (statement (ls.extract (p.line - 1) (p.line + 40)).toList).any (mentions p.path [word l.dst]) else
   l.rel != "uses" || l.place.line == 0 || l.place.path.endsWith ".lean" || unwritable l.dst || match c.files[l.place.path]? with
     | none => true
-    | some ls => (Place.all l.at_).any fun p => mentions p.path [word l.dst] ((ls[p.line - 1]?).getD "") || mentions p.path [word l.dst] ((ls[p.line]?).getD "")
+    | some ls => (Place.all l.at_).any fun p => mentions p.path [word l.dst] ((ls[p.line - 1]?).getD "") ||
+      goesOn ((ls[p.line - 1]?).getD "") ((ls[p.line]?).getD "") && mentions p.path [word l.dst] ((ls[p.line]?).getD "")
 
 /-- The lines of a declaration without its comment, and the number of the first. -/
 private def Code.lines (c : Code) (s : Span) : List (String × Nat) :=
