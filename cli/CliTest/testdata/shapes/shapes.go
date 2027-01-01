@@ -488,6 +488,7 @@ func check(dir, reader string, requests []string) bool {
 		})
 	}
 	groups, links, holes := map[string]found{}, map[[2]string]bool{}, []found{}
+	runs := map[string][]string{} // what each function leads to, as a walk goes
 	for text := range strings.Lines(run(reader, "", "facts", "go", ".")) {
 		var l found
 		if json.Unmarshal([]byte(text), &l) != nil {
@@ -499,7 +500,27 @@ func check(dir, reader string, requests []string) bool {
 			holes = append(holes, l)
 		} else if l.Rel == "serves" && strings.Contains(l.To, " /") {
 			links[[2]string{l.To, l.From[strings.LastIndex("/"+l.From, "/"):]}] = true
+		} else if l.Hole == "" && !slices.Contains([]string{"sends", "serves", "forwards", "takes"}, l.Rel) {
+			from := l.From[strings.LastIndex("/"+l.From, "/"):]
+			runs[from] = append(runs[from], l.To[strings.LastIndex("/"+l.To, "/"):])
 		}
+	}
+	// leads says if what answers, `h3_1`, is this function or behind it: a wrapper runs what it was given.
+	leads := func(f, who string) bool {
+		seen, todo := set{f: true}, []string{f}
+		for len(todo) > 0 {
+			f, todo = todo[0], todo[1:]
+			if f[strings.Index(f, ".")+1:] == who {
+				return true
+			}
+			for _, g := range runs[f] {
+				if !seen[g] {
+					seen[g] = true
+					todo = append(todo, g)
+				}
+			}
+		}
+		return false
 	}
 	request := func(op string) string {
 		return strings.NewReplacer("* /", "GET /", "{**}", "zz/yy", "{}", "9").Replace(op)
@@ -542,6 +563,9 @@ func check(dir, reader string, requests []string) bool {
 			who = "m" + m[1]
 		}
 		r := request(l[0])
+		if strings.Contains(l[0], "{prefix}") { // where the router stands is not known, so nobody can ask for it
+			continue
+		}
 		if all := links[[2]string{l[0] + "/{**}", l[1]}] && said[request(l[0]+"/{**}")][who]; !all && !said[r][who] && !said[r+"/"][who] && !strings.Contains(r[5:], " ") && !strings.HasSuffix(who, ".func1") {
 			bad = append(bad, fmt.Sprintf("wrong: %s by %s, and the program says %v", l[0], who, said[r]))
 		}
@@ -551,8 +575,8 @@ func check(dir, reader string, requests []string) bool {
 		for who := range all {
 			knows := func(op, f string) bool {
 				m, p, _ := strings.Cut(op, " ")
-				p = strings.NewReplacer(`\{\*\*\}`, ".+", `\{\}`, "[^/]+").Replace(regexp.QuoteMeta(p))
-				return f[strings.Index(f, ".")+1:] == who && (m == "*" || m == method) && regexp.MustCompile("^"+p+"/?$").MatchString(path)
+				p = strings.NewReplacer(`/\{prefix\}`, "(/.*)?", `\{\*\*\}`, ".+", `\{\}`, "[^/]+").Replace(regexp.QuoteMeta(p))
+				return (m == "*" || m == method) && regexp.MustCompile("^"+p+"/?$").MatchString(path) && leads(f, who)
 			}
 			known := false
 			for l := range links {
@@ -561,7 +585,7 @@ func check(dir, reader string, requests []string) bool {
 			if known {
 				right++
 			} else if op := strings.TrimSuffix(path, "/"); slices.ContainsFunc(holes, func(h found) bool {
-				return near(h.Hole, r) && (h.From == "" || strings.HasSuffix(h.From, "."+who)) && slices.ContainsFunc([]string{method + " " + op, "* " + op}, func(op string) bool {
+				return near(h.Hole, r) && (h.From == "" || leads(h.From[strings.LastIndex("/"+h.From, "/"):], who)) && slices.ContainsFunc([]string{method + " " + op, "* " + op}, func(op string) bool {
 					return h.To == op || h.To == "" && (h.Among == "" || groups[h.Among].in(op))
 				})
 			}) {

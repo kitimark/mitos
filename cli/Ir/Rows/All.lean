@@ -3,6 +3,7 @@ module
 public import Ir.Rows.ScriptNet
 public import Ir.Rows.GoNet
 public import Ir.Rows.C
+public import Ir.Rows.Format
 
 public section
 
@@ -114,7 +115,7 @@ def grown (us : List Unit) (own : String → Bool) : List Unit :=
   let idle (s : Step) : Bool := match s with | .call c => (match c.callee with | .method _ m => m.unit == "" && isPart m.text && !hooks.contains m.word | _ => false) | _ => false
   let us := if beside then us else us.map fun u => { u with steps := u.steps.filter (!idle ·) }
   let rows := find own beside
-  let us := withMembers us
+  let us := withMembers (us.map fun u => Format.withFills Go.canon (Format.withFormats u))
   let f := rows.ask
   methods f (us.map (·.withRows f))
 

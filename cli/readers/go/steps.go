@@ -265,6 +265,11 @@ func (w *writer) instr(i ssa.Instruction, d Fn, live []bool) {
 		if c.known || !matters(v.Type()) {
 			return // val says it
 		}
+		// A library keeps an object in another one, as `gin.Engine` has its `RouterGroup`. What a row puts into one of them is for both.
+		if c.field != nil && c.field.Embedded() && c.sub == "" && !w.own(c.field.Pkg()) {
+			w.copy(to, w.val(i.X))
+			return
+		}
 		for _, how := range []string{"any", "far"} {
 			w.is(to, Val{IsVal: ValObj, Obj: Obj{w.field(c.field, c.of, how).sub(c.sub), 0}})
 		}
