@@ -25,16 +25,18 @@ export class Files {
   /** The source of the project, from the root. */
   own: string[]
   has: Set<string>
+  private listed: string[]
   confs: Conf[] = []
   private whose = new Map<string, Conf>()
   private plain?: Conf
   private packages = new Map<string, { dir: string; exports: unknown }>()
   private found = new Map<string, { file?: string; missed: string[] }>()
   git = false
+  private chains = new Map<Conf, string[]>()
 
   constructor(root: string) {
     this.root = root
-    const all = this.list().filter(f => !/(^|\/)(node_modules|testdata)\//.test(f))
+    const all = this.listed = this.list().filter(f => !/(^|\/)(node_modules|testdata)\//.test(f))
     this.own = all.filter(f => ends.some(e => f.endsWith(e)) && existsSync(join(root, f)))
     this.has = new Set(this.own)
     for (const f of all) {
@@ -133,6 +135,30 @@ export class Files {
     }
   }
 
+  /** What the disk was asked for the list of files and for their settings. */
+  asksIndex(): Question[] {
+    const out: Question[] = []
+    if (this.git) out.push({ is: "command", run: ["git", ...this.asksGit()], dir: "" })
+    else for (const d of new Set([".", ...this.listed.flatMap(f => { const all: string[] = []; for (let d = dirname(f); d !== "."; d = dirname(d)) all.push(d); return all })])) out.push({ is: "folder", path: d, ends: [...ends, ".json"] })
+    const files = new Set(this.listed.filter(f => basename(f) === "package.json"))
+    for (const c of this.confs) for (const f of this.chain(c)) files.add(f)
+    for (const f of files) out.push({ is: "file", path: f })
+    return out
+  }
+  /** A tsconfig.json, and those that it extends. */
+  private chain(c: Conf): string[] {
+    const out: string[] = []
+    const go = (at: string): void => {
+      const f = at.startsWith(this.root + "/") ? at.slice(this.root.length + 1) : at
+      if (out.includes(f)) return
+      out.push(f)
+      const up: unknown = ts.readConfigFile(at, ts.sys.readFile).config?.extends
+      for (const x of Array.isArray(up) ? up : [up]) if (typeof x === "string") { const to = ts.nodeModuleNameResolver(x, at, { moduleResolution: ts.ModuleResolutionKind.Node10, resolveJsonModule: true }, ts.sys).resolvedModule?.resolvedFileName ?? resolve(dirname(at), x.endsWith(".json") ? x : `${x}.json`); if (to.endsWith(".json")) go(to) }
+    }
+    if (c.at) go(c.at)
+    return out
+  }
+
   /** What the disk was asked for the steps of this file, without what the files that it imports asked. */
   asked(f: string, specs: Iterable<string>): Question[] {
     const out: Question[] = [{ is: "file", path: f }]
@@ -140,11 +166,7 @@ export class Files {
     const seen = new Set<string>()
     const put = (q: Question & { path: string }) => { const k = `${q.is} ${q.path}`; if (!seen.has(k)) { seen.add(k); out.push(q) } }
     const c = this.confOf(f)
-    for (let at: string | undefined = c.at, i = 0; at && i < 10; i++) {
-      put({ is: "file", path: short(at) })
-      const up: unknown = ts.readConfigFile(at, ts.sys.readFile).config?.extends
-      at = typeof up === "string" && up.startsWith(".") ? resolve(dirname(at), up.endsWith(".json") ? up : `${up}.json`) : undefined
-    }
+    for (const f of this.chains.get(c) ?? this.chains.set(c, this.chain(c)).get(c)!) put({ is: "file", path: f })
     for (const s of specs) {
       const r = this.ask(s, f)
       for (const m of r.missed) put({ is: "there", path: short(m) })

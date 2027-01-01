@@ -125,6 +125,13 @@ test("what was asked", () => {
   const a = u.get("a.ts")!
   assert(a.asked.some(q => q.is === "file" && q.path === "a.ts") && a.asked.some(q => q.is === "file" && q.path === "tsconfig.json"))
   assert(a.rests.includes("makes then"))
+  const root = mkdtempSync(join(tmpdir(), "mitos-ts-"))
+  writeFileSync(join(root, "base.json"), "{}"); writeFileSync(join(root, "tsconfig.json"), `{ "extends": "./base.json" }`); writeFileSync(join(root, "a.ts"), "")
+  const index = reader(root)({ is: "index", list: [] })
+  rmSync(root, { recursive: true })
+  assert(index.is === "units")
+  assert.deepEqual(index.asked.flatMap(q => q.is === "file" ? [q.path] : []).sort(), ["base.json", "tsconfig.json"])
+  assert(index.asked.some(q => q.is === "folder" && q.path === "."))
   assert.deepEqual([a.test, u.get("a.test.ts")!.test], [false, true])
 })
 
