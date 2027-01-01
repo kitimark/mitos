@@ -10,7 +10,7 @@ public section
 # The exact rule: what code outside can run is only what gets there
 
 `Holds` says that each function that is used as a value can be called with anything. Here that is so only for what gets to code outside of the project. The whole
-project has to be read, and then no promise of a reader is needed.
+project has to be read, and then no promise of a reader is needed, but for the two of `Rules`, `typed` and `funcs`.
 
 The meaning is one table, `react`: what follows if a value gets to a place where somebody waits for it. `Only` is all that follows. `Closed` looks at an
 answer, and `only_found` says that an answer that is closed has everything. The solver uses the same table, and nobody trusts it.
@@ -106,7 +106,8 @@ structure Rules where
   /-- Each object of the project that a method is called on stands beside its type (`inst`), and no object of it is a function. Then the object itself says
   nothing at a call. A promise of the reader: without it a method of a library on an object of the project would be a wrong "no". -/
   typed : Bool := false
-  /-- A function of the project that is an object too stands beside itself as a function (`func`). Then an own object says nothing where a value is called. -/
+  /-- A function of the project that is an object too stands beside itself as a function (`func`), at each place where the object is. Then an own object says nothing where a
+  value is called. A promise of the reader for JavaScript: without it a call of such a function would be a wrong "no". -/
   funcs : Bool := false
 
 /-- The functions of the project, and the methods of its types. -/
