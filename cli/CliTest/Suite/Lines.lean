@@ -16,7 +16,7 @@ private def link : String := line [("unit", "u"), ("rel", "uses"), ("from", "p.m
 private def reads (unit : String) (rels : List String) : List String := line [("unit", unit), ("asked", "file"), ("path", "a.go")] ::
   rels.map fun r => line [("unit", unit), ("rel", .str r), ("read", true)]
 
-private def go : List String := ["uses", "can-be", "takes", "sends", "serves"]
+private def go : List String := ["uses", "can-be", "takes", "sends", "serves", "forwards"]
 
 /-- `mitos ask p.main`, where the reader for Go prints `reader`, and an extension for the calls of `bus.Publish` prints `extension`. -/
 private def ask (c : Context) (name : String) (reader : List String) (extension : Option (List String) := none) (ext : String := "ext") (args : List String := ["p.main"]) : CheckM Ran := do

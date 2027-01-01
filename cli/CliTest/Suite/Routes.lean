@@ -161,5 +161,19 @@ def routes : Suite where
       let p ← project s!"shapes{seed}" (← must c.tmp shapes #["write", seed, "50"])
       p.case s!"programs that a seed makes, {seed}" do
         let r ← exec p.dir shapes #["check", p.dir.toString, reader]; r.code? 0; r.says ["0 wrong or silent"]
+    let g ← c.copy "gateway" (c.cli / "CliTest/testdata/gateway")
+    g.write "mitos.toml" "use = [\"grpc\"]\n\n[[wire]]\nfrom = \"operation\"\nfollow = \"forwards\"\nto = \"operation\"\n"
+    g.commit
+    g.case "a gateway of gRPC calls the same operations" do
+      compare g (ends "forwards") (["ask", ·]) [("GET /v1/health/a", "GET /v1/health/{}"), ("GET /v1/shelves/3/health", "GET /v1/shelves/{}/health"), ("POST /v1/health:all", "POST /v1/health:all"),
+        -- Two services that have the same method.
+        ("GET /v1/items/3", "GET /v1/items/{}"), ("GET /v1/orders/3", "GET /v1/orders/{}")]
+      compare g servers (["ask", ·]) [("GET /v1/version/x", "GET /v1/version/{}")]
+      -- The function that nothing calls registers nothing.
+      reaches (← g.answer 0 ["ask", "GET /v1/health/{}"]) "code:shop.health.Check"
+    g.case "a path of a gateway that is computed" do
+      g.edit "gen/health.pb.gw.go" "[]string{\"v1\", \"health\"}, \"all\"" "words, \"\""
+      g.append "gen/health.pb.gw.go" "\nvar words = []string{\"v1\", \"health\"}\n"
+      openFor (← g.answer 3 ["ask", "grpc.health.v1.Health/List", "--back"]) "gen/health.pb.gw.go:85 serves a path that is computed"
 
 end CliTest.Suite
