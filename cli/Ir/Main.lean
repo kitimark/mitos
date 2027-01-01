@@ -183,7 +183,7 @@ def reach (prog root a b : String) : IO UInt32 := do
   let only ← IO.getEnv "ONLY"
   let mut whose : List (Pipe × List String) := []
   for (p, _) in pipes do
-    let .units ns ← p.send (.index []) | throw (.userError "no index")
+    let .units ns _ ← p.send (.index []) | throw (.userError "no index")
     whose := (p, match only with | some w => ns.filter fun n => (w.splitOn ",").any (n.startsWith ·) | none => ns) :: whose
   let all := whose
   let names := whose.flatMap (·.2)
@@ -336,7 +336,7 @@ public def main (args : List String) : IO UInt32 := do
     let t0 ← IO.monoMsNow
     let T := if flags.contains "--http" then http else grpc
     let (pipe, stop) ← start prog root
-    let .units names ← pipe.send (.index T.packages) | throw (.userError "no index")
+    let .units names _ ← pipe.send (.index T.packages) | throw (.userError "no index")
     let E : Ends := {
       limit := if flags.contains "--all" then 1000000 else 60
       having := fun ws => do
