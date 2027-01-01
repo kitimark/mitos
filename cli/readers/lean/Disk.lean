@@ -206,7 +206,7 @@ def neededBy (env : Environment) (root : String) (packages : List String) : IO (
 looked at. -/
 partial def ignored (root : String) (files : List String) : IO (List String) := do
   let list ← git root #["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--", "*.lean"]
-  let outside (f : String) : Bool := (f.splitOn "/").any [".lake", ".git", "node_modules"].contains
+  let outside (f : String) : Bool := (f.splitOn "/").any [".lake", ".git", ".mitos", "node_modules"].contains
   let rec below (f : String) : IO (List String) := do
     if outside f then return []
     if let some names ← namesIn root f then
