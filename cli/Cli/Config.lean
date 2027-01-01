@@ -192,7 +192,10 @@ def Config.load (file text : String) (extra : List String := []) (only : List St
   for u in used.eraseDups do
     let some (_, text) := builtIn.find? (·.1 == u) | throw (.userError s!"{file}: no wiring is named {u}")
     c := (← parseConfig u text [`readers]).append c
-  unless only.isEmpty do c := { c with readers := c.readers.filter only.contains }
+  unless only.isEmpty do
+    -- A link of a wiring that was left out on purpose is no slip of the pen.
+    let all ← builtIn.flatMapM fun (u, text) => return (← parseConfig u text [`readers]).wires.map (·.rel)
+    c := { c with readers := c.readers.filter only.contains, links := c.links.filter fun l => c.wires.any (·.rel == l.rel) || !all.contains l.rel }
   -- A row that no reader and no person can fill is a slip of the pen.
   for w in c.links do
     unless c.wires.any (·.rel == w.rel) do throw (.userError s!"{file}: a link says `{w.rel}`, which no wire follows. Here it can be {", ".intercalate (unique (c.wires.map (·.rel)))}")

@@ -76,6 +76,15 @@ private def changedIn (root : String) (hs : List Hunk) (now : List Parsed) : IO 
   let all := wide.flatMap fun f => ((text[f]?).map (·.decls)).getD [] |>.filter (·.kind == .named)
   return { decls := ((mine.toList ++ all).foldl (init := ((∅ : Std.HashSet (String × Nat × Nat)), #[])) fun (seen, out) d => if seen.contains d.place then (seen, out) else (seen.insert d.place, out.push d)).2.toList, gone := unique gone.toList, wide, other := unique out.other }
 
+/-- The declarations that have the text of one of these files: `include_str "a" / "b.ts"` in Lean, and `//go:embed` in Go. A change of the file is one of them. -/
+private def holders (ps : List Parsed) (files : List String) : List (Decl × String) :=
+  ps.flatMap fun p => p.decls.filterMap fun d =>
+    if d.kind != .named then none else
+      let ls := (p.text.extract (d.first - 1) d.last).toList.filter fun l => (l.splitOn "include_str").length > 1 || (l.splitOn "//go:embed").length > 1
+      let holds (f : String) := let ws := f.splitOn "/"; let name := ws.getLastD ""; let up := (ws.dropLast).getLastD ""
+        ls.any fun l => if p.file.endsWith ".go" then folderOf p.file == folderOf f && (l.splitOn name).length > 1 || (l.splitOn "*").length > 1 && f.startsWith (folderOf p.file ++ "/") else (l.splitOn (name ++ "\"")).length > 1 && (up == "" || hasWord up l)
+      (files.find? holds).map (d, ·)
+
 def impact (args : List String) : IO UInt32 := do
   let o ← options "impact" args
   let root ← root
@@ -90,17 +99,26 @@ def impact (args : List String) : IO UInt32 := do
   if hs.isEmpty then IO.println s!"Nothing changed in {range}."; return 0
   -- The text of each file of code that is read: who is a test, a theorem, or starts a program.
   let touched := unique (hs.map fun h => if h.new == "" then h.old else h.new)
-  let langs := (spoken.map (·.1)).filter fun r => touched.any (codeFor r)
+  let out ← IO.Process.output { cmd := "git", cwd := some root, args := #["grep", "--untracked", "-lzE", "include_str|//go:embed", "--", "*.lean", "*.go"] }
+  let including := (out.stdout.splitOn "\x00").filter (· != "")
+  let (texts, _) ← parse root including
+  let held : List (Decl × String) := holders texts touched
+  let langs := (spoken.map (·.1)).filter fun r => touched.any (codeFor r) || held.any fun (d, _) => codeFor r d.file
   let code := onDisk.filter fun f => !aside f && showers.any (·.reads f) && (langs.any (codeFor · f) || touched.contains f)
   let (ps, unread) ← parse root (unique code)
   let c ← changedIn root hs ps
+  let more : List Decl := (held.map fun (d, _) => d).filter fun d => !c.decls.any fun e => e.place == d.place
+  let c : Changed := { c with decls := c.decls ++ more }
   let mut notes := unread.map fun u => s!"not read: {u}"
   if to != "" && to != "HEAD" || to == "HEAD" then
     let moved := lines (← sh "git" #["diff", "--name-only", to, "--"] root)
     unless moved.isEmpty do notes := notes ++ [s!"{many moved.length "file"} {if moved.length == 1 then "is" else "are"} not as in {to} here, and the links are those of the files here"]
   let named := c.decls.filter (·.kind == .named)
   -- Both questions, at the same time.
+  -- A walk over the values of TypeScript can take minutes, so that is only for `--all`.
+  let runs := langs.filter fun r => r != "ts" || o.all
   let ask (names : Bool) : IO (Known × List State × List String) := do
+    let langs := if names then langs else runs
     let k := Known.of (← wired root (wiringsOf langs) (direct := true) (names := names) (only := langs))
     unless k.w.lost.isEmpty do throw (.userError s!"not read: {reasons (k.w.lost.map (·.2))}")
     let starts := k.states (named.map k.nameOf ++ c.wide)
@@ -108,9 +126,9 @@ def impact (args : List String) : IO UInt32 := do
     return (k, seen.states, seen.holes.map (·.why))
   let (answers, dark) ← if langs.isEmpty || named.isEmpty then pure ([], []) else do
     let a ← IO.asTask (prio := .dedicated) (ask true)
-    let b ← ask false
+    let b : List (Known × List State × List String) ← if runs.isEmpty then pure [] else do pure [← ask false]
     let a ← IO.ofExcept (← IO.wait a)
-    pure ([a, b], named.filter fun d => ![a, b].any fun (k, _) => k.listed.contains (k.nameOf d))
+    pure (a :: b, named.filter fun d => !(a :: b).any fun (k, _) => k.listed.contains (k.nameOf d))
   let come := answers.foldl (init := (∅ : Std.HashSet String)) fun s (k, ss, _) => s.insertMany (ss.map fun x => k.whole x.name)
   let own := Std.HashSet.ofList (c.decls.map (·.place))
   let headOf (p : Parsed) (d : Decl) := (Head.of d.file false d.first (p.text.extract (d.first - 1) d.last).toList).kind
@@ -135,6 +153,7 @@ def impact (args : List String) : IO UInt32 := do
     match ← (do answer root (← try defaultBase root catch _ => pure "HEAD") (touched.filter onDisk.contains)).toBaseIO with
     | .ok r => pure (r.needs, if r.complete then [] else r.doubts)
     | .error e => pure ([], [s!"the checks are not known: {e}"])
+  notes := notes ++ if runs == langs then [] else ["of TypeScript only who names what was followed, and not where a value runs (--all does, and can take minutes)"]
   let holes := gather (unique (answers.flatMap (·.2.2)))
   let missing := c.gone.map (·.1)
   if o.json then
@@ -150,6 +169,7 @@ def impact (args : List String) : IO UInt32 := do
   say s!"{many missing.length "declaration"} gone. Who used one of them has changed too, or does not compile:" (byFolder (c.gone.map fun (n, f) => (f, n)) most)
   let wide := c.wide.filter fun f => hs.any fun h => h.new == f && h.old != ""
   unless wide.isEmpty do IO.println s!"A line outside of a declaration changed, so all of the file counts: {", ".intercalate (wide.take most)}"
+  unless held.isEmpty do IO.println s!"The text of a changed file is a part of {", ".intercalate ((unique (held.map fun (d, _) => s!"{d.name} ({d.file})")).take most)}, so that counts as changed"
   unless c.other.isEmpty do IO.println s!"No code that is read here: {", ".intercalate (c.other.take most)}{if c.other.length > most then s!" and {c.other.length - most} more" else ""}"
   say s!"{many theorems.length "theorem"} to check again:" (byFolder (theorems.map fun (d, _) => (d.file, shortName d)) 5)
   let (go, others) := testFiles.partition (·.endsWith ".go")
