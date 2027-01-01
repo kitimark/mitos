@@ -57,7 +57,7 @@ theorem Wired.scope_ok {ι : Type} {has : ι → Name → Prop} {w : Wired} (h :
       split
       · next f g hf hg => simpa using h.1 i n m hi hm f g hf hg
       · rfl
-    simp [hp, ha]
+    simp [Answer.fromTable_memo, hp, ha]
 
 theorem onePoint_inOwn {p : String} (h : cutOff own p = p) : onePoint (inOwn p) = onePoint p := by
   simp [onePoint, inOwn, cutOff_append, h]

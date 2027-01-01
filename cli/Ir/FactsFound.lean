@@ -17,21 +17,10 @@ inductive Kept (fs : List Cli.Fact) : String → String → Prop
   | here {a} : Kept fs a a
   | more {a b c unit at'} : Kept fs a b → link unit "keeps" b c at' ∈ fs → Kept fs a c
 
-theorem reach_all {next : String → List String} {R : String → Prop} (step : ∀ t, R t → ∀ u ∈ next t, R u) : ∀ n todo seen, (∀ t ∈ todo, R t) → (∀ t ∈ seen, R t) → ∀ t ∈ reach next n todo seen, R t
-  | 0, _, _, _, h => by simpa [reach] using h
-  | _ + 1, [], _, _, h => by simpa [reach] using h
-  | n + 1, t :: todo, seen, h1, h2 => by
-    unfold reach
-    have ht := h1 t List.mem_cons_self
-    split
-    · exact reach_all step n todo seen (fun x hx => h1 x (List.mem_cons_of_mem _ hx)) h2
-    · refine reach_all step n _ _ (fun x hx => ?_) (fun x hx => ?_)
-      · rcases List.mem_append.1 hx with h | h
-        · exact step t ht x h
-        · exact h1 x (List.mem_cons_of_mem _ h)
-      · rcases HashSet.mem_insert.1 hx with h | h
-        · exact (by simpa using h) ▸ ht
-        · exact h2 x h
+theorem Kept.after {fs a b c unit at'} (l : link unit "keeps" a b at' ∈ fs) (h : Kept fs b c) : Kept fs a c := by
+  induction h with
+  | here => exact .more .here l
+  | more _ m ih => exact .more ih m
 
 variable {P : Program}
 
@@ -40,6 +29,27 @@ theorem of_few {a b} (t : P.thin = true) (h : (a, b) ∈ P.few) : ∃ unit, link
   refine ⟨P.home, List.mem_append_right _ (List.mem_append_left _ ?_)⟩
   rw [ite_eq_left t]; exact List.mem_map.2 ⟨(a, b), h, rfl⟩
 
+/-- Each way between two boxes is there, by the order. -/
+theorem of_thin (t : P.thin = true) : ∀ n a c, P.rank a = n → (a, c) ∈ P.boxed → Kept P.facts (boxName a) (boxName c) := by
+  intro n
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    intro a c hn h
+    have t' := t
+    simp only [thin, List.all_eq_true] at t'
+    have hx := t' (a, c) h
+    simp only [Bool.or_eq_true, beq_iff_eq, HashSet.contains_ofList, List.contains_iff_mem] at hx
+    rcases hx with (rfl | hx) | hx
+    · exact .here
+    · obtain ⟨u, l⟩ := of_few t hx; exact .more .here l
+    · split at hx
+      · rename_i b _
+        simp only [Bool.and_eq_true, decide_eq_true_eq, List.contains_iff_mem] at hx
+        obtain ⟨⟨h1, h2⟩, h3⟩ := hx
+        obtain ⟨u, l⟩ := of_few t h1
+        exact .after l (ih _ (hn ▸ h3) b c rfl h2)
+      · cases hx
+
 theorem of_way (closed : Only.closed P.rules (.of P.units) P.ans P.units = true) {a b w} (h : Only.Only P.rules (.of P.units) P.units (.goes a b w))
     (k : (P.thin && isBox a && isBox b) = false) {f : String → Cli.Fact} (hf : ∀ unit, f unit ∈ ofWay P (sites P.units) unit a b w) : ∃ unit, f unit ∈ P.facts := by
   refine ⟨P.unitOf P.homes a, List.mem_append_right _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨(a, b, w), HashSet.mem_toList.2 (HashSet.contains_iff_mem.1 (Only.only_found _ _ closed h)), ?_⟩))⟩
@@ -47,38 +57,24 @@ theorem of_way (closed : Only.closed P.rules (.of P.units) P.ans P.units = true)
   exact List.mem_append_left _ (hf _)
 
 /-- **Each way that can happen is a link, or some links from one box to the next.** Two functions with one name are one thing. So a walk over these facts comes to all that a
-walk over the program comes to. -/
+walk over the program comes to. The relation is `rel`, or `can-be` for a method that only code outside can have put there. -/
 theorem facts_way (closed : Only.closed P.rules (.of P.units) P.ans P.units = true) {a b w}
     (h : Only.Only P.rules (.of P.units) P.units (.goes a b w)) (d : b ≠ dark) :
-    P.name a = P.name b ∨ (∃ unit at', link unit (rel a b) (P.name a) (P.name b) at' ∈ P.facts) ∨ (isBox a = true ∧ isBox b = true ∧ Kept P.facts (P.name a) (P.name b)) := by
+    P.name a = P.name b ∨ (∃ unit at', link unit (how P.rels a b w) (P.name a) (P.name b) at' ∈ P.facts) ∨ (isBox a = true ∧ isBox b = true ∧ Kept P.facts (P.name a) (P.name b)) := by
   by_cases e : P.name a = P.name b
   · exact .inl e
   refine .inr ?_
   cases k : (P.thin && isBox a && isBox b) with
   | false =>
-    obtain ⟨u, h⟩ := of_way closed h k (f := fun unit => link unit (rel a b) (P.name a) (P.name b) (P.place a b)) fun unit => by simp [ofWay, d, e]
+    obtain ⟨u, h⟩ := of_way closed h k (f := fun unit => link unit (how P.rels a b w) (P.name a) (P.name b) (P.place a b)) fun unit => by simp [ofWay, d, e]
     exact .inl ⟨u, _, h⟩
   | true =>
     simp only [Bool.and_eq_true] at k
     obtain ⟨⟨t, ba⟩, bb⟩ := k
     refine .inr ⟨ba, bb, ?_⟩
     have hg := HashSet.contains_iff_mem.1 (Only.only_found _ _ closed h)
-    have t' := t
-    simp only [thin, List.all_eq_true, Bool.and_eq_true, beq_iff_eq, HashSet.contains_iff_mem] at t'
-    have hx : (P.rep a, P.rep b) ∈ P.boxed :=
-      List.mem_filterMap.2 ⟨(a, b, w), HashSet.mem_toList.2 hg, by simp [ba, bb]⟩
-    have hm := (mem_group (fun x : String × String => x.1) _ (P.rep a) (P.rep a, P.rep b)).2 ⟨hx, rfl⟩
-    cases q : (group (fun x : String × String => x.1) P.boxed)[P.rep a]? with
-    | none => rw [HashMap.getD_eq_getD_getElem?, q] at hm; cases hm
-    | some xs =>
-      rw [HashMap.getD_eq_getD_getElem?, q] at hm
-      have hr := (t' (P.rep a, xs) (HashMap.mem_toList_iff_getElem?_eq_some.2 q) _ hm).2
-      have := reach_all (R := fun y => Kept P.facts (boxName (P.rep a)) (boxName y)) (fun y hy z hz => by
-        obtain ⟨⟨y', z'⟩, hyz, rfl⟩ := List.mem_map.1 hz
-        obtain ⟨few, rfl⟩ := (mem_group (fun x : String × String => x.1) _ _ _).1 hyz
-        obtain ⟨u, l⟩ := of_few t few
-        exact .more hy l) _ [P.rep a] ∅ (fun y hy => by rw [List.mem_singleton.1 hy]; exact .here) (fun y hy => by simp at hy) _ hr
-      simpa [name, ba, bb] using this
+    have := of_thin t _ (P.rep a) (P.rep b) rfl (List.mem_filterMap.2 ⟨(a, b, w), HashSet.mem_toList.2 hg, by simp [ba, bb]⟩)
+    simpa [name, ba, bb] using this
 
 /-- **And one to something that is not known is a hole** from there. Where that is the call of a method, the hole leads to what has its name. -/
 theorem facts_open (closed : Only.closed P.rules (.of P.units) P.ans P.units = true) {a w}

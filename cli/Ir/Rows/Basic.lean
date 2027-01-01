@@ -18,6 +18,9 @@ holds for a program with them.
 namespace Ir.Rows
 open Ir
 
+/-- What a library gives by a name that only a run knows. It can be each function of the program. -/
+def byItsName : String := "a function by its name"
+
 /-- A place that the row can write. -/
 inductive Own where
   | out (i : Nat)                        -- result `i` of the call
