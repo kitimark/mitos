@@ -65,3 +65,51 @@ func (r *reader) shown(m *module, id string) string {
 	}
 	return s
 }
+
+// gaps says what this file does that nobody here can say.
+func (w *writer) gaps() {
+	m, all := w.m, Name{Unit: w.m.name}
+	if m.failed != "" {
+		w.unit.Gaps = append(w.unit.Gaps, Gap{all, "it does not compile: " + m.failed, m.name})
+	}
+	if m.asm {
+		w.unit.Gaps = append(w.unit.Gaps, Gap{all, "assembly outside of a function", m.name})
+	}
+	for _, op := range sorted(m.odd) {
+		w.unit.Gaps = append(w.unit.Gaps, Gap{all, "no rule for " + op, m.odd[op]})
+	}
+	// A function that nobody has can be in a file that does not compile.
+	for _, n := range sorted(m.funcs) {
+		if f := m.funcs[n]; !f.body && !strings.HasPrefix(n, "llvm.") && len(w.r.defs[n]) == 0 {
+			for _, o := range w.r.failed {
+				if o.words[lastName(n)] {
+					w.unit.Needs = append(w.unit.Needs, n)
+					break
+				}
+			}
+		}
+	}
+}
+
+// lastName gives the name itself from the one for the linker: `3foo3bar` has the length before each part.
+func lastName(s string) string {
+	if !strings.HasPrefix(s, "_Z") {
+		return s
+	}
+	last := ""
+	for i := 2; i < len(s); {
+		n, j := 0, i
+		for ; j < len(s) && s[j] >= '0' && s[j] <= '9' && n < len(s); j++ {
+			n = n*10 + int(s[j]-'0')
+		}
+		if n > 0 && j+n <= len(s) {
+			last, i = s[j:j+n], j+n
+			if i < len(s) && (s[i] == 'E' || s[i] == 'I') || s[2] != 'N' {
+				return last
+			}
+			continue
+		}
+		i++
+	}
+	return last
+}

@@ -277,6 +277,7 @@ func (d *declarer) top(x ast.Decl, inits *int) {
 						d.uses(from, s.Type, o)
 					}
 					if len(s.Values) == len(s.Names) {
+						d.put(n, s.Values[i])
 						d.uses(from, s.Values[i], o)
 					} else if len(s.Values) == 1 {
 						d.uses(from, s.Values[0], o)
@@ -376,6 +377,22 @@ func (d *declarer) uses(from Name, node ast.Node, owner types.Object) {
 			if o := info.Uses[x]; o != nil {
 				named(o, x.Pos())
 			}
+		case *ast.AssignStmt:
+			if len(x.Lhs) == len(x.Rhs) {
+				for i, l := range x.Lhs {
+					d.put(l, x.Rhs[i])
+				}
+			}
+		case *ast.ValueSpec:
+			for i, v := range x.Values {
+				if len(x.Names) == len(x.Values) {
+					d.put(x.Names[i], v)
+				}
+			}
+		case *ast.KeyValueExpr:
+			if id, ok := x.Key.(*ast.Ident); ok {
+				d.put(id, x.Value)
+			}
 		case *ast.CompositeLit:
 			t := info.TypeOf(x)
 			if t == nil {
@@ -417,6 +434,28 @@ func (d *declarer) uses(from Name, node ast.Node, owner types.Object) {
 		}
 		return true
 	})
+}
+
+// put: a function goes into a variable of a package or a field under its name. Who calls that one can come to this function.
+func (d *declarer) put(to, value ast.Expr) {
+	o, _ := d.object(to).(*types.Var)
+	f, ok := d.object(value).(*types.Func)
+	if o != nil && ok {
+		d.ref(d.name(o), d.name(f), "can-be", value.Pos())
+	}
+}
+
+// object is what an expression names.
+func (d *declarer) object(e ast.Expr) types.Object {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		return d.p.TypesInfo.ObjectOf(e)
+	case *ast.SelectorExpr:
+		return d.p.TypesInfo.Uses[e.Sel]
+	case *ast.IndexExpr:
+		return d.object(e.X)
+	}
+	return nil
 }
 
 func namedType(t types.Type) *types.TypeName {

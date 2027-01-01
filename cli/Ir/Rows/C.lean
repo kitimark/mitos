@@ -47,6 +47,27 @@ def quiet : List Row :=
   -- They give back a place in what they got.
   (["strcpy", "strncpy", "strcat", "strncat", "strchr", "strrchr", "strstr", "strpbrk", "strtok", "memchr", "fgets", "getcwd"].map fun f => row f [.put out (a 0)])
 
-def all : List Row := calls ++ quiet
+/-! ### The library of C++
+
+Most of it is in headers, as templates: containers, `std::function`, `std::visit`, the start of a thread. The reader has their steps, so they need no row. What is left is the
+code of the library itself. -/
+
+/-- Each function of the streams has one name here. -/
+def canon (t : String) : String :=
+  let has (s : String) := (t.splitOn s).length > 1
+  if t.startsWith "_Z" && ["basic_ostream", "basic_istream", "basic_iostream", "basic_ios", "NSo", "NSi", "NKSo", "NKSi", "RSo", "RSi"].any has then "std::stream" else t
+
+#guard canon "_ZStlsISt11char_traitsIcEERSt13basic_ostreamIcT_ES5_c" == "std::stream" && canon "_ZNSolsEi" == "std::stream" && canon "_Znwm" == "_Znwm" && canon "qsort" == "qsort"
+
+/-- A stream runs the methods of its buffer, and that can be one of the program. The numbers are the places in the table of `std::streambuf`, from `imbue` to `overflow`. Which buffer
+a stream has is not followed, so each one of the program can be it. -/
+def streams : List Row :=
+  let T := "_ZTSSt15basic_streambufIcSt11char_traitsIcEE"
+  [{ row "std::stream" (.foreign (l "lib") :: (List.range 12).map fun i => .method (.there s!"vptr {T}") s!"{T}+{16 + 8 * i}" [v "lib", v "lib", v "lib"] []) with more := true }]
+
+/-- It finds a function by a name that only the run knows. -/
+def byName : List Row := ["dlsym", "dlvsym"].map fun f => row f [.dark out "a function by its name"]
+
+def all : List Row := calls ++ quiet ++ streams ++ byName ++ (["dlopen", "dlerror", "dlclose"].map fun f => row f [])
 
 end Ir.Rows.C

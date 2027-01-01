@@ -78,6 +78,8 @@ func (m *module) line(s string) {
 		fields(rest, func(f, v string) {
 			if f == "producer" {
 				m.version = v
+			} else if f == "language" {
+				m.cpp = m.cpp || strings.Contains(v, "C_plus_plus")
 			}
 		})
 		return

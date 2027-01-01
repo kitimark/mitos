@@ -181,6 +181,13 @@ func (w *writer) built(v value) bool {
 		for s := range w.r.slots[f.class] {
 			row(fmt.Sprintf("%s+%d", f.class, s), a.off+s)
 		}
+		if !w.r.local[f.class] { // a library can call each of them, and a row says when
+			for at := range slots {
+				if s := at - a.off; s >= 0 && at < end && !w.r.slots[f.class][s] {
+					row(fmt.Sprintf("%s+%d", f.class, s), at)
+				}
+			}
+		}
 	}
 	return true
 }
@@ -208,6 +215,11 @@ var thrown = Name{"", "thrown", "thrown"}
 
 func (w *writer) made_(x *instr, to Name) bool {
 	n := x.fn.name
+	for _, p := range []string{"_Znw", "_Zna", "_Zdl", "_Zda"} { // new and delete, if the program has no own ones
+		if strings.HasPrefix(n, p) {
+			return true
+		}
+	}
 	if !strings.HasPrefix(n, "__cxa_") && !strings.HasPrefix(n, "_Unwind_") && n != "__dynamic_cast" && n != "__gxx_personality_v0" {
 		return false
 	}

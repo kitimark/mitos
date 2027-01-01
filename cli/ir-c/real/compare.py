@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """compare.py <program> <edges> <links>: each call that really happened, against what `mitos-ir reach .. --links` says.
 A call is right if the link is there, open if the caller has an open place, and wrong if neither is so. Exceptions leave a function without a word,
-so after a longjmp or a throw a caller can be another one: `after a jump` is a pair where a caller further up has the link."""
+so after a longjmp or a throw the caller can be another one, and that counts as a call through other code: the call does not come back into it.
+"""
 import subprocess, sys, collections
 prog, edges, links = sys.argv[1:4]
-at = collections.defaultdict(list)
-for l in subprocess.run(["nm", prog], capture_output=True, text=True).stdout.splitlines():
+at, size = collections.defaultdict(list), {}
+for l in subprocess.run(["nm", "-S", prog], capture_output=True, text=True).stdout.splitlines():
     p = l.split()
-    if len(p) == 3 and p[1] in "tTwWvVuiI": at[int(p[0], 16)].append(p[2])
+    if len(p) == 4 and p[2] in "tTwWvVuiI": at[int(p[0], 16)].append(p[3]); size[int(p[0], 16)] = int(p[1], 16)
 to, holes, fns = collections.defaultdict(set), set(), set()
 for l in open(links, errors="replace"):
     a, b, *_ = l.rstrip("\n").split("\t")
@@ -15,11 +16,15 @@ for l in open(links, errors="replace"):
     if b == "?": holes.add(short(a))
     else: to[short(a)].add(short(b))
 n, wrong = collections.Counter(), []
-for l in sorted(set(open(edges))):
-    a, b = (int(x, 16) for x in l.split())
+pairs = collections.defaultdict(bool)
+for l in open(edges):
+    a, b, c = (int(x, 16) for x in l.split())
+    pairs[a, b] |= a <= c <= a + size.get(a, 0)
+for (a, b), direct in sorted(pairs.items()):
     A, B = at.get(a, []), at.get(b, [])
     if a == 0: n["from outside"] += 1; continue
     if not A or not B: n["no name"] += 1; continue
+    if not direct: n["through other code"] += 1; continue
     if any(y in to[x] for x in A for y in B): n["right"] += 1
     elif any(x in holes for x in A): n["open"] += 1
     else: n["WRONG"] += 1; wrong.append((A[0], B[0]))

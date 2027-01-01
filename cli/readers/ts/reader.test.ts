@@ -1,0 +1,142 @@
+// What a reader promises, on small projects: node --test reader.test.ts
+import assert from "node:assert/strict"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { test } from "node:test"
+import { reader } from "./main.ts"
+import type { Name, Unit } from "./pen.ts"
+
+type Files = Record<string, string>
+const settings = { "tsconfig.json": `{ "compilerOptions": { "strict": true, "module": "esnext", "moduleResolution": "bundler", "types": [] } }` }
+
+/** All units of a project. What a unit writes of another one it has to have the word of. */
+function read(files: Files): Map<string, Unit> {
+  const root = mkdtempSync(join(tmpdir(), "mitos-ts-"))
+  try {
+    for (const [f, text] of Object.entries(files)) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), text) }
+    const answer = reader(root), index = answer({ is: "index", list: [] })
+    assert(index.is === "units", JSON.stringify(index))
+    const got = answer({ is: "read", list: index.units })
+    assert(got.is === "read", JSON.stringify(got))
+    const units = [...got.units], names = new Set<string>()
+    const writes = (u: Unit): Name[] => [...u.steps.flatMap(s => s.is === "store" ? [] : s.is === "call" ? [...s.c.outs, ...s.c.callee.is === "known" ? [s.c.callee.f] : []] : [s.d, ...s.is === "is" && s.v.is === "func" ? [s.v.func] : []]),
+      ...u.refs.filter(r => r.src.unit === u.name).map(r => r.dst)].filter(n => n.text && n.unit !== u.name && n.unit !== "library")
+    for (const u of units) { for (const n of writes(u)) names.add(n.word); for (const w of u.rests) names.add(w) }
+    const having = answer({ is: "having", list: [...names, "a store"] })
+    assert(having.is === "having")
+    const has = new Map(having.rows.map(([u, ws]) => [u, new Set(ws)]))
+    for (const u of units) {
+      for (const n of writes(u)) assert(has.get(u.name)?.has(n.word), `${u.name} names ${n.text}, and has no word ${n.word}`)
+      if (u.steps.some(s => s.is === "store")) assert(has.get(u.name)?.has("a store"), `${u.name} has a store, and not its word`)
+    }
+    return new Map(units.map(u => [u.name, u]))
+  } finally { rmSync(root, { recursive: true }) }
+}
+const shown = (u: Unit | undefined) => u!.decls.filter(d => d.kind !== "inner" && d.kind !== "module").map(d => d.shown)
+/** Who uses what, by the names that a person types. */
+function uses(units: Map<string, Unit>): string[] {
+  const all = new Map([...units.values()].flatMap(u => u.decls.map(d => [d.name.text, d.shown] as const)))
+  const name = (n: Name) => n.text ? all.get(n.text) ?? n.text : `?${n.word}`
+  return [...new Set([...units.values()].flatMap(u => u.refs.map(r => `${name(r.src)} ${r.how} ${name(r.dst)}`)))]
+}
+/** Which functions a function calls by their name. */
+const calls = (u: Unit | undefined, from: string) => u!.steps.flatMap(s => s.is === "call" && s.c.site.word.endsWith(from) && s.c.callee.is === "known" ? [s.c.callee.f.text] : [])
+
+test("names", () => {
+  const u = read({ ...settings, "web/orders.ts": `
+export class OrderPage { #id = 1; static all() {} get size() { return 1 } submit = () => {}; constructor(private api: Api) {} [Symbol.iterator]() {} }
+interface Api { get(): void; url: string }
+type View = { show(): void }
+export const orders = { get() {}, list: () => 1, limit: 10, deep: { no: 1 } }
+export const { a, b: [c] } = { a: 1, b: [2] }
+enum Kind { Small }
+namespace N { export function f() {} }
+export default () => { function inner() {} }
+` })
+  assert.deepEqual(shown(u.get("web/orders.ts")).map(x => x.replace("web/orders.", "")), ["OrderPage", "OrderPage.#id", "OrderPage.all", "OrderPage.size", "OrderPage.submit", "OrderPage.api", "OrderPage.@@iterator",
+    "Api", "Api.get", "Api.url", "View", "View.show", "orders", "orders.get", "orders.list", "orders.limit", "orders.deep", "a", "c", "Kind", "Kind.Small", "N", "N.f", "default"])
+  assert(u.get("web/orders.ts")!.decls.some(d => d.kind === "inner" && d.shown.startsWith("web/orders.default.inner@")))
+})
+
+test("names of JavaScript before modules", () => {
+  const u = read({ "lib/orders.js": "exports.get = function () {}\nfunction X() {}\nX.prototype.run = function () {}\napp.use = () => {}\n", "lib/all.js": "module.exports = { get() {} }\n", "lib/one.js": "module.exports = function () {}\n" })
+  assert.deepEqual(shown(u.get("lib/orders.js")), ["lib/orders.get", "lib/orders.X", "lib/orders.X.run", "lib/orders.app.use"])
+  assert.deepEqual(shown(u.get("lib/all.js")), ["lib/all.default", "lib/all.get"])
+  assert.deepEqual(shown(u.get("lib/one.js")), ["lib/one.default"])
+})
+
+test("two files that differ only in the ending keep it", () => {
+  const u = read({ ...settings, "a.ts": "export function f() {}", "a.tsx": "export function f() {}" })
+  assert.deepEqual([...u.values()].flatMap(shown).sort(), ["a.ts.f", "a.tsx.f"])
+})
+
+test("uses through other names", () => {
+  const us = uses(read({ ...settings, "a.ts": "export function one() {}\nexport default function two() {}\nexport class C { go() {} }", "b.ts": "export { one as uno, default as dos } from './a'\nexport * as all from './a'",
+    "c.ts": "import { uno, dos, all } from './b'\nimport two from './a'\nexport function f(x: any, c: InstanceType<typeof all.C>) { uno(); dos(); all.one(); two(); c.go(); x.go() }" }))
+  for (const x of ["c.f uses a.one", "c.f uses a.two", "c.f uses a.C.go", "c.f uses ?go", "b uses a.one", "c uses a.two", "c uses b"]) assert(us.includes(x), `${x}\n${us.join("\n")}`)
+})
+
+test("a member stands for the one of its interface", () => {
+  const us = uses(read({ ...settings, "a.ts": "export interface I { f(): void }\nexport class S implements I { f() {} }\nexport const o: I = { f() {} }" }))
+  for (const x of ["a.I.f can-be a.S.f", "a.I.f can-be a.o.f", "a.o.f uses a.I.f"]) assert(us.includes(x), `${x}\n${us.join("\n")}`)
+})
+
+test("a package of the project that is not built is its source", () => {
+  const u = read({ ...settings, "kit/package.json": `{ "name": "@shop/kit", "exports": { "./v2": { "types": "./dist/v2.d.ts" } } }`, "kit/src/v2.ts": "export function shout() {}", "web/page.ts": "import { shout } from '@shop/kit/v2'\nexport function open() { shout() }" })
+  assert.deepEqual(calls(u.get("web/page.ts"), "open"), ["kit/src/v2.ts.shout"])
+  assert.deepEqual(u.get("web/page.ts")!.imports, ["kit/src/v2.ts"])
+  assert.deepEqual(u.get("web/page.ts")!.gaps, [])
+})
+
+test("each file has the settings of its tsconfig.json", () => {
+  const conf = (x: string) => `{ "compilerOptions": { "module": "esnext", "moduleResolution": "bundler", "types": [], "paths": { "@/*": ["./${x}/*"] } } }`
+  const u = read({ "one/tsconfig.json": conf("a"), "two/tsconfig.json": conf("b"), "one/a/x.ts": "export function f() {}", "two/b/x.ts": "export function f() {}", "one/m.ts": "import { f } from '@/x'\nexport function go() { f() }", "two/m.ts": "import { f } from '@/x'\nexport function go() { f() }" })
+  assert.deepEqual([calls(u.get("one/m.ts"), "go"), calls(u.get("two/m.ts"), "go")], [["one/a/x.ts.f"], ["two/b/x.ts.f"]])
+})
+
+test("the script of a page is read, and its markup names what it has a word of", () => {
+  for (const [f, text] of [["P.vue", "<template>\n<button @click=\"submit\"/>\n<my-list/>\n</template>\n<script setup lang=\"ts\">\nimport MyList from './MyList.vue'\nimport { send, other } from './api'\nfunction submit() { send() }\nfunction hidden() { other() }\n</script>"],
+    ["P.svelte", "<script lang=\"ts\">\nimport MyList from './MyList.vue'\nimport { send, other } from './api'\nfunction submit() { send() }\nfunction hidden() { other() }\n</script>\n\n\n<button on:click={submit}/><MyList/>"]] as const) {
+    const u = read({ ...settings, [f]: text, "MyList.vue": "<script>\nexport default { mounted() {} }\n</script>", "api.ts": "export function send() {}\nexport function other() {}" }), p = u.get(f)!
+    assert.deepEqual(calls(p, "submit"), ["api.ts.send"])
+    const given = p.steps.flatMap(s => s.is === "call" && s.c.callee.is === "known" && s.c.callee.f.text === "library markup" ? s.c.args.map(a => a.text) : [])
+    const func = new Set(p.steps.flatMap(s => s.is === "is" && s.v.is === "func" && given.includes(s.d.text) ? [s.v.func.text] : []))
+    assert.deepEqual([...func], [`${f}.submit`])
+    assert.equal(given.length, 3) // nobody, `submit` and the other page
+    assert.equal(p.fns.find(x => x.name.text === `${f}.submit`)!.line, `${f}:${f === "P.vue" ? 8 : 4}`)
+    assert(p.refs.some(r => r.dst.word === "submit" && !r.dst.text))
+  }
+})
+
+test("what is missing", () => {
+  const u = read({ ...settings, "a.ts": "import { x } from './gone'\nimport y from 'far-away'\nimport './a.css'\nexport const z = [x, y]\neval('1')\nexport const l = (n: string) => import(n)", "b.ts": "export function f( {" })
+  const why = (f: string) => u.get(f)!.gaps.map(g => `${g.at} ${g.why.split(".  ")[0]} -> ${g.dst.map(d => d.text)}`)
+  assert.equal(why("a.ts").length, 4)
+  assert.match(why("a.ts")[0]!, /^a.ts:1 imports .\/gone, which is not found -> $/)
+  assert.match(why("a.ts")[1]!, /^a.ts:2 imports far-away, which is not found.* -> library far-away$/)
+  assert.match(why("a.ts")[2]!, /^a.ts:5 runs a text with eval/)
+  assert.match(why("a.ts")[3]!, /^a.ts:6 loads a module by a name that is not known/)
+  assert.equal(why("b.ts").length, 1)
+})
+
+test("what was asked", () => {
+  const u = read({ ...settings, "a.ts": "import { f } from './b'\nexport async function go(x: any) { await x; f() }", "b.ts": "export function f() {}", "a.test.ts": "import './a'" })
+  const a = u.get("a.ts")!
+  assert(a.asked.some(q => q.is === "file" && q.path === "a.ts") && a.asked.some(q => q.is === "file" && q.path === "tsconfig.json"))
+  assert(a.rests.includes("makes then"))
+  const root = mkdtempSync(join(tmpdir(), "mitos-ts-"))
+  writeFileSync(join(root, "base.json"), "{}"); writeFileSync(join(root, "tsconfig.json"), `{ "extends": "./base.json" }`); writeFileSync(join(root, "a.ts"), "")
+  const index = reader(root)({ is: "index", list: [] })
+  rmSync(root, { recursive: true })
+  assert(index.is === "units")
+  assert.deepEqual(index.asked.flatMap(q => q.is === "file" ? [q.path] : []).sort(), ["base.json", "tsconfig.json"])
+  assert(index.asked.some(q => q.is === "folder" && q.path === "."))
+  assert.deepEqual([a.test, u.get("a.test.ts")!.test], [false, true])
+})
+
+test("a library has one name in each project", () => {
+  const u = read({ "package.json": "{}", "node_modules/kit/package.json": `{ "name": "kit", "version": "1.0.0", "types": "index.d.ts" }`, "node_modules/kit/index.d.ts": "export declare function run(f: () => void): void\nexport declare class K { go(): void }",
+    "node_modules/bare/package.json": `{ "name": "bare", "version": "1.0.0" }`, "node_modules/bare/index.js": "exports.go = () => {}", "a.js": "import { run, K } from 'kit'\nimport bare from 'bare'\nexport function f() { run(() => {}); new K().go(); bare.go(); [1].map(String); fetch('/') }" })
+  assert.deepEqual(calls(u.get("a.js"), "a.js.f"), ["library kit.run", "library kit.K", "library kit.K.go", "library bare.default.go", "library js.Array.map", "library js.fetch"])
+})

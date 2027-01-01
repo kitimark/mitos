@@ -208,6 +208,34 @@ theorem text_found {L : Only.Rules} {K : Only.Code} {X : Only.Ans} {us qs : List
 /-- More than this is as good as not known. -/
 def most : Nat := 150
 
+/-- The places in the order in which a walk over what they rest on leaves them, and for each one the ring that it is in. -/
+def ringsOf (n : Nat) (rests : Nat → List Nat) : List Nat × Array Nat := Id.run do
+  let mut on : Array (List Nat) := Array.replicate n []
+  for i in [0:n] do for j in rests i do on := on.modify j (i :: ·)
+  let mut seen := Array.replicate n false
+  let mut order : List Nat := []
+  for r in [0:n] do
+    if seen[r]! then continue
+    seen := seen.set! r true
+    let mut stack := [(r, rests r)]
+    repeat match stack with
+      | [] => break
+      | (x, []) :: more => order := x :: order; stack := more
+      | (x, y :: ys) :: more =>
+        stack := (x, ys) :: more
+        if !seen[y]! then seen := seen.set! y true; stack := (y, rests y) :: stack
+  let mut ring := Array.replicate n n
+  for r in order do
+    if ring[r]! != n then continue
+    let mut stack := [r]
+    ring := ring.set! r r
+    repeat match stack with
+      | [] => break
+      | x :: more =>
+        stack := more
+        for y in on[x]! do if ring[y]! == n then ring := ring.set! y r; stack := y :: stack
+  return (order, ring)
+
 /-- The texts at the spots that these places need. A text that is put together from itself, as in a loop, has a part that is not known. -/
 def texts (X : Only.Ans) (us : List Unit) (seeds : List Name) : HashMap Spot (List Val) := Id.run do
   let mut says : HashMap Spot (List Val) := ∅
@@ -239,39 +267,21 @@ def texts (X : Only.Ans) (us : List Unit) (seeds : List Name) : HashMap Spot (Li
       ps := ps.push (nr[a]!, nr[b]!)
     links := links.push ls; pairs := pairs.push ps; k := k + 1
   let n := spots.size
+  let (ls, ps) := (links, pairs)
+  let (_, rings) := ringsOf n fun i => ls[i]!.toList ++ ps[i]!.toList.flatMap fun (a, b) => [a, b]
+  -- A ring is cut where it puts something to a text, and not where it puts "" there. What is a ring still is cut everywhere.
+  let bare (i : Nat) := says.getD spots[i]! [] == [.text ""] && ls[i]!.isEmpty && ps[i]!.isEmpty
+  let cuts := (Array.range n).map fun i => ps[i]!.any fun (a, b) => (rings[a]! == rings[i]! && !bare b) || (rings[b]! == rings[i]! && !bare a)
+  let (order, left) := ringsOf n fun i => ls[i]!.toList ++ if cuts[i]! then [] else ps[i]!.toList.flatMap fun (a, b) => [a, b]
+  let cut (i x : Nat) : Bool := rings[x]! == rings[i]! && (cuts[i]! || left[x]! == left[i]!)
   let mut on : Array (Array Nat) := Array.replicate n #[]         -- who rests on it
   for i in [0:n] do
     for j in links[i]! do on := on.modify j (·.push i)
     for (a, b) in pairs[i]! do on := on.modify a (·.push i); on := on.modify b (·.push i)
-  -- The rings: first the order in which the walks end, then walks the other way.
-  let rests (i : Nat) := links[i]!.toList ++ pairs[i]!.toList.flatMap fun (a, b) => [a, b]
-  let mut seen := Array.replicate n false
-  let mut order : List Nat := []
-  for r in [0:n] do
-    if seen[r]! then continue
-    seen := seen.set! r true
-    let mut stack := [(r, rests r)]
-    repeat match stack with
-      | [] => break
-      | (x, []) :: more => order := x :: order; stack := more
-      | (x, y :: ys) :: more =>
-        stack := (x, ys) :: more
-        if !seen[y]! then seen := seen.set! y true; stack := (y, rests y) :: stack
-  let mut ring := Array.replicate n n
-  for r in order do
-    if ring[r]! != n then continue
-    let mut stack := [r]
-    ring := ring.set! r r
-    repeat match stack with
-      | [] => break
-      | x :: more =>
-        stack := more
-        for y in on[x]! do if ring[y]! == n then ring := ring.set! y r; stack := y :: stack
   let mut vals : Array (List Val) := Array.replicate n []
   for i in [0:n] do
     let lib := match spots[i]! with | .nr j => (Only.at' X.vals j).list.any fun k => (X.val[k]?).any strangeVal | .name _ => false
     vals := vals.set! i ((if lib then [unknown] else []) ++ says.getD spots[i]! []).eraseDups
-  let rings := ring
   -- What a spot rests on comes first, so most of it is done in one pass.
   let mut todo := order.reverse
   let mut waits := Array.replicate n true
@@ -286,7 +296,7 @@ def texts (X : Only.Ans) (us : List Unit) (seeds : List Name) : HashMap Spot (Li
     for j in links[i]! do for v in vals[j]! do if !set.contains v then set := set.insert v; new := v :: new
     for (a, b) in pairs[i]! do
       -- A part without any text is a number, or comes from a caller that nobody sees.
-      let part (x : Nat) := if rings[x]! == rings[i]! || vals[x]!.isEmpty then [unknown] else vals[x]!
+      let part (x : Nat) := if cut i x || vals[x]!.isEmpty then [unknown] else vals[x]!
       if (part a).length * (part b).length > most then new := unknown :: new; set := set.insert unknown else
       for v in part a do for w in part b do
         let z := v.join w

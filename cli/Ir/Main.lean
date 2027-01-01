@@ -1,6 +1,5 @@
 module
 
-import Ir.Roots
 import Ir.Symbol
 import Ir.Solved
 import Ir.Fast
@@ -113,7 +112,9 @@ def reach (prog root a b : String) : IO UInt32 := do
   let exact := (← IO.getEnv "EXACT").isSome
   let lib' := (← IO.getEnv "API").isSome
   let rules : Only.Rules := Rows.Rules.of (s.units.toList.map (·.name))
-  let us := (if lib' then withRoots s.units.toList else s.units.toList).map (·.quiet)
+  let us := (s.units.toList).map (·.quiet)
+  let used := HashSet.ofList (us.flatMap fun u => u.impls.map (·.fn) ++ u.steps.filterMap fun | .call { callee := .known f, .. } | .is _ (.func f) => some f | _ => none)
+  let rules := if lib' then { rules with api := fun F => !used.contains F.name } else rules
   let code := Only.Code.of us
   let stop := ((← IO.getEnv "STOP").bind String.toNat?).getD 1000000000
   let (X, n) := if exact then Only.solved rules code us stop else default
