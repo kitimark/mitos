@@ -153,7 +153,6 @@ def unit (asked : List Question) (u : Unit) : W := do
   nat 0
   each text u.imports
   bool false
-  nat 0
 
 /-! ## The messages -/
 
