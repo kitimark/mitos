@@ -211,6 +211,7 @@ somebody else. The suite `Projects` checks only the form of the files. It fetche
 | [go](projects/go.toml) | Go, its compiler and its library | [what it needs](projects/go.md): Go 1.27.5 on PATH, and `GOROOT=/tmp/mitos-goroot` before the command |
 | [typescript](projects/typescript.toml) | TypeScript, its compiler | [what a trial showed](projects/typescript.md). 4.3 GB of memory |
 | [lean4](projects/lean4.toml) | Lean, a part of its compiler | [what a trial showed](projects/lean4.md). Lean 4.37.1, and nothing is built |
+| [mitos](projects/mitos.toml) | Lean, the `cli/` of this repository | [what a trial showed](projects/mitos.md). Questions that a seed picked |
 
 ## Not covered
 

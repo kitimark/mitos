@@ -1,0 +1,291 @@
+# cli-9a628f8607c7
+# question	name	result
+Cli.Gathered.Calls --back --direct --use lean	COMPLETE	reached
+Cli.Gathered.Calls --back --direct --use lean	Cli.uses_calls	reached
+Cli.Gathered.Calls --back --direct --use lean	Cli.ask_no_calls	reached
+Cli.Gathered.Calls --back --direct --use lean	Cli.ask_calls	reached
+Cli.parseToml --back --direct --use lean	COMPLETE	reached
+Cli.parseToml --back --direct --use lean	Cli.readPackages	reached
+Cli.parseToml --back --direct --use lean	Coverage.Folder.project	reached
+Cli.parseToml --back --direct --use lean	Cli.parseConfig	reached
+Cli.parseToml --back --direct --use lean	Cli.Table.parse	reached
+Cli.parseToml --back --direct --use lean	Cli.Commands.askNamed	apart
+Cli.parseToml --back --direct --use lean	Coverage.Folder.gaps	apart
+Cli.Truth.Good --back --direct --use lean	COMPLETE	reached
+Cli.Truth.Good --back --direct --use lean	Cli.Truth.good	reached
+Cli.Truth.Good --back --direct --use lean	Cli.Truth.passed_true	reached
+Cli.meant --back --direct --use lean	COMPLETE	reached
+Cli.meant --back --direct --use lean	Cli.missedIn_back	reached
+Cli.meant --back --direct --use lean	Cli.Commands.Asking.strays	reached
+Cli.meant --back --direct --use lean	Cli.missedIn	reached
+Cli.meant --back --direct --use lean	Cli.missed_	apart
+Cli.many --back --direct --use lean	COMPLETE	open
+Cli.many --back --direct --use lean	Cli.Wired.judge	reached
+Cli.many --back --direct --use lean	Cli.Shower.decls	reached
+Cli.many --back --direct --use lean	Cli.doctorCode	reached
+Cli.many --back --direct --use lean	Cli.Commands.nothing	reached
+Cli.many --back --direct --use lean	Cli.Walked.overHttp	reached
+Cli.many --back --direct --use lean	Cli.Commands.called	reached
+Cli.many --back --direct --use lean	Cli.chainLines	reached
+Cli.many --back --direct --use lean	Cli.Led.report	reached
+Cli.many --back --direct --use lean	Cli.Commands.rules	open
+Cli.many --back --direct --use lean	Cli.Commands.checks	open
+Cli.Check.packages --back --direct --use lean	COMPLETE	reached
+Cli.Check.packages --back --direct --use lean	Cli.gather	reached
+Cli.Check.packages --back --direct --use lean	Cli.Commands.run	apart
+Cli.Check.packages --back --direct --use lean	Cli.Commands.checks	apart
+Cli.Case.Want.holds --back --direct --use lean	COMPLETE	open
+Cli.Case.Want.holds --back --direct --use lean	Cli.Commands.checkCase	reached
+Cli.parts_of --back --direct --use lean	COMPLETE	open
+Cli.parts_of --back --direct --use lean	Cli.Found.unit_kept	reached
+Cli.parts_of --back --direct --use lean	Cli.Found.keeps	reached
+Cli.parts_of --back --direct --use lean	Cli.Found.part_true	reached
+Cli.parts_of --back --direct --use lean	Cli.ask_unless	open
+Cli.parts_of --back --direct --use lean	Cli.ask_parts	open
+Cli.hasLean --back --direct --use lean	COMPLETE	reached
+Cli.hasLean --back --direct --use lean	Cli.usesFor	reached
+Cli.hasLean --back --direct --use lean	Cli.doctor	reached
+Cli.hasLean --back --direct --use lean	Cli.setup	apart
+Cli.target --back --direct --use lean	COMPLETE	reached
+Cli.target --back --direct --use lean	Cli.buildOf	reached
+Cli.target --back --direct --use lean	Cli.buildOf_roots	reached
+Cli.target --back --direct --use lean	Cli.Commands.checks	apart
+Cli.target --back --direct --use lean	Cli.doctor	apart
+Cli.Strict.ofWords --back --direct --use lean	COMPLETE	open
+Cli.Strict.ofWords --back --direct --use lean	Cli.strictOf	reached
+Cli.Strict.ofWords --back --direct --use lean	Cli.Strict.ofWords.level	open
+Cli.Strict.ofWords --back --direct --use lean	Cli.standIn_kept	open
+Cli.Strict.ofWords --back --direct --use lean	Cli.above	open
+Cli.doctorCode --back --direct --use lean	COMPLETE	reached
+Cli.doctorCode --back --direct --use lean	Cli.doctor	reached
+Cli.Scope --back --direct --use lean	COMPLETE	open
+Cli.Scope --back --direct --use lean	Cli.Scope.of	reached
+Cli.Scope --back --direct --use lean	Cli.Homes.inScope_iff	reached
+Cli.Scope --back --direct --use lean	Cli.instReprScope	reached
+Cli.Scope --back --direct --use lean	Cli.Commands.Asking	reached
+Cli.Scope --back --direct --use lean	Cli.uses_calls	reached
+Cli.Scope --back --direct --use lean	Cli.uses_behind	reached
+Cli.Scope --back --direct --use lean	Cli.Homes.region_wide	reached
+Cli.Scope --back --direct --use lean	Cli.Wired.apart_all	reached
+Mitos.ReachIn.mono --back --direct --use lean	COMPLETE	open
+Mitos.ReachIn.mono --back --direct --use lean	Mitos.Answer.strong_iff	reached
+Cli.nameWords --back --use lean	COMPLETE	reached
+Cli.nameWords --back --use lean	Cli.runChecks	reached
+Cli.nameWords --back --use lean	Cli.Commands.run	reached
+Cli.nameWords --back --use lean	Cli.envName	reached
+Cli.nameWords --back --use lean	Cli.work	reached
+Cli.nameWords --back --use lean	Cli.Commands.answer	reached
+Cli.nameWords --back --use lean	Cli.runBefore	reached
+Cli.nameWords --back --use lean	Cli.Commands.checks	reached
+Cli.nameWords --back --use lean	Cli.work.steps	reached
+Cli.nameWords --back --use lean	Cli.Job.launch	apart
+Cli.nameWords --back --use lean	Cli.dropBefore	apart
+Mitos.Answer.fromTable_memo --back --use lean	COMPLETE	open
+Mitos.Answer.fromTable_memo --back --use lean	Mitos.Answer.holes_eq_once	reached
+Mitos.Answer.fromTable_memo --back --use lean	Cli.lacks_unless	reached
+Mitos.Answer.fromTable_memo --back --use lean	Cli.settle_plain	reached
+Mitos.Answer.fromTable_memo --back --use lean	Coverage.Compiled.mem_beyond	reached
+Mitos.Answer.fromTable_memo --back --use lean	Mitos.Answer.stepHoles_eq_once	reached
+Mitos.Answer.fromTable_memo --back --use lean	Cli.plain_of	reached
+Mitos.Answer.fromTable_memo --back --use lean	Coverage.Ran.mem_lost	reached
+Mitos.Answer.Solid --back --use lean	COMPLETE	reached
+Mitos.Answer.Solid --back --use lean	Mitos.Answer.complete_iff	reached
+Mitos.Answer.Solid --back --use lean	Mitos.Answer.hole_matters	reached
+Mitos.Answer.Solid --back --use lean	Mitos.Answer.fresh	apart
+Cli.Wired.direct_all --back --use lean	COMPLETE	open
+Cli.Wired.direct_all --back --use lean	Cli.uses_complete	reached
+Cli.Wired.direct_all --back --use lean	Cli.uses_calls	reached
+Cli.Wired.direct_all --back --use lean	Cli.Wired.apart_all	open
+Cli.Wired.direct_all --back --use lean	Cli.round_keeps	open
+Cli.Book.route --back --use lean	COMPLETE	open
+Cli.Book.route --back --use lean	Cli.Wired.direct_or	reached
+Cli.Book.route --back --use lean	Cli.uses_apart	reached
+Cli.Book.route --back --use lean	Cli.uses_calls	reached
+Cli.Book.route --back --use lean	Cli.uses_complete	reached
+Cli.Book.route --back --use lean	Cli.uses_behind	reached
+Cli.Book.route --back --use lean	Cli.Walked.judged	reached
+Cli.Book.route --back --use lean	Cli.Wired.direct	reached
+Cli.Book.route --back --use lean	Cli.Commands.askNamed	reached
+Cli.Book.Grade.word --back --use lean	COMPLETE	open
+Cli.Book.Grade.word --back --use lean	Cli.Commands.askNamed	reached
+Cli.Book.Grade.word --back --use lean	Cli.Direct.json	reached
+Cli.Book.Grade.word --back --use lean	Cli.Graded.word	reached
+Cli.Book.Grade.word --back --use lean	Cli.callersLine	reached
+Cli.Book.Grade.word --back --use lean	Cli.Report.body	reached
+Cli.Book.Grade.word --back --use lean	Cli.Walked.json	reached
+Cli.Book.Grade.word --back --use lean	Cli.chainLines	reached
+Cli.Book.Grade.word --back --use lean	Cli.Chain.json	reached
+Coverage.saidWithout --back --use lean	COMPLETE	open
+Coverage.saidWithout --back --use lean	Coverage.saidTo	reached
+Coverage.saidWithout --back --use lean	Coverage.saidIn	reached
+Coverage.saidWithout --back --use lean	Coverage.judgeAnswer	reached
+Coverage.saidWithout --back --use lean	Coverage.Project.run	reached
+Coverage.saidWithout --back --use lean	Coverage.random	reached
+Coverage.saidWithout --back --use lean	Coverage.run	reached
+Coverage.saidWithout --back --use lean	Coverage.Folder.run	reached
+Coverage.saidWithout --back --use lean	Coverage.Random.tryAll	reached
+Cli.Route.Path.meets --back --use lean	COMPLETE	open
+Cli.Route.Path.meets --back --use lean	Cli.Gathered.ledger	reached
+Cli.Route.Path.meets --back --use lean	Cli.Honest.parts	reached
+Cli.Route.Path.meets --back --use lean	Cli.Route.likely_narrowest	reached
+Cli.Route.Path.meets --back --use lean	Cli.Wired.direct	reached
+Cli.Route.Path.meets --back --use lean	Cli.Route.Op.meets	reached
+Cli.Route.Path.meets --back --use lean	Cli.Route.surely_of	reached
+Cli.Route.Path.meets --back --use lean	Cli.Honest	reached
+Cli.Route.Path.meets --back --use lean	Cli.Route.clear_narrowest	reached
+Cli.Route.Path.meets --back --use lean	Cli.overHttp	open
+Cli.Route.Path.meets --back --use lean	Cli.Route.Op.within	open
+Cli.Sealed.bytes --back --use lean	COMPLETE	open
+Cli.Sealed.bytes --back --use lean	Cli.Sealed.head	reached
+Cli.Sealed.bytes --back --use lean	Cli.Snapshot.save	reached
+Cli.Sealed.bytes --back --use lean	Cli.Commands.run	reached
+Cli.Sealed.bytes --back --use lean	Cli.Sealed.size_head	reached
+Cli.Sealed.bytes --back --use lean	Cli.Snapshot.load_save	reached
+Cli.Sealed.bytes --back --use lean	Cli.Sealed.open?_changed	reached
+Cli.Sealed.bytes --back --use lean	Cli.Sealed.bytes_inj	reached
+Cli.Sealed.bytes --back --use lean	Cli.Commands.rules	reached
+Cli.Sealed.bytes --back --use lean	Cli.Kept.span	open
+Cli.Sealed.bytes --back --use lean	Cli.Kept.place	open
+Coverage.projectOf --back --use lean	COMPLETE	open
+Coverage.projectOf --back --use lean	Coverage.Folder.project	reached
+Coverage.projectOf --back --use lean	Coverage.project	reached
+Coverage.projectOf --back --use lean	Coverage.list	reached
+Coverage.projectOf --back --use lean	Coverage.Folder.gaps	reached
+Cli.stampOf --back --use lean	COMPLETE	reached
+Cli.stampOf --back --use lean	Cli.Commands.answer	reached
+Cli.stampOf --back --use lean	Cli.work	reached
+Cli.stampOf --back --use lean	Cli.nameOf	reached
+Cli.stampOf --back --use lean	Cli.runBefore	reached
+Cli.stampOf --back --use lean	Cli.lookAt	reached
+Cli.stampOf --back --use lean	Cli.Commands.run	reached
+Cli.stampOf --back --use lean	Cli.runChecks	reached
+Cli.stampOf --back --use lean	Cli.outside	reached
+Cli.stampOf --back --use lean	Cli.kilobytes	apart
+Cli.stampOf --back --use lean	Cli.converted.go	apart
+Coverage.Compiled.reached --back --use lean	COMPLETE	open
+Coverage.Compiled.reached --back --use lean	Coverage.Compiled.languages	reached
+Coverage.Compiled.reached --back --use lean	Coverage.Compiled.mem_beyond	reached
+Coverage.Compiled.reached --back --use lean	Coverage.Compiled.beyond	reached
+Coverage.Compiled.reached --back --use lean	Coverage.Compiled.leanJudge	reached
+Coverage.Compiled.reached --back --use lean	Coverage.Ran.mem_lost	reached
+Coverage.Compiled.reached --back --use lean	Coverage.Compiled.compare	reached
+Coverage.Compiled.reached --back --use lean	Coverage.Ran.lost	reached
+Coverage.Compiled.reached --back --use lean	Coverage.Ran.compare	reached
+Cli.Book.Grade.rank --back --use lean	COMPLETE	open
+Cli.Book.Grade.rank --back --use lean	Cli.Commands.Asking.answer	reached
+Cli.Book.Grade.rank --back --use lean	Cli.Wired.chains	reached
+Cli.Book.Grade.rank --back --use lean	Cli.Book.Grade.with	reached
+Cli.Book.Grade.rank --back --use lean	Cli.Walked.overHttp	reached
+Cli.Book.Grade.rank --back --use lean	Cli.Direct.report	reached
+Cli.Book.Grade.rank --back --use lean	Cli.Walked.callers	reached
+Cli.Book.Grade.rank --back --use lean	Cli.Commands.askNamed	reached
+Cli.Book.Grade.rank --back --use lean	Cli.Walked.graded	reached
+Cli.sent --use lean	COMPLETE	reached
+Cli.sent --use lean	Cli.Route.Path	reached
+Cli.sent --use lean	Cli.Route.braces	reached
+Cli.sent --use lean	Cli.Route.Path.texts	reached
+Cli.sent --use lean	Cli.Route.Seg	reached
+Cli.sent --use lean	Cli.Route.Op.of?	reached
+Cli.sent --use lean	Cli.unique	reached
+Cli.sent --use lean	Cli.Route.pathOf	reached
+Cli.sent --use lean	Cli.Route.Op	reached
+Cli.sent --use lean	Cli.overHttp	apart
+Cli.sent --use lean	Cli.Route.Path.lineUp	apart
+Cli.unwritable --use lean	COMPLETE	reached
+Cli.unwritable --use lean	Cli.lastPart	reached
+Cli.unwritable --use lean	Cli.Route.isHttp	reached
+Cli.unwritable --use lean	Cli.unwritable.lastFile	reached
+Cli.unwritable --use lean	Cli.passed	apart
+Cli.unwritable --use lean	Mitos.Runs.mono	apart
+Cli.cutOff_own_mark --use lean	COMPLETE	reached
+Cli.cutOff_own_mark --use lean	Cli.cutOff	reached
+Cli.cutOff_own_mark --use lean	Cli.mark	reached
+Cli.cutOff_own_mark --use lean	Cli.own	reached
+Cli.cutOff_own_mark --use lean	Registered.Acts.index	apart
+Cli.cutOff_own_mark --use lean	Cli.splitHttp	apart
+Cli.instHashablePlace --use lean	COMPLETE	reached
+Cli.instHashablePlace --use lean	Cli.Place	reached
+Cli.instHashablePlace --use lean	Cli.defaultBase	apart
+Cli.instHashablePlace --use lean	Cli.Found.homesOf	apart
+Cli.Question.ofJson --use lean	COMPLETE	reached
+Cli.Question.ofJson --use lean	Cli.Line.only	reached
+Cli.Question.ofJson --use lean	Cli.Line.keys	reached
+Cli.Question.ofJson --use lean	Cli.fields	reached
+Cli.Question.ofJson --use lean	Cli.Question	reached
+Cli.Question.ofJson --use lean	Cli.pickBase	apart
+Cli.Question.ofJson --use lean	Mitos.Ledger.given	apart
+Cli.Route.Op.parts_some --use lean	COMPLETE	reached
+Cli.Route.Op.parts_some --use lean	Cli.Route.Seg.some	reached
+Cli.Route.Op.parts_some --use lean	Cli.Route.Path.takesEnd	reached
+Cli.Route.Op.parts_some --use lean	Cli.Route.Path.takes	reached
+Cli.Route.Op.parts_some --use lean	Cli.Route.Path.takesEnd_iff	reached
+Cli.Route.Op.parts_some --use lean	Cli.Route.Path	reached
+Cli.Route.Op.parts_some --use lean	Cli.Route.Path.some	reached
+Cli.Route.Op.parts_some --use lean	Cli.Route.Op	reached
+Cli.Route.Op.parts_some --use lean	Cli.Route.Op.parts	reached
+Cli.Route.Op.parts_some --use lean	Cli.Route.Path.lineUp	apart
+Cli.Route.Op.parts_some --use lean	Cli.Route.Op.of?	apart
+Cli.spotsOf --use lean	COMPLETE	reached
+Cli.spotsOf --use lean	Cli.onePoint	reached
+Cli.spotsOf --use lean	Mitos.Link	reached
+Cli.spotsOf --use lean	Cli.mark	reached
+Cli.spotsOf --use lean	Cli.own	reached
+Cli.spotsOf --use lean	Cli.cutOff	reached
+Cli.spotsOf --use lean	Mitos.Name	reached
+Cli.spotsOf --use lean	Mitos.Wire	reached
+Cli.spotsOf --use lean	Cli.table	reached
+Cli.spotsOf --use lean	Cli.passed	apart
+Cli.spotsOf --use lean	Cli.Found.homesOf	apart
+Cli.Read.units --use lean	COMPLETE	reached
+Cli.Read.units --use lean	Cli.unitOf	reached
+Cli.Read.units --use lean	Cli.Read	reached
+Cli.Read.units --use lean	Cli.noPackage	reached
+Cli.Read.units --use lean	Mitos.Region	reached
+Cli.Read.units --use lean	Mitos.Name	reached
+Cli.Read.units --use lean	Cli.Header	reached
+Cli.Read.units --use lean	Cli.Target	reached
+Cli.Read.units --use lean	Cli.Package	reached
+Cli.Read.units --use lean	Mitos.Query.flip	apart
+Cli.Read.units --use lean	Mitos.Hole.covers	apart
+Cli.Case.words_ne --use lean	COMPLETE	reached
+Cli.Case.words_ne --use lean	Cli.Case.wordChar	reached
+Cli.Case.words_ne --use lean	Cli.Case.words	reached
+Cli.Case.words_ne --use lean	Cli.globMatch	apart
+Cli.Case.words_ne --use lean	Cli.pickBase_found	apart
+Coverage.Compiled.mem_beyond --use lean	COMPLETE	reached
+Coverage.Compiled.mem_beyond --use lean	Registered.Derive.ended_run	reached
+Coverage.Compiled.mem_beyond --use lean	Registered.Derive.left	reached
+Coverage.Compiled.mem_beyond --use lean	Registered.Derive.has_taken	reached
+Coverage.Compiled.mem_beyond --use lean	Registered.Derive.mem_of_dropWhile	reached
+Coverage.Compiled.mem_beyond --use lean	Registered.Derive.Ended	reached
+Coverage.Compiled.mem_beyond --use lean	Registered.Derive.Sound.take	reached
+Coverage.Compiled.mem_beyond --use lean	Registered.Derive.Whole	reached
+Coverage.Compiled.mem_beyond --use lean	Registered.Derive.State.take	reached
+Coverage.Compiled.mem_beyond --use lean	Cli.Codec.fromUTF8?_toUTF8	apart
+Coverage.Compiled.mem_beyond --use lean	Cli.Case.refused	apart
+Mitos.instReprEnd --use lean	COMPLETE	reached
+Mitos.instReprEnd --use lean	Mitos.End	reached
+Mitos.instReprEnd --use lean	Mitos.Hole.covers	apart
+Mitos.instReprEnd --use lean	Mitos.End.other	apart
+Cli.Wired.staying --use lean	COMPLETE	reached
+Cli.Wired.staying --use lean	Mitos.Groups	reached
+Cli.Wired.staying --use lean	Cli.Config	reached
+Cli.Wired.staying --use lean	Cli.Wired	reached
+Cli.Wired.staying --use lean	Cli.Found	reached
+Cli.Wired.staying --use lean	Mitos.instHashableEnd	reached
+Cli.Wired.staying --use lean	Cli.Written	reached
+Cli.Wired.staying --use lean	Cli.Wired.programs	reached
+Cli.Wired.staying --use lean	Cli.Place	reached
+Cli.Wired.staying --use lean	Cli.Found.homesOf	apart
+Cli.Wired.staying --use lean	Cli.lastPart	apart
+Cli.kindsOf --use lean	COMPLETE	reached
+Cli.kindsOf --use lean	Cli.Book.Rule	reached
+Cli.kindsOf --use lean	Cli.Book.Effect	reached
+Cli.kindsOf --use lean	Cli.Book.instDecidableEqEffect	reached
+Cli.kindsOf --use lean	Cli.Book.Doubt	reached
+Cli.kindsOf --use lean	Cli.Book.instHashableEffect	reached
+Cli.kindsOf --use lean	Cli.Book.instDecidableEqRule	reached
+Cli.kindsOf --use lean	Cli.Book.instDecidableEqGrade	reached
+Cli.kindsOf --use lean	Cli.unique	reached
+Cli.kindsOf --use lean	Cli.resolvedNothing	apart
+Cli.kindsOf --use lean	Cli.passesOf	apart
