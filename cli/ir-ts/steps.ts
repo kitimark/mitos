@@ -22,7 +22,8 @@ export function write(p: Project, unit: string): Unit {
   p.rests = new Set()
   const w = new Writer(p, unit, f)
   if (!f.isDeclarationFile) w.file()
-  w.unit.steps = less(w.unit.steps, n => n.unit === unit && !n.word && n.text.startsWith(` ~`, unit.length) && /^ ~\d+$/.test(n.text.slice(unit.length)))
+const given = new Set(w.unit.fns.flatMap(f => [...f.params, ...f.outs]).map(n => n.text)) // these belong to who calls the function
+  w.unit.steps = less(w.unit.steps, n => n.unit === unit && !n.word && /^ ~\d+$/.test(n.text.slice(unit.length)) && !given.has(n.text))
   declare(p, unit, f, w.unit)
   w.unit.gaps = gaps(p, unit, f)
   const specs = p.said.of(unit).specs
