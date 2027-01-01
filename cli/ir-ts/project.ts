@@ -169,6 +169,16 @@ export class Project {
     }
     return s
   }
+  private language?: Set<string>
+  /** Has an object that each program has, such as a list, a method with this name? */
+  ofLanguage(name: string): boolean {
+    if (!this.language) {
+      this.language = new Set()
+      for (const f of this.program.getSourceFiles()) if (/\/lib\.es[^/]*\.d\.ts$/.test(f.fileName) && this.program.isSourceFileDefaultLibrary(f)) for (const d of f.statements)
+        if (ts.isInterfaceDeclaration(d)) for (const m of d.members) if (ts.isMethodSignature(m) && (ts.isIdentifier(m.name) || ts.isStringLiteral(m.name))) this.language.add(m.name.text)
+    }
+    return this.language.has(name)
+  }
   /** The name of something of a library: the package and the symbol, `react.useState`. What each program has is in `js`, as `js.ObjectConstructor.assign`. */
   outer(s: ts.Symbol, word: string): Name {
     const q = this.checker.getFullyQualifiedName(s), file = s.declarations?.[0]?.getSourceFile().fileName ?? "", i = file.lastIndexOf("/node_modules/")

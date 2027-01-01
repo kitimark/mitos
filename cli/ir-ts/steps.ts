@@ -677,7 +677,10 @@ class Writer {
         if (!this.ofLibrary(b.expression) && x.text && this.p.makes(word)) this.own(b, x, word, args)
         return [{ is: "known", f: l }, [x, ...args]]
       }
-      return [{ is: "value", p: this.read(b, x, k) }, [x, ...args]]
+      const f = this.read(b, x, k)
+      // A value without a type can be a list or a map, also if something of the project has a method with this name.
+      if (x.text && "name" in k && this.type(b.expression).flags & (T.Any | T.Unknown) && this.p.ofLanguage(k.name)) return [{ is: "value", p: this.both(f, this.any("a method of a value without a type")) }, [x, ...args]]
+      return [{ is: "value", p: f }, [x, ...args]]
     }
     return [{ is: "value", p: this.expr(e) }, [none, ...args]]
   }

@@ -8,6 +8,7 @@ import Ir.Fast
 import Ir.Found
 import Ir.Go
 import Ir.Rows.All
+import Ir.Rows.Rules
 
 /-! # The program of the trial -/
 
@@ -197,7 +198,7 @@ def reach (prog root a b : String) : IO UInt32 := do
   if loud then IO.eprintln s!"read {s.units.size} units, {s.units.foldl (fun n u => n + u.steps.length) 0} steps in {t1-t0} ms"
   let exact := (← IO.getEnv "EXACT").isSome
   let lib' := (← IO.getEnv "API").isSome
-  let rules : Only.Rules := { Trial.goRules with typed := (← IO.getEnv "TYPED") != some "0", api := fun F => lib' && (F.name.word.toList.head?.any Char.isUpper) && !(F.name.unit.splitOn "/").any (· == "internal") }
+  let rules : Only.Rules := { Rows.Rules.of (s.units.toList.map (·.name)) with api := fun F => lib' && (F.name.word.toList.head?.any Char.isUpper) && !(F.name.unit.splitOn "/").any (· == "internal") }
   let us := (s.units.toList).map (·.quiet)
   let code := Only.Code.of us
   let stop := ((← IO.getEnv "STOP").bind String.toNat?).getD 1000000000
@@ -240,6 +241,9 @@ def reach (prog root a b : String) : IO UInt32 := do
   if exact then
     for (a, b, w) in X.goes do
       if b == "?" then holes := holes.insert a (w :: holes.getD a []) else next := next.insert a ((b, w) :: next.getD a [])
+    -- Here nobody joins the operations of a protocol, so each place that sends one is open. `mitos-rows ask` joins them.
+    for (_, c) in calls s do if let .known f := c.callee then
+      if f.unit == Rows.factUnit && f.word.startsWith "sends " && c.site.unit != Rows.factUnit then holes := holes.insert c.site.word (s!"{c.site.text} {f.word}, and this question does not join that" :: holes.getD c.site.word [])
   else for (_, c) in calls s do
     let w := c.site.word
     if let .method _ m := c.callee then next := next.insert w ((m.text, "") :: next.getD w [])

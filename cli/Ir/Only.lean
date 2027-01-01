@@ -141,6 +141,9 @@ variable (L : Rules) (K : Code)
 /-- A call of what is in a box. The callee has one more place, for what fits in all its boxes. -/
 @[expose] def asked (c : Call) (o p : Name) (word : String) : List Clause := .on (fitting p word) (.call c) :: into o word (fitting p word)
 
+/-- To read, write, ask for or delete a part of an object is no call of a method: `get size`. What runs for it has a type, or a row says it. -/
+@[expose] def ofPart (c : Call) : Bool := match c.callee with | .method _ m => ["get ", "set ", "has ", "delete "].any (m.word.startsWith ·) | _ => false
+
 /-- **The table.** -/
 @[expose] def react (w : Act) (v : Val) : List Clause :=
   match w, v with
@@ -156,7 +159,7 @@ variable (L : Rules) (K : Code)
   | .blind f, .obj o _ => [.put (o.sub f) .any]
   | .blind _, _ => []
   | .call c, .any => .goes c.site.word "?" s!"{c.site.text} calls something that is not known" :: .on there (.away c) :: c.outs.map (.put · .any)
-  | .call c, .obj o _ => if L.typed = true ∧ o ≠ outside ∧ Name.isBox o = false then [] else .on there (.away c) :: -- an object of the project is called by its type
+  | .call c, .obj o _ => if (L.typed = true ∨ ofPart c = true) ∧ o ≠ outside ∧ Name.isBox o = false then [] else .on there (.away c) :: -- an object of the project is called by its type
       if o = outside then c.outs.map (.put · v) ++ match c.callee with
         | .value _ => [.goes c.site.word "?" s!"{c.site.text} calls a function that the library gives"]
         | .method _ m => [.on (lentBy m.word) (.lent c)]

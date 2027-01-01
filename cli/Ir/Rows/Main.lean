@@ -1,6 +1,7 @@
 module
 
 import Ir.Rows.Operations
+import Ir.Rows.Rules
 import Ir.Symbol
 
 /-!
@@ -49,19 +50,13 @@ def readAll (prog root : String) : IO (List Ir.Unit) := do
   discard c.wait
   return us
 
-def rules : Only.Rules where
-  typed := true
-  inside f := f.unit == factUnit
-  forgets f := ["fmt.", "log.Print", "log.Fatal", "log.Panic", "strings.", "bytes.", "strconv.", "errors.", "os.", "time.", "runtime", "io.", "encoding/binary."].any (f.startsWith ·)
-  dark f := ["reflect.New", "reflect.NewAt", "reflect.Zero", "reflect.MakeFunc", "reflect.Copy"].contains f
-
 def project (progs roots : String) : IO Project := do
   let us := (← ((progs.splitOn ",").zip (roots.splitOn ",")).mapM fun (p, r) => readAll p r).flatten
   let own := HashSet.ofList (us.map (·.name))
   let us := grown us own.contains
   let us := us ++ [bySymbol us]
   let quiet := us.map (·.quiet)
-  let (X, _) := Only.solved rules (Only.Code.of quiet) quiet 1000000000
+  let (X, _) := Only.solved (Rules.of (us.map (·.name))) (Only.Code.of quiet) quiet 1000000000
   return .of us X
 
 def ops (P : Project) : IO _root_.Unit := do
