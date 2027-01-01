@@ -28,7 +28,7 @@ unsafe def main (args : List String) : IO Unit := do
     last.set now
   -- Lean without a module: its own signs are there.
   let bare ← mkEmptyEnvironment
-  let l ← load bare root
+  let l ← load root
   step "load"
   let p ← Project.of bare root l
   step "project"
@@ -45,7 +45,7 @@ unsafe def main (args : List String) : IO Unit := do
   let signs := signsOf p
   let units := (said.zip runs).map fun (s, (refs, gaps)) => { s.unit with refs := s.unit.refs ++ refs, gaps := s.unit.gaps ++ gaps }
   let units := (units.zip p.mods).map fun (u, m) => { u with of := m.of }
-  let bad := (Array.range p.bad.size).map fun k => p.saidBad r signs k
+  let bad := ((Array.range p.bad.size).map fun k => Task.spawn fun _ => p.saidBad r signs k).map (·.get)
   step "bad"
   let asked := (← asked.get).toList
   Lines.all (units ++ bad) asked

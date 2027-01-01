@@ -26,7 +26,12 @@ def speaksOf (ext : Name) : Bool :=
     "namespacesExt", "parserExtension", "inlineAttrs", "protectedExt", "auxRecExt", "sparseCasesOnExt", "sparseCasesOnInfoExt", "noConfusionExt", "completionBlackListExt", "structureExt",
     "projectionFnInfoExt", "extension", "classExtension", "recExt", "docStringExt", "versoDocStringExt", "versoModuleDocExt", "moduleDocExt", "inheritDocStringExt", "lintLogExt", "structuralRecArgPosExt",
     "eqnInfoExt", "noncomputableExt", "elabAsElim", "regularInitAttr", "builtinInitAttr", "externAttr", "exportAttr", "implementedByAttr", "defeqAttr", "backwardDefeqAttr", "aliasExtension",
-    "computedFieldAttr", "methodSpecsAttr", "ppNoDotAttr", "neverExtractAttr", "matchPatternAttr", "coeDeclAttr", "cbvOpaqueExt", "instanceNameExt", "irreducibleExt", "smartUnfoldingExt"].contains last
+    "computedFieldAttr", "methodSpecsAttr", "ppNoDotAttr", "neverExtractAttr", "matchPatternAttr", "coeDeclAttr", "cbvOpaqueExt", "privateConstKindsExt",
+    "declMetaExt", "nospecializeAttr", "specializeAttr", "weakSpecializeAttr", "elabWithoutExpectedTypeAttr", "noFallbackAttr", "incrementalAttr", "unboxAttr", "taggedReturnAttr", "eqnOptionsExt",
+    "funIndInfoExt", "matcherLikeExt", "congrKindsExt", "globalInstanceExtension", "ppUsingAnonymousConstructorAttr", "auxParentProjInfoExt", "symbolFrequency", "sineQueNon", "symbolPrioExt",
+    "knownTacticTagExt", "tacticAlternativeExt", "tacticDocExtExt", "tacticNameExt", "tacticTagExt", "recommendedSpellingByNameExt", "recommendedSpellingExt", "errorExplanationExt", "deprecatedSyntaxExt",
+    "deprecatedSyntaxReplacementExt", "deprecatedArgExt", "userRpcProcedures", "moduleRegistry", "panelWidgetsExt", "cmdCodeActionExt", "holeCodeActionExt", "codeActionProviderExt", "envLinterSnapshotExt",
+    "codeQualityLogExt", "packageCheckExt", "builtinNolintAttr", "muteExt", "skipExt", "skipSuffixExt", "triggerDenyListExt", "moduleDenyListExt", "nameDenyListExt", "typePrefixDenyListExt"].contains last
 
 /-- What a type gives in the end, and what that is behind each definition such as `Macro`. -/
 partial def headsOf (env : Environment) (type : Expr) (fuel : Nat := 12) : List Name :=
@@ -61,6 +66,8 @@ structure Entry where
   /-- The extension is not one of Lean, so only code that is not Lean's finds it. -/
   foreign : Bool := false
   ext : Name
+  /-- It is a part that Lean made, such as `Foo._sizeOf_inst`, and not the name itself. -/
+  isPart : Bool := false
 
 structure Registry where
   acts : Acts := {}
@@ -133,7 +140,6 @@ def byRfl (data : ModuleData) : NameSet × NameSet :=
 /-- What one file puts into extensions. -/
 def Project.entriesOf (p : Project) (m : Source) (rfls weak : NameSet) (useWeak : Bool) : Array Entry := Id.run do
   let env := m.env
-  let isKind := (Parser.parserExtension.getState env).kinds.contains
   -- Without this check of Lean, an instance can ask for another one before its type is known.
   let anyOrder := (m.text.splitOn "checkSynthOrder").length > 1
   let mut out := #[]
@@ -143,20 +149,24 @@ def Project.entriesOf (p : Project) (m : Source) (rfls weak : NameSet) (useWeak 
       let s := Peek.seen x
       let names := s.names.toList
       let (here, rest) := names.partition p.own
-      let (kinds, rest) := rest.partition isKind
-      let kinds := kinds ++ here.filter isKind
-      let (library, rest) := rest.partition env.contains
+      let (kinds, rest) := rest.partition m.isKind
+      let kinds := kinds ++ here.filter m.isKind
+      let (library, rest) := rest.partition fun n => (m.find? n).isSome
       let words := (rest.filter fun n => !n.hasMacroScopes && !n.isAnonymous).map lastOf
       let ours (ns : List Name) : List Name := ((ns.filter p.own).map p.owner).eraseDups
-      for c in here do
+      let foreign := !ofLean.contains ext
+      let states (c : Name) : Bool := (m.find? c).any fun info => names.all fun n => n == c || info.type.getUsedConstants.contains n
+      -- A theorem or an instance has all others of its entry in what it says. Then it is the one that is registered, and they are its pattern.
+      let stated := if foreign && names.length < 2 then [] else here.filter states
+      let open_ := here.filter (!s.keys.contains ·)
+      for c in if !stated.isEmpty then stated else if open_.isEmpty then here else open_ do
         -- A command can keep a syntax under a name of its own. Who writes the name runs what is behind the syntax.
         if kinds.contains c then
           unless words.isEmpty do out := out.push { name := p.owner c, file := m.i, needs := [], words, silent := true, ext }
           continue
-        let some info := env.find? c | continue
+        let some info := m.find? c | continue
         let others := here.filter (· != c)
-        let foreign := !ofLean.contains ext
-        let pattern := !s.keys.isEmpty || (!foreign || names.length > 1) && (names.all fun n => n == c || info.type.getUsedConstants.contains n)
+        let pattern := !s.keys.isEmpty || stated.contains c
         let isInstance := ext == Meta.instanceExtension.ext.name
         let needs := if !kinds.isEmpty then [] else
           if isInstance then (if anyOrder then [[]] else [((goalOf env info.type).map fun (_, ns) => ours ns).getD []])
@@ -173,7 +183,7 @@ def Project.entriesOf (p : Project) (m : Source) (rfls weak : NameSet) (useWeak 
         let program := !isProof && isProgram env info.type
         -- A set of theorems that a project makes for `simp` is no extension of Lean, and what it has is taken as from one.
         let silent := if isProof then (if pattern then isRfl else foreign) else program || foreign && !pattern || ext == `Lean.Meta.unificationHintExtension
-        out := out.push { name := p.owner c, file := m.i, needs, kinds, words, silent, ext
+        out := out.push { name := p.owner c, file := m.i, needs, kinds, words, silent, ext, isPart := p.owner c != c
                           recorded := isProof && pattern || (headsOf env info.type 0).any [``Meta.Simp.Simproc, ``Meta.Simp.DSimproc].contains
                           byTactic := isProof && pattern || program && ((headsOf env info.type 0).any fun h => (lastOf h).endsWith "improc"), foreign := foreign && !pattern }
   return out
@@ -214,7 +224,6 @@ def Project.registry (p : Project) (useWeak : Nat → Bool) : Registry := Id.run
   let mut r : Registry := {}
   let mut a : Acts := {}
   for m in p.mods do
-    let isKind := (Parser.parserExtension.getState m.env).kinds.contains
     let mut mine := parts[m.i]!
     for c in m.data.constants do
       let n := p.owner c.name
@@ -230,7 +239,7 @@ def Project.registry (p : Project) (useWeak : Nat → Bool) : Registry := Id.run
         let (data, texts) := dataIn value
         -- The tactic of a default has its names as they are written.
         let loose := if isDefault c.name then data.flatMap fun x => (p.byLast.getD (lastOf x) []).filter (p.can m.i) else []
-        let ns := (((data.filter fun x => p.own x || isKind x).map fun x => if p.own x then p.owner x else x) ++ loose).eraseDups.filter (· != n)
+        let ns := (((data.filter fun x => p.own x || m.isKind x).map fun x => if p.own x then p.owner x else x) ++ loose).eraseDups.filter (· != n)
         unless ns.isEmpty do r := { r with quotes := r.quotes.insert n (ns ++ r.quotes.getD n []) }
         if program then
           let named := (texts.map (·.toName)).filter fun x => p.own x && !x.isAnonymous && x != n
@@ -243,13 +252,14 @@ def Project.registry (p : Project) (useWeak : Nat → Bool) : Registry := Id.run
       if (headsOf m.env c.type 0).any fun h => h == ``ToExpr || h == ``Quote then
         r := { r with quotes := r.quotes.insert n (((c.type.getUsedConstants.toList.filter p.own).map p.owner) ++ r.quotes.getD n []) }
     for e in mine do
-      if e.ext == Meta.instanceExtension.ext.name then
-        let cls := ((m.env.find? e.name).bind fun i => goalOf m.env i.type).map (·.1)
+      -- Those that Lean makes for each type are a part of the type.
+      if e.ext == Meta.instanceExtension.ext.name && !e.isPart then
+        let cls := ((m.find? e.name).bind fun i => goalOf m.env i.type).map (·.1)
         r := { r with instances := r.instances.insert e.name (cls.all fun c => coercions.contains c) }
     r := { r with entries := r.entries ++ mine, byFile := r.byFile.insert m.i mine }
   -- `class A extends Coe B C` has the coercion in its instances.
   let classOf := Std.HashMap.ofList (r.entries.toList.filterMap fun e => if r.instances.contains e.name then
-    some (e.name, (((p.mods[e.file]!.env.find? e.name).bind fun i => goalOf p.mods[e.file]!.env i.type).map (·.1)).getD .anonymous) else none)
+    some (e.name, (((p.mods[e.file]!.find? e.name).bind fun i => goalOf p.mods[e.file]!.env i.type).map (·.1)).getD .anonymous) else none)
   let mut classes : Std.HashSet Name := {}
   let mut more := true
   while more do

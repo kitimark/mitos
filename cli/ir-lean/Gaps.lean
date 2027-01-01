@@ -151,7 +151,7 @@ def Project.around (p : Project) (r : Registry) (h : Here) : Around :=
   let took? (f : Nat) : Bool := f == i || took.all fun t => (p.mods[f]?).any fun m => t.contains m.name
   let mine := below.toArray.flatMap fun f => r.byFile.getD f #[]
   let quiet := mine.filter fun e => e.silent && (!e.recorded || took? e.file)
-  let insts := mine.filterMap fun e => if r.instances.contains e.name && e.ext == Meta.instanceExtension.ext.name then some e else none
+  let insts := mine.filterMap fun e => if r.instances.contains e.name && e.ext == Meta.instanceExtension.ext.name && !e.isPart then some e else none
   let homeOf (e : Entry) : Nat := p.home i e.name
   let coercions := (insts.filter fun e => r.instances.getD e.name false && (took? e.file || took? (homeOf e))).toList.map (·.name)
   let library := below.toArray.any fun f => (p.mods[f]?).any fun m => m.data.imports.any fun x => !isOfLean x.module && !p.mods.any (·.name == x.module)

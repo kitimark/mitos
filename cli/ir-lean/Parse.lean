@@ -45,9 +45,35 @@ private def wordAt (ictx : InputContext) (env : Environment) (pos : String.Pos.R
 private def withoutWord (env : Environment) (word : String) : Environment :=
   parserExtension.modifyState env fun s => { s with tokens := (s.tokens.values.filter (· != word)).foldl (fun t w => t.insert w w) {} }
 
-/-- A syntax that only its own file or section has is in no entry. So its parser is put back when its command has passed. `own` are the parsers of the file, with their places. -/
-private def withLocal (env : Environment) (opts : Options) (c : Cmd) (own : Array (Name × Position)) : IO Environment := do
-  if (c.stx.find? (·.isOfKind ``Term.local)).isNone then return env
+/-- The description of a parser that `syntax`, `notation`, `macro` or `elab` made. -/
+private partial def descriptionOf (e : Lean.Expr) : Option ParserDescr := do
+  let args := e.getAppArgs
+  let sub (i : Nat) : Option ParserDescr := args[i]?.bind descriptionOf
+  let name (i : Nat) : Option Name := args[i]?.bind (·.name?)
+  let num (i : Nat) : Option Nat := args[i]?.bind fun x => x.rawNatLit?.orElse fun _ => x.nat?
+  let text (i : Nat) : Option String := args[i]?.bind fun | .lit (.strVal s) => some s | _ => none
+  let is (i : Nat) : Bool := args[i]?.any (·.isConstOf ``true)
+  match e.getAppFn.constName? with
+  | some ``ParserDescr.const => return .const (← name 0)
+  | some ``ParserDescr.unary => return .unary (← name 0) (← sub 1)
+  | some ``ParserDescr.binary => return .binary (← name 0) (← sub 1) (← sub 2)
+  | some ``ParserDescr.node => return .node (← name 0) (← num 1) (← sub 2)
+  | some ``ParserDescr.trailingNode => return .trailingNode (← name 0) (← num 1) (← num 2) (← sub 3)
+  | some ``ParserDescr.symbol => return .symbol (← text 0)
+  | some ``ParserDescr.nonReservedSymbol => return .nonReservedSymbol (← text 0) (is 1)
+  | some ``ParserDescr.unicodeSymbol => return .unicodeSymbol (← text 0) (← text 1) (is 2)
+  | some ``ParserDescr.cat => return .cat (← name 0) (← num 1)
+  | some ``ParserDescr.parser => return .parser (← name 0)
+  | some ``ParserDescr.nodeWithAntiquot => return .nodeWithAntiquot (← text 0) (← name 1) (← sub 2)
+  | some ``ParserDescr.sepBy => return .sepBy (← sub 0) (← text 1) (← sub 2) (is 3)
+  | some ``ParserDescr.sepBy1 => return .sepBy1 (← sub 0) (← text 1) (← sub 2) (is 3)
+  | _ => none
+
+/-- A syntax that only its own file or section has is in no environment here. So its parser is put back when its command has passed. `own` are the parsers of the file, with
+their places. -/
+private def withLocal (env : Environment) (opts : Options) (c : Cmd) (own : Array (ConstantInfo × Position)) : IO Environment := do
+  let mine := own.filter fun (_, p) => c.holds p
+  if mine.isEmpty then return env
   let state := parserExtension.getState env
   let mut category := `term
   let mut before := false
@@ -59,14 +85,19 @@ private def withLocal (env : Environment) (opts : Options) (c : Cmd) (own : Arra
       before := false
     | _ => pure ()
   let mut env := env
-  for (n, p) in own do if c.holds p then
-    let .ok (leading, parser) ← ((mkParserOfConstant state.categories n).run { env, opts }).toBaseIO | continue
+  for (d, _) in mine do
+    if state.kinds.contains d.name && (c.stx.find? (·.isOfKind ``Term.local)).isNone then continue
+    let known ← ((mkParserOfConstant state.categories d.name).run { env, opts }).toBaseIO
+    let .ok (leading, parser) ← (match known, (d.value? (allowOpaque := true)).bind descriptionOf with
+      | .error _, some x => ((fun p => (d.type.isConstOf ``ParserDescr, p)) <$> (compileParserDescr state.categories x).run { env, opts } : IO _).toBaseIO
+      | r, _ => pure r) | continue
     for t in parser.info.collectTokens [] do env := parserExtension.addLocalEntry env (.token t)
-    env := parserExtension.addLocalEntry env (.parser category n leading parser 1000)
+    env := parserExtension.addLocalEntry env (.kind d.name)
+    env := parserExtension.addLocalEntry env (.parser category d.name leading parser 1000)
   return env
 
 /-- The commands of a source. `own` are the parsers that it declares. -/
-partial def commandsIn (env : Environment) (file text : String) (own : Array (Name × Position)) : IO (Array Cmd) := do
+partial def commandsIn (env : Environment) (file text : String) (own : Array (ConstantInfo × Position)) : IO (Array Cmd) := do
   let ictx := mkInputContext text file
   let (_, start, messages) ← parseHeader ictx
   let ctx : Command.Context := { fileName := file, fileMap := ictx.fileMap, snap? := none, cancelTk? := none }

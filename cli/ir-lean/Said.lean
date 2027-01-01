@@ -83,12 +83,12 @@ def saySyntax : Say Unit := do
 /-- Whether a tactic can have run for it. A definition can have a proof inside, and an argument can have a tactic as its default. -/
 def canProve (w : Wrote) (terms : Std.HashSet Name) (foreign : Bool) : Bool :=
   foreign || w.kinds.contains ``Parser.Term.byTactic || w.kinds.contains ``Parser.Term.byTactic' || terms.any fun t =>
-    t == ``GetElem.getElem || t == ``WellFounded.fix || (lastOf t).startsWith "_proof_" || (h.m.env.find? t).any fun c => (c.type.find? (·.isConstOf ``autoParam)).isSome
+    t == ``GetElem.getElem || t == ``WellFounded.fix || (lastOf t).startsWith "_proof_" || (h.m.find? t).any fun c => (c.type.find? (·.isConstOf ``autoParam)).isSome
 
 /-- What is left of a coercion in a term: the constants in the function that it is, or nothing if that is not known. The types of its arguments are gone, as `Foo` in
 `⟨fun (x : Foo) => x.n⟩`. -/
-def leftOf (env : Environment) (n : Name) : List Name := Id.run do
-  let some v := (env.find? n).bind (·.value? (allowOpaque := true)) | return []
+def leftOf (m : Source) (n : Name) : List Name := Id.run do
+  let some v := (m.find? n).bind (·.value? (allowOpaque := true)) | return []
   let mut v := v
   while v.isLambda do v := v.bindingBody!
   let some (.str _ "mk") := v.getAppFn.constName? | return []
@@ -99,7 +99,7 @@ def leftOf (env : Environment) (n : Name) : List Name := Id.run do
 
 /-- Instances for one file or section, which no compiled file keeps, each with whether it is a coercion. -/
 def localInstances : List (Name × Bool) := Id.run do
-  let isCoercion (n : Name) : Bool := r.instances.getD n false || ((h.m.env.find? n).bind fun c => goalOf h.m.env c.type).any fun (c, _) => coercions.contains c
+  let isCoercion (n : Name) : Bool := r.instances.getD n false || ((h.m.find? n).bind fun c => goalOf h.m.env c.type).any fun (c, _) => coercions.contains c
   let mut out := []
   for c in h.m.cmds do
     unless (c.stx.find? (·.isOfKind ``Parser.Term.local)).isSome && (c.stx.find? fun x => x.isOfKind ``Parser.Command.instance || x.isOfKind ``Parser.Attr.instance).isSome do continue
@@ -149,20 +149,20 @@ def sayHidden (around : Around) : Say Unit := do
         let t := p.shown i e.name
         gap p h src [e.name] <|
           if e.ext == derivesBy then s!"{p.shown i d} can be made by a deriving handler of the project, and Lean does not say by which"
-          else if e.byTactic then s!"{t} is {if (h.m.env.find? e.name).any (· matches .thmInfo _) then "a simp theorem that holds by rfl" else "a simproc"}, and simp leaves no trace of it"
+          else if e.byTactic then s!"{t} is {if (h.m.find? e.name).any (· matches .thmInfo _) then "a simp theorem that holds by rfl" else "a simproc"}, and simp leaves no trace of it"
           else s!"{t} is registered in {plain e.ext}, and Lean does not say for which declaration something took it from there"
     -- What a coercion leaves can only get lost in a proof, or in a type that is written for a term, as in `(x : t)`.
     let keeps := ![``Parser.Term.byTactic, ``Parser.Term.show, ``Parser.Term.typeAscription, `Lean.calc].any w.kinds.contains
-    let isGone (n : Name) : Bool := keeps && !isCopy && (let left := leftOf h.m.env n; !left.isEmpty && !left.any terms.contains)
+    let isGone (n : Name) : Bool := keeps && !isCopy && (let left := leftOf h.m n; !left.isEmpty && !left.any terms.contains)
     let names := instances.filter fun n => !isGone n && (known.contains (.act n) || locals.any (·.1 == n))
     unless names.isEmpty do
       -- What an instance asks for can be unfolded with it.
       let asked := around.copied.filter fun n => n != d && !names.contains n && known.contains (.act n) && names.any fun c => (asksFor c).contains ((classOf n).getD .anonymous)
       gap p h src (names ++ asked) s!"{p.shown i d} can have an instance that Lean unfolds, and then nothing says so"
 where
-  classOf (n : Name) : Option Name := ((h.m.env.find? n).bind fun c => goalOf h.m.env c.type).map (·.1)
+  classOf (n : Name) : Option Name := ((h.m.find? n).bind fun c => goalOf h.m.env c.type).map (·.1)
   asksFor (n : Name) : List Name := Id.run do
-    let some c := h.m.env.find? n | return []
+    let some c := h.m.find? n | return []
     let mut (t, out) := (c.type, [])
     while t.isForall do
       if t.bindingInfo!.isInstImplicit then

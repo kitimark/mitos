@@ -35,11 +35,18 @@ structure Source where
   /-- A Lean that has imported it, with others. -/
   env : Environment
   data : ModuleData
+  consts : Std.HashMap Name ConstantInfo
   /-- What the compiler kept. -/
   ir : Array IR.Decl
   spans : Std.HashMap Name DeclarationRanges
   cmds : Array Cmd
   deriving Inhabited
+
+/-- A constant that the file can see. Its own can be private, and then the environment can lack it. -/
+def Source.find? (m : Source) (n : Name) : Option ConstantInfo := (m.consts[n]?).orElse fun _ => m.env.find? n
+
+/-- Whether this is the name of a syntax. -/
+def Source.isKind (m : Source) (n : Name) : Bool := (Parser.parserExtension.getState m.env).kinds.contains n || (m.consts[n]?).any fun c => isParserType c.type
 
 /-- What is known of a source before Lean has read its compiled file. -/
 structure Built where
@@ -62,29 +69,6 @@ private def built (root : String) (packages files : List String) (path : String)
     let some text ← textOf root path | return .error "cannot be read"
     return .ok { path, package, base, text, of, index }
   catch e => return .error s!"cannot be read: {((toString e).take 200).copy}"
-
-/-- Files that one Lean can import together: no two of them have a name in common, and no two packages a folder of modules. -/
-structure Together where
-  files : Std.HashSet Nat := {}
-  /-- The file of each name, and the package of each first part of a module. -/
-  names : Std.HashMap String Nat := {}
-  roots : Std.HashMap Name String := {}
-
-def together (files : Array Built) (imports : Array (Array Nat)) : Array Together := Id.run do
-  let defined := files.map fun f => f.index.references.toList.filterMap fun (r, info) => match r with
-    | .const _ n => if info.definition?.isSome then some n else none
-    | _ => none
-  let imported := imports.foldl (init := (∅ : Std.HashSet Nat)) fun s is => s.insertMany is
-  let mut out : Array Together := #[]
-  for r in (List.range files.size).filter (!imported.contains ·) do
-    let all := (reachOf imports r).toList
-    let fits (t : Together) : Bool := all.all fun i => t.files.contains i ||
-      (t.roots[files[i]!.index.module.getRoot]?).all (· == files[i]!.package) && defined[i]!.all (!t.names.contains ·)
-    let k := (out.findIdx? fits).getD out.size
-    let t := all.foldl (init := out.getD k {}) fun t i => if t.files.contains i then t else
-      { files := t.files.insert i, names := defined[i]!.foldl (·.insert · i) t.names, roots := t.roots.insert files[i]!.index.module.getRoot files[i]!.package }
-    out := if k < out.size then out.set! k t else out.push t
-  return out
 
 /-- Where Lean finds the modules of these packages and of what they need. -/
 private def searchPath (root : String) (packages : List String) : IO SearchPath := do
@@ -111,18 +95,107 @@ private partial def modulesIn (path : SearchPath) : IO (List Name) := do
       go e.path (m.str e.fileName)).flatten
   return (← path.mapM (go · .anonymous)).flatten
 
-/-- The environment with these files, and for each of them that Lean cannot import the reason. If some do not fit after all, each part is tried. -/
-private unsafe def importAll (path : SearchPath) (sysroot : System.FilePath) (files : List (Nat × Name)) : IO (List (List Nat × Except String Environment)) := do
+/-- A name that is private in the module of Lean that loads compiled files. -/
+elab "loader% " n:ident : term => return mkConst (mkPrivateNameCore `Lean.Environment n.getId)
+
+private def onlyPublic (i : EffectiveImport) : EffectiveImport := { i with importAll := false }
+
+/-- A loaded module as one sees it who imports it without what is private. -/
+elab "publicPart%" : term => do
+  let s := mkPrivateNameCore `Lean.Environment `Lean.ImportedModule
+  Meta.withLocalDeclD `m (mkConst s) fun m => do
+    let args ← (getStructureFields (← getEnv) s).mapM fun f => do
+      let x ← Meta.mkProjection m f
+      if f == `toEffectiveImport then Meta.mkAppM ``onlyPublic #[x] else return x
+    Meta.mkLambdaFVars #[m] (mkAppN (mkConst (s ++ `mk)) args)
+
+/-- The modules that Lean loaded, those that `keep` has. With `isPublic` nothing private of them is there. -/
+def onlyThese (s : ImportState) (isPublic : Bool) (keep : Name → Bool) : ImportState :=
+  let map := ((loader% Lean.ImportState.moduleNameMap) s).filter fun n _ => keep n
+  (loader% Lean.ImportState.mk) (if isPublic then map.map fun _ m => publicPart% m else map) (((loader% Lean.ImportState.moduleNames) s).filter keep)
+
+/-- Each module with what its first file has, which everybody sees, and with all that its files have. -/
+def partsOf (s : ImportState) : Std.HashMap Name (ModuleData × ModuleData) :=
+  ((loader% Lean.ImportState.moduleNameMap) s).filterMap fun _ m =>
+    let parts := (loader% Lean.ImportedModule.parts) m
+    match parts[0]?, parts.back? with
+    | some (a, _), some (b, _) => some (a, b)
+    | _, _ => none
+
+/-- What a file sees: in a `module` what its imports show, and else all that is behind them. -/
+def sees (data : Std.HashMap Name (ModuleData × ModuleData)) (start : Name) : NameSet := Id.run do
+  let imports (n : Name) : Array Import := (data[n]?.map (·.1.imports)).getD #[]
+  let isModule := (data[start]?).any (·.1.isModule)
+  let mut seen := ({} : NameSet).insert start
+  let mut todo := (imports start).toList
+  while !todo.isEmpty do
+    let i :: rest := todo | break
+    todo := rest
+    unless seen.contains i.module do
+      seen := seen.insert i.module
+      todo := (imports i.module).toList.filter (fun j => j.isExported || !isModule) ++ todo
+  return seen
+
+/-- Modules that one environment can have. Two that never see each other can have a name in common. -/
+structure Together where
+  isModule : Bool
+  files : List Nat := []
+  modules : NameSet := {}
+  names : NameSet := {}
+
+def together (data : Std.HashMap Name (ModuleData × ModuleData)) (files : List (Nat × Name)) : Array Together := Id.run do
+  let mine := files.foldl (init := ({} : NameSet)) fun s (_, n) => s.insert n
+  let defined (n : Name) : Array Name := if mine.contains n then (data[n]?.map (·.1.constNames)).getD #[] else #[]
+  -- Most names are there once, and then nothing has to be compared.
+  let mut once : NameSet := {}
+  let mut twice : NameSet := {}
+  for (_, n) in files do for c in defined n do if once.contains c then twice := twice.insert c else once := once.insert c
+  let mut out : Array Together := #[]
+  for (i, n) in files do
+    let isModule := (data[n]?).any (·.1.isModule)
+    let all := sees data n
+    let more (t : Together) : List Name := all.toList.filter (!t.modules.contains ·)
+    let k := (out.findIdx? fun t => t.isModule == isModule && (twice.isEmpty || (more t).all fun x => (defined x).all fun c => !(twice.contains c && t.names.contains c))).getD out.size
+    let t := out.getD k { isModule }
+    let t := (more t).foldl (init := t) fun t x =>
+      { t with modules := t.modules.insert x, names := (defined x).foldl (fun s c => if twice.contains c then s.insert c else s) t.names }
+    let t := { t with files := i :: t.files }
+    out := if k < out.size then out.set! k t else out.push t
+  return out
+
+/-- What Lean has of some files, or why it has not. -/
+structure Imported where
+  env : Environment
+  data : Std.HashMap Name (ModuleData × ModuleData)
+  deriving Inhabited
+
+/-- Lean with these files. Each compiled file is read once: `before` has those of Lean and of the libraries that were read already. -/
+private unsafe def importAll (sysroot : System.FilePath) (path : SearchPath) (before : ImportState) (files : List (Nat × Name)) : IO (ImportState × List (Nat × Except String Imported)) := do
   initSearchPath sysroot path
   -- Lean loads the syntax only if it may run each `initialize` too. It runs none twice, so it hears that all of them have run.
   let all ← modulesIn path
   interpretedModInits.modify fun s => all.foldl (·.insert ·) s
-  enableInitializersExecution
-  match ← (importModules (files.toArray.map fun (_, n) => { module := n, importAll := true }) {} (leakEnv := true) (loadExts := true)).toBaseIO with
-  | .ok env => return [(files.map (·.1), .ok env)]
+  let imports := files.toArray.map fun (_, n) => { module := n, importAll := true : Import }
+  match ← ((importModulesCore imports).run before).toBaseIO with
   | .error e =>
-    if files.length < 2 then return [(files.map (·.1), .error s!"cannot be read: {((toString e).take 200).copy}")]
-    return (← importAll path sysroot (files.take (files.length / 2))) ++ (← importAll path sysroot (files.drop (files.length / 2)))
+    let n := files.length / 2
+    if n == 0 then return (before, files.map fun (i, _) => (i, .error s!"cannot be read: {((toString e).take 200).copy}"))
+    let (s, a) ← importAll sysroot path before (files.take n)
+    let (s, b) ← importAll sysroot path s (files.drop n)
+    return (s, a ++ b)
+  | .ok (_, s) =>
+    let data := partsOf s
+    let out ← (together data files).mapM fun t => do
+      enableInitializersExecution
+      let init : Array Import := (t.files.map fun i => { module := ((files.find? (·.1 == i)).map (·.2)).getD .anonymous }).toArray
+      let try_ (isPublic : Bool) : IO Environment := withImporting (finalizeImport (leakEnv := true) (loadExts := true) (onlyThese s isPublic t.modules.contains) init {})
+      -- Files without the module system can have a private name in common.
+      let env ← (if t.isModule then try_ true else try try_ false catch _ => try_ true).toBaseIO
+      return t.files.map fun i => (i, match env with
+        | .ok env => .ok { env, data }
+        | .error e => .error s!"cannot be read: {((toString e).take 200).copy}")
+    let mine := files.foldl (init := ({} : NameSet)) fun s (_, n) => s.insert n
+    return (onlyThese s false (!mine.contains ·), out.toList.flatten)
 
 /-- The code that the compiler kept of a module. With the module system it has a file of its own. -/
 private def codeOf (whole : String) (data : ModuleData) : IO (Array IR.Decl) := do
@@ -140,7 +213,7 @@ structure Loaded where
   files : List String
   packages : List String
 
-unsafe def load (bare : Environment) (root : String) : IO Loaded := do
+unsafe def load (root : String) : IO Loaded := do
   let isLake (f : String) := f == "lakefile.toml" || f == "lakefile.lean" || f.endsWith "/lakefile.toml" || f.endsWith "/lakefile.lean"
   let list ← listed root #["*.lean", "lakefile.toml", "*/lakefile.toml"]
   -- Git lists one too that was deleted and not yet committed.
@@ -154,26 +227,30 @@ unsafe def load (bare : Environment) (root : String) : IO Loaded := do
     match ← IO.ofExcept t.get with
     | .ok b => found := found.push b
     | .error e => bad := bad.push (f, e)
-  let needs ← neededBy bare root packages
-  let imports := importsOf needs (found.map fun f => (f.path, f.package, some f.index.module, some (f.index.directImports.map (·.module.toName))))
   let sysroot ← findSysroot
-  let mut envs : Std.HashMap Nat Environment := {}
-  for t in together found imports do
-    let is := t.files.toList.mergeSort
-    let path ← searchPath root (is.map (found[·]!.package)).eraseDups
-    for (js, r) in ← importAll path sysroot (is.map fun i => (i, found[i]!.index.module)) do
-      match r with
-      | .ok env => for j in js do unless envs.contains j do envs := envs.insert j env
-      | .error e => for j in js do unless envs.contains j do bad := bad.push (found[j]!.path, e)
+  let mut envs : Std.HashMap Nat Imported := {}
+  let mut before : ImportState := default
+  -- Two packages can have modules with one name. Lean finds a module by its first part, so they are imported apart.
+  let mut waiting := found.toList.zipIdx
+  while !waiting.isEmpty do
+    let mut (now, later, roots) := (#[], #[], (∅ : Std.HashMap Name String))
+    for (f, i) in waiting do
+      let r := f.index.module.getRoot
+      if (roots[r]?).all (· == f.package) then (now, roots) := (now.push (i, f.index.module), roots.insert r f.package) else later := later.push (f, i)
+    waiting := later.toList
+    let (s, all) ← importAll sysroot (← searchPath root roots.values.eraseDups) before now.toList
+    before := s
+    for (j, r) in all do match r with
+      | .ok x => envs := envs.insert j x
+      | .error e => bad := bad.push (found[j]!.path, e)
   let good := (found.zipIdx.filterMap fun (f, i) => (envs[i]?).map (f, ·))
-  let mods ← (← good.zipIdx.mapM fun ((f, env), i) => IO.asTask do
-    let some k := env.getModuleIdx? f.index.module | throw (.userError s!"{f.path} is not in its environment")
-    let data := env.header.moduleData[k]!
+  let mods ← (← good.zipIdx.mapM fun ((f, { env, data }), i) => IO.asTask do
+    let some (_, data) := data[f.index.module]? | throw (.userError s!"{f.path} is not in its environment")
     let ext : MapDeclarationExtension DeclarationRanges := declRangeExt
     let spans := Std.HashMap.ofList (entries (Name × DeclarationRanges) ext.name data).toList
-    let own := data.constants.filterMap fun c => if isParserType c.type then (spans[c.name]?).map fun s => (c.name, s.range.pos) else none
+    let own := data.constants.filterMap fun c => if isParserType c.type then (spans[c.name]?).map fun s => (c, s.range.pos) else none
     let fresh := textHash f.text == f.of
     -- The places of another text say nothing.
     let cmds ← if fresh then commandsIn env f.path f.text own else pure #[]
-    return { f with i, name := f.index.module, fresh, env, data, ir := ← codeOf s!"{root}/{f.base}" data, spans, cmds : Source }).mapM fun t => IO.ofExcept t.get
+    return { f with i, name := f.index.module, fresh, env, data, consts := .ofList (data.constants.toList.map fun c => (c.name, c)), ir := ← codeOf s!"{root}/{f.base}" data, spans, cmds : Source }).mapM fun t => IO.ofExcept t.get
   return { mods, bad, files, packages }
