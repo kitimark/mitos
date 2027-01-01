@@ -135,7 +135,7 @@ def reach (prog root a b : String) : IO UInt32 := do
   let inits := if a == "main" then all.filter fun t => (t.splitOn ".init").length > 1 else []
   seen := seen.insertMany inits
   let mut todo := as ++ inits
-  let mut hs : List String := []
+  let mut hs : List String := ((calls us).filterMap fun c => c.callee.static.bind fun f => if Rows.Rules.wild f then some s!"{c.site.text} calls {f}, which can change each value" else none).take 1
   for _ in [0:100000] do
     match todo with
     | [] => break
