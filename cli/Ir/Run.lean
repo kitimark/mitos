@@ -3,6 +3,7 @@ module
 public import Ir.Facts
 public import Ir.Solved
 public import Ir.Symbol
+public import Ir.Shared
 public import Ir.Rows.All
 public import Ir.Rows.Protocol
 public import Ir.Rows.Operations
@@ -168,7 +169,7 @@ def solved (shown : String → String) (rels : List String) (who : String) (refs
   let grown ← timed "rows" (fun us => s!"{us.length} units, {us.foldl (fun n u => n + u.steps.length) 0} steps") fun _ =>
     let us := Rows.grown us own.contains
     -- What only the core made rests on all that was read.
-    (if sym.fns.isEmpty then us else us ++ [sym]).map fun u => if u.asked.isEmpty && !own.contains u.name then { u with asked := asked.take 1 } else u
+    (if sym.fns.isEmpty then us else us ++ [sym]).map fun u => (if u.asked.isEmpty && !own.contains u.name then { u with asked := asked.take 1 } else u).shared
   let us := grown.map (·.quiet)
   let L := Rows.Rules.of own.toList
   let K := Only.Code.of us

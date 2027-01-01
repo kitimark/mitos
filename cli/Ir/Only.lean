@@ -105,6 +105,13 @@ structure Code where
   methods : String → List Impl
   /-- Parts of objects that a step reads by name, with the object. -/
   parts : List (Name × String) := []
+  /-- The paths that a store writes. -/
+  paths : HashSet String := ∅
+  /-- The places that something other than a store writes. -/
+  writes : HashSet Name := ∅
+
+/-- Something can be at this part of an object. Most parts that are read are never written, such as the methods of each thing in a list. -/
+@[expose] def Code.live (K : Code) (o : Name) (f : String) : Bool := f == "[*]" || K.paths.contains f || K.writes.contains (o.sub f)
 
 /-- The names that a step or the end of a function reads. -/
 @[expose] def reads (u : Unit) : List Name := u.fns.flatMap (·.outs) ++ u.steps.flatMap fun
@@ -113,11 +120,17 @@ structure Code where
   | .store p _ s => [p, s]
   | .call c => (match c.callee with | .value p | .method p _ => [p] | .known _ => []) ++ c.args
   | _ => []
+/-- The names that something other than a store writes. -/
+@[expose] def writesOf (u : Unit) : List Name := u.fns.flatMap (·.params) ++ u.steps.flatMap fun
+  | .is d _ | .copy d _ | .load d _ _ | .join d _ _ | .dark d _ => [d]
+  | .call c => c.outs
+  | .store .. => []
+@[expose] def stored (us : List Unit) : HashSet String := HashSet.ofList (us.flatMap fun u => u.steps.filterMap fun | .store _ f _ => some f | _ => none)
 /-- Each name that is an object and then a path that something is stored at. -/
 @[expose] def partsOf (us : List Unit) : List (Name × String) :=
   let steps := us.flatMap (·.steps)
   let objects := HashSet.ofList (steps.filterMap fun | .is _ (.obj o _) => some o | _ => none)
-  let paths := HashSet.ofList (steps.filterMap fun | .store _ f _ => some f | _ => none)
+  let paths := stored us
   let firsts := HashSet.ofList (paths.toList.filterMap (·.toList.head?))
   (HashSet.ofList (us.flatMap reads)).toList.flatMap fun n =>
     (if objects.contains n && paths.contains "" then [(n, "")] else []) ++
@@ -136,7 +149,7 @@ structure Code where
 @[expose] def Code.of (us : List Unit) : Code :=
   let f := group (·.name) (us.flatMap (·.fns))
   let i := group (·.type) (us.flatMap (·.impls))
-  { fns := fun n => f.getD n [], methods := fun t => i.getD t [], parts := partsOf us }
+  { fns := fun n => f.getD n [], methods := fun t => i.getD t [], parts := partsOf us, paths := stored us, writes := HashSet.ofList (us.flatMap writesOf) }
 
 variable (L : Rules) (K : Code)
 
@@ -193,7 +206,7 @@ variable (L : Rules) (K : Code)
 @[expose] def react (w : Act) (v : Val) : List Clause :=
   match w, v with
   | .load d _, .any => [.put d .any]
-  | .load d f, .obj o n => if o = outside ∨ Name.isBox o = true then [.put d v] else (parts f n).flatMap fun x => [.link (o.sub x) d, .on (gone o) (.look d x)]
+  | .load d f, .obj o n => if o = outside ∨ Name.isBox o = true then [.put d v] else ((parts f n).filter (K.live o)).flatMap fun x => .link (o.sub x) d :: if K.paths.contains x then [.on (gone o) (.look d x)] else []
   | .load .., _ => []
   | .store s f, .any => [.link s outside, .on each (.blind f)]
   | .store s f, .obj o _ =>
@@ -219,7 +232,7 @@ variable (L : Rules) (K : Code)
   | .out, .func f => (K.fns f).flatMap fun F => F.params.map (.put · lib) ++ F.outs.map (.link · outside)
   | .out, .inst t => (seen L K t).flatMap fun i => .put (lentBy i.word) (.func i.fn) :: (K.fns i.fn).flatMap fun F =>
       (F.params.take 1).map (.put · v) ++ (F.params.drop 1).map (.put · lib) ++ F.outs.map (.link · outside)
-  | .out, .obj o n => if o = outside then [] else .put (gone o) lib :: ("{*}" :: parts "[*]" n).map fun x => .link (o.sub x) outside
+  | .out, .obj o n => if o = outside then [] else if Name.isBox o = true then [.link (all o) outside] else .put (gone o) lib :: (("{*}" :: parts "[*]" n).filter (K.live o)).map fun x => .link (o.sub x) outside
   | .out, _ => []
   | .ran b, .text _ | .ran b, .mix _ => []
   | .ran b, .any => [.put (full b) (.obj b 0), .goes b.text "?" "gives a library something that is not known"]
@@ -230,7 +243,7 @@ variable (L : Rules) (K : Code)
   | .first, .func f => runs K (ref f) [f]
   | .first, .inst t => runs K (methodsBox t) ((seen L K t).map (·.fn))
   | .first, .obj o n => let b := ref o -- each object is a box once, so a box that leads to it does not copy what is in it
-      asBox b ++ .on (gone o) (.gain b) :: ("" :: "{*}" :: parts "[*]" n).map fun x => .link (o.sub x) (all b)
+      asBox b ++ .on (gone o) (.gain b) :: (("" :: "{*}" :: parts "[*]" n).filter (K.live o)).map fun x => .link (o.sub x) (all b)
   | .first, _ => []
   | .look d f, .obj _ _ => [.link (far f) d]
   | .look .., _ => []
@@ -263,24 +276,52 @@ inductive Only (us : List Unit) : Clause → Prop
 
 /-! ### An answer, and its check -/
 
-/-- Numbers. The form with a table is only for many. -/
+/-- Numbers, each with one more, in a row if they are few. If they are more, it is a table: a number is at its own place or soon after it, and 0 is nobody. -/
 structure Bag where
-  few : Array Nat := #[]
-  many : HashSet Nat := ∅
+  size : Nat := 0
+  at' : Array Nat := #[]
   deriving Inhabited
 
 namespace Bag
-@[expose] def has (b : Bag) (k : Nat) : Bool := if b.many.isEmpty then b.few.contains k else b.many.contains k
-@[expose] def list (b : Bag) : List Nat := if b.many.isEmpty then b.few.toList else b.many.toList
+@[expose] def small : Nat := 12
+/-- Looks at `k` and at what comes after it. -/
+@[expose] def look (a : Array Nat) (k : Nat) (i : Nat) : Nat → Bool
+  | 0 => false
+  | f + 1 => match a[i]? with
+    | none => look a k 0 f
+    | some x => x == k || (x != 0 && look a k (i + 1) f)
+@[expose] def spot (a : Array Nat) (k : Nat) : Nat := (k * 0x9E3779B1 >>> 7) % a.size
+@[expose] def has (b : Bag) (k : Nat) : Bool := if b.at'.size ≤ small then b.at'.contains (k + 1) else look b.at' (k + 1) (spot b.at' k) (b.at'.size + 1)
+@[expose] def list (b : Bag) : List Nat := b.at'.toList.filterMap fun x => if x = 0 then none else some (x - 1)
+theorem look_mem {a : Array Nat} {k} : ∀ f i, look a k i f = true → k ∈ a := by
+  intro f; induction f with
+  | zero => intro i h; simp [look] at h
+  | succ f ih =>
+    intro i h; simp only [look] at h
+    split at h
+    · exact ih _ h
+    · rename_i x e
+      simp only [Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true] at h
+      rcases h with rfl | h
+      · exact Array.mem_of_getElem? e
+      · exact ih _ h.2
 theorem has_list {b : Bag} {k} (h : b.has k = true) : k ∈ b.list := by
-  unfold has at h; unfold list; split at h <;> rename_i e <;> simp only [e]
-  · simpa using h
-  · simpa using h
-def size (b : Bag) : Nat := if b.many.isEmpty then b.few.size else b.many.size
+  have : k + 1 ∈ b.at' := by
+    unfold has at h; split at h
+    · simpa using h
+    · exact look_mem _ _ h
+  exact List.mem_filterMap.2 ⟨k + 1, by simpa using this, by simp⟩
+
+/-- Where a number that is not there can be put. -/
+partial def free (a : Array Nat) (i : Nat) : Nat := if i ≥ a.size then free a 0 else if a[i]! == 0 then i else free a (i + 1)
+def place (a : Array Nat) (k : Nat) : Array Nat := a.set! (free a (spot a k)) (k + 1)
+/-- For one that is not there. -/
 def add (b : Bag) (k : Nat) : Bag :=
-  let { few, many } := b
-  if many.isEmpty then if few.size < 12 then { few := few.push k, many } else { few := #[], many := few.foldl (·.insert ·) (many.insert k) }
-  else { few, many := many.insert k }
+  let { size, at' } := b
+  if at'.size ≤ small && size < small then { size := size + 1, at' := at'.push (k + 1) }
+  else if at'.size ≤ small || size * 3 ≥ at'.size * 2 then
+    { size := size + 1, at' := place (at'.foldl (fun t x => if x == 0 then t else place t (x - 1)) (Array.replicate (size * 3) 0)) k }
+  else { size := size + 1, at' := place at' k }
 end Bag
 
 /-- Each place has a number, and places that lead to each other have the same one. -/
@@ -321,7 +362,7 @@ theorem only_found {S : Ans} {us : List Unit} (h : closed L K S us = true) {x} (
   obtain ⟨⟨⟨h0, hv⟩, ha⟩, h⟩ := h
   have small {i k} (e : (at' S.vals i).has k = true) : i < S.vals.size := by
     apply Classical.byContradiction; intro n
-    simp [at', Array.getElem?_eq_none (Nat.le_of_not_lt n), Bag.has] at e
+    simp [at', Array.getElem?_eq_none (Nat.le_of_not_lt n), Bag.has, Bag.small] at e
   induction o with
   | start h => exact h0 _ h
   | @react p w v x _ _ hx i1 i2 =>

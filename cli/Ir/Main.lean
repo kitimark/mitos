@@ -2,6 +2,7 @@ module
 
 import Ir.Library
 import Ir.Symbol
+import Ir.Shared
 import Ir.Solved
 import Ir.Fast
 import Ir.Found
@@ -183,8 +184,17 @@ def reach (prog root a b : String) : IO UInt32 := do
                       let rs := (← all.mapM fun (p, ns) => do match ← p.send (.read (us.filter ns.contains)) with | .read r => return r | _ => throw (.userError "no units")).flatten
                       -- This question is not about texts, and a large program has thousands of them in one place.
                       let own := HashSet.ofList names
+                      if (← IO.getEnv "ROWSTAT").isSome then
+                        let mut n : HashMap Name (Nat × Ir.Unit × Call) := ∅
+                        for u in rs do for s in u.steps do if let .call c := s then
+                          let k := match c.callee with | .known f => f | .method _ m => m | .value _ => default
+                          let (m, _, _) := n.getD k (0, u, c); n := n.insert k (m + 1, u, c)
+                        for (k, m, u, c) in n.toList do
+                          let g := (Rows.grown [{ u with steps := [.call c], fns := [], decls := [], refs := [], impls := [] }] own.contains).foldl (fun n u => n + u.steps.length) 0
+                          IO.println s!"{m}\t{g}\t{m*g}\t{k.unit}\t{k.text}"
+                        IO.Process.exit 0
                       let rs := if noRows then rs else Rows.grown rs own.contains
-                      return (rs ++ [bySymbol rs]).map (·.quiet) }
+                      return (rs ++ [bySymbol rs]).map (·.quiet.shared) }
   let outsOf (s : State) : Name → List Name :=
     let t := group (·.name) (s.units.toList.flatMap (·.fns))
     fun f => (t.getD f []).flatMap fun F => F.outs.filter (·.text != "")
@@ -198,7 +208,7 @@ def reach (prog root a b : String) : IO UInt32 := do
   let exact := (← IO.getEnv "EXACT").isSome
   let lib' := (← IO.getEnv "API").isSome
   let rules : Only.Rules := { Rows.Rules.of (s.units.toList.map (·.name)) with api := fun F => lib' && (F.name.word.toList.head?.any Char.isUpper) && !(F.name.unit.splitOn "/").any (· == "internal") }
-  let us := (s.units.toList).map (·.quiet)
+  let us := s.units.toList
   let code := Only.Code.of us
   let stop := ((← IO.getEnv "STOP").bind String.toNat?).getD 1000000000
   let (X, n) := if exact then Only.solved rules code us stop else default
@@ -221,6 +231,9 @@ def reach (prog root a b : String) : IO UInt32 := do
       let (a, b, c) := by'.getD kind (0, 0, 0); by' := by'.insert kind (a + 1, b + n, c + n * e)
       if n * (w.length + e) > 2000 then top := top.push (n, w.length, e, t)
     for (t, a, b, c) in by'.toList do IO.eprintln s!"{t}: {a}, {b} values, {c} along edges"
+    if (← IO.getEnv "NAMES").isSome then
+      for (q, i) in X.place.toList do IO.println s!"{X.vals[i]!.size}\t{X.acts[i]!.size}\t{X.to[i]!.size}\t{q.text}"
+      return 0
     IO.eprintln s!"{X.place.size} names, {inv.size} places, {X.val.size} values, {X.goes.size} ways, {X.vals.foldl (· + ·.size) 0} values at places"
     for (n, w, e, t) in (top.qsort fun x y => x.1 * (x.2.1 + x.2.2.1) > y.1 * (y.2.1 + y.2.2.1)).toList.take 25 do IO.eprintln s!"{n} values, {w} acts, {e} out  {t}"
     let big := (List.range X.vals.size).foldl (fun b i => if (((inv[i]?).getD default).text.endsWith "box[*]") && X.vals[i]!.size > X.vals[b]!.size then i else b) 0
