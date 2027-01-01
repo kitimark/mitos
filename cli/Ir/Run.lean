@@ -346,6 +346,8 @@ def callsFor (wanted : List String) (shown : String → String) (vals : Name →
         if on.contains .any then wanted.map (Cli.Fact.lostCall · s!"{c.site.text} calls something that is not known") else []
       | _ => []
 
+/-- Who the reader for Go says uses what a package exports. -/
+def importer : String := "code that imports the package"
 /-- It is a name of nobody in the project, so only a question that goes backward comes to it. -/
 def strangers : String := "code outside of the project"
 
@@ -364,7 +366,7 @@ def timed {α : Type} (what : String) (say : α → String) (act : _root_.Unit �
   return x
 
 /-- `mine` says which files are of the project. Generated code of a library is read too, and who calls that is no question. -/
-def solved (mine : String → Bool) (shown : String → String) (rels : List String) (who : String) (refs : String → Option String) (us : List Unit) : IO Solved := do
+def solved (mine : String → Bool) (shown : String → String) (rels : List String) (who : String → String) (refs : String → Option String) (us : List Unit) : IO Solved := do
   let own := HashSet.ofList (us.map (·.name))
   let sym := bySymbol us
   let asked := us.flatMap fun u => u.asked.filter (· matches .file _)
@@ -375,7 +377,8 @@ def solved (mine : String → Bool) (shown : String → String) (rels : List Str
   let us := grown.map (·.quiet)
   let L := Rows.Rules.of own.toList
   let solve (L : Only.Rules) (us : List Unit) := timed "solve" (fun (S, n) => s!"{n} facts, {S.goes.size} ways") fun _ => Only.solved L (Only.Code.of us) us 1000000000
-  let (S, _) ← solve L us
+  -- The first answer is about the project alone. The reader for Go has a step for what other packages do with the exported types.
+  let (S, _) ← solve L (us.map fun u => { u with steps := u.steps.filter fun | .call { callee := .known f, .. } => f.text != importer | _ => true })
   let first := S
   let out ← timed "outer" (fun o => s!"{o.size}") fun _ => outer mine S (us.filter (own.contains ·.name))
   let L := { L with api := fun F => L.api F || out.contains F.name.text }
@@ -409,7 +412,7 @@ def solved (mine : String → Bool) (shown : String → String) (rels : List Str
   return { facts := facts ++ ops ++ calls, vals, ok }
 
 /-- The facts for a question about who names a thing. Nothing runs in it, so nothing is solved. `by_` resolved the names, if nobody can know more than that. -/
-def named (shown : String → String) (rels : List String) (who : String) (refs : String → Option String) (by_ : Option String) (us : List Unit) : List Cli.Fact :=
+def named (shown : String → String) (rels : List String) (who : String → String) (refs : String → Option String) (by_ : Option String) (us : List Unit) : List Cli.Fact :=
   let P : Program := { rules := {}, units := Fits.join us, ans := default, shown, rels, who, refs }
   P.facts ++ (by_.map Cli.Fact.resolves).toList
 

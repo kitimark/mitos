@@ -45,7 +45,8 @@ structure Program where
   starts : List (String × String × String) := []
   /-- The relations that the readers of these units can report. -/
   rels : List String
-  who : String
+  /-- Who says what is in a unit. -/
+  who : String → String
 
 namespace Program
 variable (P : Program)
@@ -54,8 +55,8 @@ variable (P : Program)
 
 /-- Something that is not known. -/
 @[expose] def dark : String := "?"
-/-- What only the core has a name for: what a library got, and a function that a row of a library makes. -/
-@[expose] def isBox (t : String) : Bool := t != dark && (t.endsWith " box" || t.startsWith "‹")
+/-- What only the core has a name for: what a library got, a function that a row of a library makes, and the code of other packages, which has none. -/
+@[expose] def isBox (t : String) : Bool := t != dark && (t == "" || t.endsWith " box" || t.startsWith "‹")
 
 /-- A box is a thing of its own kind for a walk, so the relation says which ends are one. `Cli.libraryWires` follows these. -/
 @[expose] def rel (a b : String) : String := match isBox a, isBox b with
@@ -177,7 +178,7 @@ structure Sites where
     (if lined holds d then some ⟨d.shown, d.file, d.first, d.last, ""⟩ else none)
 
 @[expose] def ofUnit (u : Unit) : List Cli.Fact :=
-  P.rels.map (.read u.name · P.who) ++ u.asked.map (.asked (some u.name) ·) ++ u.decls.map (let holds := inside u; P.decl u holds) ++ u.refs.flatMap (P.ref u) ++ u.gaps.flatMap (P.gap u) ++ u.steps.flatMap (P.loose u)
+  P.rels.map (.read u.name · (P.who u.name)) ++ u.asked.map (.asked (some u.name) ·) ++ u.decls.map (let holds := inside u; P.decl u holds) ++ u.refs.flatMap (P.ref u) ++ u.gaps.flatMap (P.gap u) ++ u.steps.flatMap (P.loose u)
 
 /-- The unit of each function, and its word. -/
 @[expose] def homes : HashMap String (String × String) := .ofList (P.units.flatMap fun u => u.fns.map fun F => (F.name.text, (u.name, F.name.word)))

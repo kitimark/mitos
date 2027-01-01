@@ -222,11 +222,22 @@ def walkRefs (how : String) : Option String := if ["has", "asks", "uses", "can-b
 /-- Who has to change something looks at each place that names it. -/
 def directRefs (how : String) : Option String := if ["gives", "imports", "type", "written", "text", "markup"].contains how then some "uses" else some how
 
-/-- All units of these readers, and why a reader has none. -/
-private def unitsOfAll (rs : List Reader) (root : String) (onDisk : List String) : IO (List KeptUnits × List (List String × Found)) := do
+/-- What an answer is said to rest on. `version` is what the program of the reader says of itself. -/
+def Reader.says (r : Reader) (version : String) (tests : Bool) : String :=
+  let words := (version.trimAscii.copy.splitOn "\n").headD "" |>.splitOn " "
+  match r.name with
+  | "go" => s!"Go's type checker ({", ".intercalate (words.drop 2)}, with{if tests then "" else "out"} tests)"
+  | "ts" => "TypeScript's type checker"
+  | "c" => s!"Clang ({" ".intercalate words})"
+  | n => n
+
+#guard (readers.map fun r => r.says "go version go1.27.5 linux/amd64\n" false).take 1 == ["Go's type checker (go1.27.5, linux/amd64, without tests)"]
+
+/-- All units of these readers, each with what it rests on, and why a reader has none. -/
+private def unitsOfAll (rs : List Reader) (root : String) (onDisk : List String) (tests : Bool) : IO (List (String × KeptUnits) × List (List String × Found)) := do
   let running ← rs.mapM fun r => IO.asTask (prio := .dedicated) do
     let version ← match r.tool with | some (c, version) => sh c #[version] root | none => pure ""
-    unitsOf root s!"{r.name}-{hash (r.source, version, contract, Ir.through)}" do Ir.start (← built r root version onDisk).toString [root] root
+    return (r.says version tests, ← unitsOf root s!"{r.name}-{hash (r.source, version, contract, Ir.through)}" do Ir.start (← built r root version onDisk).toString [root] root)
   let mut units := []
   let mut failed := []
   for (r, t) in rs.zip running do
@@ -237,13 +248,18 @@ private def unitsOfAll (rs : List Reader) (root : String) (onDisk : List String)
 
 /-- What all of these found, solved as one program. A value can go from one language to another one. `direct`: with the tests. `names`: about who names what. -/
 def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (direct names : Bool) : IO (List (List String × Found)) := do
-  let (kept, failed) ← unitsOfAll rs root onDisk
+  let (told, failed) ← unitsOfAll rs root onDisk direct
+  let kept := told.map (·.2)
   if kept.isEmpty then return failed
   let rels := unique (rs.flatMap (·.rels))
   let name := " and ".intercalate (rs.map (·.name))
   try
     let facts ← keptFacts root s!"{if names then "names" else "walk"}{if direct then "T" else ""}{if calls.isEmpty then "" else s!"-{hash calls}"}" (kept.flatMap (·.keys)) do
-      let us := (← kept.mapM (·.load)).flatten
+      let all ← told.mapM fun (who, k) => return (who, ← k.load)
+      let us := all.flatMap (·.2)
+      let whose := Std.HashMap.ofList (all.flatMap fun (who, us) => us.map fun u => (u.name, who))
+      -- What only the core made rests on all of them, and one has the name.
+      let who (u : String) := (whose[u]?).getD ((told.head?.map (·.1)).getD "")
       let read := us
       -- A walk from a program must not come to a test.
       let us := if direct then us else us.filter (!·.test)
@@ -258,13 +274,13 @@ def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (di
         let used := us.foldl (init := (∅ : Std.HashSet String)) fun m u => (m.insertMany (u.fns.map (·.name.text))).insertMany (u.refs.flatMap fun r => [r.src.text, r.dst.text])
         let us := us.map fun u => { u with decls := u.decls.filter fun d => d.kind != "method" || used.contains d.name.text }
         let by_ := if rs.any (·.name == "ts") then some "TypeScript" else none
-        return Ir.forTests shown read ++ Ir.named shown rels name directRefs by_ us ++ Ir.callsFor calls shown (fun _ => []) us
+        return Ir.forTests shown read ++ Ir.named shown rels who directRefs by_ us ++ Ir.callsFor calls shown (fun _ => []) us
       -- Nothing runs in a type, a field or a constant, so a walk has none. In Lean each declaration is one.
       let us := us.map fun u =>
         let runs := Std.HashSet.ofList (u.fns.map (·.name.text))
         { u with decls := u.decls.filter fun d => !["type", "field", "const", "var"].contains d.kind || runs.contains d.name.text || d.file.endsWith ".lean" }
       let disk := Std.HashSet.ofList onDisk
-      let s ← Ir.solved disk.contains shown (rels ++ Ir.Program.libraryRels) name walkRefs us
+      let s ← Ir.solved disk.contains shown (rels ++ Ir.Program.libraryRels) who walkRefs us
       unless s.ok do throw (.userError "the check refuses the answer")
       -- What `It.At(of int)` can be, `It.At` can be too.
       -- A name of another language can begin in the same way.
