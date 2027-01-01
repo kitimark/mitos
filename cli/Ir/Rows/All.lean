@@ -41,7 +41,7 @@ def find (own : String → Bool) (beside : Bool) : Once Name (Option Row) :=
         | _ => none
     else if n.unit == "" && isPart n.text then
       if let some r := script.ask n then some r else if beside then match n.text.splitOn " " with | how :: rest => some (Script.part how (" ".intercalate rest)) | [] => none else none
-    else if n.unit == "" then c.ask n
+    else if n.unit == "" then c.ask { n with text := C.canon n.text }
     else go.ask n
 
 /-- These words keep something beside an object. -/

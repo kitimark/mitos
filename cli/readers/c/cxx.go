@@ -187,6 +187,13 @@ func (w *writer) built(v value) bool {
 		for _, s := range numbers(w.r.slots[f.class]) {
 			row(fmt.Sprintf("%s+%d", f.class, s), a.off+s)
 		}
+		if !w.r.local[f.class] { // a library can call each of them, and a row says when
+			for at := range slots {
+				if s := at - a.off; s >= 0 && at < end && !w.r.slots[f.class][s] {
+					row(fmt.Sprintf("%s+%d", f.class, s), at)
+				}
+			}
+		}
 	}
 	return true
 }

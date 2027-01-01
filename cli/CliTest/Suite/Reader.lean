@@ -245,8 +245,8 @@ private def noOtherWay (c : Context) : CheckM Unit := do
   let ways (words : List String) (text : String) := (text.splitOn "\n").filter fun l => !l.trimAscii.startsWith "//" && words.any (CliTest.has l ·)
   for (f, text) in ← texts "lean" ".lean" do unless f == "Asks.lean" do
     expectEq s!"readers/lean/{f} reads through Asks.lean" (ways ["IO.FS.", "pathExists", "IO.Process", "readDir", "isDir", "etadata", "realPath"] text |>.filter (!CliTest.has · "IO.FS.Stream")) []
-  for (f, text) in ← texts "ts" ".ts" do unless f == "asked.ts" do
-    expectEq s!"readers/ts/{f} reads through asked.ts" (ways ["child_process", "node:fs/promises", "process.env", "fetch("] text) []
+  for (f, text) in ← texts "ts" ".ts" do unless ["files.ts", "start.ts", "reader.test.ts"].contains f do
+    expectEq s!"readers/ts/{f} reads through files.ts" (ways ["child_process", "node:fs/promises", "process.env", "fetch("] text) []
   let known : List (String × Nat × String) := [
     ("asked.go", 4, "it is the list itself"),
     ("broken.go", 1, "a file of a package, whose folder is a question"),

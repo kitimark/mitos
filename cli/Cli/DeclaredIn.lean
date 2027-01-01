@@ -31,9 +31,9 @@ def showers : List Shower := [
     ("go", ["build", "-o", "reader", "."]),
   -- It is built like the reader for TypeScript, and gives the names that it gives.
   shower "show-ts" "TypeScript or JavaScript" [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"] ("node", "--version") false
-    [("main.ts", include_str ".." / "readers" / "ts" / "show.ts"), ("start.sh", include_str ".." / "readers" / "ts" / "show.sh"),
-      ("names.ts", include_str ".." / "readers" / "ts" / "names.ts"), ("tsconfig.json", include_str ".." / "readers" / "ts" / "tsconfig.json"),
-      ("package.json", include_str ".." / "readers" / "ts" / "package.json"), ("package-lock.json", include_str ".." / "readers" / "ts" / "package-lock.json")]
+    [("main.ts", include_str ".." / "readers" / "show" / "ts" / "main.ts"), ("start.sh", include_str ".." / "readers" / "show" / "ts" / "start.sh"),
+      ("names.ts", include_str ".." / "readers" / "show" / "ts" / "names.ts"), ("tsconfig.json", include_str ".." / "readers" / "show" / "ts" / "tsconfig.json"),
+      ("package.json", include_str ".." / "readers" / "show" / "ts" / "package.json"), ("package-lock.json", include_str ".." / "readers" / "show" / "ts" / "package-lock.json")]
     ("npm", ["run", "--silent", "build"]),
   ⟨"Lean", [".lean"], none⟩]
 

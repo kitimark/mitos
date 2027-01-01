@@ -7,11 +7,12 @@ for all projects. `Unit.withRows` puts the steps of the row in place of each cal
 |---|---|
 | `Basic.lean` | The language of rows, and `Promise.withRows`: the rows keep what a reader promises, so `found` holds with them |
 | `Script.lean`, `ScriptNet.lean` | JavaScript: the language and Node; then clients and servers of HTTP, protobuf-ts, Connect |
-| `Go.lean`, `GoNet.lean` | Go: the library; then `net/http`, chi, gorilla, gin, echo, grpc-go, connect-go |
-| `C.lean` | C: what runs a function that it gets, and the list of what does not |
+| `Go.lean`, `GoNet.lean` | Go: the library and hclog; then `net/http`, chi, gorilla, gin, echo, grpc-go, connect-go |
+| `C.lean` | C: what runs a function that it gets, and the list of what does not. Of C++ only the streams: the rest is in headers, and the reader has their steps |
 | `All.lean` | Which row a name has, and the methods of a library that a value of an interface has |
-| `Http.lean`, `Named.lean` | The name of an HTTP operation from the known pieces of an address. `sent_named`: each address that the program can make is in a name, or the place is open |
-| `Protocol.lean`, `Texts.lean`, `Operations.lean` | What the facts of a protocol mean, the texts at a place, and who sends and serves. The bridge asks `Operations.lean` |
+| `Http.lean`, `Named.lean` | The name of an HTTP operation from the known pieces of an address. `sends_named`: each request that the program can make is taken by an operation that `Web.sends` gives, or the call is open. Not covered: a client with a base, and servers |
+| `Texts.lean` | The texts at a place by the exact rule. A search finds them, and a check says that none is missing (`words_found`). If it does not, no text is known |
+| `Protocol.lean`, `Operations.lean` | What the facts of a protocol mean, and who sends and serves. The bridge asks `Operations.lean` |
 | `Whole.lean` | No name has two rows, and the rows keep to the words of the protocols |
 
 ## How to write one
@@ -35,6 +36,7 @@ row "WeakRef"   (born "ref" ++ [to self " value" (a 1)])        -- a constructor
 ```bash
 python3 cli/Ir/Rows/programs/check.py <mitos-ir> <reader of js> <reader of go> <reader of c>     # ends with 1 if something ran and the rows do not say so
 python3 cli/Ir/Rows/programs/web.py <mitos-rows> <reader of js> <reader of go>                   # real servers and clients. web-js needs `npm install` in it
+mitos-rows used <readers> <folders>                                                              # how many calls each row has. Write a program for the largest first
 mitos-rows unused <readers> <folders>                                                            # the rows that no program calls
 ```
 

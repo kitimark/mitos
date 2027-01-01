@@ -91,18 +91,16 @@ def leanRan : Suite where
         ("a macro that writes the syntax of an elaborator", "size", "textWrapped"), ("a tactic with a part that is optional", "depth", "deepest"),
         ("a command", "count", "made"), ("a parser that is written by hand", "height", "handed")] do
       p.case name do
-        let j ← p.answer 3 ["ask", user, "--to", value]
-        openFor j "can run an elaborator or a macro of the project"
-        openFor (← p.answer 3 ["ask", value, "--back"]) s!"{if user == "text_eq" then "text" else user} can run"
-        openFor (← p.answer 3 ["ask", user]) "can run an elaborator"
+        expectEq "forward" (← text (← p.answer 0 ["ask", user, "--to", value]) "leads") "yes"
+        reaches (← p.answer 0 ["ask", value, "--back"]) s!"declaration:{user}"
     p.case "a name in a text, an extension, and a deriving handler" do
-      for (user, name, why) in [("found", "looked", "which name that looked up"), ("remembers", "noticed", "what that found in an extension"), ("instMadeTwo", "maker", "a deriving handler")] do
+      for (user, name, why) in [("found", "looked", "which name that looked up"), ("remembers", "noticed", "noticed is registered in kept"), ("instMadeTwo", "maker", "a deriving handler")] do
         openFor (← p.answer 3 ["ask", user, "--to", name]) why
-        openFor (← p.answer 3 ["ask", name, "--back"]) s!"{user} can"
+        openFor (← p.answer 3 ["ask", name, "--back"]) (if user == "remembers" then why else s!"{user} can")
       discard <| p.answer 0 ["ask", "free"]
     p.case "what an attribute of Lean ties to a syntax or to a stage" do
       reaches (← p.answer 0 ["ask", "quoted"]) "declaration:checked"
-      openFor (← p.answer 3 ["ask", "byCbv", "--to", "cbvSealed"]) "cbvSealed is a cbv_simproc"
+      openFor (← p.answer 3 ["ask", "byCbv", "--to", "cbvSealed"]) "cbvSealed is a simproc"
       discard <| p.answer 0 ["ask", "bySimp"]
     p.case "an option of the project" do
       reaches (← p.answer 0 ["ask", "first"]) "declaration:loudly"
@@ -117,8 +115,6 @@ def leanRan : Suite where
     p.case "a notation, and a word that only looks like the syntax" do
       reaches (← p.answer 0 ["ask", "noted"]) "declaration:plainly"
       discard <| p.answer 0 ["ask", "apart"]
-      for n in ["noted", "apart"] do
-        let j ← p.answer 3 ["ask", "size", "--back"]
-        expect s!"{n} has no hole" ((← texts j "open_because").all (!has · s!"{n} can run"))
+      for n in ["noted", "apart"] do noReach (← p.answer 0 ["ask", "size", "--back"]) s!"declaration:{n}"
 
 end CliTest.Suite

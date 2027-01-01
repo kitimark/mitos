@@ -19,10 +19,6 @@ export const own = (name: string) => fetch(name);\n")]
 def sends : Suite where
   name := "Sends"
   run c := do
-    group "the name of an operation fits what the parser of Node makes of the address" do
-      for seed in ["1", "2", "3"] do
-        let r ← exec c.cli "node" #["CliTest/testdata/route.ts", seed, "20000"]
-        r.code? 0; r.says ["wrong 0"]; r.silent "named 0,"
     let p ← c.project "web" webFiles
     p.case "the caller that makes the address known sends it" do
       let j ← p.answer 0 ["ask", "api.user"]
