@@ -31,7 +31,9 @@ private def compare (p : Project) (links : Json → String → IO (List String))
     let some who := said.findSome? fun l => (l.dropPrefix? (request ++ "\t")).map (·.copy) | throw (.userError s!"nobody answered {request}: {said}")
     let r ← p.run (ask op ++ ["--json"])
     let .ok j := Json.parse r.out | throw (.userError r.show)
-    expectEq s!"{op} for {request}" (← links j op) [who]
+    -- `newHandler` gives the function that answers, which has its name from there: `newHandler.func1`.
+    let makers := (who.dropSuffix? ".func1").toList.map (·.copy)
+    expectEq s!"{op} for {request}" ((← links j op).filter (!makers.contains ·)) [who]
 
 /-- A `HEAD` has no text, so it is not here. -/
 private def ofOthers : List (String × String) := [
@@ -94,6 +96,21 @@ def routes : Suite where
       openFor (← d.answer 3 (ask "shop.other" ["--back"])) "main.go:23 serves a path in a router that is not known"
     let v ← c.copy "values" (c.cli / "CliTest/testdata/values")
     v.case "a path and a handler that come from somewhere else" do compare v servers ask ofValues
+    let k ← c.copy "makers" (c.cli / "CliTest/testdata/makers")
+    k.case "a function that gives the handler" do
+      -- The code at the route calls `planHandler(s)`, and that is the name that people ask about.
+      for (op, who) in [("plan", ["planHandler", "planHandler.func1"]), ("wrapped", ["planHandler", "planHandler.func1"]), ("name", ["byName", "store.serve"]),
+          ("page", ["newPage", "page.ServeHTTP"]), ("exact", ["newExact", "page.ServeHTTP"]), ("made", ["inner", "inner.func1", "store.made"]), ("list", ["store.list"]),
+          ("first", ["first.handler", "newPage", "page.ServeHTTP"]), ("second", ["planHandler", "planHandler.func1", "second.handler"])] do
+        let r ← k.run (ask s!"GET /api/{op}" ["--json"])
+        let .ok j := Json.parse r.out | throw (.userError r.show)
+        expectEq s!"who serves /api/{op}" ((← servers j s!"GET /api/{op}").toArray.qsort (· < ·)).toList (who.map ("shop." ++ ·))
+      for name in ["shop.planHandler", "shop.store.Rules"] do
+        let r ← k.run (ask name ["--back", "--json"])
+        let .ok j := Json.parse r.out | throw (.userError r.show)
+        reaches j "operation:GET /api/plan"; reaches j "operation:GET /api/wrapped"; reaches j "operation:GET /api/second"
+      noReach (← k.answer 0 (ask "shop.newPage" ["--back"])) "operation:GET /api/plan"
+      let r ← k.run (ask "shop.check" ["--back"]); r.says ["over HTTP: nothing more. Links can be missing there, for 1 reason"]
     let p ← c.copy "shop" (c.cli / "CliTest/testdata/routes")
     p.case "the router of Go says the same" do compare p servers ask ofGo
     p.case "a route that the router around it never reaches" do

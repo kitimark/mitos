@@ -138,6 +138,22 @@ func (s *shape) write() (body string) {
 	reg := s.reg
 	s.reg = func(p, h string) string { return reg(path(p), around(h)) }
 	rows := pick(s, s.rows())()
+	if s.Intn(3) == 0 { // each handler comes from a function that gives it, `m7_0()`
+		s.used = append(s.used, "functions that give the handlers")
+		for i := range 4 {
+			k := strconv.Itoa(i)
+			answers := strings.Replace(`answer(w, "m«N»_`+k+`")`, "(w", map[bool]string{true: "(c.Writer", false: "(w"}[s.name == "gin"], 1)
+			switch s.Intn(3) {
+			case 0:
+				s.top("func m«N»_" + k + "() «H» {\n\treturn func(«args») { " + answers + " }\n}")
+			case 1:
+				s.top("type t«N»_" + k + " struct{}\n\nfunc (t«N»_" + k + ") serve(«args») { " + answers + " }\nfunc m«N»_" + k + "() «H» { return t«N»_" + k + "{}.serve }")
+			default:
+				s.top("func i«N»_" + k + "() «H» {\n\treturn func(«args») { " + answers + " }\n}\nfunc m«N»_" + k + "() «H» { return i«N»_" + k + "() }")
+			}
+		}
+		rows = regexp.MustCompile(`h«N»_(\d)`).ReplaceAllString(rows, "m«N»_$1()")
+	}
 	return s.fill(before + rows + mount)
 }
 
@@ -436,7 +452,7 @@ func (g found) in(op string) bool {
 var starts = regexp.MustCompile(`(?m)^// (std|chi|mux|gin): `)
 
 // check asks the program each request, twice: a setting of it can have two values. What answers has to be known, or a hole of the same shape has to stand for it.
-// What is known has to answer. A handler `d7` has to be known: a hole is no answer for a route as plain as that.
+// What is known has to answer. A handler of `m7_0()` answers with the name of that function, and that one has to be known, not only what it gives. A handler `d7` has to be known: a hole is no answer for a route as plain as that.
 func check(dir, reader string, requests []string) bool {
 	run := func(cmd string, env string, args ...string) string {
 		c := exec.Command(cmd, args...)
@@ -520,8 +536,11 @@ func check(dir, reader string, requests []string) bool {
 	right, hole, bad := 0, 0, []string{}
 	for l := range links {
 		who := l[1][strings.Index(l[1], ".")+1:]
-		if regexp.MustCompile(`^(outer|strip|Front|post)`).MatchString(who) { // it runs in front of the one that answers, or for another method
+		if regexp.MustCompile(`^(outer|strip|Front|post)|^(for|kind|first|byMethod)\d+$|^[ab]\d+\.serve$|^[AB]\.Handler$`).MatchString(who) { // it runs in front of the one that answers, or for another method, or gives the one that answers
 			continue
+		}
+		if m := regexp.MustCompile(`^[mit](\d+_\d)(\.func1|\.serve)?$`).FindStringSubmatch(who); m != nil { // who answers has the name of the function that gives it
+			who = "m" + m[1]
 		}
 		r := request(l[0])
 		if all := links[[2]string{l[0] + "/{**}", l[1]}] && said[request(l[0]+"/{**}")][who]; !all && !said[r][who] && !said[r+"/"][who] && !strings.Contains(r[5:], " ") && !strings.HasSuffix(who, ".func1") {

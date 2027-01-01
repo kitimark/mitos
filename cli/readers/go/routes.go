@@ -697,6 +697,9 @@ func (g *routing) key(r route) string {
 	for _, s := range r.to.by {
 		b.WriteString(" " + s.name)
 	}
+	for _, s := range r.to.makers {
+		b.WriteString(" made by " + s.name)
+	}
 	for _, s := range r.to.around {
 		b.WriteString(" around " + s.name)
 	}
@@ -926,6 +929,13 @@ func (g *routing) print(r route) {
 			by = nil // the generated function does nothing else
 		} else if r.to.unknown {
 			by = append(slices.Clone(by), server{})
+		}
+		if by = slices.Clone(by); len(by) > 0 && !slices.ContainsFunc(by, func(s server) bool { return s.name == "" }) {
+			for _, f := range r.to.makers {
+				if !slices.ContainsFunc(by, func(b server) bool { return b.name == f.name }) {
+					by = append(by, f)
+				}
+			}
 		}
 		for _, f := range by {
 			g.keep(f)

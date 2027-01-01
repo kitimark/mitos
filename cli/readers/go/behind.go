@@ -21,6 +21,7 @@ import (
 // answers is what stands behind a handler.
 type answers struct {
 	by, around []server
+	makers     []server // the functions that give the ones in `by`: `planHandler(s)`
 	routers    []placed
 	unknown    bool
 	nothing    bool // it is nil
@@ -243,7 +244,7 @@ func (to *answers) doubt(why string, by ...server) {
 
 // add puts what is behind another handler to this.
 func (to *answers) add(o answers) {
-	to.by, to.around, to.routers = append(to.by, o.by...), append(to.around, o.around...), append(to.routers, o.routers...)
+	to.by, to.around, to.routers, to.makers = append(to.by, o.by...), append(to.around, o.around...), append(to.routers, o.routers...), append(to.makers, o.makers...)
 	to.unknown, to.nothing = to.unknown || o.unknown, to.nothing || o.nothing
 }
 
@@ -265,7 +266,10 @@ func (g *routing) made(o origin, c *ast.CallExpr, t types.Type, strip string, to
 		if !read || in.expr == nil { // a function in the arguments can be anything that this type needs
 			in = o
 		}
-		g.method(own, t, in, strip, to, depth)
+		made := answers{}
+		g.method(own, t, in, strip, &made, depth)
+		g.madeBy(&made, o, c)
+		to.add(made)
 		return
 	}
 	inner, by := answers{}, g.callees(o, c)
@@ -284,6 +288,8 @@ func (g *routing) made(o origin, c *ast.CallExpr, t types.Type, strip string, to
 					inner.doubt("is given to a function that makes the handler, which is not seen to call it")
 					exact.by = append(exact.by, inner.by...)
 				}
+			} else if !gets {
+				g.madeBy(&exact, o, c)
 			}
 			to.add(exact)
 			return
@@ -312,6 +318,25 @@ func (g *routing) made(o origin, c *ast.CallExpr, t types.Type, strip string, to
 		return
 	}
 	to.unknown = true
+}
+
+// madeBy notes the function of this repository that gives these. The code at the route calls it, and who asks for a page or for what a change touches asks for
+// `planHandler`, and not for the function without a name in it. A function that makes a router is none, since most routes of that one are not about it.
+func (g *routing) madeBy(to *answers, o origin, c *ast.CallExpr) {
+	if len(to.by) == 0 || len(to.routers) > 0 {
+		return
+	}
+	for _, s := range g.callees(o, c) {
+		f, ok := s.of.(*types.Func)
+		if sel, is := ast.Unparen(c.Fun).(*ast.SelectorExpr); ok && is && types.IsInterface(receiverType(f)) {
+			if m := g.w.methodOf(g.w.quiet(origin{info: o.info, expr: sel.X, frame: o.frame}), f); m != nil {
+				f, s = m, server{name: g.r.name(m), of: m}
+			}
+		}
+		if !ok || !g.outer(f) {
+			to.makers = append(to.makers, s)
+		}
+	}
 }
 
 // has says that these have each function of another one, or that it has none.
@@ -405,7 +430,7 @@ func (g *routing) handed(o origin, es []ast.Expr, strip string, to *answers, dep
 		if g.makes(t) {
 			around := answers{}
 			g.find(origin{info: o.info, expr: e, frame: o.frame}, strip, &around, depth+1)
-			to.around = append(to.around, around.by...)
+			to.around = append(to.around, slices.Concat(around.by, around.makers)...)
 			continue
 		}
 		g.find(origin{info: o.info, expr: e, frame: o.frame}, strip, to, depth+1)
