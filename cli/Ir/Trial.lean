@@ -50,18 +50,7 @@ def rulesOf (readers : List String) : Only.Rules := { Rows.Rules.go with typed :
 
 def goWild : String → Bool := Rows.Rules.wild
 
-/-- Without the rows of a protocol, what code sends or serves is open in each function that calls the library of one. -/
-def protocols (shown : String → String) (us : List Unit) : List Cli.Fact :=
-  us.flatMap fun u =>
-    ["sends", "serves", "forwards"].map (.read u.name · "go") ++ (u.steps.flatMap fun
-      | .call c => match (match c.callee with | .known f => some f | .method _ m => some m | _ => none) with
-        | some f => if ["net/http", "google.golang.org/grpc", "connectrpc.com"].any (f.unit.startsWith ·) then
-            [Told.hole u.name "sends" (.name (shown c.site.word)) .any s!"{c.site.text} calls {f.text}, and nobody says what that sends",
-             Told.hole u.name "serves" .any .any s!"{c.site.text} calls {f.text}, and nobody says what that serves"] else []
-        | none => []
-      | _ => []).eraseDups
-
 /-- Whether this reader says which declaration names which. -/
-def hasRefs (reader : String) : Bool := reader == "ts"
+def hasRefs (reader : String) : Bool := ["go", "ts"].contains reader
 
 end Ir.Trial

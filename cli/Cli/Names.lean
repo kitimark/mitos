@@ -44,13 +44,6 @@ def Wired.find (w : Wired) (asked : String) : List State :=
 A call through a generic interface leads to a name of its own for the arguments of the type, such as `It.At(of int)`. So that call is no link to `It.At`. A question
 about `It.At` is about each of these names too. -/
 
-/-- The generic name of which this one is a part: `It.At` for `It.At(of int)`. -/
-def genericOf (n : String) : Option String := match n.splitOn "(of " with
-  | whole :: _ :: _ => some whole
-  | _ => none
-
-#guard genericOf "a.It.At(of []int, string)" == some "a.It.At" && genericOf "a.It.At" == none
-
 /-- Whether `x` is a part of `s`. -/
 def isPart (s x : State) : Bool := x.point == s.point && genericOf x.name == some s.name
 
