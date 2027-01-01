@@ -142,7 +142,45 @@ def Project.sent (P : Project) (D : Ways) : List Told :=
     let addressed := c.args.any fun a => urls.contains (spot P.words.ans a) || (P.words.vals a).any isAddress
     if other && addressed then [{ op := none, who := c.site.word, at' := c.site.text, http := true }] else []
 
+/-- The functions of Go that look at the path of a request by themselves. A place begins with the name of its function. -/
+def Project.looks (P : Project) : List String :=
+  let isPath (n : Name) := ["net/url.URL.Path", "net/url.URL.RawPath", "net/http.Request.RequestURI"].any fun f => n.text.endsWith (" " ++ f)
+  (P.units.flatMap fun u => u.steps.filterMap fun
+    | .copy d s => if isPath s && !isPath d then some (".".intercalate ((d.text.dropWhile (· == '\'')).copy.splitOn ".").dropLast) else none
+    | _ => none).eraseDups.filter fun f => P.units.any fun u => u.fns.any (·.name.text == f)
+
+/-- All that these functions lead to, without them. -/
+def leadsTo (to' : HashMap String (List (String × String × String))) (fs : List String) : HashSet String := Id.run do
+  let next (f : String) := ((to'.getD f []).map (·.2.1)).filter (· != "?")
+  let mut seen : HashSet String := ∅
+  let mut todo := fs.flatMap next
+  repeat
+    let f :: more := todo | break
+    todo := more
+    unless seen.contains f do
+      seen := seen.insert f
+      todo := next f ++ todo
+  return seen
+
+/-- The handler of a server gets each path. One that only hands on to a router serves nothing by itself, unless it looks at the path. A function that looks at the path, and
+that no known route or server leads to, can serve each operation, so it is a hole. -/
+def Project.servedWhole (P : Project) (D : Ways) (routes : List String) : List Told :=
+  let looks := P.looks
+  let to' := group (·.1) P.ans.goes.toList
+  let own : HashSet String := .ofList (P.units.flatMap fun u => u.fns.map (·.name.text))
+  let all := P.calls.flatMap fun c => if !told c "serves each HTTP" then [] else
+    let byHand := match c.args with | [_, q] => (P.words.others q).any (fun | .obj o _ => !(P.words.vals (o.sub " root")).isEmpty | _ => false) | _ => true
+    if !byHand then [] else ((handlersOf P ((c.args[0]?.map P.words.vals).getD [])).eraseDups.filter fun f => own.contains f && !f.startsWith "‹").filterMap fun f =>
+      let on := leadsTo to' [f]
+      let hands := on.toList.any fun g => g.endsWith "› route" || g.endsWith ".ServeHTTP"
+      if hands && !looks.any (fun g => g == f || on.contains g) then none else some { op := some "* /{**}", who := f, at' := D.line c {}, http := true, not := [""] }
+  let known := leadsTo to' (routes ++ all.map (·.who))
+  all ++ (looks.filter fun f => !known.contains f && !all.any (·.who == f)).map fun f => { op := none, who := f, at' := s!"{f} looks at the path of a request by itself, and", http := true, not := [""] }
+
 def Project.served (P : Project) (D : Ways) : List Told :=
+  let routes := servedRoutes P D
+  routes ++ P.servedWhole D (routes.map (·.who))
+where servedRoutes (P : Project) (D : Ways) : List Told :=
   let S : Sol := { vals := P.words.vals, need := fun _ => true, loose := false }
   P.calls.flatMap fun c =>
   let at' := D.line c {}
@@ -177,11 +215,6 @@ def routesFor (o : String) (served : List Told) : List Told × Bool :=
     let clear := hits.filter fun f => match f.op.bind Cli.Route.Op.of? with | some s => c.clear s all | none => false
     (if clear.isEmpty then hits else clear, clear.isEmpty && !hits.isEmpty)
 
-/-- The units that look at the path of a request by themselves, in Go. A function there can serve an operation that no route has. -/
-def Project.byHand (P : Project) : List String := P.units.filterMap fun u =>
-  let takes (f : String) := u.steps.any fun | .is _ (.obj o _) => o.text == "any " ++ f | _ => false
-  if takes "net/http.Request.URL" && takes "net/url.URL.Path" then some s!"{u.name} looks at the path of a request by itself" else none
-
 /-- Is this the name of an operation? -/
 def isOp (n : String) : Bool := Cli.Route.isHttp n || n.contains '/' && (grpcName n).any (fun s => s == n || "/" ++ s == n) && !n.endsWith ".go"
 
@@ -196,7 +229,6 @@ def Project.links (P : Project) : HashMap String (List String) × HashMap String
   let sent := P.sent D
   let served := P.served D
   let run := P.runs
-  let byHand := P.byHand.take 1
   let mut next : HashMap String (List String) := ∅
   let mut holes : HashMap String (List String) := ∅
   for (x, y, w) in P.ans.goes do
@@ -209,7 +241,6 @@ def Project.links (P : Project) : HashMap String (List String) × HashMap String
       if !next.contains o then
         let to := (routesFor o (served.filter (·.http == f.http))).1.flatMap run
         next := next.insert o to
-        if f.http && to.isEmpty then holes := holes.insert o byHand
         for s in (served.filter fun s => s.http == f.http && s.op.isNone).take 1 do holes := holes.insert o (s!"{s.at'} serves an operation that is not known" :: holes.getD o [])
     | none => holes := holes.insert f.who (s!"{f.at'} sends an operation that is not known" :: holes.getD f.who [])
   for s in served do if let some o := s.op then

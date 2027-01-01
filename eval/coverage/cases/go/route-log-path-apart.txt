@@ -1,0 +1,29 @@
+== a.go
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+)
+
+func target(http.ResponseWriter, *http.Request) { println("HIT") }
+
+func other(http.ResponseWriter, *http.Request) {}
+
+func log(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		println(r.URL.Path)
+		next.ServeHTTP(w, r)
+	})
+}
+
+func main() {
+	m := http.NewServeMux()
+	m.HandleFunc("/a", other)
+	m.HandleFunc("/b", target)
+	log(m).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/a", nil))
+}
+== case
+form: a function in front of a router that prints the path, and the handler of another route
+true: no
+start: * /a
