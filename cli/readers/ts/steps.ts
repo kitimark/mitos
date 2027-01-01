@@ -116,8 +116,8 @@ class Writer {
     this.part(d, x, k, lib)
     // A list or a function of the project has this from the language, and no step says what it does. Any other part that no code makes is not there.
     if (!lib && "name" in k && !this.p.makes(k.name) && this.p.ofLanguage(k.name)) {
-      const part: Name = { unit: this.u, word: "", text: `${this.line(this.here)} has .${k.name}` } // the rows look for this name, see `withTags`
-      this.is(part, outside); this.copy(d, part)
+      const part: Name = this.p.any("way", ways.tag) ? { unit: this.u, word: "", text: `${this.line(this.here)} has .${k.name}` } : d // the rows look for this name, see `withTags`
+      this.is(part, outside); if (part !== d) this.copy(d, part)
     }
     if (!lib || "name" in k && this.p.hooks(k.name)) this.accessor(at, "get", x, k, [], d)
     return d
