@@ -23,14 +23,15 @@ def anyType (t : String) : String :=
   | p :: r@(_ :: _) => p ++ ".*." ++ r.getLast!
   | _ => t
 
-def scripts : Once Name (Option Row) :=
-  let exact := table (Script.all ++ Script.net) (fun n => Script.canon n.text) fun _ => false
-  let wide := table (Script.all ++ Script.net) (fun n => anyType (Script.canon n.text)) fun _ => false
+def scripts (change : Row → Row := id) : Once Name (Option Row) :=
+  let rs := (Script.all ++ Script.net).map change
+  let exact := table rs (fun n => Script.canon n.text) fun _ => false
+  let wide := table rs (fun n => anyType (Script.canon n.text)) fun _ => false
   ⟨fun n => exact.ask n <|> wide.ask n⟩
 
-/-- `own`: a unit of the project. `beside`: somebody keeps a description, a prototype or a proxy beside an object. -/
-def find (own : String → Bool) (beside : Bool) : Once Name (Option Row) :=
-  let script := scripts
+/-- `own`: a unit of the project. `beside`: somebody keeps a description, a prototype or a proxy beside an object. `hooked`: somebody has an accessor for this read or write. -/
+def find (own : String → Bool) (beside : Bool) (hooked : String → Bool := fun _ => true) : Once Name (Option Row) :=
+  let script := scripts (if beside then Script.deep else Script.shallow hooked)
   let go := table (Go.all ++ Go.net) (fun n => Go.canon n.text) own
   let c := table C.all (·.text) own
   Once.mk fun n =>
@@ -109,13 +110,14 @@ def withMembers (us : List Unit) : List Unit := Id.run do
   return out.reverse
 
 def grown (us : List Unit) (own : String → Bool) : List Unit :=
+  let plain := scripts
   let names (s : Step) : List Name := match s with | .call c => (Callee.name c.callee).toList | .is _ (.func f) => [f] | _ => []
-  let beside := us.any fun u => u.steps.any fun s => (names s).any fun n => n.unit == "library" && besideWords.contains (n.text.splitOn "." |>.getLast!) || n.unit == "" && (scripts.ask n).isSome
+  let beside := us.any fun u => u.steps.any fun s => (names s).any fun n => n.unit == "library" && besideWords.contains (n.text.splitOn "." |>.getLast!) || n.unit == "" && (plain.ask n).isSome
   -- A read of a part runs nothing if no unit has a getter of this name and nobody keeps something beside an object. Most calls of a program in JavaScript are such ones.
   let hooks : Std.HashSet String := us.foldl (fun h u => u.impls.foldl (fun h i => h.insert i.word) h) ∅
   let idle (s : Step) : Bool := match s with | .call c => (match c.callee with | .method _ m => m.unit == "" && isPart m.text && !hooks.contains m.word | _ => false) | _ => false
   let us := if beside then us else us.map fun u => { u with steps := u.steps.filter (!idle ·) }
-  let rows := find own beside
+  let rows := find own beside hooks.contains
   let us := withMembers (Format.withFills Go.canon (Format.withUrls (us.map (Format.withTags <| Format.withFormats Go.canon ·))))
   let f := rows.ask
   methods f (us.map (·.withRows f))

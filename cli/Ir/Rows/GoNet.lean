@@ -209,7 +209,7 @@ def grpc : List Row :=
   [option "UnaryInterceptor" "unary" false, option "ChainUnaryInterceptor" "unary" true, option "StreamInterceptor" "stream" false, option "ChainStreamInterceptor" "stream" true, option "StatsHandler" "stats" false,
    option "WithUnaryInterceptor" "client unary" false, option "WithChainUnaryInterceptor" "client unary" true, option "WithStreamInterceptor" "client stream" false, option "WithChainStreamInterceptor" "client stream" true, option "WithStatsHandler" "client stats" false,
    row s!"{G}NewServer" (built 0 serv), { row s!"{G}NewClient" (built 1 conn) with results := 2 }, { row s!"{G}Dial" (built 1 conn) with results := 2 }, { row s!"{G}DialContext" (built 2 conn) with results := 2 }] ++
-  ["WithTransportCredentials", "WithInsecure", "WithPerRPCCredentials", "WithDefaultCallOptions", "WithKeepaliveParams", "WithResolvers", "WithDefaultServiceConfig", "WithBlock", "WithUserAgent", "WithAuthority", "WithMaxMsgSize", "WithInitialWindowSize",
+  ["WithTransportCredentials", "WithInsecure", "WithPerRPCCredentials", "WithDefaultCallOptions", "WithKeepaliveParams", "WithResolvers", "WithBlock", "WithUserAgent", "WithAuthority", "WithMaxMsgSize", "WithInitialWindowSize",
    "WithInitialConnWindowSize", "WithReturnConnectionError", "Creds", "MaxRecvMsgSize", "MaxSendMsgSize", "MaxConcurrentStreams", "KeepaliveParams", "KeepaliveEnforcementPolicy", "ConnectionTimeout", "NumStreamWorkers", "ReadBufferSize", "WriteBufferSize",
    "InitialWindowSize", "InitialConnWindowSize", "SharedWriteBuffer", "WaitForHandlers"].map (fun f => row (G ++ f) [.make out "option"]) ++
   -- It runs this function to get a connection.
@@ -243,6 +243,19 @@ def connect2 : List Row :=
   -- What is written into these only the rows above read.
   ["Spec", "Method"].map fun t => { callee := s!"set {P}{t}", word := "", body := [] }
 
-def net : List Row := netServer ++ netClient ++ chi ++ chiNew ++ prometheus ++ gorilla ++ gin ++ echo ++ gateway ++ grpc ++ connect ++ connect2
+/-- Packages that use gRPC and are written by hand, but what they do is known: they send nothing themselves, and serve only what a row says. Any other one that is not read is an
+open place where it is called. -/
+def known : List String := ["google.golang.org/grpc/credentials", "google.golang.org/grpc/metadata", "google.golang.org/grpc/status", "google.golang.org/grpc/codes", "google.golang.org/grpc/peer", "google.golang.org/grpc/keepalive",
+  "google.golang.org/grpc/encoding", "google.golang.org/grpc/connectivity", "google.golang.org/grpc/stats", "google.golang.org/grpc/tap", "google.golang.org/grpc/resolver", "google.golang.org/grpc/balancer", "google.golang.org/grpc/backoff",
+  "google.golang.org/grpc/mem", "google.golang.org/grpc/grpclog", "google.golang.org/grpc/test/bufconn", "google.golang.org/grpc/health", "google.golang.org/grpc/reflection", "google.golang.org/genproto",
+  "github.com/grpc-ecosystem/grpc-gateway/runtime", "github.com/grpc-ecosystem/go-grpc-middleware", "github.com/grpc-ecosystem/go-grpc-prometheus", "go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc",
+  "github.com/soheilhy/cmux"]
+def isKnown (u : String) : Bool := known.any fun k => u == k || u.startsWith (k ++ "/")
+#guard isKnown "github.com/grpc-ecosystem/grpc-gateway/runtime" && isKnown "google.golang.org/grpc/credentials/insecure" && !isKnown "google.golang.org/grpc/healthy"
+
+/-- gRPC asks a server for its health by itself if the program has the package for it and a configuration says so (`Project.watched`). -/
+def around : List Row := [row "google.golang.org/grpc.WithDefaultServiceConfig" [.make out "option", .tell "asks for health" [a 0]]]
+
+def net : List Row := netServer ++ netClient ++ chi ++ chiNew ++ prometheus ++ gorilla ++ gin ++ echo ++ gateway ++ grpc ++ connect ++ connect2 ++ around
 
 end Ir.Rows.Go

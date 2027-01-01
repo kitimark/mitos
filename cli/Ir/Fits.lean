@@ -1,6 +1,6 @@
 module
 
-public import Ir.Basic
+public import Ir.Only
 public import Std.Data.HashMap
 
 public section
@@ -43,5 +43,24 @@ def pairs (us : List Unit) : List (Name × Name) := Id.run do
 def join (us : List Unit) : List Unit :=
   let new := (pairs us).map fun (m, n) => ({ src := m, dst := n, how := "can-be", at' := "" } : Ref)
   (us.map fun u => { u with refs := u.refs.filter fun r => r.how != "has" && r.how != "asks" }).zipIdx.map fun (u, i) => if i == 0 then { u with refs := new ++ u.refs } else u
+
+/-! ### What code outside can call
+
+Go's linker leaves out a method if nobody can call it, and this is its rule: code calls a method of a value through an interface that has one with this word and this
+signature, or it finds the method with reflection, and then only one that starts with a capital letter. -/
+
+/-- `Rules.asks`, `finds` and `shows`, from what the units say of the code outside. A reader that says nothing of it makes each method one that can be
+called, and so is a method whose signature no reader says, such as one of another language. -/
+def outside (us : List Unit) : (Impl → Bool) × (Name → Bool) × (Impl → Bool) :=
+  let asks := us.flatMap (·.asks)
+  let finds := HashSet.ofList (us.flatMap (·.finds))
+  let find (f : Name) := finds.contains f.text || finds.contains f.unit
+  if asks.isEmpty then (fun _ => true, find, fun _ => true) else
+    let want := group (·.1) asks
+    let form : HashMap Name String := us.foldl (init := ∅) fun t u => u.refs.foldl (init := t) fun t r => if r.how == "has" then t.insert r.dst r.at' else t
+    (fun i => match form[i.fn]? with | some h => (want.getD i.word []).any fun (_, a) => same a h | none => true, find, fun i => i.word.toList.head?.any Char.isUpper)
+
+/-- These rules know what code outside can call. -/
+def _root_.Ir.Only.Rules.with' (L : Only.Rules) (us : List Unit) : Only.Rules := let (asks, finds, shows) := outside us; { L with asks, finds, shows, unasked := fun i => !asks i }
 
 end Ir.Fits

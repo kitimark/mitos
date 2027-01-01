@@ -35,7 +35,7 @@ def agents : Suite where
       (← p.run ["at", "shop/shop.go:7", "web/page.ts:3", "Calc.lean:4"]).says ["shop/shop.go\n  6-7 Order.Pay  @ 7", "web/page.ts\n  1-4 draw  @ 3", "Calc.lean\n  4 twice_zero  @ 4"]
       prints ["at", "shop/shop.go:9", "-o", "name"] 0 ["shop.price"]
     p.case "a whole declaration, and one of two languages" do
-      let r ← p.run ["show", "price"]; r.code? 0; r.says ["2 things are named price", "shop.price  shop/shop.go:9", "web/page.price  web/page.ts:6"]
+      let r ← p.run ["show", "price"]; r.code? 0; r.says ["2 things are named price. Here is each.", "9\tfunc price(o Order) int", "6\tfunction price(n: number)", "shop.price  shop/shop.go:9", "web/page.price  web/page.ts:6"]
       let r ← p.run ["show", "price", "--lang", "go"]; r.code? 0; r.says ["9\tfunc price(o Order) int { return o.Total }"]; r.silent "web/page"
       -- What does not fit is never cut without a word.
       (← p.run ["show", "Order.Pay", "--max", "1"]).says ["Not shown", "--max 2 shows all", "shop/shop.go:6-7  2 lines"]

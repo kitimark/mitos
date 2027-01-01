@@ -154,16 +154,16 @@ private def goCases (c : Context) : CheckM Unit := do
     expectEq "of the interface" (← users (← p.answer 0 ["uses", "Saver.Save"])) ["api.Handle", "disk.Calls", "mem.Fill", "store.Top"]
     let r ← p.run ["ask", "Disk.Save", "--signature"]; r.code? 1; r.says ["--signature belongs to `mitos uses`"]
   p.case "a name that is not there" do
-    for (asked, near) in [("Disk.Sav", "code:disk.Disk.Save"), ("disk.save", "code:disk.Disk.Save"), ("Dsk.Save", "code:disk.Disk.Save"), ("handel", "code:api.Handle")] do
+    for (asked, near) in [("Disk.Sav", "disk.Disk.Save  disk/disk.go:5"), ("disk.save", "disk.Disk.Save  disk/disk.go:5"), ("Dsk.Save", "disk.Disk.Save  disk/disk.go:5"), ("handel", "api.Handle  api/api.go:5")] do
       let r ← p.run ["uses", asked]; r.code? 1
       let lines := (((r.err.splitOn "Named alike:\n").getD 1 "").splitOn "\n").filter (· != "")
-      expect s!"{asked}: at most five" (0 < lines.length && (lines.filter (·.startsWith "  code:")).length ≤ 5) r.show
+      expect s!"{asked}: at most five" (0 < lines.length && (lines.filter (·.startsWith "  ")).length ≤ 5) r.show
       expectEq s!"{asked}: the nearest" ((lines.headD "").trimAscii.copy) near
     let r ← p.run ["uses", "Unrelated"]; r.code? 1; r.says ["nothing is named Unrelated"]; r.silent "Named alike"
     -- Only `mitos uses` knows a type of Go.
     expectEq "a type" (← users (← p.answer 0 ["uses", "mem.Mem"])) ["mem.Fill", "mem.Mem.Save"]
     let r ← p.run ["ask", "mem.Mem", "--back"]; r.code? 1; r.silent "Named alike"
-    r.says ["nothing is named mem.Mem\nIt has ", "  code:mem.Mem.Save\n", "Who uses Mem itself: `mitos uses mem.Mem` for a type of Go, else git grep -nw Mem"]
+    r.says ["nothing is named mem.Mem\nIt has ", "  mem.Mem.Save  mem/mem.go:", "Who uses Mem itself: `mitos uses mem.Mem` for a type of Go, else git grep -nw Mem"]
   p.case "several names in one call" do
     let r ← p.run ["uses", "Disk.Save", "hook.one"]; r.code? 0
     r.says ["disk.Disk.Save (disk/disk.go:5), who uses it: 3 users\n", "\n\nhook.one (hook/hook.go:5), who uses it: 2 users\n"]

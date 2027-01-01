@@ -1,0 +1,11 @@
+== a.go
+package main
+import ("net/http"; "net/http/httptest")
+type Page struct{ http.HandlerFunc }
+func newPage() Page { return Page{target} }
+func start(p Page) { http.Handle("/", p); http.DefaultServeMux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil)) }
+func target(http.ResponseWriter, *http.Request) { println("HIT") }
+func main() { start(newPage()) }
+== case
+form: a struct embeds a function type of a library and is a handler by it
+true: yes

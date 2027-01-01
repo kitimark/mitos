@@ -24,6 +24,10 @@ func (r *reader) read(units []string, done func(Unit)) error {
 	byDir := map[*module][]string{} // each module by itself
 	var mods []*module
 	for _, u := range units {
+		if u == libsUnit {
+			done(r.libs())
+			continue
+		}
 		if r.units[u] == nil {
 			r.units[u] = &unit{failed: u + " is no package now"}
 		}
@@ -163,6 +167,7 @@ func (r *reader) unit(p *packages.Package) Unit {
 	sp[0].Build()
 	w := &writer{r: r, prog: prog, pkg: sp[0], src: p, info: p.TypesInfo, said: map[said]bool{}, unit: u, impls: map[string]bool{}, params: map[*types.TypeParam]Name{},
 		unsafe: p.Imports["unsafe"] != nil, owners: map[types.Object]int{}, numbers: map[ast.Node]number{}}
+	w.spoken(r.units[p.PkgPath].speaks)
 	w.generics()
 	w.linked()
 	w.unnamed()
