@@ -55,6 +55,7 @@ inductive Do where
   | make (d : Own) (o : String)          -- a new object with this name
   /-- The object with this name that the whole program has once: what a library keeps in a variable of its own. -/
   | shared (d : Own) (o : String)
+  | foreign (d : Own)                    -- a value of the code outside, such as a request
   | give (d : Own) (f : String)          -- the function `f` of this row
   | load (d : Own) (p : At) (at' : Part)
   | store (p : At) (at' : Part) (s : At)
@@ -157,6 +158,13 @@ def isIndex (s : String) : Bool := s == "0" || s.length < 10 && s.toList.head?.a
     | some s => if isIndex s then ["[" ++ s ++ "]", "[?]"] else ["." ++ s, "{?}"]
     | none => ["{*}", "[*]"]
 
+/-- The function that stands for a fact of a protocol. It runs nothing. -/
+@[expose] def factUnit : String := "‹facts›"
+@[expose] def fact (what : String) : Name := ⟨factUnit, what, what⟩
+/-- The unit with all of them. -/
+def facts (rs : List Row) : Unit :=
+  { name := factUnit, impls := [], steps := [], fns := (rs.flatMap fun r => r.dos.flatMap (·.tells)).eraseDups.map fun w => { name := fact w, line := "", method := false, params := [], outs := [] } }
+
 /-- `who`: the function in which these steps run. -/
 @[expose] def Here.steps (h : Here) (who : String) : Do → List Step
   | .put d s => if real (h.own d) then (h.all s).map (.copy (h.own d)) else []
@@ -166,6 +174,7 @@ def isIndex (s : String) : Bool := s == "0" || s.length < 10 && s.toList.head?.a
   | .words d s => if real (h.own d) then [.is (h.own d) (.mix s)] else []
   | .make d o => if real (h.own d) then [.is (h.own d) (.obj (h.its o) 0)] else []
   | .shared d o => if real (h.own d) then [.is (h.own d) (.obj ⟨"", "", "‹shared› " ++ o⟩ 0)] else []
+  | .foreign d => if real (h.own d) then [.is (h.own d) (.obj ⟨"", "", "outside"⟩ 0)] else []
   | .give d f => if real (h.own d) then [.is (h.own d) (.func (h.its f))] else []
   | .load d p x => if real (h.own d) then (h.all p).flatMap fun a => (h.out x).map fun f => .load (h.own d) a f else []
   | .store p x s => (h.all p).flatMap fun a => (h.into x).flatMap fun f => (h.all s).map fun v => .store a f v
@@ -173,7 +182,7 @@ def isIndex (s : String) : Bool := s == "0" || s.length < 10 && s.toList.head?.a
   | .dark d w => if real (h.own d) then [.dark (h.own d) w] else []
   | .call f as os => (h.all f).map fun p => .call ⟨⟨h.unit, who, h.line⟩, .value p, as.flatMap h.given, os.map h.own⟩
   | .method p w as os => (h.all p).map fun p => .call ⟨⟨h.unit, who, h.line⟩, .method p ⟨"", w, w⟩, as.flatMap h.given, os.map h.own⟩
-  | .tell w as => [.call ⟨⟨h.unit, who, h.line⟩, .known ⟨"", w, w⟩, as.flatMap h.given, []⟩]
+  | .tell w as => [.call ⟨⟨h.unit, who, h.line⟩, .known (fact w), as.flatMap h.given, []⟩]
 
 @[expose] def Here.fn (h : Here) (m : Made) : Fn :=
   { name := h.its m.name, line := h.line, method := false
@@ -197,6 +206,16 @@ structure Env where
 
 @[expose] def Callee.name : Callee → Option Name | .known f => some f | .method _ m => some m | .value _ => none
 
+/-- The place that a step of a row writes. -/
+@[expose] def Do.dest : Do → List Own
+  | .put d _ | .without _ d _ | .given _ d _ | .text d _ | .words d _ | .make d _ | .shared d _ | .foreign d | .give d _ | .load d _ _ | .join d _ _ | .dark d _ => [d]
+  | .call _ _ os | .method _ _ _ os => os
+  | .store .. | .tell .. => []
+@[expose] def Row.says (r : Row) (i : Nat) : Bool := r.dos.any fun d => d.dest.contains (.out i)
+/-- A result of which the row says nothing is what its type says, or something of the library. -/
+@[expose] def unsaid (E : Env) (r : Row) (c : Call) : List Step :=
+  (c.outs.zipIdx.filter fun (o, i) => real o && !r.says i).map fun (o, _) => if E.typed o then .copy o (byType o) else .is o (.obj ⟨"", "", "outside"⟩ 0)
+
 /-- A call for which no row says all. -/
 @[expose] def leave (E : Env) (c : Call) : List Step :=
   if c.outs.any E.typed then
@@ -210,7 +229,7 @@ structure Env where
   | .call c => match (Callee.name c.callee).bind E.find with
     | some r =>
       let x := r.at' ⟨u, nr, c.site.text, c.args, c.outs, E.text⟩ c.site.word
-      (if r.more then leave E c ++ x.1 else x.1, x.2)
+      ((if r.more then leave E c else unsaid E r c) ++ x.1, x.2)
     | none => (leave E c, [])
   | .is d (.func f) => match E.find f with
     | some r => -- a function of a library as a value: it gets a body here
@@ -320,6 +339,9 @@ theorem fine {r : Row} {who : String} {d : Do} (hd : d ∈ r.dos) {s} (hs : s �
   case shared d a =>
     split at hs <;> simp only [List.mem_singleton, List.not_mem_nil] at hs
     subst hs; exact ⟨by simpa using own_any d, by simp, by simp, by simp, by simp, by simp⟩
+  case foreign d =>
+    split at hs <;> simp only [List.mem_singleton, List.not_mem_nil] at hs
+    subst hs; exact ⟨by simpa using own_any d, by simp, by simp, by simp, by simp, by simp⟩
   case give d a =>
     split at hs <;> simp only [List.mem_singleton, List.not_mem_nil] at hs
     subst hs; exact ⟨by simpa using own_any d, by rintro _ _ ⟨⟩; exact ⟨rfl, rfl⟩, by simp, by simp, by simp, by simp⟩
@@ -351,8 +373,8 @@ theorem fine {r : Row} {who : String} {d : Do} (hd : d ∈ r.dos) {s} (hs : s �
     simp only [List.mem_singleton] at hs; subst hs
     refine ⟨by simp, by simp, by simp, by simp, ?_, ?_⟩
     · rintro _ _ ⟨⟩ e; simp only [Callee.known.injEq] at e; subst e
-      exact List.mem_flatMap.2 ⟨_, hd, by simp [Do.tells]⟩
-    · rintro _ _ ⟨⟩ e; simp only [Callee.static, Option.some.injEq] at e; subst e; exact st _ (by simp [Do.static])
+      exact List.mem_flatMap.2 ⟨_, hd, by simp [Do.tells, fact]⟩
+    · rintro _ _ ⟨⟩ e; simp only [Callee.static, Option.some.injEq] at e; subst e; exact st _ (by simp [Do.static, fact])
 
 theorem Row.fine_at {r : Row} {who s} (hs : s ∈ (r.at' h who).1) : Fine h r s := by
   simp only [Row.at', List.mem_append, List.mem_flatMap] at hs
@@ -409,6 +431,7 @@ inductive From (E : Env) (u : Unit) (s : Step) : Prop
       (w : (∃ c, .call c ∈ u.steps ∧ Callee.name c.callee = some n) ∨ ∃ d, .is d (.func n) ∈ u.steps)
   | less (c : Call) (hc : .call c ∈ u.steps) (e : s = .call { c with outs := [] })
   | typed (c : Call) (hc : .call c ∈ u.steps) (o : Name) (ho : o ∈ c.outs) (e : s = .copy o (byType o))
+  | lib (c : Call) (hc : .call c ∈ u.steps) (o : Name) (ho : o ∈ c.outs) (x : Name) (e : s = .is o (.obj x 0))
   | value (d f f' : Name) (hs : .is d (.func f) ∈ u.steps) (hu : f'.unit = u.name) (e : s = .is d (.func f'))
 
 theorem leave_from {E : Env} {u : Unit} {c : Call} (hc : .call c ∈ u.steps) {s} (hs : s ∈ leave E c) : From E u s := by
@@ -437,10 +460,15 @@ theorem from_of {E : Env} {u : Unit} {s} (hs : s ∈ (grownWith E u).steps) : Fr
       have new {s} (hs : s ∈ (r.at' ⟨u.name, i, c.site.text, c.args, c.outs, E.text⟩ c.site.word).1) : From E u s :=
         .row _ r n rfl hr (Row.fine_at hs) (.inr (.inl ⟨c, ht, rfl⟩)) (.inl ⟨c, ht, hn⟩)
       simp only at hs
-      split at hs
-      · rcases List.mem_append.1 hs with hs | hs
+      rcases List.mem_append.1 hs with hs | hs
+      · split at hs
         · exact leave_from ht hs
-        · exact new hs
+        · simp only [unsaid, List.mem_map, List.mem_filter] at hs
+          obtain ⟨⟨o, i⟩, ⟨ho, -⟩, rfl⟩ := hs
+          have ho : o ∈ c.outs := (List.mem_zipIdx ho).2.2 ▸ List.getElem_mem _
+          split
+          · exact .typed c ht o ho rfl
+          · exact .lib c ht o ho _ rfl
       · exact new hs
     · exact leave_from ht hs
   · rename_i d f
@@ -491,7 +519,7 @@ theorem _root_.Ir.Promise.withRows {T W} (find : Name → Option Row) (rs : List
   -- each place that a step writes can be written by this unit
   have may {v : Unit} (hv : v ∈ W.units) {s} (hs : s ∈ (v.withRows find).steps) :
       ∀ x ∈ (match s with | .is d _ | .copy d _ | .load d _ _ | .join d _ _ | .dark d _ => [d] | .call c => c.outs | .store .. => []), May (W.withRows find rs) (v.withRows find) x := by
-    rcases from_of hs with h | ⟨h, r, n, hu, hr, f, o, w⟩ | ⟨c, hc, rfl⟩ | ⟨c, hc, o, ho, rfl⟩ | ⟨d, f, f', hd, hu, rfl⟩
+    rcases from_of hs with h | ⟨h, r, n, hu, hr, f, o, w⟩ | ⟨c, hc, rfl⟩ | ⟨c, hc, o, ho, rfl⟩ | ⟨c, hc, o, ho, _, rfl⟩ | ⟨d, f, f', hd, hu, rfl⟩
     · intro x hx; apply up
       cases s <;> simp only [List.mem_singleton, List.not_mem_nil] at hx
       · subst hx; exact pr.is v hv _ _ h
@@ -509,6 +537,7 @@ theorem _root_.Ir.Promise.withRows {T W} (find : Name → Option Row) (rs : List
       · exact .inl (hx.trans hu).symm
     · simp
     · intro x hx; simp only [List.mem_singleton] at hx; subst hx; exact up (pr.outs v hv c hc x ho)
+    · intro x hx; simp only [List.mem_singleton] at hx; subst hx; exact up (pr.outs v hv c hc x ho)
     · intro x hx; simp only [List.mem_singleton] at hx; subst hx; exact up (pr.is v hv _ _ hd)
   have fns {F} (h : (W.withRows find rs).Fun F) : W.Fun F ∨ ∃ u, FineFn u F := by
     obtain ⟨u, hu, h⟩ := h; obtain ⟨v, hv, rfl⟩ := un hu
@@ -524,13 +553,13 @@ theorem _root_.Ir.Promise.withRows {T W} (find : Name → Option Row) (rs : List
   · intro u hu d x f h; obtain ⟨v, hv, rfl⟩ := un hu; exact may hv h d (by simp)
   · intro u hu d w h; obtain ⟨v, hv, rfl⟩ := un hu; exact may hv h d (by simp)
   · intro u hu p f x h; obtain ⟨v, hv, rfl⟩ := un hu
-    rcases from_of h with h | ⟨_, r, n, hu, hr, f, o, w⟩ | ⟨c, hc, e⟩ | ⟨c, hc, o, ho, e⟩ | ⟨d, f, f', hd, hu, e⟩
+    rcases from_of h with h | ⟨_, r, n, hu, hr, f, o, w⟩ | ⟨c, hc, e⟩ | ⟨c, hc, o, ho, e⟩ | ⟨c, hc, o, ho, _, e⟩ | ⟨d, f, f', hd, hu, e⟩
     · exact .inl (pr.store v hv p f x h)
     · exact word hv hr w (f.store _ _ _ rfl)
     all_goals cases e
   · intro u hu c h o ho; obtain ⟨v, hv, rfl⟩ := un hu; exact may hv h o (by simpa using ho)
   · intro u hu c f h e; obtain ⟨v, hv, rfl⟩ := un hu
-    rcases from_of h with h | ⟨_, r, n, hu, hr, g, o, w⟩ | ⟨c', hc, e'⟩ | ⟨c, hc, o, ho, e'⟩ | ⟨d, f, f', hd, hu, e'⟩
+    rcases from_of h with h | ⟨_, r, n, hu, hr, g, o, w⟩ | ⟨c', hc, e'⟩ | ⟨c, hc, o, ho, e'⟩ | ⟨c, hc, o, ho, _, e'⟩ | ⟨d, f, f', hd, hu, e'⟩
     · exact up (pr.known v hv c f h e)
     · have b := g.known _ _ rfl e
       have hm := (na.rows _ _ hr).resolve_right fun q => by
@@ -542,14 +571,15 @@ theorem _root_.Ir.Promise.withRows {T W} (find : Name → Option Row) (rs : List
     · cases e'; exact up (pr.known v hv c' f hc e)
     all_goals cases e'
   · intro u hu d f h; obtain ⟨v, hv, rfl⟩ := un hu
-    rcases from_of h with h | ⟨_, r, n, hu, hr, g, o, w⟩ | ⟨c, hc, e⟩ | ⟨c, hc, o, ho, e⟩ | ⟨d, f, f', hd, hu, e⟩
+    rcases from_of h with h | ⟨_, r, n, hu, hr, g, o, w⟩ | ⟨c, hc, e⟩ | ⟨c, hc, o, ho, e⟩ | ⟨c, hc, o, ho, _, e⟩ | ⟨d, f, f', hd, hu, e⟩
     · exact up (pr.taken v hv d f h)
     · exact .inl ((g.func _ _ rfl).1.trans hu).symm
     · cases e
     · cases e
+    · cases e
     · cases e; exact .inl hu.symm
   · intro u hu d t h i hi e; obtain ⟨v, hv, rfl⟩ := un hu
-    rcases from_of h with h | ⟨_, r, n, hu, hr, g, o, w⟩ | ⟨c, hc, e⟩ | ⟨c, hc, o, ho, e⟩ | ⟨d, f, f', hd, hu, e⟩
+    rcases from_of h with h | ⟨_, r, n, hu, hr, g, o, w⟩ | ⟨c, hc, e⟩ | ⟨c, hc, o, ho, e⟩ | ⟨c, hc, o, ho, _, e⟩ | ⟨d, f, f', hd, hu, e⟩
     · exact pr.impls v hv d t h i (meth hi) e
     · exact absurd rfl (g.inst _ _)
     all_goals cases e
@@ -566,7 +596,7 @@ theorem _root_.Ir.Promise.withRows {T W} (find : Name → Option Row) (rs : List
     · exact pr.method i (meth hi) F h e
     · have := na.fresh i (meth hi); rw [← e, h.mark] at this; cases this
   · intro u hu c h t ht e; obtain ⟨v, hv, rfl⟩ := un hu
-    rcases from_of h with h | ⟨_, r, n, hu, hr, g, o, w⟩ | ⟨c', hc, e'⟩ | ⟨c, hc, o, ho, e'⟩ | ⟨d, f, f', hd, hu, e'⟩
+    rcases from_of h with h | ⟨_, r, n, hu, hr, g, o, w⟩ | ⟨c', hc, e'⟩ | ⟨c, hc, o, ho, e'⟩ | ⟨c, hc, o, ho, _, e'⟩ | ⟨d, f, f', hd, hu, e'⟩
     · exact rule hv h ht e
     · have hs := g.static _ _ rfl e
       have hm := (na.rows _ _ hr).resolve_right fun q => by

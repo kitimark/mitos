@@ -59,3 +59,7 @@ globs = ["Ir.+"]
 [[lean_exe]]
 name = "mitos-ir"
 root = "Ir.Main"
+
+[[lean_exe]]
+name = "mitos-rows"
+root = "Ir.Rows.Main"
