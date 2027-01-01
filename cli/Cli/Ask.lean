@@ -168,7 +168,7 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) : Report 
   let stuck := deadEnds w.back w.stuck all
   let text := match code.text with
     | none => []
-    | some [] => [s!"No file that opens the answer has the word `{lastPart start.name}` in another place of its text."]
+    | some [] => if word start.name == "" then [] else [s!"No file that opens the answer has the word `{word start.name}` in another place of its text."]
     | some ps => s!"Found as text in files that open the answer:" :: cutTo (if all then 100000 else 5) (ps.map fun (p, line) => s!"  {p.text}  {line}")
   -- A reader that knows the operation of a request has a link `sends` from the same place, and then the walk goes on.
   let sent := Std.HashSet.ofList ((w.hops.filter (·.link.rel == "sends")).map fun h => (h.before, h.link.at_))

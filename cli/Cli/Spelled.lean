@@ -105,10 +105,11 @@ def requestOf (asked : String) : Option (Option String × String) :=
 #guard ["/rules/:id", "/rules/{id}", "/rules/{}", "/rules/:id?a=1"].all (requestOf · == some (none, "/rules/{}")) && requestOf "get /f/{path...}" == some (some "GET", "/f/{**}")
 #guard requestOf "/a/" == some (none, "/a/") && requestOf "/" == some (none, "/") && requestOf "a/b" == none && requestOf "Server Get" == none
 
-/-- The operations of HTTP that a text can mean: the same path, or else each route that takes a request with this one. -/
-def Wired.requests (w : Wired) (asked : String) : List State :=
+/-- The operations of HTTP that a text can mean: the same path, or else each route that takes a request with this one. If one is the narrowest of them (`Route.clear_narrowest`), it is
+meant, and the others are the second list. -/
+def Wired.requests (w : Wired) (asked : String) : List State × List State :=
   match requestOf asked with
-  | none => []
+  | none => ([], [])
   | some (m, path) =>
     let all := (w.spots.filter fun (p, n) => w.config.shows p && isHttp n).map fun (p, n) => (⟨p, n⟩ : State)
     let own (s : State) := m.getD ((s.name.splitOn " ").headD "")
@@ -116,9 +117,21 @@ def Wired.requests (w : Wired) (asked : String) : List State :=
     -- A `/` at the end is easily typed or left out.
     let bare (n : String) := if n.endsWith "/" && !n.endsWith " /" then (n.dropEnd 1).copy else n
     let near := all.filter fun s => bare s.name == bare s!"{own s} {path}"
-    if !same.isEmpty then same else if !near.isEmpty then near else all.filter fun s => match Route.Op.of? s!"{own s} {path}", Route.Op.of? s.name with
-      | some a, some b => a.meets b == .surely
-      | _, _ => false
+    if !same.isEmpty then (same, []) else if !near.isEmpty then (near, []) else
+      let is (s : State) (ok : Route.Op → Route.Op → Bool) : Bool := match Route.Op.of? s!"{own s} {path}", Route.Op.of? s.name with
+        | some a, some b => ok a b
+        | _, _ => false
+      let hits := all.filter (is · fun a b => a.meets b == .surely)
+      let routes := hits.filterMap (Route.Op.of? ·.name)
+      let first := hits.filter (is · fun a b => a.clear b routes)
+      if first.isEmpty then (hits, []) else (first, hits.filter (!first.contains ·))
+
+/-- The line about a path that several routes take, if the answer is about one of these names. -/
+def Wired.wider (w : Wired) (asked : String) (names : List String) : Option String :=
+  match (if (w.look asked).isEmpty then w.requests asked else ([], [])) with
+  | ([s], o :: os) => if names.contains s.name then
+      some s!"{asked} comes to {s.name}, the narrowest route. {o.name}{if os.isEmpty then "" else s!" and {os.length} more"} can take it too, if a server asks its routes in turn." else none
+  | _ => none
 
 /-- The first list with something in it. -/
 def firstOf {α : Type} (ls : List (List α)) : List α := (ls.find? (!·.isEmpty)).getD []
@@ -126,7 +139,7 @@ def firstOf {α : Type} (ls : List (List α)) : List α := (ls.find? (!·.isEmpt
 /-- What a name means that nothing has as it is typed: the first of these readings that fits something. -/
 def Wired.others (w : Wired) (homes : Homes) (mods : List (String × String)) (asked : String) : List State :=
   let a := tidy asked
-  let sent := w.requests asked
+  let sent := (w.requests asked).1
   if !sent.isEmpty then sent else if a.contains '*' then [] else
     let look (n : Option String) : List State := (n.map w.look).getD []
     let inFile := unique <| (cuts a).flatMap fun (path, name) => (filesNamed w.files path).flatMap fun f =>

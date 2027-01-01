@@ -8,7 +8,7 @@ public section
 /-!
 # Where an answer ends
 
-`mitos ask` follows no request of Go over HTTP, so an answer that comes to a client says so in its second line. And a long answer says what it leaves out.
+No reader says which operation a request in Go is, so an answer that comes to one names the place in its part `over HTTP`. And a long answer says what it leaves out.
 -/
 
 namespace CliTest.Suite
@@ -23,16 +23,13 @@ def ends : Suite where
       ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"types\": [], \"lib\": [\"es2022\", \"dom\"] } }\n"),
       ("web/a.ts", "function get(url: string) { return fetch(\"/api\" + url); }\nexport const page = () => get(\"/rules\");\nexport const other = () => fetch(String(Date.now()));\n")]
     let first := "ends at HTTP, which is not followed. "
+    let open_ (at_ with_ : String) := s!"  ? {at_} sends an HTTP request with {with_}, and which operation that is, is not known"
     p.case "Go" do
-      (← p.run ["ask", "srv.Load"]).says [s!"{first}One name sends a request: srv.get  srv/a.go:7   func get(p string)", "missing: none"]
-      (← p.run ["ask", "srv.Only"]).silent first
+      let r ← p.run ["ask", "srv.Load"]; r.says ["missing: none", "over HTTP: nothing more. Links can be missing there, for 1 reason", open_ "srv/a.go:7" "net/http.Client.Get"]; r.silent first
+      (← p.run ["ask", "srv.Only"]).says [open_ "srv/a.go:9" "net/http.NewRequest"]
     p.case "two of them" do
-      let r ← p.run ["ask", "srv.Page"]
-      r.says [s!"{first}2 names send a request: srv.", "… and 1 more (--all)"]
-      expect "it is the second line" ((((r.out.splitOn "\n").drop 1).headD "").startsWith first) r.show
-      let j ← p.answer 0 ["ask", "srv.Page"]
-      expectEq "each place" ((← (← items j "ends_at_http").mapM (text · "at")).mergeSort (· ≤ ·)) ["srv/b.go:6", "srv/b.go:7"]
-      (← p.run ["ask", "srv.rules", "--back"]).silent first
+      let r ← p.run ["ask", "srv.Page"]; r.says ["missing: none", "for 2 reasons", open_ "srv/b.go:6" "net/http.Get", open_ "srv/b.go:7" "net/http.Get"]
+      (← p.run ["ask", "srv.rules", "--back"]).silent "over HTTP"
     -- The reader for TypeScript knows the operation, also behind a function that sends for its callers, or says that it does not.
     p.case "TypeScript" do
       let r ← p.run ["ask", "web/a.page"]
@@ -49,12 +46,12 @@ def ends : Suite where
     p.case "a proxy in Go" do
       p.append "srv/a.go" "\nfunc Proxy(u *url.URL) http.Handler { return httputil.NewSingleHostReverseProxy(u) }\n"
       p.edit "srv/a.go" "import \"net/http\"" "import (\n\t\"net/http\"\n\t\"net/http/httputil\"\n\t\"net/url\"\n)"
-      (← p.run ["ask", "srv.Proxy"]).says [s!"{first}One name sends a request: srv.Proxy"]
+      (← p.run ["ask", "srv.Proxy"]).says [open_ "srv/a.go:15" "net/http/httputil.NewSingleHostReverseProxy"]
     -- Whoever knows the operation of a request gives a link from the same place, and then the walk goes on there.
     p.case "a request that is followed" do
       p.write "mitos.toml" (config ++ "\n[[link]]\nrel = \"sends\"\nfrom = \"srv.other\"\nto = \"x.S/Other\"\nat = \"srv/b.go:7\"\n")
       let r ← p.run ["ask", "srv.Page"]
-      r.says [s!"{first}One name sends a request: srv.rules  srv/b.go:6"]; r.silent "srv.other  srv/b.go:7   func"
+      r.says [open_ "srv/b.go:6" "net/http.Get"]; r.silent "srv/b.go:7 sends"
     group "a long answer" do
       let ls := (List.range 100).map fun i => s!"line {i}"
       expectEq "with room" (Cli.fit 10000 ls) ls

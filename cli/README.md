@@ -117,9 +117,8 @@ And if a file that somebody generates is not there and nothing asks for a name o
 `mitos ask` leaves out the places that are for direct uses alone, or nearly each walk would be open. So it can say `no` past these: `o[k as keyof T]()` with a cast of the key, a member of a value that has more than its type says,
 such as `(x as unknown as Record<string, F>).run`, a getter where the type has a plain value, `Reflect.get`, `Object.getOwnPropertyDescriptors`, and `Object.values(x as any)`.
 
-`ends at HTTP, which is not followed` is the second line of `mitos ask X` if the walk comes to a client of Go such as `http.Client`, with the first place and its line of code.
-It is not there if the answer has a part `over HTTP`.
-"None" is then about what the walk can come to. The clients are a [written list](Cli/RuleBook.lean), so one that is not on it is not seen.
+No reader says which operation a request in Go is, such as `http.Get(url)` or the `httptest.NewRequest` of a test. Each one is a doubt in the part `over HTTP`, and who asks for an operation gets it under `missing`
+(`unnamed_open`). The clients are a [written list](Cli/RuleBook.lean), so one that is not on it is not seen.
 In TypeScript a request is followed to its operation, such as `GET /api/users/{}`. If that is not known, the request is a doubt in the part `over HTTP`.
 
 Two sentences belong to no place: "the code hands it on as data" and "Lean takes it by itself". No reader looks for such links, so nothing is proved about them, and
@@ -271,7 +270,7 @@ is one, also if one that is less sure is shorter. A step with `~` only fits, and
 was read whole is enough for a `no`. A name with a `*` also stands for names in a file that nobody could read, so then it has to
 be the other end. This goes for a rule too. `yes` says that there is such a way in the code, and not that a run takes it: a function
 can come to the next one only for some inputs. In Go and TypeScript
-only calls count. What goes through a queue, a log, a database or an HTTP library that no reader knows is not followed, so there it is `no, unless the code hands it on as data`. A `[[link]]` adds it.
+only calls count. What goes through a queue, a log, a database or HTTP that mitos does not know is not followed, so there it is `no, unless the code hands it on as data`. A `[[link]]` adds it.
 
 **No `mitos.toml` is needed to ask.** If neither its `use` nor `--use` says what to read, `mitos` takes the languages that are here, and one line on stderr says which.
 One with less than a tenth of the files of the largest waits, so a small helper program makes no question slow. It is read if a name is not found without it or has a `*`, and

@@ -1,0 +1,22 @@
+== a.go
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+)
+
+func target(http.ResponseWriter, *http.Request) { println("HIT") }
+
+func start(url string) { http.Get(url + "/a") }
+
+func main() {
+	http.HandleFunc("GET /a", target)
+	server := httptest.NewServer(http.DefaultServeMux)
+	start(server.URL)
+	server.Close()
+}
+== case
+form: a client in Go that comes to a route of the same project
+true: yes
+cause: http-client

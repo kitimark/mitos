@@ -178,7 +178,7 @@ def Found.knows (f : Found) (n : Name) : Bool := f.homes.contains n || f.names.a
 
 /-- The HTTP operations. The name of one starts with its method, or with `*` if a server takes each. -/
 def httpOperations : String × Group :=
-  ("HTTP operations", { under := [["GET ", "HEAD ", "OPTIONS ", "POST ", "PUT ", "PATCH ", "DELETE ", "CONNECT ", "TRACE ", "* "]] })
+  ("HTTP operations", { under := [["GET ", "HEAD ", "OPTIONS ", "POST ", "PUT ", "PATCH ", "DELETE ", "CONNECT ", "TRACE ", "QUERY ", "* "]] })
 
 /-- A reader that fails where the code can send or serve HTTP requests, and nothing else that code of another language can see. An answer about gRPC does not need it. -/
 def Found.failHttp (what name : String) (rels : List String) (why : String) : Found :=
