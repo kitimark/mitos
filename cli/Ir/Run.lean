@@ -781,12 +781,13 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
     let called := source.flatMap fun u => u.steps.filterMap fun
       | .call { callee := .known f, site, .. } => if (whys.contains f.unit || !own.contains f.unit && lost f.unit) && !defined.contains f.text then some (u.name, site, f) else none
       | _ => none
+    let ending (f : String) : String := (((f.splitOn " ").headD "").splitOn ".").getLastD ""
     let asked := Told.once (source.flatMap fun u => u.steps.filterMap fun | .call { callee := .method _ m, .. } => some m.word | _ => none)
     let given := (S.goes.toList.filterMap fun (a, b, w) => if Program.isBox a then none else
-        if w == Program.lent then some (a, place a b, some ((wordOf[b]?).getD ((((b.splitOn " ").headD "").splitOn ".").getLastD ""))) else if b == Program.dark && w.endsWith libraryGives then some (a, (w.dropEnd libraryGives.length).copy, none) else none) ++
+        if w == Program.lent then some (a, place a b, some (let w := wordOf.getD b ""; if w == "" then ending b else w)) else if b == Program.dark && w.endsWith libraryGives then some (a, (w.dropEnd libraryGives.length).copy, if wordOf.getD a "" != "" then none else some (ending a)) else none) ++
       empty.filterMap fun | .hole _ h => h.src.name?.map fun a => (a, (h.why.splitOn " ").headD "", (asked.find? fun m => h.dst == .group (Told.byName m)).or
           -- A method that a type has by a field is made by the compiler, and its name is that of the method that it calls.
-          (if homeOf.contains a then none else some ((a.splitOn ".").getLastD ""))) | _ => none
+          (if wordOf.getD a "" != "" then none else some (ending a))) | _ => none
     -- Code can only have a method that its text has the name of.
     -- It can also have an object of its own with the method, and somebody else hands that over.
     let able (a : String) (m : Option String) : Option Unit := blind.find? fun u => m.all (spells u.name ·) &&
