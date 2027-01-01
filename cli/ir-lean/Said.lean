@@ -37,7 +37,7 @@ def link (how : String) (a b : Name) (line : Option Nat := none) (again : Bool :
 
 /-- With no name in `to` nothing is missing. -/
 def gap (src : Ir.Name) (to : List Name) (why : String) : Say Unit := do
-  unless to.isEmpty do modify fun s => { s with gaps := s.gaps.push { src, dst := to.eraseDups.map (p.name h.m.i), why } }
+  unless to.isEmpty do modify fun s => { s with gaps := s.gaps.push { src, dst := (Std.HashSet.ofList to).toList.map (p.name h.m.i), why } }
 
 def sayUses : Say Unit := do
   let mut linked : Std.HashSet (Name × Name × String) := {}
