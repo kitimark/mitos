@@ -32,6 +32,8 @@ structure Reach where
   packages : HashSet String
   /-- Somebody hands it values of other packages, or nobody knows what it imports. -/
   wide : Bool
+  /-- It imports a package that is not there. What that one writes, nobody knows. -/
+  gone : Bool
   /-- It can use a library that sends or serves. -/
   net : Bool
   text : String
@@ -45,6 +47,7 @@ def reach (text : String → Option (String × List String)) (units : HashMap St
     let mut seen : HashSet String := ∅
     let mut wide := handed u.name
     let mut net := false
+    let mut gone := false
     let mut todo := [u.name]
     repeat
       let x :: rest := todo | break
@@ -53,22 +56,28 @@ def reach (text : String → Option (String × List String)) (units : HashMap St
       seen := seen.insert x
       let some v := units[x]? | continue
       if v.gaps.any (·.src.text == "") then
-        let some (t, modules) := text x | wide := true; net := true; continue
+        let some (t, modules) := text x | wide := true; gone := true; net := true; continue
         for p in importsOf t do
-          if units.contains p then todo := p :: todo
-          else if p.startsWith "net" then net := true
-          else if ((p.splitOn "/").headD "").contains '.' then
+          if units.contains p then todo := p :: todo; continue
+          let of (q m : String) : Bool := q == m || q.startsWith (m ++ "/")
+          let elsewhere := ((p.splitOn "/").headD "").contains '.'
+          if elsewhere || p.startsWith "net" then net := true
+          -- Somebody else's package knows nothing of the project. One that is not there can be of the project, or import what the go.mod leads to.
+          if modules.any (of p) || elsewhere && v.gaps.any fun g => [s!"could not import {p} ", "could not be loaded"].any fun t => (g.why.splitOn t).length > 1 then
+            gone := true
             net := true
-            -- Somebody else's package knows nothing of the project. One that is not there can import what the go.mod leads to, and no more.
-            if v.gaps.any fun g => [s!"could not import {p} ", "could not be loaded"].any fun t => (g.why.splitOn t).length > 1 then todo := (units.toList.filterMap fun (q, _) => if modules.any fun m => q == m || q.startsWith (m ++ "/") then some q else none) ++ todo
+            todo := (units.toList.filterMap fun (q, _) => if modules.any (of q) then some q else none) ++ todo
       else todo := v.imports ++ todo
-    return { unit := u.name, packages := seen, wide, net, text := own }
+    return { unit := u.name, packages := seen, wide, gone, net, text := own }
 
 /-- Whether this code can come to a function in one step. `valued`: it is somewhere as a value. What it writes as a method can be one of a type that it does not know, behind an
 interface. -/
-def Reach.has (r : Reach) (valued : Bool) (F : Fn) : Bool :=
-  F.method && r.text.contains F.name.word || F.name.unit == r.unit || (r.wide || r.packages.contains F.name.unit) &&
-    (valued || ((F.name.word.toList.head?.any (·.isUpper)) && (F.method || r.text.contains F.name.word)))
+def Reach.has (r : Reach) (valued : Bool) (f : Name) (method : Bool) : Bool :=
+  f.unit == r.unit || method && r.text.contains f.word ||
+    -- The linker takes each name.
+    r.text.contains "go:linkname" && r.text.contains f.text ||
+    (r.wide || r.packages.contains f.unit) &&
+      (valued || f.word == "init" || ((f.word.toList.head?.any (·.isUpper)) && (method || r.gone || r.text.contains f.word)))
 
 /-- Whether this code can have a type with the method: it writes one, or it puts another type into one of its own. -/
 def Reach.makes (r : Reach) (method : String) : Bool := [s!") {method}(", "struct {", "struct{"].any fun (t : String) => r.text.contains t
