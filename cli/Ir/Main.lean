@@ -213,6 +213,13 @@ def reach (prog root a b : String) : IO UInt32 := do
   let (S, facts, net) := whole { goRules with noText := true, stop := ((← IO.getEnv "STOP").bind String.toNat?).getD 1000000000, api := fun F => lib' && (F.name.word.toList.head?.any Char.isUpper) && !(F.name.unit.splitOn "/").any (· == "internal") } exact s.units
   if facts == 1 then IO.eprintln ""
   let t2 ← IO.monoMsNow
+  if (← IO.getEnv "STOP").isSome then
+    let mut top : Array (Nat × Nat × Nat × String) := #[]
+    for i in [0:net.names.size] do
+      let n := net.has[i]!.size; let e := net.to[i]!.size; let w := net.when[i]!.size
+      if n * (e + w) > 200000 then top := top.push (n, e, w, net.names[i]!.text)
+    IO.eprintln s!"{net.names.size} places, {net.edge.size} edges, {net.valOf.size} values, {top.size} large"
+    for (n, e, w, t) in (top.insertionSort fun x y => x.1 * (x.2.1 + x.2.2.1) > y.1 * (y.2.1 + y.2.2.1)).toList.take 30 do IO.eprintln s!"{n} values, {e} out, {w} when  {t}"
   IO.eprintln s!"solved in {t2-t1} ms, {facts} facts"
   let B := s.read.tables
   let ok := exact || check T B S []
