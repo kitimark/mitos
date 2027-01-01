@@ -18,6 +18,9 @@ holds for a program with them.
 namespace Ir.Rows
 open Ir
 
+/-- A part of a text that is there only if it has a text. Any other part without one is not known. -/
+def ifAny : String := " if any"
+
 /-- A place that the row can write. -/
 inductive Own where
   | out (i : Nat)                        -- result `i` of the call

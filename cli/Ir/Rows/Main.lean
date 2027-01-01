@@ -59,7 +59,7 @@ def project (progs roots : String) : IO Project := do
   let own := HashSet.ofList (us.map (·.name))
   let us := grown us own.contains
   let us := us ++ [bySymbol us]
-  let quiet := us.map (·.quiet)
+  let quiet := heard us
   let (X, _) := Only.solved (Rules.of (us.map (·.name))) (Only.Code.of quiet) quiet 1000000000
   let t ← IO.monoMsNow
   let P ← IO.lazyPure fun _ => Project.of us X
