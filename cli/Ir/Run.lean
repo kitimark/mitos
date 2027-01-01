@@ -1,5 +1,6 @@
 module
 
+public import Ir.Fits
 public import Ir.Facts
 public import Ir.Solved
 public import Ir.Symbol
@@ -320,7 +321,7 @@ def solved (shown : String → String) (rels : List String) (who : String) (refs
 
 /-- The facts for a question about who names a thing. Nothing runs in it, so nothing is solved. `by_` resolved the names, if nobody can know more than that. -/
 def named (shown : String → String) (rels : List String) (who : String) (refs : String → Option String) (by_ : Option String) (us : List Unit) : List Cli.Fact :=
-  let P : Program := { rules := {}, units := us, ans := default, shown, rels, who, refs }
+  let P : Program := { rules := {}, units := Fits.join us, ans := default, shown, rels, who, refs }
   P.facts ++ (by_.map Cli.Fact.resolves).toList
 
 end Ir

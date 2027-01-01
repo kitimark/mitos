@@ -126,8 +126,10 @@ def reach (prog root a b : String) : IO UInt32 := do
   if loud then IO.eprintln s!"read {s.units.size} units, {s.units.foldl (fun n u => n + u.steps.length) 0} steps in {t1-t0} ms"
   let exact := (← IO.getEnv "EXACT").isSome
   let lib' := (← IO.getEnv "API").isSome
-  let rules : Only.Rules := { Rows.Rules.of (s.units.toList.map (·.name)) with api := fun F => lib' && (F.name.word.toList.head?.any Char.isUpper) && !(F.name.unit.splitOn "/").any (· == "internal") }
+  let rules : Only.Rules := Rows.Rules.of (s.units.toList.map (·.name))
   let us := (s.units.toList).map (·.quiet)
+  let used := HashSet.ofList (us.flatMap fun u => u.impls.map (·.fn) ++ u.steps.filterMap fun | .call { callee := .known f, .. } | .is _ (.func f) => some f | _ => none)
+  let rules := if lib' then { rules with api := fun F => !used.contains F.name } else rules
   let code := Only.Code.of us
   let stop := ((← IO.getEnv "STOP").bind String.toNat?).getD 1000000000
   let (X, n) := if exact then Only.solved rules code us stop else default
@@ -243,6 +245,10 @@ def reach (prog root a b : String) : IO UInt32 := do
   let named (n : String) := if let [base, more] := n.splitOn "(of " then (all ++ abs).filter fun t => (shown base).any (· ++ "(of " ++ more == t) else
     (if !(shown n).isEmpty then shown n else (all ++ abs).filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}" || ((bare t).replace "(*" "" |>.replace "(" "" |>.replace ")" "").endsWith s!".{n}") |> fun ts => ts ++ abs.filter fun t => t.contains "(of " && ts.contains (t.splitOn "(of ").head!
   if let some w := ← IO.getEnv "SHOW" then
+    if exact then
+      for (n, i) in X.place.toList do if n.text == w then
+        IO.println s!"{n.text} = {String.intercalate "\n  " ((Only.at' X.vals i).list.map fun v => (repr X.val[v]!).pretty 100000)}"
+      return 0
     for u in s.units do for x in u.steps do if ((repr x).pretty 100000).contains w then IO.println ((repr x).pretty 100000)
     for i in [0:net.names.size] do if net.names[i]!.text.contains w then IO.println s!"{net.names[i]!.text} = {(net.has[i]!.toList.map fun v => (repr net.valOf[v]!).pretty 100000)}"
   if a == "--links" then
