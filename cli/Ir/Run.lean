@@ -189,32 +189,40 @@ def fewer (S : Only.Ans) : Fewer := Id.run do
 def httpGroup : String := "operations of HTTP"
 
 /-- The functions that a box leads to, or the other way round, through other boxes. -/
-partial def beyond (next : HashMap String (List (String × String × String))) (pick : String × String × String → String) (todo : List String) (seen : HashSet String) (out : List String) : List String :=
+partial def beyond (next : HashMap String (List String)) (todo : List String) (seen : HashSet String) (out : List String) : List String :=
   match todo with
   | [] => out
-  | t :: todo => if seen.contains t then beyond next pick todo seen out else
-    if Program.isBox t then beyond next pick ((next.getD t []).map pick ++ todo) (seen.insert t) out else beyond next pick todo (seen.insert t) (t :: out)
+  | t :: todo => if seen.contains t then beyond next todo seen out else
+    if Program.isBox t then beyond next (next.getD t [] ++ todo) (seen.insert t) out else beyond next todo (seen.insert t) (t :: out)
 
 /-- Each operation that somebody sends or serves, as the rows say it. A function that a row made stands for those that it runs, and for those that lead to it. -/
-def operations (shown : String → String) (S : Only.Ans) (us : List Unit) : List Cli.Fact :=
+def operations (shown : String → String) (S : Only.Ans) (less : Fewer) (us : List Unit) : List Cli.Fact :=
   let P := Rows.Project.of us S
   let (sent, served) := (P.sent, P.served)
   if sent.isEmpty && served.isEmpty then [] else
-  let on := group (·.1) S.goes.toList
-  let to := group (·.2.1) S.goes.toList
+  let ways := less.few ++ (S.goes.fold (init := (∅ : HashSet (String × String))) fun m (a, b, _) =>
+    if Program.isBox a != Program.isBox b && b != Program.dark then m.insert (less.rep a, less.rep b) else m).toList
+  let on := (group (·.1) ways).map fun _ xs => xs.map (·.2)
+  let to := (group (·.2) ways).map fun _ xs => xs.map (·.1)
   let home := HashMap.ofList (us.flatMap fun u => u.fns.map fun F => (F.name.text, u.name))
   let top := (us.map (·.name)).headD ""
   let fact (rel verb : String) (who : List String) (t : Rows.Told) : List Cli.Fact := who.map fun a => match t.op with
     | some op => Told.link (home.getD a top) rel (shown a) op t.at'
     | none => Told.hole (home.getD a top) rel (.name (shown a)) (if t.http then .group httpGroup else .any) s!"{t.at'} {verb} an operation that is not known"
-  let all (next : HashMap String (List (String × String × String))) (pick : String × String × String → String) (ts : List Rows.Told) :=
-    HashMap.ofList ((Told.once (ts.map (·.who))).map fun t => (t, (beyond next pick [t] ∅ []).filter (· != Program.dark)))
-  let (who, run) := (all to (·.1) sent, all on (·.2.1) served)
+  let all (next : HashMap String (List String)) (ts : List Rows.Told) := HashMap.ofList ((Told.once (ts.map (·.who))).map fun t => (t, beyond next [less.rep t] ∅ []))
+  let (who, run) := (all to sent, all on served)
   -- One operation can be said many times, such as once for each way to it.
   let one (ts : List Rows.Told) : List Rows.Told := (ts.foldl (init := (([] : List Rows.Told), (∅ : HashSet (String × Option String × String × Bool)))) fun (out, seen) t =>
     let k := (t.who, t.op, t.at', t.http); if seen.contains k then (out, seen) else (t :: out, seen.insert k)).1.reverse
   let group : Cli.Fact := .group { name := httpGroup, under := some ["GET ", "HEAD ", "POST ", "PUT ", "PATCH ", "DELETE ", "OPTIONS ", "CONNECT ", "TRACE ", "QUERY ", "* "] }
-  group :: ((one sent).flatMap (fun t => fact "sends" "sends" (who.getD t.who []) t) ++ (one served).flatMap fun t =>
+  -- Go can also look at the path by itself. That serves what has no route.
+  let byHand := match P.byHand with
+    | [] => []
+    | w :: _ =>
+      let routes := (Told.once (served.filterMap fun t => if t.http then t.op else none)).map fun o => (⟨some o, "", "", true⟩ : Rows.Told)
+      let lost := (Told.once (sent.filterMap fun t => if t.http then t.op else none)).filter fun o => (Rows.routesFor o routes).1.isEmpty
+      if lost.isEmpty then [] else [Told.set "operations of HTTP without a route" lost, Told.hole top "serves" .any (.group "operations of HTTP without a route") w]
+  group :: (byHand ++ (one sent).flatMap (fun t => fact "sends" "sends" (who.getD t.who []) t) ++ (one served).flatMap fun t =>
     if t.who == "" then [Told.hole top "serves" .any (if t.http then .group httpGroup else .any) s!"{t.at'} serves operations that are not known"] else fact "serves" "serves" (run.getD t.who []) t)
 
 /-! ### The answer -/
@@ -246,30 +254,26 @@ def programs (shown : String → String) (rels : List String) (us : List Unit) :
       out := .program at_ rels ((fronts.filter fun (v, f) => !seen.contains v.name && f != at_ && plain f).map (·.2)) :: out
   return out
 
-/-- **Code that no program of the project runs**, such as a library, or what nobody calls yet. Somebody else runs it, and can put something where the project puts nothing.
-So a call through a place without any value is open there. In code that a program runs it is closed: then nothing is there. -/
-def empty (shown : String → String) (S : Only.Ans) (vals : Name → List Val) (us : List Unit) : List Cli.Fact := Id.run do
+/-- **The functions that code outside of the project can call**: those that nothing in the project gets to, such as the ones that a library is for. Of a ring that nothing
+else gets to it is the first one. `S` is an answer in which nobody outside calls anything. -/
+def outer (S : Only.Ans) (us : List Unit) : HashSet String := Id.run do
   let next := group (·.1) S.goes.toList
-  let tops := us.flatMap fun u => (u.decls.filter (·.kind == "module")).map (·.name.text) ++ (u.fns.filter fun F => F.name.word == "main" || ((F.name.text.splitOn ".").getLastD "").startsWith "init").map (·.name.text)
+  let into := S.goes.fold (init := (∅ : HashSet String)) fun m (a, b, _) => if a == b then m else m.insert b
+  let fns := us.flatMap fun u => u.fns.map (·.name)
+  let starts (n : Name) : Bool := n.word == "main" || ((n.text.splitOn ".").getLastD "").startsWith "init"
+  let mut out : HashSet String := ∅
   let mut live : HashSet String := ∅
-  let mut todo := tops
-  repeat
-    let x :: rest := todo | break
-    todo := rest
-    unless live.contains x do
-      live := live.insert x
-      todo := (next.getD x []).map (·.2.1) ++ todo
-  let mut out := []
-  for u in us do for s in u.steps do
-    let .call c := s | continue
-    if live.contains c.site.word || Program.isBox c.site.word then continue
-    let (p, to) ← match c.callee with
-      | .value p => pure (p, Mitos.Region.group Told.byHand)
-      | .method p m => pure (p, .group (Told.byName m.word))
-      | .known _ => continue
-    if (vals p).isEmpty then
-      out := Told.hole u.name "uses" (.name (shown c.site.word)) to s!"{c.site.text} calls something that code outside of this project puts there" :: out
-  return out.eraseDups
+  for (n, first) in (fns.filter fun n => !into.contains n.text).map (·, true) ++ fns.map (·, false) do
+    if live.contains n.text && !first then continue
+    unless starts n do out := out.insert n.text
+    let mut todo := [n.text]
+    repeat
+      let x :: rest := todo | break
+      todo := rest
+      unless live.contains x do
+        live := live.insert x
+        todo := (next.getD x []).map (·.2.1) ++ todo
+  return out
 
 /-- The calls that an extension asked for. `vals` says which functions a value can be, so a call through a field or an interface is there too. A function without a name
 belongs to the one around it. Where a call goes to something that is not known, one of these can be missing. -/
@@ -324,17 +328,21 @@ def solved (shown : String → String) (rels : List String) (who : String) (refs
     (if sym.fns.isEmpty then us else us ++ [sym]).map fun u => if u.asked.isEmpty && !own.contains u.name then { u with asked := asked.take 1 } else u
   let us := grown.map (·.quiet)
   let L := Rows.Rules.of own.toList
-  let K := Only.Code.of us
-  let (S, _) ← timed "solve" (fun (S, n) => s!"{n} facts, {S.goes.size} ways") fun _ => Only.solved L K us 1000000000
-  let ok ← timed "check" toString fun _ => Only.closed L K S us
+  let solve (L : Only.Rules) (us : List Unit) := timed "solve" (fun (S, n) => s!"{n} facts, {S.goes.size} ways") fun _ => Only.solved L (Only.Code.of us) us 1000000000
+  let (S, _) ← solve L us
+  let out ← timed "outer" (fun o => s!"{o.size}") fun _ => outer S (us.filter (own.contains ·.name))
+  let L := { L with api := fun F => L.api F || out.contains F.name.text }
+  -- Who calls it from outside can give it anything, also a value of a type of the project.
+  let us := us.map fun u => { u with steps := (u.fns.filter fun F => out.contains F.name.text).flatMap (fun F => (F.params.filter (·.text != "")).map (.dark · "code outside of the project can call this")) ++ u.steps }
+  let (S, _) ← solve L us
+  let ok ← timed "check" toString fun _ => Only.closed L (Only.Code.of us) S us
   let (cause, place) ← timed "places" (fun _ => "") fun _ => told us S
   let less ← timed "boxes" (fun f => s!"{f.few.length} ways") fun _ => fewer S
   let P : Program := { rules := L, units := us, ans := S, rep := less.rep, few := less.few, via := less.via, rank := less.rank, shown, place, cause, wild := Rows.Rules.wild, rels, who, refs }
   let facts ← timed "facts" (fun fs => s!"{fs.length}") fun _ => P.facts
-  let ops ← timed "operations" (fun fs => s!"{fs.length}") fun _ => operations shown S grown
+  let ops ← timed "operations" (fun fs => s!"{fs.length}") fun _ => operations shown S less grown
   let vals (p : Name) := ((S.place[p]?).map fun i => (Only.at' S.vals i).list.filterMap (S.val[·]?)).getD []
-  let more ← timed "empty" (fun fs => s!"{fs.length}") fun _ => empty shown S vals us
-  return { facts := facts ++ ops ++ more, vals, ok }
+  return { facts := facts ++ ops, vals, ok }
 
 /-- The facts for a question about who names a thing. Nothing runs in it, so nothing is solved. `by_` resolved the names, if nobody can know more than that. -/
 def named (shown : String → String) (rels : List String) (who : String) (refs : String → Option String) (by_ : Option String) (us : List Unit) : List Cli.Fact :=
