@@ -208,7 +208,7 @@ def Reader.read (r : Reader) (root : String) (onDisk : List String) (calls : Lis
 def contract : UInt64 := hash [include_str ".." / "Ir" / "Basic.lean", include_str "Codec.lean"]
 
 /-- A walk follows what runs, and the values say that. So a name that is only written is no step of one, but for a language without steps. -/
-def walkRefs (how : String) : Option String := if ["uses", "can-be", "gives", "imports", "type", "written", "text", "markup"].contains how then none else some how
+def walkRefs (how : String) : Option String := if ["has", "asks", "uses", "can-be", "gives", "imports", "type", "written", "text", "markup"].contains how then none else some how
 /-- Who has to change something looks at each place that names it. -/
 def directRefs (how : String) : Option String := if ["gives", "imports", "type", "written", "text", "markup"].contains how then some "uses" else some how
 

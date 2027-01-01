@@ -30,6 +30,53 @@ type declarer struct {
 	seen   map[*types.Package]bool
 }
 
+// form is the signature of a method with the whole name of each type. `?` is a type parameter.
+func form(f *types.Func) string {
+	s := f.Signature()
+	in := func(t *types.Tuple) string {
+		var out []string
+		for v := range t.Variables() {
+			if open(v.Type()) {
+				out = append(out, "?")
+			} else {
+				out = append(out, types.TypeString(v.Type(), nil))
+			}
+		}
+		return "(" + strings.Join(out, ", ") + ")"
+	}
+	more := ""
+	if s.Variadic() {
+		more = "..."
+	}
+	return in(s.Params()) + more + in(s.Results())
+}
+
+// methods says what a type has, or what an interface asks for. Which types fit is decided in Ir/Fits.lean, since the two can be in packages that know nothing
+// of each other. The place of the reference has the signature.
+func (d *declarer) methods(of Name, t types.Type) {
+	how, all := "has", t
+	if types.IsInterface(t) {
+		how = "asks"
+	} else {
+		all = types.NewPointer(t)
+	}
+	ms := types.NewMethodSet(all)
+	for i := range ms.Len() {
+		f := ms.At(i).Obj().(*types.Func)
+		if how == "has" && types.IsInterface(f.Signature().Recv().Type()) {
+			continue // the method of a field. The interface itself leads on
+		}
+		n, ok := d.r.instance(f)
+		if !ok {
+			n = d.name(f)
+		}
+		if r := (Ref{of, n, how, form(f)}); n.Text != "" && !d.done[r] {
+			d.done[r] = true
+			d.unit.Refs = append(d.unit.Refs, r)
+		}
+	}
+}
+
 // declare fills `decls` and `refs`. With tests it takes only what the files of the tests have: the package has the rest.
 func (r *reader) declare(p *packages.Package, u *Unit, test bool) {
 	d := &declarer{r: r, p: p, unit: u, test: test, done: map[Ref]bool{}, out: map[Name]bool{}, fields: map[*types.Var]*types.TypeName{}, seen: map[*types.Package]bool{}}
@@ -243,6 +290,9 @@ func (d *declarer) top(x ast.Decl, inits *int) {
 // types declares a type with its fields and the methods of an interface.
 func (d *declarer) types(t *types.TypeName, s *ast.TypeSpec) {
 	n := d.decl(t, s, "type")
+	if !t.IsAlias() {
+		d.methods(n, t.Type())
+	}
 	if t.Parent() == t.Pkg().Scope() {
 		d.uses(n, s, t)
 	}
@@ -348,6 +398,10 @@ func (d *declarer) uses(from Name, node ast.Node, owner types.Object) {
 		case *ast.SelectorExpr: // the fields on the way that are only there because a struct is embedded
 			if s := info.Selections[x]; s != nil {
 				t := s.Recv()
+				if f, ok := s.Obj().(*types.Func); ok && types.IsInterface(f.Signature().Recv().Type()) {
+					i := f.Signature().Recv().Type() // also one of a library, and one without a name
+					d.methods(Name{"", "", types.TypeString(i, nil)}, i)
+				}
 				for _, i := range s.Index()[:len(s.Index())-1] {
 					if p, ok := t.Underlying().(*types.Pointer); ok {
 						t = p.Elem()

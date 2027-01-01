@@ -1,5 +1,7 @@
 module
 
+public import Ir.Fits
+public import Ir.Roots
 public import Ir.Facts
 public import Ir.Solved
 public import Ir.Symbol
@@ -196,7 +198,7 @@ def solved (shown : String → String) (rels : List String) (who : String) (refs
     let us := Rows.grown us own.contains
     -- What only the core made rests on all that was read.
     (if sym.fns.isEmpty then us else us ++ [sym]).map fun u => if u.asked.isEmpty && !own.contains u.name then { u with asked := asked.take 1 } else u
-  let us := grown.map (·.quiet)
+  let us := (withRoots grown).map (·.quiet)
   let L := Rows.Rules.of own.toList
   let K := Only.Code.of us
   let (S, _) ← timed "solve" (fun (S, n) => s!"{n} facts, {S.goes.size} ways") fun _ => Only.solved L K us 1000000000
@@ -209,7 +211,7 @@ def solved (shown : String → String) (rels : List String) (who : String) (refs
 
 /-- The facts for a question about who names a thing. Nothing runs in it, so nothing is solved. `by_` resolved the names, if nobody can know more than that. -/
 def named (shown : String → String) (rels : List String) (who : String) (refs : String → Option String) (by_ : Option String) (us : List Unit) : List Cli.Fact :=
-  let P : Program := { rules := {}, units := us, ans := default, shown, rels, who, refs }
+  let P : Program := { rules := {}, units := Fits.join us, ans := default, shown, rels, who, refs }
   P.facts ++ (by_.map Cli.Fact.resolves).toList
 
 end Ir
