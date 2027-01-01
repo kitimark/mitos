@@ -683,9 +683,23 @@ def solved (alone : Bool) (mine : String → Bool) (spells : String → String �
   -- outside. The ones that the project itself gave away are links, and the others stand behind the line.
   let scripted := us.filter fun u => own.contains u.name && u.decls.any (script ·.file)
   let homes := HashMap.ofList (scripted.flatMap fun u => u.fns.map fun F => (F.name.text, u.name))
-  let back := S.goes.toList.filterMap fun (a, b, w) => if b != Program.dark || !w.endsWith libraryGives then none else
+  let handed := scripted.flatMap fun u =>
+    let named := HashSet.ofList (u.decls.filterMap fun d => if d.kind == "func" || d.kind == "method" then some d.name.text else none)
+    u.fns.filterMap fun F => if named.contains F.name.text && !out.contains F.name.text && !open'.contains F.name.text && !(hands.needs.getD F.name.text []).isEmpty then
+      some (Told.hole u.name "takes" (.name (shown F.name.text)) (.group anyScript) s!"{F.line} {Cli.Book.given}") else none
+  -- `b.cmp()` names the method, so each `cmp` of a class here fits, however many other functions there are.
+  let byMember := group (·.1) (scripted.flatMap fun u => u.decls.filterMap fun d => if d.kind == "method" && defined.contains d.name.text then some (((d.shown.splitOn ".").getLastD ""), d.name.text) else none)
+  let members := source.flatMap fun u => if homes.isEmpty then [] else
+    let loads := HashMap.ofList (u.steps.filterMap fun | .load d _ f => if f.startsWith "." && !(f.drop 1).contains '.' then some (d.text, (f.drop 1).copy) else none | _ => none)
+    u.steps.flatMap fun
+      | .call { callee := .value p, site, .. } => match loads[p.text]? with
+        | some m => if !homes.contains site.word || !(valsOf S p).any (fun | .obj o _ => o == Only.outside | _ => false) then [] else
+            (Told.once ((byMember.getD m []).map (·.2))).filterMap fun f => if f == site.word then none else some (Told.link u.name (if rels.contains "can-be" then "can-be" else "uses") (shown site.word) (shown f) site.text)
+        | none => []
+      | _ => []
+  let back := handed ++ S.goes.toList.filterMap fun (a, b, w) => if b != Program.dark || !w.endsWith libraryGives then none else
     homes[a]?.map fun u => Told.hole u "uses" (.name (shown a)) (.group anyScript) ((w.dropEnd libraryGives.length).copy ++ " calls a function that code outside of the project gives")
-  let more := more ++ empty ++ (if back.isEmpty then [] else Told.set anyScript (homes.toList.map (shown ·.1)) :: back)
+  let more := more ++ empty ++ (if back.isEmpty then [] else Told.set anyScript (homes.toList.map (shown ·.1)) :: back) ++ members
   let mine' := more
   -- **Code of the project that nobody could read is no code outside of it.** What only somebody else could give a function, that code can give it too. And who calls one of its
   -- functions comes to something that is not known, and not to a library.
