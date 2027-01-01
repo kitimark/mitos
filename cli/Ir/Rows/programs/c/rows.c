@@ -24,9 +24,14 @@ void thread_once(void) { static pthread_once_t o = PTHREAD_ONCE_INIT; pthread_on
 void signal_raise(void) { signal(SIGUSR1, on_signal); raise(SIGUSR1); }
 void text_no(void) { char b[8]; strcpy(b, "a"); printf("%s", strlen(b) > 5 ? b : ""); free(malloc(1)); }
 
+static void *gives(void *x) { return x; }
+static void *ends(void *x) { pthread_exit(x); }
+void thread_result(void) { pthread_t t; void *r; pthread_create(&t, 0, gives, (void *)hit); pthread_join(t, &r); ((F)r)(); }
+void thread_result_exit(void) { pthread_t t; void *r; pthread_create(&t, 0, ends, (void *)hit); pthread_join(t, &r); ((F)r)(); }
+
 static void try(const char *n, F f) { hits = 0; f(); printf("%s\t%s\n", n, hits ? "yes" : "no"); }
 int main(void) {
 #define T(f) try(#f, f);
-  T(sort_qsort) T(sort_element) T(sort_bsearch) T(sort_bsearch_key) T(sort_lfind) T(thread_create) T(thread_once) T(signal_raise) T(text_no)
+  T(sort_qsort) T(sort_element) T(sort_bsearch) T(sort_bsearch_key) T(sort_lfind) T(thread_create) T(thread_once) T(signal_raise) T(text_no) T(thread_result) T(thread_result_exit)
   return 0;
 }

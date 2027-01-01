@@ -1,0 +1,11 @@
+== a.c
+#include "head.h"
+#define RUN() target()
+static void idle(void) { RUN(); }
+void start(void) {}
+== case
+form: a static function that nobody calls, and the call is in a macro
+true: yes
+truth: hand
+start: idle
+note: Clang makes no code of it, since nobody uses it. Its text says what it calls

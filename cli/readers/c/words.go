@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -18,6 +19,9 @@ type span struct {
 	word        string
 	member      bool
 	locals      map[string]bool
+	text        bool // Clang made no code of it
+	begin, end  int
+	shown       string
 }
 
 // texts reads each file of the project once, and puts what the compiler knows and what the text has together.
@@ -37,6 +41,8 @@ func (r *reader) texts() {
 			r.known[w] = append(r.known[w], t)
 		}
 	}
+	r.macros, r.library = map[string][]use{}, map[string]bool{}
+	paths, named := map[string]bool{}, map[string]bool{}
 	files := []string{}
 	for _, u := range sorted(r.mods) {
 		for _, f := range r.mods[u].deps {
@@ -82,6 +88,9 @@ func (r *reader) texts() {
 						case e.kind == "enumerator":
 							know(r.field(t, e.name), f, 0, "const", e.name)
 							continue
+						case e.kind == "subprogram" && (e.virtual >= 0 || len(r.defs[e.link]) > 0):
+							at[place(r.path(m, e.file), e.line)+" "+plainName(e.name)] = true // names.go says it
+							continue
 						case e.kind != "member" && e.kind != "variable":
 							continue
 						case e.name != "":
@@ -107,6 +116,11 @@ func (r *reader) texts() {
 			f := m.funcs[n]
 			d := m.info[f.dbg]
 			p := r.path(m, d.file)
+			if !f.body || !own(p) {
+				r.library[lastName(n)] = true
+			} else {
+				paths[m.shown(f.dbg)], named[r.shown(m, f.dbg)] = true, true
+			}
 			if !f.body || d.name == "" || m.around(f) != "" || !own(p) || f.odr && r.defs[n] != nil && r.defs[n][0].unit != u {
 				continue
 			}
@@ -119,10 +133,25 @@ func (r *reader) texts() {
 			r.spans[p] = append(r.spans[p], s)
 		}
 	}
+	for _, t := range r.text {
+		for i, t2 := range t {
+			if t2.def != "" && t2.def != "#" && !t2.name && t2.word() && i+1 < len(t) {
+				r.macros[t2.def] = append(r.macros[t2.def], use{t2.text, t[i+1].text == "("})
+			}
+		}
+	}
+	type promise struct {
+		file string
+		found
+	}
+	var protos []promise
 	for _, f := range files {
 		decls, _ := shape(r.text[f])
 		for _, x := range decls {
 			if x.kind == "proto" {
+				if w := x.path[len(x.path)-1]; x.inType && !at[place(f, x.first)+" "+w] {
+					protos = append(protos, promise{f, x})
+				}
 				continue
 			}
 			w := x.path[len(x.path)-1]
@@ -134,21 +163,105 @@ func (r *reader) texts() {
 				}
 				continue
 			}
-			n := Name{"", "text " + w, "text " + strings.Join(x.path, ".") + "@" + place(f, x.first)}
-			s := span{first: x.first, last: x.last, name: n, kind: x.kind, word: w, member: x.kind == "func" && len(x.path) > 1}
+			n := Name{r.owner["file "+f], "text " + w, "text " + strings.Join(x.path, ".") + "@" + place(f, x.first)}
+			s := span{first: x.first, last: x.last, name: n, kind: x.kind, word: w, member: x.kind == "func" && len(x.path) > 1, text: x.kind == "func", begin: x.begin, end: x.end}
+			if s.text {
+				paths[strings.Join(x.path, ".")] = true
+			}
 			kind := x.kind
 			if s.member {
 				kind = "method"
 			}
+			shown := inFolder(f, strings.Join(x.path, "."))
+			if s.text && named[shown] { // another function has the name, such as an overload or the one of another system
+				shown += "@" + place(f, x.first)
+			}
+			named[shown] = true
+			s.shown = shown
 			know(n, f, x.first, kind, w)
 			if x.kind != "const" && x.kind != "field" {
 				r.spans[f] = append(r.spans[f], s)
 			}
-			r.extra = append(r.extra, Decl{Name: n, Shown: inFolder(f, strings.Join(x.path, ".")), File: f, First: x.first, Last: x.last, Kind: kind})
+			r.extra = append(r.extra, Decl{Name: n, Shown: shown, File: f, First: x.first, Last: x.last, Kind: kind})
 		}
 		slices.SortStableFunc(r.spans[f], func(a, b span) int { return a.first - b.first })
 	}
+	for _, x := range protos {
+		if !paths[strings.Join(x.path, ".")] {
+			r.promised(x.file, x.found)
+		}
+	}
 }
+
+// A method that a class only declares, and that has no code: a name for a question, with what can stand for it.
+func (r *reader) promised(f string, x found) {
+	w := x.path[len(x.path)-1]
+	n := Name{r.owner["file "+f], "text " + w, "text " + strings.Join(x.path, ".") + "@" + place(f, x.first)}
+	r.extra = append(r.extra, Decl{Name: n, Shown: inFolder(f, strings.Join(x.path, ".")), File: f, First: x.first, Last: x.last, Kind: "method"})
+	g := Gap{Src: n, Why: "declares it, and its code is not here", At: place(f, x.first), Dst: []Name{{"", w, ""}}}
+	for _, k := range r.known[w] {
+		if k.kind == "method" {
+			g.Dst = append(g.Dst, k.name)
+		}
+	}
+	r.holes = append(r.holes, g)
+}
+
+// use is a word in the text of a macro.
+type use struct {
+	word string
+	call bool
+}
+
+// read is what the text of a function says, for one that Clang made no code of.
+type read struct {
+	name  Name
+	calls map[Name]string // what it calls for sure, with the place
+	maybe map[Name]bool
+}
+
+// says puts one word of such a function there.
+func (r *reader) says(d *read, in span, word, before, at string, call bool, deep int) {
+	if noName[word] || notCalls[word] || deep > 5 {
+		return
+	}
+	for _, u := range r.macros[word] {
+		r.says(d, in, u.word, "", at, u.call, deep+1)
+	}
+	var code, text []thing
+	known := len(r.macros[word]) > 0
+	for _, k := range r.known[word] {
+		switch {
+		case k.kind != "func" && k.kind != "method":
+			known = known || k.kind != "field" && k.kind != "var"
+		case strings.HasPrefix(k.name.Text, "text "):
+			text = append(text, k)
+		default:
+			code = append(code, k)
+		}
+	}
+	if code == nil {
+		code = text
+	}
+	part := before == "." || before == "->"
+	if len(code) == 1 && call && !part && (code[0].kind == "func" || in.member) {
+		if _, ok := d.calls[code[0].name]; !ok && code[0].name != d.name {
+			d.calls[code[0].name] = at
+		}
+		return
+	}
+	for _, k := range code {
+		d.maybe[k.name] = true
+	}
+	if code == nil && call && !known && !r.library[word] {
+		d.maybe[Name{"", word, ""}] = true
+	}
+}
+
+// Words before a bracket that call nothing.
+var notCalls = map[string]bool{"else": true, "do": true, "defined": true, "alignof": true, "_Alignof": true, "typeid": true, "static_cast": true, "const_cast": true, "reinterpret_cast": true, "dynamic_cast": true,
+	"_Static_assert": true, "new": true, "delete": true, "and": true, "or": true, "not": true, "void": true, "int": true, "char": true, "long": true, "unsigned": true, "bool": true, "double": true, "float": true, "auto": true, "operator": true,
+	"case": true, "typename": true, "template": true, "const": true, "constexpr": true, "override": true, "final": true}
 
 func lastPart(s string) string { return s[strings.LastIndexByte(s, '.')+1:] }
 
@@ -231,6 +344,7 @@ func (w *writer) words() {
 			for _, x := range to {
 				member := x.kind == "field" || x.kind == "method"
 				switch {
+				case t.line == in.first && t.text == in.word && in.kind == "func": // it is what this one is called
 				case x.file == f && x.line == t.line && (t.text == in.word || x.line == in.first || member || x.kind == "var"): // its own declaration
 				case part && !member && x.kind != "macro":
 				case member && !part && before != "::" && !in.member && in.kind != "type" && before != "(" && before != ",": // offsetof has it after a comma
@@ -241,5 +355,53 @@ func (w *writer) words() {
 				}
 			}
 		}
+		for _, s := range r.spans[f] {
+			if !s.text {
+				continue
+			}
+			w.unit.Fns = append(w.unit.Fns, Fn{Name: s.name, Line: place(f, s.first)})
+			d := &read{s.name, map[Name]string{}, map[Name]bool{}}
+			for i := s.begin; i <= s.end && i < len(ts); i++ {
+				if t := ts[i]; t.def == "" && !t.name && t.word() && !(t.line == s.first && t.text == s.word) {
+					before := ""
+					if i > 0 {
+						before = ts[i-1].text
+					}
+					r.says(d, s, t.text, before, place(f, t.line), i+1 < len(ts) && ts[i+1].text == "(", 0)
+				}
+			}
+			for _, n := range sortedNames(d.calls) {
+				w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: Call{Site: Name{w.m.name, s.name.Text, d.calls[n]}, Callee: Callee{Known: n}}})
+			}
+			g := Gap{Src: s.name, Why: "has code that Clang leaves out, since nobody uses it or an #if says so. Only its words were read", At: place(f, s.first), Dst: sortedNames(d.maybe)}
+			if w.m.cpp {
+				g.Dst = append(g.Dst, Name{"", "operator", ""})
+			}
+			if len(g.Dst) > 0 {
+				// The gap is in the code and not in the name: what can stand for the function is known. So the code is a function in it.
+				in := Name{s.name.Unit, "", s.name.Text + " code"}
+				w.unit.Fns = append(w.unit.Fns, Fn{Name: in, Line: place(f, s.first)})
+				w.unit.Decls = append(w.unit.Decls, Decl{Name: in, Shown: fmt.Sprintf("%s.func@%d", s.shown, s.first), File: f, First: s.first, Last: s.last, Kind: "inner"})
+				w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: Call{Site: Name{w.m.name, s.name.Text, place(f, s.first)}, Callee: Callee{Known: in}}})
+				g.Src = in
+				w.unit.Gaps = append(w.unit.Gaps, g)
+			}
+		}
 	}
+	for _, g := range r.holes {
+		if r.owner["file "+g.At[:strings.LastIndexByte(g.At, ':')]] == w.m.name {
+			w.unit.Gaps = append(w.unit.Gaps, g)
+		}
+	}
+}
+
+func sortedNames[T any](m map[Name]T) []Name {
+	var out []Name
+	for n := range m {
+		out = append(out, n)
+	}
+	slices.SortFunc(out, func(a, b Name) int {
+		return strings.Compare(a.Unit+" "+a.Text+" "+a.Word, b.Unit+" "+b.Text+" "+b.Word)
+	})
+	return out
 }

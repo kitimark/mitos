@@ -123,6 +123,7 @@ type found struct {
 	kind        string
 	from        int // the line where all of it begins, with its type
 	inType      bool
+	begin, end  int // the signs of it, with its head
 }
 
 // begins are words that say that what follows is no variable.
@@ -205,7 +206,8 @@ func held(ts []token, kind string, after bool) (out []found) {
 }
 
 var noName = map[string]bool{"if": true, "for": true, "while": true, "switch": true, "catch": true, "return": true, "sizeof": true, "alignas": true, "decltype": true, "noexcept": true, "requires": true,
-	"__attribute__": true, "__declspec": true, "explicit": true, "throw": true, "static_assert": true, "extern": true}
+	"__attribute__": true, "__declspec": true, "explicit": true, "throw": true, "static_assert": true, "extern": true,
+	"void": true, "int": true, "char": true, "long": true, "short": true, "unsigned": true, "signed": true, "float": true, "double": true, "bool": true, "_Bool": true, "const": true}
 
 // shape finds the functions and types of a file by their braces.
 func shape(ts []token) (out []found, open int) {
@@ -269,7 +271,7 @@ func shape(ts []token) (out []found, open int) {
 			}
 		case "}":
 			if top.at >= 0 && len(stack) > 1 && top.kind != "namespace" && top.kind != "" {
-				out[top.at].last = t.line
+				out[top.at].last, out[top.at].end = t.line, i
 			}
 			if len(stack) > 1 {
 				stack = stack[:len(stack)-1]
@@ -288,7 +290,7 @@ func shape(ts []token) (out []found, open int) {
 					l.kind = "type"
 				} else if kind != "" {
 					f.path = slices.Concat(top.path, f.path)
-					f.last, f.from = t.line, l.from
+					f.last, f.from, f.begin, f.end = t.line, l.from, begin, i
 					l.kind, l.path, l.at = kind, f.path, len(out)
 					out = append(out, f)
 				}
