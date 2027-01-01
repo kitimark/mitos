@@ -66,8 +66,8 @@ private def built (root : String) (packages files : List String) (path : String)
   let rel := if package == "" then path else (path.drop (package.length + 1)).copy
   let some (base, of) ← compiled root package rel files | return .error "is not built"
   try
-    for e in [".olean", ".olean.server", ".olean.private", ".ir", ".ilean"] do discard <| isThere root (base ++ e)
-    unless ← System.FilePath.pathExists s!"{root}/{base}.olean" do return .error "is not built"
+    for e in [".olean.server", ".olean.private", ".ir", ".ilean"] do discard <| isThere root (base ++ e)
+    unless ← isThere root (base ++ ".olean") do return .error "is not built"
     let index ← Server.Ilean.load s!"{root}/{base}.ilean"
     let some text ← textOf root path | return .error "cannot be read"
     return .ok { path, package, base, text, of, index }
@@ -87,16 +87,6 @@ private def searchPath (root : String) (packages : List String) : IO SearchPath 
         | _, _, some n => out := out ++ [lib (dir / ".lake" / "packages" / n), lib (dir / ".lake" / "packages" / n / ((e.getObjValAs? String "subDir").toOption.getD "."))]
         | _, _, _ => pure ()
   return out.eraseDups
-
-/-- The modules that are built below these folders. -/
-private partial def modulesIn (path : SearchPath) : IO (List Name) := do
-  let rec go (dir : System.FilePath) (m : Name) : IO (List Name) := do
-    unless ← dir.isDir do return []
-    return (← (← dir.readDir).toList.mapM fun e => do
-      if e.fileName.endsWith ".olean" then return [m.str (e.fileName.dropEnd 6).copy]
-      if (e.fileName.splitOn ".").length > 1 then return []
-      go e.path (m.str e.fileName)).flatten
-  return (← path.mapM (go · .anonymous)).flatten
 
 /-- A name that is private in the module of Lean that loads compiled files. -/
 elab "loader% " n:ident : term => return mkConst (mkPrivateNameCore `Lean.Environment n.getId)
@@ -208,7 +198,7 @@ private unsafe def importAll (sysroot : System.FilePath) (path : SearchPath) (be
 private def codeOf (whole : String) (data : ModuleData) : IO (Array IR.Decl) := do
   let ext := IR.declMapExt.name
   if data.isModule then
-    let parts ← ([".ir.sig", ".ir"].map fun e => System.FilePath.mk (whole ++ e)).filterM (·.pathExists)
+    let parts ← there [whole ++ ".ir.sig", whole ++ ".ir"]
     if parts.isEmpty then return #[]
     return ((← readModuleDataParts parts.toArray).back?.map fun (d, _) => entries IR.Decl ext d).getD #[]
   return entries IR.Decl ext data

@@ -252,12 +252,14 @@ def Project.decls (p : Project) (r : Registry) (registered : Std.HashSet Name) (
   let mine := Std.HashSet.ofList ((r.byFile.getD h.m.i #[]).toList.map (·.name))
   let mut out := #[{ name := fileName h.m.path, file := h.m.path, first := 0, last := 0, kind := "file", registered := false, note := "" }]
   for n in h.named do
+    -- The lines of another text than the one on the disk would show something else.
     let span := h.m.spans[n]?
+    let lines := if h.m.fresh then span.map (·.range) else none
     out := out.push {
       name := p.name h.m.i n
       -- Lean can put a part of `f`, such as `f.match_1`, into another file than `f`.
       file := if (p.homes.getD n #[]).contains h.m.i then h.m.path else ""
-      first := (span.map (·.range.pos.line)).getD 0, last := (span.map (·.range.endPos.line)).getD 0
+      first := (lines.map (·.pos.line)).getD 0, last := (lines.map (·.endPos.line)).getD 0
       kind := infos.getD n "def", registered := registered.contains n || span.isNone
       note := if mine.contains n && span.isSome then s!"Lean can use {p.shown h.m.i n} without a trace. The known ways are followed (README)." else "" }
   return out
@@ -270,7 +272,7 @@ def Project.said (p : Project) (r : Registry) (registered : Std.HashSet Name) (m
     if m.fresh then sayHidden p r h (p.around r h)
     sayCopies p h; sayExtensions p r h
   let (_, s) := steps.run {}
-  return { name := m.path, of := m.of, imports := ((p.imports.getD m.i none).getD #[]).toList.map p.pathOf, decls := p.decls r registered h, refs := s.refs ++ runs.1, gaps := s.gaps ++ runs.2 }
+  return { name := m.path, imports := ((p.imports.getD m.i none).getD #[]).toList.map p.pathOf, decls := p.decls r registered h, refs := s.refs ++ runs.1, gaps := s.gaps ++ runs.2 }
 
 /-- A file that Lean has not read. It can use the names that its text has, and those that act there. -/
 def Project.saidBad (p : Project) (r : Registry) (signs : List (Name × List String)) (k : Nat) : Ir.Unit := Id.run do

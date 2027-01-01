@@ -83,12 +83,12 @@ def leanRuns : Suite where
       -- Some calls go only through `spec`, `match_1` and `_lam_0`, which Lean makes. `other` has the same match as `picked`, and does not call it.
       for call in [("here", "there"), ("picked", "thrice"), ("other", "thrice"), ("after", "swapped")] do expect s!"{call} is there" (calls.contains call)
       expect "no other name" (calls.all fun (a, b) => [a, b].all fun n => ["match_", "_lam", "spec", "_closed"].all (!has n ·) && (a, b) != ("other", "picked"))
-      -- A reader without the relation `runs` lacks each call that no term names.
+      -- A reader without what the compiled code says lacks each call that no term names.
       let some reader := Cli.readers.find? (·.name == "lean") | throw (.userError "no reader for Lean")
       let some lean := Coverage.Compiled.languages.find? (·.name == "lean") | throw (.userError "no judge for Lean")
       let files ← Cli.files root
-      let found ← reader.read root files []
-      let poor := { found with parts := found.parts.map fun q => { q with links := q.links.filter (·.rel != "runs") } }
+      let found ← Coverage.Compiled.foundBy reader root files
+      let poor := { found with parts := found.parts.map fun q => { q with links := q.links.filter fun l => !["runs", "uses"].contains l.rel } }
       let lost (f : Cli.Found) : List (String × String) := (lean.judge f (lean.named f calls)).1
       expectEq "with it" (lost found) []
       expect "without it" ((lost poor).contains ("here", "there") && (lost poor).contains ("after", "swapped") && !(lost poor).contains ("picked", "thrice"))
