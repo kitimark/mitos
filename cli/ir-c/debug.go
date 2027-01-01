@@ -180,7 +180,13 @@ func (m *module) canon(id string, deep int) string {
 	id, n := m.strip(id)
 	switch n.kind {
 	case "function":
-		return "fn"
+		s := "fn("
+		for _, t := range m.info[n.base].list {
+			if deep < 4 {
+				s += m.canon(t, deep+2) + " "
+			}
+		}
+		return s + ")"
 	case "pointer_type":
 		if deep > 5 {
 			return "?"

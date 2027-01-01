@@ -1,5 +1,7 @@
 package main
 
+import "strings"
+
 // Which struct can be read as which other one, behind a pointer that says no type. Each `void *` of a program leads to many types, and nearly always
 // the code that reads there takes the right one. It can be another one if
 //   - one of the two is the start of the other, as with a class in C;
@@ -35,7 +37,7 @@ func (r *reader) view(m *module, t *typ) *view {
 			v.plain[p.off] = true
 			for _, f := range m.members(p.key) {
 				v.plain[p.off] = v.plain[p.off] && m.plain(f)
-				fn[p.off] = fn[p.off] || m.leads(f) == "*fn"
+				fn[p.off] = fn[p.off] || strings.HasPrefix(m.leads(f), "*fn(")
 			}
 		}
 		var go_ func(t *typ, off int)

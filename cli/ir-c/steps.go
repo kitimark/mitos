@@ -914,11 +914,12 @@ func (w *writer) val(v value) Name {
 
 func (w *writer) address(d Name, a addr) {
 	if a.root == nil {
-		if a.key != "" && a.elem != nil && a.elem.kind == 's' && a.elem.name != "" && a.elem.inner() {
-			for _, p := range (&root{typ: a.elem}).all() { // the struct without a name on its own
+		if a.key != "" && a.elem != nil && a.elem.kind == 's' && a.elem.name != "" && (a.elem.inner() || a.elem.union()) {
+			for _, p := range (&root{typ: a.elem}).all() { // a union, or a struct without a name, on its own
 				w.same(onward(a.key, p.off), p.key)
 			}
-		} else if a.key != "" && a.elem != nil && (a.elem.kind != 's' || a.elem.name == "") {
+		}
+		if a.key != "" && a.elem != nil && (a.elem.kind != 's' || a.elem.name == "" || a.elem.union()) {
 			for _, f := range w.m.members(a.key) {
 				w.same(a.key, w.m.leads(f)) // the address of a field
 			}
@@ -931,7 +932,7 @@ func (w *writer) address(d Name, a addr) {
 	for e != nil && e.kind == 'a' {
 		e = e.elem
 	}
-	if e != nil && e.kind == 's' && e.name != "" && e.inner() && a.root.typ != e {
+	if e != nil && e.kind == 's' && e.name != "" && (e.inner() || e.union()) && a.root.typ != e {
 		for _, p := range (&root{typ: e}).all() {
 			for _, q := range a.root.all() {
 				if q.off == a.off+p.off {
