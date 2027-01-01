@@ -49,4 +49,17 @@ def hides (real root : String) : IO _root_.Unit := do
   try serve fun q => do return match ← p.send q with | .read us => .read (us.map hide) | s => s
   finally p.stop
 
+/-- Somebody saves the text in `.git/less` as `a.go` right before the reader starts, and what was there again before `mitos` hears what it read. -/
+def edits (real root : String) : IO _root_.Unit := do
+  let (file, less) := (System.FilePath.mk root / "a.go", System.FilePath.mk root / ".git" / "less")
+  let whole ← IO.FS.readFile file
+  let first ← less.pathExists
+  if first then IO.FS.rename less file
+  let p ← start real [root] root
+  try serve fun q => do
+    let s ← p.send q
+    if first && q matches .read _ then IO.FS.writeFile file whole
+    return s
+  finally p.stop
+
 end CliTest.Speak

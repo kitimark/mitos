@@ -23,10 +23,16 @@ open System (FilePath)
 A text that is not the expected JSON, and an exit code that no answer has, is an error and never a `no`. An older `mitos` ends with 3 if an answer is open.
 `complete` says that the walk met no hole, so a name that is not listed is a `no`. An answer that needs a sentence for a hole is not complete. -/
 
+/-- A name that two things have gets an answer for each. A case means the one at the left edge, which has the shortest name. -/
+private def meant (j : Json) : Json := match j with
+  | .arr xs => (xs.toList.mergeSort fun a b => size a ≤ size b).headD j
+  | j => j
+where size (j : Json) : Nat := (((j.getObjVal? "start").bind (·.getObjValAs? String "name")).toOption.map (·.length)).getD 1000000
+
 private def ended (codes : List UInt32) (code : Option UInt32) (out : String) (read : Json → Except String Said) : Said :=
   match code with
   | none => .error
-  | some c => if codes.contains c then ((Json.parse out).bind read).toOption.getD .error else .error
+  | some c => if codes.contains c then (((Json.parse out).map meant).bind read).toOption.getD .error else .error
 
 /-- What an answer without the name says: "I do not know", or "none that TypeScript resolves", which has the word `resolved`. `files` are those of the case. -/
 def saidWithout (files : List String) (j : Json) : Said :=

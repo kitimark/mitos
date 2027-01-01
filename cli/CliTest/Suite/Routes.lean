@@ -146,11 +146,10 @@ def routes : Suite where
         for (h, out) in handlers do
           let linked := (out.splitOn "\n").any fun l => has (l ++ " ") s!"operation * /{path} "
           let wider := path.startsWith "old/" && has out "operation * /old/{**} "
-          let open' := has out "serves a path that is computed"
-          -- Who answers is said, or there is an open place, and nobody else is.
-          if h == who then expect s!"/{path}: Go says {h}" (linked || wider || open') out
+          -- Who answers is said, and nobody else is. This asks for more than before, when most of these paths were only wanted to be not known: Go says who answers, an open
+          -- place is not enough, and each handler that does not answer fails the check.
+          if h == who then expect s!"/{path}: Go says {h}" (linked || wider) out
           else expect s!"/{path} and {h}: Go says {who}" (!linked) out
-      openFor (← odd.answer 3 (ask "odd.h1" ["--back"])) "main.go:26 serves a path that is computed"
       reaches (← odd.answer 3 (ask "* /self")) "code:odd.h2"
     let q ← c.copy "others" (c.cli / "CliTest/testdata/routers")
     q.case "chi, gorilla, gin, echo and the router of Prometheus say the same" do compare q servers ask ofOthers

@@ -80,8 +80,10 @@ def Ways.of (units : List Unit) (W : Words) : Ways := Id.run do
           | .value p => (W.others p).filterMap fun (v : Val) => match v with | .func f => some f.text | _ => none
           | .method p m => (W.others p).flatMap fun (v : Val) => match v with | .inst t => ((impls.getD t []).filter fun (i : Impl) => i.word == m.word).map fun (i : Impl) => i.fn.text | _ => []
         for f in fs.eraseDups do callers := callers.insert f (c :: callers.getD f [])
+  -- A place where nothing is brings nothing to where it leads.
+  let empty (i : Nat) : Bool := (Only.at' X.vals i).list.isEmpty && (W.table[Spot.nr i]?).any (·.isEmpty)
   let mut back := Array.replicate X.vals.size []
-  for i in [0:X.to.size] do for j in X.to[i]!.list do back := back.modify j (i :: ·)
+  for i in [0:X.to.size] do if !empty i then for j in X.to[i]!.list do back := back.modify j (i :: ·)
   let mut pieces := Array.replicate X.vals.size []
   for (d, ds) in defs.toList do if let some i := X.place[d]? then
     for x in ds do if let .join a b := x then pieces := pieces.modify i (([a, b].filterMap (X.place[·]?)) ++ ·)
@@ -115,7 +117,9 @@ def Way.fn (w : Way) (site : String) (level : Nat) : String := if level == 0 the
 
 /-- Where a call is. A method that is a value, `reg := m.HandleFunc`, has no line, and the calls of it have one. -/
 def Ways.line (D : Ways) (c : Call) (w : Way) : String :=
-  ((c :: w.frames ++ D.callers.getD c.site.word []).find? (·.site.text != "")).elim "" (·.site.text)
+  let texts := ((c :: w.frames ++ D.callers.getD c.site.word []).map (·.site.text)).filter (· != "")
+  -- A function that somebody made of a method has words for a line.
+  ((texts.find? fun t => !t.contains ' ') <|> texts.head?).getD ""
 
 /-- Does all that comes to this place come through these? The answer has short ways too, so what leads here has to be one of them or lead to one of them. -/
 def Ways.whole (D : Ways) (p : Name) (sources : List Name) : Bool := match D.words.ans.place[p]? with

@@ -39,6 +39,5 @@ that code can hand it on. With an export go the public members of a class, and w
 
 - **TypeScript 7.** Its checker is another program with another interface. A project that has it is read with 6.0.3.
 - **The markup of a page.** Each word of it can be a use, and it gets what the script has under these words.
-- **Which files of tests run alone.** The old reader said that in a line `alone`.
 
 `node --test reader.test.ts` tries what it promises on small projects. The forms of code are in `eval/coverage/cases/ts`.

@@ -165,6 +165,30 @@ def withUrls (us : List Unit) : List Unit :=
         s :: part 0 a (.join d · b) ++ part 1 b (.join d a ·)
       | s => [s] }
 
+/-- `&server{mux: m}` leaves `prefix` out, and in Go it is the empty text then. The reader says only what somebody writes. So each struct that somebody fills and that lacks a
+field has an empty one, if the program makes a text with this field. -/
+def withUnset (us : List Unit) : List Unit :=
+  let fields : Std.HashMap String Name := us.foldl (init := ∅) fun m u =>
+    let reads : Std.HashMap Name (List Name) := group (·.1) (u.steps.filterMap fun | .copy d s => if s.text.startsWith "any " then some (d, s) else none | _ => none) |>.map fun _ xs => xs.map (·.2)
+    u.steps.foldl (init := m) fun m s => match s with
+      | .join _ a b => [a, b].foldl (fun m x => (reads.getD x []).foldl (fun m f => m.insertIfNew (f.text.drop 4).copy f) m) m
+      | _ => m
+  if fields.isEmpty then us else
+  let front (t : String) : String × String := match (t.splitOn ".").reverse with | f :: r => (".".intercalate r.reverse, f) | [] => ("", "")
+  let types : Std.HashMap String (List (String × Name)) := group (·.1) (fields.toList.map fun (f, n) => ((front f).1, (front f).2, n)) |>.map fun _ xs => xs.map (·.2)
+  us.map fun u =>
+    let filled := (u.steps.filterMap fun
+      | .is d _ | .copy d _ => if d.text.startsWith "any " || d.text.startsWith "far " then none else
+        -- `a.main.t5.a.server.mux` is the field of `a.main.t5`.
+        let (x, f) := front d.text
+        (types.toList.find? fun (t, _) => x.endsWith ("." ++ t)).map fun (t, _) => ((x, t), f)
+      | _ => none)
+    let more := (group (·.1) filled).toList.flatMap fun ((x, t), fs) =>
+      (types.getD t []).flatMap fun (f, whole) => if fs.any (·.2 == f) then [] else
+        let d : Name := { whole with text := x ++ "." ++ f }
+        [.is d (.text ""), .copy whole d]
+    if more.isEmpty then u else { u with steps := u.steps ++ more }
+
 /-- `client.get(x)`, where a comment of generated code says which operation that is, has its answer. So that no code of the project makes such a part is no open place there.
 The names are the same but for their spelling: `GetUser` and `get_user` are `getUser`. -/
 def withTags (u : Unit) : Unit :=

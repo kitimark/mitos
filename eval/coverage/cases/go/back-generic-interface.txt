@@ -1,0 +1,27 @@
+== go.mod
+module v
+
+go 1.27
+== a.go
+package main
+
+import "sync"
+
+type Stream[T any] interface{ Send(*T) error }
+type Res struct{ n int }
+type real struct{ n int }
+
+func (r *real) Send(*Res) error { target(); return nil }
+func target() { println("HIT") }
+
+var held sync.Map
+
+func start() {
+	held.Store("a", &real{})
+	v, _ := held.Load("a")
+	v.(Stream[Res]).Send(&Res{})
+}
+func main() { start() }
+== case
+form: a value that a library gives back, at a generic interface
+true: yes
