@@ -198,13 +198,13 @@ theorem ask_no_part (h : Honest G real T has) {asked goal : String} {a b p : Sta
 /-- **`mitos uses A --in folder`** and **`ask A --direct`**. A `COMPLETE` answer has each true use from the folder, in one of the ways of `Shown`.
 It is a use of the start, of what it can be when the code runs, or of what can be one of these (`Wired.Counts`). With `signature` it is a use of each thing in the
 repository that has the same signature. What fits a type of a library is not followed (`Wired.same`). `file n` is the file that `n` is
-really written in, and `homes.True` says that the readers told the truth about places. The scope is a folder, or one file. `texts` is what is in the files that nobody read.
+really written in, and `homes.True` says that the readers told the truth about places. The scope is one or more folders and files, and the use is in one of them (`Scope.Has`). `texts` is what is in the files that nobody read.
 It has no part in the theorem. -/
 theorem uses_complete (h : Honest G real T has) {homes : Homes} {texts : List (String × Option String)} {start : State} {back signature : Bool} {scope : Scope} {d : Direct}
     (hd : G.assemble.directOf homes texts start back signature scope = some d) (hc : d.complete = true)
-    {file : Name → Path} (hp : homes.True file real) (hf : ∀ n, scope.isFile = false → scope.path ≠ file n)
+    {file : Name → Path} (hp : homes.True file real) (hf : ∀ c ∈ scope.folders, c.isFile = false → ∀ n, c.path ≠ file n)
     {s t : State} {l : Link} (hr : G.assemble.Counts homes start back signature (G.Code T) s)
-    (hl : G.Code T l) (ht : Takes (G.assemble.step homes start back) s t l) (hn : scope.path <+: file t.name) :
+    (hl : G.Code T l) (ht : Takes (G.assemble.step homes start back) s t l) (hn : scope.Has (file t.name)) :
     Shown G.assemble homes start back scope d s t l :=
   Wired.direct_all hd hc h.wide hp hf h.parts hr hl ht hn
 
@@ -212,9 +212,9 @@ theorem uses_complete (h : Honest G real T has) {homes : Homes} {texts : List (S
 which nobody found. So if the sentences of all holes hold, no use is missing. A sentence without a hole is no part of it (see the top of this file). -/
 theorem uses_behind (h : Honest G real T has) {homes : Homes} {texts : List (String × Option String)} {start : State} {back signature : Bool} {scope : Scope} {d : Direct}
     (hd : G.assemble.directOf homes texts start back signature scope = some d)
-    {file : Name → Path} (hp : homes.True file real) (hf : ∀ n, scope.isFile = false → scope.path ≠ file n)
+    {file : Name → Path} (hp : homes.True file real) (hf : ∀ c ∈ scope.folders, c.isFile = false → ∀ n, c.path ≠ file n)
     {s t : State} {l : Link} (hr : G.assemble.Counts homes start back signature (G.Code T) s)
-    (hl : G.Code T l) (ht : Takes (G.assemble.step homes start back) s t l) (hn : scope.path <+: file t.name) :
+    (hl : G.Code T l) (ht : Takes (G.assemble.step homes start back) s t l) (hn : scope.Has (file t.name)) :
     Shown G.assemble homes start back scope d s t l ∨ ∃ o ∈ d.holes, ∃ x, G.Code T x ∧ x ∉ G.assemble.graph.ledger.links ∧
       o.covers G.assemble.graph.ledger.inGroup x = true :=
   Wired.direct_or hd h.wide hp hf h.parts hr hl ht hn

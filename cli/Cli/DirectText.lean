@@ -33,7 +33,7 @@ def Direct.asks (d : Direct) : Book.Asks := if !d.back then .usedBy else if d.si
 def Direct.report (d : Direct) (conf : Config) (c : Code) (all : Bool) : Report :=
   let grades := d.grades c.writes
   let grade := d.gradeOf grades
-  let here := if d.scope.at_ == "" then "" else s!" in {d.scope.at_}"
+  let here := if d.scope.all then "" else s!" in {d.scope.text}"
   let place := (c.spans[d.start.name]?).elim "" fun s => s!" ({s.file}:{((c.head d.start.name 1).headD "").splitOn ":" |>.getLastD ""})"
   let name (s : State) := if s.point == d.start.point then s.name else s!"{s.point} {s.name}"
   -- One row for each user and file. The other lines of it stand behind the first one, and it is as sure as the surest of them.
@@ -75,7 +75,7 @@ def Direct.report (d : Direct) (conf : Config) (c : Code) (all : Bool) : Report 
     ["Also behind this, and not of this repository, so its uses are not listed: " ++ ", ".intercalate ((d.beyond.take 4).map fun (s, n) => s!"{s.name} ({many n "use"}{here})") ++
       if d.beyond.length > 4 then s!" and {d.beyond.length - 4} more" else ""]
   -- A name of Go has its folder and not its file, and the place of a link need not be in its user. So such a row stays, and it says so.
-  let away := if d.back && d.scope.isFile then (rows.filter fun (_, _, p) => p.path.endsWith ".go" && !d.scope.hasFile p.path).length else 0
+  let away := if d.back && d.scope.folders.any (·.isFile) then (rows.filter fun (_, _, p) => p.path.endsWith ".go" && !d.scope.hasFile p.path).length else 0
   let notHere := if away == 0 then [] else
     [s!"The line of {if away == rows.length then "each" else toString away} is in another file. The name of a function of Go has its folder and not its file, so these may not be in this one."]
   let anywhere := if d.anywhere.isEmpty then [] else
@@ -104,7 +104,7 @@ def Direct.json (d : Direct) (c : Code) (r : Report) : Lean.Json :=
   -- One for each place.
   let rows (more : Hop → List (String × Lean.Json)) (hs : List Hop) : List Lean.Json := hs.flatMap fun h => (Place.all h.link.at_).map fun p => .mkObj (s h.after ++ [("test", .bool (d.inTest h.after)), ("of", .str h.before.name), ("rel", .str h.link.rel), ("at", .str p.text)] ++ more h)
   .mkObj (r.json ++ ([("complete", d.complete), ("open_because", strs d.doubts), ("given", strs d.given), ("not_followed", strs d.note.toList), ("start", .mkObj (s d.start)), ("back", d.back),
-    ("direct", true), ("in", d.scope.at_), ("itself", .arr (d.itself.map fun p => .mkObj (s d.start ++ [("at", .str p.text)])).toArray), ("same_signature", .arr (d.same.map fun (x, p) => .mkObj (s x ++ [("at", .str p.text)])).toArray),
+    ("direct", true), ("in", match d.scope.folders with | [f] => .str f.at_ | fs => strs (fs.map (·.at_))), ("itself", .arr (d.itself.map fun p => .mkObj (s d.start ++ [("at", .str p.text)])).toArray), ("same_signature", .arr (d.same.map fun (x, p) => .mkObj (s x ++ [("at", .str p.text)])).toArray),
     ("not_listed", .arr (d.beyond.map fun (x, n) => .mkObj (s x ++ [("uses", (n : Lean.Json))])).toArray),
     ("uses", .arr (rows (fun h => [("grade", .str (grade h).word)]) (d.hops ++ d.anywhere)).toArray),
     ("only_same_signature", .arr (rows (fun _ => []) d.siblings).toArray)] : List (String × Lean.Json)))
