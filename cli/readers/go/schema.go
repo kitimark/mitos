@@ -827,6 +827,22 @@ func (r *eye) Symbol() (x Symbol) {
 	return
 }
 
+type Want struct {
+	Word string
+	Form string
+}
+
+func (p *pen) Want(x Want) {
+	p.text(x.Word)
+	p.text(x.Form)
+}
+
+func (r *eye) Want() (x Want) {
+	x.Word = r.text()
+	x.Form = r.text()
+	return
+}
+
 type Unit struct {
 	Name    string
 	Fns     []Fn
@@ -841,6 +857,8 @@ type Unit struct {
 	Rests   []string
 	Imports []string
 	Test    bool
+	Asks    []Want
+	Finds   []string
 }
 
 func (p *pen) Unit(x Unit) {
@@ -890,6 +908,14 @@ func (p *pen) Unit(x Unit) {
 		p.text(y)
 	}
 	p.bool(x.Test)
+	p.nat(len(x.Asks))
+	for _, y := range x.Asks {
+		p.Want(y)
+	}
+	p.nat(len(x.Finds))
+	for _, y := range x.Finds {
+		p.text(y)
+	}
 }
 
 func (r *eye) Unit() (x Unit) {
@@ -950,6 +976,16 @@ func (r *eye) Unit() (x Unit) {
 		x.Imports = append(x.Imports, y)
 	}
 	x.Test = r.bool()
+	for n := r.nat(); n > 0 && r.err == nil; n-- {
+		var y Want
+		y = r.Want()
+		x.Asks = append(x.Asks, y)
+	}
+	for n := r.nat(); n > 0 && r.err == nil; n-- {
+		var y string
+		y = r.text()
+		x.Finds = append(x.Finds, y)
+	}
 	return
 }
 
