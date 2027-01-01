@@ -62,4 +62,10 @@ def edits (real root : String) : IO _root_.Unit := do
     return s
   finally p.stop
 
+/-- A reader that says only the first of the questions that each unit rests on. -/
+def forgets (real root : String) : IO _root_.Unit := do
+  let p ← start real [root] root
+  try serve fun q => do return match ← p.send q with | .read us => .read (us.map fun u => { u with asked := u.asked.take 1 }) | s => s
+  finally p.stop
+
 end CliTest.Speak
