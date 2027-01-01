@@ -226,13 +226,13 @@ private def unitsOfAll (rs : List Reader) (root : String) (onDisk : List String)
   return (units, failed)
 
 /-- What all of these found, solved as one program. A value can go from one language to another one. `direct`: with the tests. `names`: about who names what. -/
-def readCore (rs : List Reader) (root : String) (onDisk : List String) (direct names : Bool) : IO (List (List String × Found)) := do
+def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (direct names : Bool) : IO (List (List String × Found)) := do
   let (kept, failed) ← unitsOfAll rs root onDisk
   if kept.isEmpty then return failed
   let rels := unique (rs.flatMap (·.rels))
   let name := " and ".intercalate (rs.map (·.name))
   try
-    let facts ← keptFacts root s!"{if names then "names" else "walk"}{if direct then "-tests" else ""}" (kept.flatMap (·.keys)) do
+    let facts ← keptFacts root s!"{if names then "names" else "walk"}{if direct then "T" else ""}{if calls.isEmpty then "" else s!"-{hash calls}"}" (kept.flatMap (·.keys)) do
       let us := (← kept.mapM (·.load)).flatten
       -- A walk from a program must not come to a test.
       let us := if direct then us else us.filter (!·.test)
@@ -244,13 +244,13 @@ def readCore (rs : List Reader) (root : String) (onDisk : List String) (direct n
       if names then
         -- What JavaScript gets to by a name that only a run knows, no checker says.
         let by_ := if rs.any (·.name == "ts") then some "TypeScript" else none
-        return Ir.named shown rels name directRefs by_ us
+        return Ir.named shown rels name directRefs by_ us ++ Ir.callsFor calls shown us
       let s ← Ir.solved shown (rels ++ Ir.Program.libraryRels) name walkRefs us
       unless s.ok do throw (.userError "the check refuses the answer")
       -- What `It.At(of int)` can be, `It.At` can be too.
       -- A name of another language can begin in the same way.
       let programs := if rs.length == 1 then Ir.programs shown (["uses", "can-be", "takes"] ++ Ir.Program.libraryRels) us else []
-      return s.facts ++ programs ++ s.facts.filterMap fun
+      return s.facts ++ programs ++ Ir.callsFor calls shown us ++ s.facts.filterMap fun
         | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
         | .hole u h => if h.rel == "takes" then (h.src.name?.bind genericOf).map fun g => .hole u { h with src := .name g } else none
         | _ => none

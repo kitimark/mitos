@@ -39,7 +39,7 @@ def readAll (root : String) (use : List String) (direct : Bool := false) (names 
     | throw (.userError s!"no reader is named {", ".intercalate (c.readers.filter fun n => readers.all (·.name != n))}")
   -- Each language is read by a program of its own, so they run side by side.
   let (core, rs) := (rs.filter fun r => onDisk.any (named r)).partition (·.core)
-  let solved := (← if core.isEmpty then pure [] else readCore core root onDisk direct names).map fun (rels, found) => (⟨rels, found⟩ : Said)
+  let solved := (← if core.isEmpty then pure [] else readCore core root onDisk calls direct names).map fun (rels, found) => (⟨rels, found⟩ : Said)
   -- Nothing runs in a question about names.
   let c := if core.isEmpty || names then c else c.withLibrary
   let running ← rs.mapM fun r => return (r, ← IO.asTask (r.read root onDisk calls direct) .dedicated)
