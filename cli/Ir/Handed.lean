@@ -56,7 +56,7 @@ structure World where
 
 def World.follow (W : World) (vs : List Val) : List String → List Val
   | [] => vs
-  | x :: p => W.follow (vs.flatMap fun
+  | x :: p => W.follow ((fun (xs : List Val) => (HashSet.ofList xs).toList) <| vs.flatMap fun -- many objects share their parts, and without this each step would multiply them
       | .obj o n => if o == Only.outside || Only.Name.isBox o then [] else (parts x n).flatMap fun y => W.vals (o.sub y)
       | _ => []) p
 
