@@ -72,10 +72,10 @@ def nothing (w : Wired) (root name : String) (missed : List (String × String)) 
     | some why => s!"  ? {f} {why}, and has the word {word asked}"
     | none => s!"  ? {f} has the word {word asked}, and was not read: {why}") ++
     if missed.length > 5 then [s!"  … and {missed.length - 5} more files"] else []
-  -- A route that nobody could read has no name, and its file need not have the path as one word.
-  let routes := if (requestOf name).isNone then [] else unique ((w.openWire.map (·.why)).filter fun why => [" serves ", " serves,", "serves is not read"].any fun p => (why.splitOn p).length > 1)
+  -- A route or a request that nobody could read has no name, and its file need not have the path as one word.
+  let routes := if (requestOf name).isNone then [] else unique ((w.openWire.map (·.why)).filter fun why => [" serves ", " serves,", "serves is not read", "HTTP request whose operation is not known"].any fun p => (why.splitOn p).length > 1)
   doubts := doubts.filter (!routes.contains ·)
-  let dark := dark ++ (routes.take 5).map (s!"  ? {·}") ++ if routes.length > 5 then [s!"  … and {routes.length - 5} more places that serve something"] else []
+  let dark := dark ++ (routes.take 5).map (s!"  ? {·}") ++ if routes.length > 5 then [s!"  … and {routes.length - 5} more places that serve or send something"] else []
   let head := if dark.isEmpty then s!"nothing is named {name}" else s!"it is not known if anything is named {name}"
   -- What a hole says of a file is said already.
   let said := doubts.filter fun d => !missed.any fun (f, _) => d.startsWith (f ++ " ")
@@ -232,7 +232,15 @@ private def Asking.lacking (a : Asking) (names : List (String × String)) (r : R
 private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json) := do
   let (o, w, root) := (a.o, a.w, a.root)
   if let some goal := o.to then
-    let ((name, starts), (goal, goals)) := (← a.find name true, ← a.find goal true)
+    -- A request whose address nobody knows can be this one, also if no code names it.
+    let orOpen (n : String) : IO (Bool × String × List Mitos.State) := do
+      if (requestOf n).isNone || n.contains '*' || w.openWire.isEmpty || !(← a.named n).1.isEmpty then return (false, ← a.find n true)
+      return (true, n, [⟨"operation", n⟩])
+    let ((open1, name, starts), (open2, goal, goals)) := (← orOpen name, ← orOpen goal)
+    let known (l : Led) : IO Led := do
+      for (isOpen, n) in [(open1, name), (open2, goal)] do
+        if isOpen && !(l.result matches .unknown ..) then let (_, _) ← a.find n true
+      return l
     -- Nobody asks if a thing leads to itself, so a pattern stands for the others.
     let (starts, goals) := if let [g] := goals then (starts.filter (· != g), goals)
       else if let [s] := starts then (starts, goals.filter (· != s)) else (starts, goals)
@@ -242,7 +250,7 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
       throw (.userError s!"{name} and {goal} both have {s.name}. Ask about names that only one of them has")
     let done (r : Report) (j : Lean.Json) := a.lacking ([starts, goals].filterMap fun | [s] => some (s.point, s.name) | _ => none) r j
     let ask (w : Wired) : IO (Led × Report) := do
-      let l ← (← w.lead name goal starts goals o.back).sure w root starts goals
+      let l ← known (← (← w.lead name goal starts goals o.back).sure w root starts goals)
       return (l, l.report w.config (← l.code w root))
     if w.still.isNone || (starts ++ goals).any (overHttp ·.name) then let (l, r) ← ask w; return ← done r (l.json r)
     -- A "no" without HTTP stays one, also if nobody knows what goes over HTTP.
