@@ -48,12 +48,13 @@ For each of these the source was read, up to where the values are made.
 | grpc-go `interop/client/client.go:144` | 7 | the field gets what `NewTLS` and `NewClientTLSFromCert` give |
 | grpc-go `mem/buffers.go:250`, `:257` | 2 | as for `mem.emptyBuffer` above |
 | `cmd/compile` `ir/node.go:71` and `:482`, `escape/utils.go:174` | 9 | each caller gives one known type of node |
-| typescript-go, 40 of 155 by chance | 40 | see below |
-
-The 40 are `random.Random(1).sample` of the sorted lines that nobody had read. They are at `checker.go:14081` and `:1773`, `nodecopy.go:211`, `core.go:211`, `workgroup.go:74`,
-`debounce.go:121`, `userpreferences.go:829`, `classfields.go:3560`, `commandlineparser.go:171` and `:182`, `tsconfigparsing.go:2066`, `compilerHost.go:45` and the two of
-`internal/execute/incremental`. VTA takes each `func()` or `func(any) any` of the program for one that can be in these lists, and each `vfs.FS`. The lists get their functions in one or a few
-places, and the hosts there are those of the command line.
+| typescript-go `checker.go:14081`, `nodecopy.go:211`, `core/workgroup.go:74`, `fswatch/debounce.go:121` | 84 | each list gets its functions in one or a few places. VTA takes each `func()` of the program |
+| typescript-go `ls/lsutil/userpreferences.go:829` and `:760` | 22 | one map has the functions that parse, another one those that write, and `configPathParsers` is a third one |
+| typescript-go, a `vfs.FS` in `tsoptions`, `execute/build` and `execute/incremental` | 27 | the hosts there are those of the command line or of a session. `sourceFS`, `trackingvfs` and `wrapvfs` are in others |
+| typescript-go, who iterates: `core.go:56`, `checker.go:1773`, `scanner.go:2887`, `classfields.go:3560` | 10 | the caller goes through `ConcatenateSeq`, whose function calls the next one, or is another one |
+| typescript-go `core.go:211`, `ast/utilities.go:926` | 8 | each has one caller, with other functions |
+| typescript-go `contentmapper/hostimpl.go` | 3 | a closer there is a connection to a mapper |
+| typescript-go `tstransforms/metadata.go:267` | 1 | behind a constant that is false |
 
 ## Read, and it was a wrong "no"
 
@@ -62,8 +63,4 @@ places, and the hosts there are those of the command line.
 - Prometheus `cmd/promtool/sd.go`: what reflection makes and puts into a field (`go/reflect-struct-of`, `go/reflect-field-address`).
 - Prometheus `storage/merge.go`, `Less` of a heap: the receiver of a method that a library calls (`go/receiver-heap-field`).
 
-## Not read yet
-
-Nobody should take these for right.
-
-- typescript-go: the other 115 of the 155.
+All links of the table above are read.
