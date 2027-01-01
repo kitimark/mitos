@@ -65,6 +65,10 @@ missing: none
 **`wrong` says how many names are less sure.** They stand in groups: `written` is in the code at that line, `fits` comes through an interface or a stored function, and `wide` is one of many that
 fit. Also a `written` step can never happen in a run, since nobody checks the conditions on the way.
 
+**Two callers of one interface.** `a(x)` and `b(y)` each hand a function to the same method of an interface, or to the same function of a library that can keep it, such as `Go` of an `errgroup`.
+What code outside does with them, nobody knows: it can keep `y` and run it when `a` calls. So the answer about `a` has both. `x` stands under `written`, since `a` hands it over, and `y` under
+`fits`. Where the code of the function was read and only calls what it gets, `a` leads to `x` and not to `y`.
+
 `not known` is no "no". What only goes over HTTP stands apart, under `over HTTP`. `ask` and `uses` end with 0 for each answer and with 1 on an error, and `-o name` and `-o line` with 3 if something
 can be missing. `--json` has more, and with `--all` each step. An answer of `checks` begins with `COMPLETE` or `OPEN`.
 
