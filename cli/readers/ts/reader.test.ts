@@ -77,6 +77,17 @@ test("uses through other names", () => {
   for (const x of ["c.f uses a.one", "c.f uses a.two", "c.f uses a.C.go", "c.f uses ?go", "b uses a.one", "c uses a.two", "c uses b"]) assert(us.includes(x), `${x}\n${us.join("\n")}`)
 })
 
+test("a text that is a key names the member", () => {
+  const us = uses(read({ ...settings, "a.ts": `export interface Api { go(): void; no: string }
+function one<T extends keyof Api>(k: T) { return k }
+function two<O, K extends keyof O>(o: O, k: K) { return o[k] }
+export function f(a: Api) { one("go") }
+export function g(a: Api) { two(a, "go") }
+export function h(a: Api, k: string) { h(a, "go") }` }))
+  for (const x of ["a.f uses a.Api.go", "a.g uses a.Api.go", "a.h uses ?go"]) assert(us.includes(x), `${x}\n${us.join("\n")}`)
+  for (const x of ["a.f uses ?go", "a.g uses ?go", "a.h uses a.Api.go"]) assert(!us.includes(x), x)
+})
+
 test("a member stands for the one of its interface", () => {
   const us = uses(read({ ...settings, "a.ts": "export interface I { f(): void }\nexport class S implements I { f() {} }\nexport const o: I = { f() {} }" }))
   for (const x of ["a.I.f can-be a.S.f", "a.I.f can-be a.o.f", "a.o.f uses a.I.f"]) assert(us.includes(x), `${x}\n${us.join("\n")}`)

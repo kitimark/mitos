@@ -183,7 +183,7 @@ def part (how name : String) : Row :=
   let here (d : Own) (o : At) : List Do := if name == "*" then [at' d o "{*}", at' d o "[*]"] else if isIndex name then [at' d o s!"[{name}]", at' d o "[?]"] else [at' d o s!".{name}", at' d o "{?}"]
   let all := [at' (l "q") x " parts", at' (l "q") (v "q") " parts"]
   let desc := near (l "e") x " desc" ++ near (l "e") (v "q") " desc" ++ [at' (l "ds") x " descs", at' (l "ds") (v "q") " descs", at' (l "from") (v "ds") " of"] ++ here (l "e") (v "ds")
-  { callee := "", word := ""
+  { callee := "", word := "", more := true -- the object itself can have it, too
     body := match how with
       | "get" => all ++ desc ++ here out (v "q") ++ here out (v "from") ++ [.method (v "q") s!"get {name}" [x] [out], .method (v "from") s!"get {name}" [x] [out],
           at' out (v "e") ".value", at' (l "g") (v "e") ".get", .call (v "g") [x] [out]] ++ trap x "get" [no, x] [out]
