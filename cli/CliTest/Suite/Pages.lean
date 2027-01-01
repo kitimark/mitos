@@ -64,7 +64,7 @@ def pages : Suite where
       expectEq "no page lacks a name" ((ran.err.splitOn "\n").filter (·.contains "is not defined")) []
       let seen := (ran.out.splitOn "\n").filterMap fun l => match l.splitOn " " with | k :: rest@(_ :: _) => some (k, " ".intercalate rest) | _ => none
       let onDisk := ((← p.git #["ls-files", "-co", "--exclude-standard"]).splitOn "\n").filter (· != "")
-      let [(_, found)] ← readCore [ts] p.dir.toString onDisk false false | throw (.userError "the reader says more than one thing")
+      let [(_, found)] ← readCore [ts] p.dir.toString onDisk [] false false | throw (.userError "the reader says more than one thing")
       expectEq "it is read" found.failed none
       let (bad, known) := compare found seen
       expectEq "nothing wrong and nothing silent" bad []
