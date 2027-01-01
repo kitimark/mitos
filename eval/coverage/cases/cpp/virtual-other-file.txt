@@ -1,0 +1,12 @@
+== a.cpp
+#include "head.h"
+struct S { virtual ~S(); virtual void f() = 0; }; S *make();
+void start() { S *s = make(); s->f(); delete s; }
+== b.cpp
+#include "head.h"
+struct S { virtual ~S(); virtual void f() = 0; }; S::~S() {}
+namespace { struct A : S { void f() override { target(); } }; }
+S *make() { return new A; }
+== case
+form: a class of another file
+true: yes

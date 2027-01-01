@@ -1,5 +1,5 @@
 import re,os,sys,subprocess,concurrent.futures as cf,collections,shutil
-P=os.environ['IR_WORK']; C=P+'/build/next/eval/coverage/cases/go'; D=P+'/poc/gocase'; M=P+'/build/next/cli/.lake/build/bin/mitos-ir'
+P=os.environ['IR_WORK']; C=os.environ.get('CASES',P+'/build/next/eval/coverage/cases/go'); D=P+'/poc/gocase'; M=P+'/build/next/cli/.lake/build/bin/mitos-ir'
 os.makedirs(D,exist_ok=True)
 today={l.split('\t')[0]:l.split('\t')[1] for l in open(P+'/build/next/eval/coverage/today.tsv') if l.startswith('go/')}
 def run(f):
@@ -18,9 +18,10 @@ def run(f):
 fs=sorted(os.listdir(C)); k=int(sys.argv[1]) if len(sys.argv)>1 else 0
 with cf.ThreadPoolExecutor(4) as ex: rs=list(ex.map(run,fs[::k] if k else fs))
 c=collections.Counter((t,v) for _,v,t,_ in rs); print(dict(c))
-out=open(P+'/poc/log/allgo.txt','w')
+out=open(P+'/poc/log/'+os.environ.get('LOG','allgo')+'.txt','w')
 for n,v,t,o in rs:
     print(n,t,v,today.get('go/'+n),o,sep='\t',file=out)
 print('WRONG NO:',' '.join(n for n,v,t,o in rs if t=='yes' and v=='NO'))
 print('TOO WIDE:',' '.join(n for n,v,t,o in rs if t=='no' and v=='YES'))
+print('OPEN:',' | '.join(n+' '+o[18:130] for n,v,t,o in rs if v=='OPEN'))
 print('ERR:',' | '.join(n+' '+o[:150] for n,v,t,o in rs if v in('ERROR','NAME')))

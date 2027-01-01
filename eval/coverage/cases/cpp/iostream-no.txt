@@ -1,0 +1,10 @@
+== a.cpp
+#include "head.h"
+#include <iostream>
+#include <string>
+static std::string name() { return std::string("a") + "b"; }
+void other() { target(); }
+void start() { std::cout << name() << 1 << std::endl; }
+== case
+form: output, and no way to target
+true: no

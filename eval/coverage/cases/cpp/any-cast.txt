@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+#include <any>
+void start() { std::any a = &target; std::any_cast<void (*)()>(a)(); }
+== case
+form: std::any
+true: yes

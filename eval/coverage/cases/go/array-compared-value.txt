@@ -1,0 +1,10 @@
+== a.go
+package main
+type A [1]func()
+func mk() A { return A{target} }
+func start() { mk()[0]() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: array compared value
+true: yes

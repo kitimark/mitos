@@ -1,0 +1,11 @@
+== a.go
+package main
+type T struct{ f func() }
+func (t *T) M() { t.f() }
+func run(f func()) { f() }
+func start() { t := &T{target}; run(t.M) }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: bound receiver
+true: yes

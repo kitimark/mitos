@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+static auto make(void (*f)()) { return [f] { f(); }; }
+void start() { make(target)(); }
+== case
+form: a function that a lambda keeps
+true: yes

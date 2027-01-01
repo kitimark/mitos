@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+struct S { virtual void f() {} int a; }; struct T { virtual void g() = 0; int b; }; struct A : S, T { void g() override { target(); } };
+static void run(T *t) { t->g(); }
+void start() { A a; run(&a); }
+== case
+form: a virtual call through the second base
+true: yes

@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+struct A { int k; void (*f)(); void (*g)(); };
+static void run(A &a, void (*A::*p)()) { (a.*p)(); }
+void start() { A a{1, target, nullptr}; run(a, &A::f); }
+== case
+form: a pointer to a field that has a function
+true: yes

@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+#include <optional>
+void start() { std::optional<void (*)()> f; f = target; if (f) (*f)(); }
+== case
+form: std::optional
+true: yes

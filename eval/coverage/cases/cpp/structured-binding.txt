@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+struct P { int k; void (*f)(); };
+static P make() { return {1, target}; }
+void start() { auto [k, f] = make(); f(); }
+== case
+form: a structured binding
+true: yes

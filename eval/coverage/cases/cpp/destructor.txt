@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+struct A { ~A() { target(); } };
+void start() { A a; }
+== case
+form: a destructor at the end of a block
+true: yes

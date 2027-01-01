@@ -1,0 +1,8 @@
+== a.go
+package main
+func start() { done := make(chan int); go func(f func()) { f(); close(done) }(target); <-done }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: goroutine argument
+true: yes

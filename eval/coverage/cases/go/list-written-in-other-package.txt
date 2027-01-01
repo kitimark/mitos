@@ -1,0 +1,12 @@
+== lib/l.go
+package lib
+func Put(xs []func(), f func()) { xs[0] = f }
+== a.go
+package main
+import "a/lib"
+func start() { xs := make([]func(), 1); lib.Put(xs, target); xs[0]() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: list written in other package
+true: yes
