@@ -145,6 +145,113 @@ func ask(h http.Handler, path string) {
 }
 func http_StripPrefix() { ask(http.StripPrefix("/a", http.HandlerFunc(handler)), "/a/b") }
 
+func value_Swap()    { var v atomic.Value; v.Store(F(other)); v.Swap(F(hit)); v.Load().(F)() }
+func value_Compare() { var v atomic.Value; v.CompareAndSwap(nil, 1); v.Load(); hit() }
+func map_Swap()      { var m sync.Map; m.Swap(1, F(hit)); f, _ := m.LoadAndDelete(1); f.(F)() }
+func map_Compare() {
+	var m sync.Map
+	m.Store(1, 1)
+	m.CompareAndSwap(1, 1, 2)
+	m.Delete(1)
+	m.CompareAndDelete(1, 2)
+	m.Clear()
+	hit()
+}
+func lock_no() {
+	var m sync.Mutex
+	var r sync.RWMutex
+	m.Lock()
+	m.Unlock()
+	m.TryLock()
+	r.RLock()
+	r.RUnlock()
+	r.Lock()
+	r.Unlock()
+	r.TryLock()
+}
+func sort_SliceStable() { sort.SliceStable([]int{2, 1}, func(i, j int) bool { hit(); return i < j }) }
+func sort_SliceIsSorted() {
+	sort.SliceIsSorted([]int{2, 1}, func(i, j int) bool { hit(); return i < j })
+}
+func sort_Find()     { sort.Find(2, func(int) int { hit(); return 0 }) }
+func sort_Stable()   { sort.Stable(list{2, 1}) }
+func sort_IsSorted() { sort.IsSorted(list{2, 1}) }
+func sort_plain_no() { sort.Strings([]string{"a"}); sort.Ints([]int{1}); sort.SearchInts([]int{1}, 1) }
+func slices_SortStable() {
+	slices.SortStableFunc([]int{2, 1}, func(a, b int) int { hit(); return a - b })
+}
+func slices_IsSortedFunc() {
+	slices.IsSortedFunc([]int{2, 1}, func(a, b int) int { hit(); return a - b })
+}
+func slices_MinFunc() { slices.MinFunc([]F{hit}, func(a, b F) int { return 0 })() }
+func slices_BinarySearch() {
+	slices.BinarySearchFunc([]F{hit}, 1, func(f F, _ int) int { f(); return 0 })
+}
+func slices_ContainsFunc() { slices.ContainsFunc([]F{hit}, func(f F) bool { f(); return true }) }
+func slices_CompactFunc()  { slices.CompactFunc([]F{hit}, func(a, b F) bool { return false })[0]() }
+func slices_EqualFunc()    { slices.EqualFunc([]F{hit}, []F{hit}, func(a, b F) bool { a(); return true }) }
+func slices_CompareFunc()  { slices.CompareFunc([]F{hit}, []F{hit}, func(a, b F) int { b(); return 0 }) }
+func slices_Same()         { slices.Clip(slices.Grow([]F{hit}, 1))[0]() }
+func slices_Delete()       { slices.Delete([]F{hit, other}, 1, 2)[0]() }
+func slices_Replace()      { slices.Replace([]F{other}, 0, 1, hit)[0]() }
+func slices_Concat()       { slices.Concat([]F{}, []F{hit})[0]() }
+func slices_Repeat()       { slices.Repeat([]F{hit}, 2)[1]() }
+func slices_Backward() {
+	for _, f := range slices.Backward([]F{hit}) {
+		f()
+	}
+}
+func slices_Sorted() { slices.Sorted(iter.Seq[int](func(y func(int) bool) { hit(); y(1) })) }
+func slices_SortedStable() {
+	slices.SortedStableFunc(slices.Values([]F{hit}), func(a, b F) int { return 0 })[0]()
+}
+func maps_Keys() {
+	for c := range maps.Keys(map[any]int{key{}: 1}) {
+		_ = c
+		hit()
+	}
+}
+func maps_Clone() { maps.Clone(map[int]F{1: hit})[1]() }
+func maps_EqualFunc() {
+	maps.EqualFunc(map[int]F{1: hit}, map[int]F{1: hit}, func(a, b F) bool { a(); return true })
+}
+func strings_IndexFunc() {
+	strings.IndexFunc("a", func(rune) bool { hit(); return true })
+	strings.LastIndexFunc("a", func(rune) bool { return true })
+}
+func strings_ContainsFunc() { strings.ContainsFunc("a", func(rune) bool { hit(); return true }) }
+func strings_TrimFunc()     { strings.TrimFunc("a", func(rune) bool { hit(); return true }) }
+func strings_TrimLeft() {
+	strings.TrimLeftFunc("a", func(rune) bool { hit(); return true })
+	strings.TrimRightFunc("a", func(rune) bool { return true })
+}
+func context_WithTimeout() {
+	c, stop := context.WithTimeout(context.WithValue(context.Background(), key{}, F(hit)), time.Hour)
+	defer stop()
+	c.Value(key{}).(F)()
+}
+func context_WithCause() {
+	c, stop := context.WithCancelCause(context.WithValue(context.Background(), key{}, F(hit)))
+	defer stop(nil)
+	c.Value(key{}).(F)()
+}
+func context_Without() {
+	context.WithoutCancel(context.WithValue(context.Background(), key{}, F(hit))).Value(key{}).(F)()
+}
+func http_Mux() { m := http.NewServeMux(); m.HandleFunc("/a", handler); ask(m, "/a") }
+func http_Mux_method() {
+	m := http.NewServeMux()
+	m.Handle("/a", http.HandlerFunc(handler))
+	m.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/a", nil))
+}
+func http_Default() {
+	http.HandleFunc("/default", handler)
+	http.DefaultServeMux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/default", nil))
+}
+func http_around() {
+	ask(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.HandlerFunc(handler).ServeHTTP(w, r) }), "/")
+}
+
 func main() {
 	for _, t := range []struct {
 		name string
@@ -197,6 +304,47 @@ func main() {
 		{"context_under", context_under},
 		{"context_own", context_own},
 		{"http_StripPrefix", http_StripPrefix},
+		{"value_Swap", value_Swap},
+		{"value_Compare", value_Compare},
+		{"map_Swap", map_Swap},
+		{"map_Compare", map_Compare},
+		{"lock_no", lock_no},
+		{"sort_SliceStable", sort_SliceStable},
+		{"sort_SliceIsSorted", sort_SliceIsSorted},
+		{"sort_Find", sort_Find},
+		{"sort_Stable", sort_Stable},
+		{"sort_IsSorted", sort_IsSorted},
+		{"sort_plain_no", sort_plain_no},
+		{"slices_SortStable", slices_SortStable},
+		{"slices_IsSortedFunc", slices_IsSortedFunc},
+		{"slices_MinFunc", slices_MinFunc},
+		{"slices_BinarySearch", slices_BinarySearch},
+		{"slices_ContainsFunc", slices_ContainsFunc},
+		{"slices_CompactFunc", slices_CompactFunc},
+		{"slices_EqualFunc", slices_EqualFunc},
+		{"slices_CompareFunc", slices_CompareFunc},
+		{"slices_Same", slices_Same},
+		{"slices_Delete", slices_Delete},
+		{"slices_Replace", slices_Replace},
+		{"slices_Concat", slices_Concat},
+		{"slices_Repeat", slices_Repeat},
+		{"slices_Backward", slices_Backward},
+		{"slices_Sorted", slices_Sorted},
+		{"slices_SortedStable", slices_SortedStable},
+		{"maps_Keys", maps_Keys},
+		{"maps_Clone", maps_Clone},
+		{"maps_EqualFunc", maps_EqualFunc},
+		{"strings_IndexFunc", strings_IndexFunc},
+		{"strings_ContainsFunc", strings_ContainsFunc},
+		{"strings_TrimFunc", strings_TrimFunc},
+		{"strings_TrimLeft", strings_TrimLeft},
+		{"context_WithTimeout", context_WithTimeout},
+		{"context_WithCause", context_WithCause},
+		{"context_Without", context_Without},
+		{"http_Mux", http_Mux},
+		{"http_Mux_method", http_Mux_method},
+		{"http_Default", http_Default},
+		{"http_around", http_around},
 	} {
 		hits = 0
 		t.f()
