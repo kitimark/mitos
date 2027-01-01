@@ -328,6 +328,9 @@ def canon (t : String) : String := Id.run do
   let mut t := (t.drop 8).toString
   for (x, y) in [("js.", ""), ("node:", ""), ("global.", ""), ("ReadonlyArray.", "Array."), ("ConcatArray.", "Array."), ("ReadonlyMap.", "Map."), ("ReadonlySet.", "Set."), ("PromiseLike.", "Promise."), ("events.internal.", "events.EventEmitter.")] do
     if t.startsWith x then t := y ++ (t.drop x.length).toString
+  -- `import http from "node:http"` is the same as all of it.
+  for x in ["http", "https", "http2", "fs", "path", "events", "child_process", "util", "url", "os"] do
+    if t.startsWith (x ++ ".default.") then t := x ++ "." ++ (t.drop (x.length + 9)).toString
   for x in ["IteratorObject", "Generator", "IterableIterator", "ArrayIterator", "MapIterator", "SetIterator", "StringIterator", "RegExpStringIterator"] do
     if t.startsWith (x ++ ".") then t := "Iterator." ++ (t.drop (x.length + 1)).toString
   return "js " ++ how ++ t

@@ -127,6 +127,8 @@ def addresses (D : Ways) : HashSet Spot := Id.run do
 
 def Project.sent (P : Project) (D : Ways) : List Told :=
   let urls := addresses D
+  -- The address in `app.get("/a", f)` is one that it serves.
+  let servers : HashSet (String × String) := .ofList (P.calls.filterMap fun c => if c.callee.static.any fun f => (Script.unreadServer f).isSome then some (c.site.word, c.site.text) else none)
   P.calls.flatMap fun c =>
   if told c "sends HTTP" then sentBy D c (fun V => (Web.sends V c).map (·.map Web.name)) true
   else if told c "sends gRPC" then
@@ -140,7 +142,7 @@ def Project.sent (P : Project) (D : Ways) : List Told :=
       | .value p => (P.words.others p).any fun | .any => true | .func f => foreign f | _ => false
       | _ => false
     let addressed := c.args.any fun a => urls.contains (spot P.words.ans a) || (P.words.vals a).any isAddress
-    if other && addressed then [{ op := none, who := c.site.word, at' := c.site.text, http := true }] else []
+    if other && addressed && !servers.contains (c.site.word, c.site.text) then [{ op := none, who := c.site.word, at' := c.site.text, http := true }] else []
 
 /-- The functions of Go that look at the path of a request by themselves. A place begins with the name of its function. -/
 def Project.looks (P : Project) : List String :=
@@ -177,9 +179,14 @@ def Project.servedWhole (P : Project) (D : Ways) (routes : List String) : List T
   let known := leadsTo to' (routes ++ all.map (·.who))
   all ++ (looks.filter fun f => !known.contains f && !all.any (·.who == f)).map fun f => { op := none, who := f, at' := s!"{f} looks at the path of a request by itself, and", http := true, not := [""] }
 
+/-- What a package serves that has no rows: one hole for each unit that uses it. -/
+def Project.servedUnread (P : Project) : List Told := P.units.flatMap fun u =>
+  let uses := u.steps.filterMap fun | .call c => c.callee.static.bind fun f => if f.startsWith "get " || f.startsWith "set " then none else (Script.unreadServer f).map fun p => (p, c) | _ => none
+  (uses.take 1).map fun (p, c) => { op := none, who := c.site.word, at' := s!"{c.site.text} has {p}, which is not read, and", http := true, not := [""] }
+
 def Project.served (P : Project) (D : Ways) : List Told :=
   let routes := servedRoutes P D
-  routes ++ P.servedWhole D (routes.map (·.who))
+  routes ++ P.servedWhole D (routes.map (·.who)) ++ P.servedUnread
 where servedRoutes (P : Project) (D : Ways) : List Told :=
   let S : Sol := { vals := P.words.vals, need := fun _ => true, loose := false }
   P.calls.flatMap fun c =>

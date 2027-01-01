@@ -155,6 +155,15 @@ def nodeServer : List Row :=
     let (b, r) := route (v "router") no no [.call (a 1) [no, v "w", v "w"] [], .call (a 2) [no, v "w", v "w"] []]
     row n (router (l "router") true ++ b) r
 
+/-- Packages that serve, and have no rows here. Who uses one serves something that nobody reads. -/
+def unreadServers : List String := ["koa", "koa-router", "@koa/router", "hono", "@hono/", "hapi", "@hapi/hapi", "restify", "polka", "h3", "itty-router", "elysia", "@nestjs/common", "@nestjs/core", "@trpc/server", "next/server"]
+/-- The one of them that has this function. -/
+def unreadServer (f : String) : Option String :=
+  if !f.startsWith "library " then none else
+  let f := (f.drop 8).copy
+  (unreadServers.find? fun p => f.startsWith (p ++ ".") || f.startsWith (p ++ "/") || p.endsWith "/" && f.startsWith p).map fun p => (p.dropEndWhile (· == '/')).copy
+#guard unreadServer "library koa.default.use" == some "koa" && unreadServer "library @hono/node-server.serve" == some "@hono" && unreadServer "library koalas.x" == none
+
 def net : List Row := fetches ++ node ++ axios ++ superagent ++ keyed ++ given ++ protobufTs ++ connectEs ++ express ++ fastify ++ nodeServer
 
 end Ir.Rows.Script
