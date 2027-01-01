@@ -276,9 +276,9 @@ func (w *writer) fresh(t types.Type) Name {
 	return ofType(w.local(fmt.Sprintf(" ~%d", w.n)), t)
 }
 
-// ofType marks a place that can hold only texts (`Name.isText` in Ir/Mean.lean). A question about calls leaves it out.
+// ofType marks a place that can hold only lists of texts (`Name.isText` in Ir/Mean.lean). A question about calls leaves it out.
 func ofType(n Name, t types.Type) Name {
-	if t != nil && !carries(t) && !strings.HasPrefix(n.Text, "'") {
+	if t != nil && !carries(t) && !isString(t) && !strings.HasPrefix(n.Text, "'") {
 		n.Text = "'" + n.Text
 	}
 	return n
