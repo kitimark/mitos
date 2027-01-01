@@ -149,6 +149,33 @@ def operations (shown : String → String) (S : Only.Ans) (us : List Unit) : Lis
 
 /-! ### The answer -/
 
+/-- What can be in one program. Go links a package only if the one with `main` imports it, also through others. A program with a unit that is not read whole, or that
+loads a plugin, can have more, so nothing is said of it. `rels` never lead from one program to another. -/
+def programs (shown : String → String) (rels : List String) (us : List Unit) : List Cli.Fact := Id.run do
+  -- The names of a unit begin with its folder.
+  let front (u : Unit) : Option String := (u.fns.find? fun F => F.name.text == s!"{u.name}.{F.name.word}" && F.name.word != "").bind fun F =>
+    ((shown F.name.text).dropSuffix? s!".{F.name.word}").map (·.copy)
+  let fronts := us.filterMap fun u => (front u).map (u, ·)
+  let by' := HashMap.ofList (us.map fun u => (u.name, u))
+  let mut out := []
+  for (u, at_) in fronts do
+    unless u.fns.any (·.name.text == s!"{u.name}.main") do continue
+    let mut seen : HashSet String := {u.name}
+    let mut todo := [u]
+    let mut whole := true
+    repeat
+      let v :: rest := todo | break
+      todo := rest
+      if v.imports.contains "plugin" || v.gaps.any (·.src.text == "") then whole := false
+      for w in v.imports do unless seen.contains w do
+        seen := seen.insert w
+        if let some w := by'[w]? then todo := w :: todo
+    if whole then
+      -- `v1.beta.Get` is in the package `v1.beta`, or a method of the type `beta` in `v1`.
+      let plain (f : String) := !((f.splitOn "/").getLastD "").contains '.'
+      out := .program at_ rels ((fronts.filter fun (v, f) => !seen.contains v.name && f != at_ && plain f).map (·.2)) :: out
+  return out
+
 structure Solved where
   facts : List Cli.Fact
   ok : Bool
