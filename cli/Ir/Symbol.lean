@@ -1,6 +1,6 @@
 module
 
-public import Ir.Basic
+public import Ir.Check
 
 public section
 
@@ -17,18 +17,22 @@ namespace Ir
 
 def symbol (s : String) : Name := ⟨"", s, s⟩
 
+/-- Each once, and the first one where it was. A large program has more than 10,000 symbols. -/
+private def each (xs : List String) : List String :=
+  (xs.foldl (init := ((∅ : Std.HashSet String), #[])) fun (seen, out) x => if seen.contains x then (seen, out) else (seen.insert x, out.push x)).2.toList
+
 def bySymbol (us : List Unit) : Unit :=
   let rows := us.flatMap (·.symbols)
-  let fns := us.flatMap (·.fns)
-  let made := (rows.map (·.1)).eraseDups.map fun s =>
-    let to := (rows.filter (·.1 == s)).flatMap fun r => fns.filter (·.name == r.2)
+  let givenBy := group (·.1) rows
+  let fns := group (·.name) (us.flatMap (·.fns))
+  let made := (each (rows.map (·.1))).map fun s =>
+    let to := (givenBy.getD s []).flatMap fun r => fns.getD r.2 []
     let size (f : Fn → Nat) := (to.map f).foldl max 0
     let ps := (List.range (size (·.params.length))).map fun i => { symbol s with text := s!"{s}({i})" }
     let os := (List.range (size (·.outs.length))).map fun i => { symbol s with text := s!"{s} result {i}" }
     let F : Fn := { name := symbol s, line := s!"the symbol {s}", method := false, params := ps, outs := os }
     (F, to.map fun t => Step.call { site := ⟨"", s, s!"the symbol {s}"⟩, callee := .known t.name, args := ps, outs := os })
-  let have' := made.map (·.1.name.text)
-  let lost := (us.flatMap (·.needs)).eraseDups.filter (!have'.contains ·)
+  let lost := (each (us.flatMap (·.needs))).filter (!givenBy.contains ·)
   let dark := lost.map fun s =>
     let on : Name := { symbol s with text := s!"{s} code" }
     let F : Fn := { name := symbol s, line := s!"the symbol {s}", method := false, params := [], outs := [] }

@@ -17,7 +17,8 @@ for l in open(links, errors="replace"):
     else: to[short(a)].add(short(b))
 n, wrong = collections.Counter(), []
 pairs = collections.defaultdict(bool)
-for l in fileinput.input(glob.glob(edges + ".*")):
+files = glob.glob(edges + ".*") or sys.exit(f"no file {edges}.*")
+for l in fileinput.input(files):
     a, b, c = (int(x, 16) for x in l.split())
     pairs[a, b] |= a <= c <= a + size.get(a, 0)
 for (a, b), direct in sorted(pairs.items()):
