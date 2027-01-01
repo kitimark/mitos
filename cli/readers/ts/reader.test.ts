@@ -176,6 +176,41 @@ test("a file that Git knows and that is gone changes an answer", () => {
   } finally { rmSync(root, { recursive: true }) }
 })
 
+test("what code outside can name", () => {
+  const f = "(f: () => void) { f() }"
+  const outside = (files: Files) => [...read({ ...settings, ...files })].flatMap(([, u]) => u.decls.filter(d => d.outside).map(d => d.shown)).sort()
+  const library = `{ "name": "lib", "exports": { ".": "./index.ts", "./sub": "./sub.ts" } }`
+  // By `export *`, by another name, as a default, and through a subpath.
+  assert.deepEqual(outside({ "package.json": library, "index.ts": "export * from './all'\nexport { one as two } from './one'\nfunction own() {}\nexport { own as other }\nfunction inner() {}", "all.ts": `export function all${f}`, "one.ts": `export function one${f}\nfunction hidden${f}`, "sub.ts": `export default function${f}` }), ["all.all", "index.own", "one.one", "sub.default"])
+  // The public methods of a class.
+  assert.deepEqual(outside({ "package.json": library, "index.ts": `export class Box { open${f} static make${f} field = ${f.replace(")", ") =>")}; private shut${f} #own${f} }\nclass Apart { m${f} }` }), ["index.Box", "index.Box.field", "index.Box.make", "index.Box.open"])
+  // What an object has in it, also by a variable, and what a function gives back.
+  const object = outside({ "package.json": library, "index.ts": `function local${f}\nfunction late${f}\nfunction called() { return 1 }\nconst table = { late }\nexport const api = { get${f}, local, table, n: called() }\nexport function make() { return { run${f} } }\nexport default { go${f} }` })
+  for (const x of ["index.api.get", "index.local", "index.late", "index.make", "index.default.go"]) assert(object.includes(x), `${x} is not in ${object}`)
+  assert(object.some(x => x.startsWith("index.make.run@")) && !object.includes("index.called"), `${object}`)
+  // JavaScript before modules.
+  assert.deepEqual(outside({ "package.json": `{ "name": "lib", "main": "index.js" }`, "index.js": `exports.get = function ${f.replace(": () => void", "")}\nfunction inner() {}` }), ["index.get"])
+  assert.deepEqual(outside({ "package.json": `{ "name": "lib", "main": "index.js" }`, "index.js": "module.exports = { get(f) { f() }, put }\nfunction put() {}\nfunction inner() {}" }), ["index.default", "index.get", "index.put", "index.put"])
+  assert.deepEqual(outside({ "package.json": `{ "name": "lib", "main": "index.js" }`, "index.js": "function put() {}\nmodule.exports = put" }), ["index.put"])
+  // A library hands on what a private package has. Nobody outside can install the private one itself.
+  const two = { "a/package.json": `{ "name": "a", "private": true, "exports": "./index.ts" }`, "a/index.ts": `export function shared${f}`, "b/index.ts": "export { shared } from 'a'" }
+  assert.deepEqual(outside({ ...two, "b/package.json": `{ "name": "b", "main": "index.js" }` }), ["a/index.shared"])
+  assert.deepEqual(outside({ ...two, "b/package.json": `{ "name": "b", "private": true, "main": "index.js" }` }), [])
+  // A package needs no `main` if it has an index, and a package.json without a name belongs to the folder above.
+  assert.deepEqual(outside({ "package.json": `{ "name": "lib" }`, "index.ts": "", "src/package.json": `{ "type": "module" }`, "src/a.ts": "export function a() {}" }), ["src/a.a"])
+  assert.deepEqual(outside({ "package.json": `{ "name": "app" }`, "src/a.ts": "export function a() {}" }), [])
+  assert.deepEqual(outside({ "a.ts": "export function a() {}" }), [])
+  // A test gives nothing on.
+  assert.deepEqual(outside({ ...two, "b/package.json": `{ "name": "b", "main": "index.js" }`, "b/index.ts": "", "b/b.test.ts": "import { shared } from 'a'\nexport function t() { shared(t) }" }), [])
+})
+
+test("what makes a file one that others can import is asked of the disk", () => {
+  const u = read({ ...settings, "package.json": `{ "name": "lib" }`, "src/a.ts": "export function a() {}", "src/b.ts": "import { a } from './a'\na()" }).get("src/a.ts")!
+  for (const path of ["package.json", "src/package.json"]) assert(u.asked.some(q => q.is === "file" && q.path === path), path)
+  assert(u.asked.some(q => q.is === "there" && q.path === "index.ts"))
+  assert(u.rests.includes("outside src/a.ts"))
+})
+
 test("a library has one name in each project", () => {
   const u = read({ "package.json": "{}", "node_modules/kit/package.json": `{ "name": "kit", "version": "1.0.0", "types": "index.d.ts" }`, "node_modules/kit/index.d.ts": "export declare function run(f: () => void): void\nexport declare class K { go(): void }",
     "node_modules/bare/package.json": `{ "name": "bare", "version": "1.0.0" }`, "node_modules/bare/index.js": "exports.go = () => {}", "a.js": "import { run, K } from 'kit'\nimport bare from 'bare'\nexport function f() { run(() => {}); new K().go(); bare.go(); [1].map(String); fetch('/') }" })
