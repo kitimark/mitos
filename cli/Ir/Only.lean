@@ -81,6 +81,7 @@ inductive Act where
   | look (d : Name) (path : String)      -- this reads a part of an object that got outside
   | gain (b : Name)                      -- and this box has such an object
   | fill (s : Name)                      -- an object of a library gets this
+  | into (b : Name)                      -- a library has the address of this, and can write there what it has in this box
   deriving DecidableEq, Hashable, Repr, Inhabited
 
 inductive Clause where
@@ -177,7 +178,7 @@ variable (L : Rules) (K : Code)
   | none => []
   | some f =>
     (if f.text.startsWith "set " then as.map (fun a => .link (full (ref a)) (all (keptBy f.unit f.text))) else []) ++
-    if L.forgets f.text then [] else
+    if L.forgets f.text then [] else as.map (fun a => .on a (.into b)) ++
     if f.text.startsWith "(" then match as with | a :: r => r.map fun x => .on a (.fill x) | [] => []
     else if c.outs.isEmpty then as.map (fun a => .link (full (ref a)) (all (keptBy f.unit "kept"))) else []
 
@@ -245,6 +246,8 @@ variable (L : Rules) (K : Code)
   | .gain _, _ => []
   | .fill s, .obj o _ => if o = outside ∨ o = own then [] else [.link s (o.sub "[*]")]
   | .fill _, _ => []
+  | .into b, .obj o _ => if o = outside ∨ Name.isBox o = true ∨ Name.closed o "" = true then [] else [.link (full b) (o.sub "")]
+  | .into _, _ => []
 
 /-- What a step says. -/
 @[expose] def ofStep : Step → List Clause
