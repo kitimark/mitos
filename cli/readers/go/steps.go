@@ -17,14 +17,19 @@ func (w *writer) function(f *ssa.Function) {
 	w.fn, w.name, w.n = f, nameOf(f), 0
 	d := Fn{Name: w.name, Line: w.at(f.Pos()), Method: f.Signature.Recv() != nil}
 	for i, p := range f.Params {
-		q := Name{w.name.Unit, w.name.Word, fmt.Sprintf("%s(%d)", w.name.Text, i)}
+		q := ofType(Name{w.name.Unit, w.name.Word, fmt.Sprintf("%s(%d)", w.name.Text, i)}, p.Type())
 		d.Params = append(d.Params, q)
 		if matters(p.Type()) {
 			w.copy(w.here(p), q)
 		}
 	}
 	for i := range f.Signature.Results().Len() {
-		d.Outs = append(d.Outs, w.local(fmt.Sprintf(" result %d", i)))
+		t := f.Signature.Results().At(i).Type()
+		o := w.local(fmt.Sprintf(" result %d", i))
+		if !w.rich(t) && (types.IsInterface(t) || types.NewMethodSet(t).Len() == 0) {
+			o = ofType(o, t)
+		}
+		d.Outs = append(d.Outs, o)
 	}
 	if d.Method && token.IsExported(f.Name()) { // reflection can call it, and sees the type of what it gives
 		for i := range d.Outs {
@@ -79,7 +84,18 @@ func reached(f *ssa.Function) []bool {
 }
 
 // here is the place of a value, in the function that has it.
-func (w *writer) here(v ssa.Value) Name { return w.nameIn(v.Parent(), "."+v.Name()) }
+func (w *writer) here(v ssa.Value) Name {
+	n := w.nameIn(v.Parent(), "."+v.Name())
+	if _, several := v.Type().(*types.Tuple); several {
+		return n // each of them has a place of its own
+	}
+	return ofType(n, v.Type())
+}
+
+// one of the values of a tuple.
+func (w *writer) one(v ssa.Value, k int) Name {
+	return ofType(w.here(v).sub(fmt.Sprintf("/%d", k)), v.Type().(*types.Tuple).At(k).Type())
+}
 
 // val puts a value at a place.
 func (w *writer) val(v ssa.Value) Name {
@@ -88,13 +104,13 @@ func (w *writer) val(v ssa.Value) Name {
 	}
 	switch v := v.(type) {
 	case *ssa.Const:
-		d := w.fresh()
+		d := w.fresh(v.Type())
 		if v.Value != nil && v.Value.Kind() == constant.String {
 			w.is(d, Val{IsVal: ValText, Text: constant.StringVal(v.Value)})
 		}
 		return d // nil and zero lead nowhere
 	case *ssa.Function:
-		d := w.fresh()
+		d := w.fresh(nil)
 		if m := byInterface(v); m != nil { // I.M: the first argument says which
 			n := w.local(d.Text[len(w.name.Text):] + " method")
 			w.is(d, Val{IsVal: ValFunc, Func: n})
@@ -107,7 +123,7 @@ func (w *writer) val(v ssa.Value) Name {
 		w.is(d, Val{IsVal: ValFunc, Func: nameOf(v)})
 		return d
 	case *ssa.Builtin:
-		d := w.fresh()
+		d := w.fresh(nil)
 		w.dark(d, "the builtin "+v.Name()+" as a value")
 		return d
 	case *ssa.Global, *ssa.Alloc, *ssa.FieldAddr, *ssa.IndexAddr, *ssa.FreeVar, *ssa.ChangeType:
@@ -116,7 +132,7 @@ func (w *writer) val(v ssa.Value) Name {
 			s, ok = strings.CutPrefix(v.Name(), "__cgo_")
 		}
 		if ok {
-			d := w.fresh()
+			d := w.fresh(nil)
 			w.is(d, Val{IsVal: ValFunc, Func: Name{"", s, s}})
 			return d
 		}
@@ -126,7 +142,7 @@ func (w *writer) val(v ssa.Value) Name {
 				if c.star != nil && w.unsafe { // with the address of one element it can go to the next one
 					c.at.Text, c.size = strings.TrimSuffix(c.star.Text, "[*]"), c.len
 				}
-				x := w.object(c.at, c.size)
+				x := w.object(c.at, c.size, v.Type())
 				if n := named(elemOf(v)); c.field != nil && n != nil && structOf(n) != nil && n.Obj().Pkg() != nil && !w.own(n.Obj().Pkg()) {
 					// Only a library knows what is in it, so who has it by an address that is not known has to find the same object.
 					w.is(x, Val{IsVal: ValObj, Obj: Obj{w.field(c.field, c.of, "any").sub(c.sub), 0}})
@@ -171,7 +187,7 @@ func (w *writer) item(to Name, l ssa.Value, t types.Type) {
 	case arrayOf(t) != nil:
 		w.copy(to, w.val(l))
 	case isString(t):
-		x := w.fresh()
+		x := w.fresh(t)
 		w.load(x, w.val(l), "[*]")
 		w.asText(to, x)
 	default:
@@ -186,13 +202,13 @@ func (w *writer) item(to Name, l ssa.Value, t types.Type) {
 func (w *writer) add(l, v ssa.Value) {
 	t := v.Type()
 	switch {
-	case !matters(t):
 	case structOf(t) != nil:
 		w.copyStruct(nil, structOf(t), typeName(t), w.source(v), 0)
+	case arrayOf(t) != nil && structOf(arrayOf(t).Elem()) != nil:
+		w.structs(nil, arrayOf(t), 0)
+	case !matters(t):
 	case arrayOf(t) != nil:
-		if structOf(arrayOf(t).Elem()) == nil {
-			w.store(w.val(l), "[*]", w.inside(v))
-		}
+		w.store(w.val(l), "[*]", w.inside(v))
 	default:
 		w.store(w.val(l), "[*]", w.val(v))
 	}
@@ -257,11 +273,23 @@ func (w *writer) instr(i ssa.Instruction, d Fn, live []bool) {
 			return
 		}
 		if t := elemOf(v); structOf(t) != nil {
-			w.is(to, Val{IsVal: ValObj, Obj: Obj{Name{w.unit.Name, "", "some " + typeName(t)}, 0}})
+			w.is(to, Val{IsVal: ValObj, Obj: Obj{Name{w.unit.Name, aView, "some " + typeName(t)}, 0}})
 		} else {
 			w.copy(to, w.val(i.X))
 		}
 	default:
+		switch i := i.(type) { // the address of a struct is no value, and its fields can get new names all the same
+		case *ssa.ChangeType:
+			if p, ok := under(i.X.Type()).(*types.Pointer); ok {
+				if q, ok := under(i.Type()).(*types.Pointer); ok {
+					w.alike(p.Elem(), q.Elem())
+				}
+			}
+		case *ssa.Convert:
+			if p, ok := under(i.Type()).(*types.Pointer); ok && structOf(p.Elem()) != nil && !matters(i.Type()) {
+				w.convert(Name{}, i.X, i.Type())
+			}
+		}
 		if isVal && matters(v.Type()) {
 			w.value(i, v, to, live)
 		}
@@ -272,7 +300,7 @@ func (w *writer) instr(i ssa.Instruction, d Fn, live []bool) {
 func (w *writer) value(i ssa.Instruction, v ssa.Value, to Name, live []bool) {
 	commaOk := func(ok bool) Name {
 		if ok {
-			return to.sub("/0")
+			return w.one(v, 0)
 		}
 		return to
 	}
@@ -286,11 +314,6 @@ func (w *writer) value(i ssa.Instruction, v ssa.Value, to Name, live []bool) {
 	case *ssa.ChangeType:
 		if f, ok := i.X.(*ssa.Function); ok && byInterface(f) == nil && onlyStored(i) {
 			return // put says it
-		}
-		if p, ok := under(i.X.Type()).(*types.Pointer); ok {
-			if q, ok := under(i.Type()).(*types.Pointer); ok {
-				w.alike(p.Elem(), q.Elem())
-			}
 		}
 		if s := structOf(i.Type()); s == nil {
 			w.copy(to, w.val(i.X))
@@ -334,7 +357,7 @@ func (w *writer) value(i ssa.Instruction, v ssa.Value, to Name, live []bool) {
 				}
 			}
 		default:
-			w.copy(to, w.here(i.Tuple).sub(fmt.Sprintf("/%d", i.Index)))
+			w.copy(to, w.one(i.Tuple, i.Index))
 		}
 	case *ssa.MakeClosure:
 		w.closure(i, to)
@@ -392,6 +415,9 @@ func (w *writer) typeParam(to Name, t types.Type) {
 func (w *writer) convert(to Name, x ssa.Value, t types.Type) {
 	w.copy(to, w.val(x))
 	from := x.Type()
+	if p, ok := under(from).(*types.Pointer); ok && structOf(p.Elem()) != nil {
+		w.boxed(to, x) // who gets the address without its type can look into it
+	}
 	isUnsafe := func(t types.Type) bool { return t.Underlying() == types.Typ[types.UnsafePointer] }
 	switch {
 	case types.Identical(from.Underlying(), t.Underlying()), isUnsafe(t) && !isNumber(from):
@@ -438,7 +464,7 @@ func counted(x ssa.Value) bool {
 func (w *writer) reinterpret(to Name, t types.Type) {
 	s := structOf(t)
 	if s != nil {
-		w.is(to, Val{IsVal: ValObj, Obj: Obj{Name{w.unit.Name, "", "some " + typeName(t)}, 0}})
+		w.is(to, Val{IsVal: ValObj, Obj: Obj{Name{w.unit.Name, aView, "some " + typeName(t)}, 0}})
 	}
 	for _, o := range w.unsafes() {
 		switch u := structOf(o); {
@@ -509,9 +535,9 @@ func (w *writer) closure(i *ssa.MakeClosure, to Name) {
 		c := Callee{IsCallee: CalleeKnown, Known: funcName(m)}
 		if types.IsInterface(m.Signature().Recv().Type()) {
 			if on == (Name{}) {
-				on = w.fresh()
+				on = w.fresh(nil)
 			}
-			x := w.fresh()
+			x := w.fresh(nil)
 			w.copy(x, on)
 			w.typeParam(x, i.Bindings[0].Type())
 			on = x
@@ -533,7 +559,7 @@ func (w *writer) call(i ssa.CallInstruction) {
 		on := w.val(x)
 		if _, ok := types.Unalias(x.Type()).(*types.TypeParam); ok {
 			y := on
-			on = w.fresh()
+			on = w.fresh(nil)
 			w.copy(on, y)
 			w.typeParam(on, x.Type())
 		}
@@ -561,7 +587,7 @@ func (w *writer) call(i ssa.CallInstruction) {
 	}
 	if f != nil && f.Origin() != nil { // the types are given too
 		for _, t := range f.TypeArgs() {
-			d := w.fresh()
+			d := w.fresh(nil)
 			w.give(d, t)
 			s.Args = append(s.Args, d)
 		}
@@ -571,21 +597,21 @@ func (w *writer) call(i ssa.CallInstruction) {
 		for k := range n {
 			o := w.here(v)
 			if n > 1 {
-				o.Text += fmt.Sprintf("/%d", k)
+				o = w.one(v, k)
 			}
 			t := c.Signature().Results().At(k).Type()
 			known := s.Callee.IsCallee == CalleeKnown
 			switch {
 			case !matters(t):
-				o = w.fresh() // it holds nothing, and it is not the place of others
+				o = w.fresh(t) // it holds nothing, and it is not the place of others
 			case known && w.r.units[s.Callee.Known.Unit] != nil || carries(t):
 			case isString(t):
-				x := w.fresh()
+				x := w.fresh(t)
 				w.asText(o, x)
 				o = x
 			case known:
 				w.texts(o)
-				o = w.fresh()
+				o = w.fresh(t)
 			}
 			s.Outs = append(s.Outs, o)
 		}
@@ -606,7 +632,7 @@ func (w *writer) builtin(name string, args []ssa.Value, v *ssa.Call, at token.Po
 	switch name {
 	case "copy":
 		if e := elem(args[0].Type()); matters(e) && structOf(e) == nil {
-			x := w.fresh()
+			x := w.fresh(e)
 			w.load(x, w.val(args[1]), "[*]")
 			w.store(w.val(args[0]), "[*]", x)
 		}
@@ -624,7 +650,7 @@ func (w *writer) builtin(name string, args []ssa.Value, v *ssa.Call, at token.Po
 		if e := elem(v.Type()); structOf(e) != nil || len(args) < 2 {
 			return
 		}
-		x := w.fresh()
+		x := w.fresh(elem(v.Type()))
 		w.load(x, w.val(args[1]), "[*]")
 		w.copy(l, x)
 		w.load(l, w.val(args[0]), "[*]")

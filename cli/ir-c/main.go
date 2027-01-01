@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 type reader struct {
@@ -33,6 +34,7 @@ type reader struct {
 	units   map[string]*Unit
 	hand    map[*fun]bool
 	views   map[string]*view
+	failed  []*module // the files that do not compile
 	first   bool
 	places  map[string]map[string]bool // where each name is declared
 	words   map[string]map[string]bool
@@ -159,7 +161,6 @@ func (r *reader) index() ([]string, error) {
 	r.mods = map[string]*module{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	var first error
 	slots := make(chan bool, min(4, runtime.NumCPU()))
 	for _, c := range cs {
 		wg.Add(1)
@@ -170,18 +171,23 @@ func (r *reader) index() ([]string, error) {
 			m, err := r.compile(c)
 			mu.Lock()
 			defer mu.Unlock()
-			if err != nil && first == nil {
-				first = err
-			} else if err == nil {
-				r.mods[m.name] = m
+			if err != nil { // the unit is there, and says that it was not read
+				m = newModule(r.nameOf(c))
+				m.failed = err.Error()
+				if b, err := os.ReadFile(r.fileOf(c)); err == nil {
+					m.words = wordsIn(string(b))
+				}
 			}
+			r.mods[m.name] = m
 		}()
 	}
 	wg.Wait()
-	if first != nil {
-		return nil, first
-	}
 	r.defs = map[string][]def{}
+	for _, u := range sorted(r.mods) {
+		if r.mods[u].failed != "" {
+			r.failed = append(r.failed, r.mods[u])
+		}
+	}
 	starts := 0
 	for _, u := range sorted(r.mods) {
 		m := r.mods[u]
@@ -290,15 +296,31 @@ func (r *reader) classesOf() {
 	}
 }
 
-func (r *reader) compile(c command) (*module, error) {
-	file := c.File
-	if !filepath.IsAbs(file) {
-		file = filepath.Join(c.Directory, file)
+func (r *reader) fileOf(c command) string {
+	if filepath.IsAbs(c.File) {
+		return c.File
 	}
-	name := file
+	return filepath.Join(c.Directory, c.File)
+}
+
+func (r *reader) nameOf(c command) string {
+	file := r.fileOf(c)
 	if s, err := filepath.Rel(r.root, file); err == nil && !strings.HasPrefix(s, "..") {
-		name = s
+		return s
 	}
+	return file
+}
+
+func wordsIn(s string) map[string]bool {
+	out := map[string]bool{}
+	for _, w := range strings.FieldsFunc(s, func(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		out[w] = true
+	}
+	return out
+}
+
+func (r *reader) compile(c command) (*module, error) {
+	file, name := r.fileOf(c), r.nameOf(c)
 	if strings.HasSuffix(file, ".ll") {
 		f, err := os.Open(file)
 		if err != nil {
@@ -343,7 +365,12 @@ func (r *reader) compile(c command) (*module, error) {
 		m.dir = c.Directory
 	}
 	if e := x.Wait(); e != nil {
-		return nil, fmt.Errorf("%s: %s", name, errs.String())
+		for _, l := range strings.Split(errs.String(), "\n") {
+			if strings.Contains(l, "error:") {
+				return nil, errors.New(strings.TrimPrefix(l, file+":"))
+			}
+		}
+		return nil, fmt.Errorf("%w: %s", e, errs.String())
 	}
 	return m, err
 }

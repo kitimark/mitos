@@ -87,7 +87,7 @@ def leanRuns : Suite where
       let some reader := Cli.readers.find? (·.name == "lean") | throw (.userError "no reader for Lean")
       let some lean := Coverage.Compiled.languages.find? (·.name == "lean") | throw (.userError "no judge for Lean")
       let files ← Cli.files root
-      let found ← Coverage.Compiled.foundBy reader root files
+      let found ← reader.found root files
       let poor := { found with parts := found.parts.map fun q => { q with links := q.links.filter fun l => !["runs", "uses"].contains l.rel } }
       let lost (f : Cli.Found) : List (String × String) := (lean.judge f (lean.named f calls)).1
       expectEq "with it" (lost found) []

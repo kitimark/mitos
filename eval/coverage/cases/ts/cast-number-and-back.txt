@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+const f = target as unknown as number
+function start() { (f as unknown as () => void)() }
+start()
+== case
+form: a function that is cast to a number, and back where it is called
+true: yes

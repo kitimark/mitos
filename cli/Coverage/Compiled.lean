@@ -204,18 +204,12 @@ def languages : List Language := [
       let names := leanNames (found.names.map (·.2)).eraseDups
       calls.filterMap fun (a, b) => return (← names[a]?, ← names[b]?) }]
 
-/-- What one reader finds in a checkout, as `mitos ask` takes it. -/
-def foundBy (r : Cli.Reader) (root : String) (files : List String) : IO Cli.Found := do
-  unless r.core do return ← r.read root files []
-  let some (_, found) := (← Cli.readCore [r] root files [] (direct := false) (names := false)).head? | throw (.userError s!"the reader {r.name} gave nothing")
-  return found
-
 def compare (language checkout : String) : IO UInt32 := do
   let root := (← IO.FS.realPath checkout).toString
   let some l := languages.find? (·.name == language) | throw (.userError s!"there is no such check for {language}. There is one for {", ".intercalate (languages.map (·.name))}")
   let some r := Cli.readers.find? (·.name == language) | throw (.userError s!"no reader is named {language}")
   let files ← Cli.files root
-  let found ← foundBy r root files
+  let found ← r.found root files
   if let some why := found.failed then throw (.userError s!"the reader failed: {why}")
   let all ← l.calls root files
   let calls := l.named found all

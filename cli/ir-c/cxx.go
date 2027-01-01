@@ -215,6 +215,11 @@ var thrown = Name{"", "thrown", "thrown"}
 
 func (w *writer) made_(x *instr, to Name) bool {
 	n := x.fn.name
+	for _, p := range []string{"_Znw", "_Zna", "_Zdl", "_Zda"} { // new and delete, if the program has no own ones
+		if strings.HasPrefix(n, p) {
+			return true
+		}
+	}
 	if !strings.HasPrefix(n, "__cxa_") && !strings.HasPrefix(n, "_Unwind_") && n != "__dynamic_cast" && n != "__gxx_personality_v0" {
 		return false
 	}
