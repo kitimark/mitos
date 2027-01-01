@@ -414,6 +414,8 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
     | .call { callee := .method _ f, .. } => if f.unit == "" && bare f.text then some f.text else none
     | _ => none
   let ends := us.foldl (init := HashSet.ofList words) fun m u => if own.contains u.name then u.fns.foldl (fun m F => m.erase F.name.text) m else m
+  -- But what is not known behind a name stays, such as a symbol without code.
+  let ends := facts.foldl (init := ends) fun m f => match f with | .hole _ { src := .name n, .. } => m.erase n | _ => m
   let asks := Rows.textAsks us
   let facts := facts.filter fun | .link _ l => !ends.contains l.dst && !ends.contains l.src | .hole _ h => !asks.contains h.why | _ => true
   -- What is not known here is no name that only another language has. An operation can be one, so those stay as they are.
