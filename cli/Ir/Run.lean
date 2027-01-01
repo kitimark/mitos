@@ -463,7 +463,7 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
       (Told.once ((hands.needs.getD F.name.text []).map fun | .run n => (if counts.contains n then Program.away n else Told.byHand) | .method m => Told.byName m)).map fun g =>
         Told.hole u.name "takes" (.name (shown F.name.text)) (.group g) s!"{F.line} {Cli.Book.given}"
     else []
-  let calls := (if calls.isEmpty then [] else [Cli.Fact.unless Cli.Book.strangers (calls.map fun (F, _) => why F) false false]) ++ more ++ calls.map (·.2)
+  let calls := (if calls.isEmpty then [] else [Cli.Fact.unless Cli.Book.strangers (calls.map fun (F, _) => why F) false false]) ++ (if more.isEmpty then [] else [Cli.Fact.unless Cli.Book.gives (Told.once (more.filterMap fun | .hole _ h => some h.why | _ => none)) false false]) ++ more ++ calls.map (·.2)
   -- A question can start at a method of an interface that nobody here calls. What can stand behind it is what the types say.
   let behind := (Fits.join us).flatMap fun u => u.refs.filterMap fun r =>
     if r.how == "can-be" && !defined.contains r.src.text && defined.contains r.dst.text then some (Told.link u.name "takes" (shown r.src.text) (shown r.dst.text) r.at') else none
