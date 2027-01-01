@@ -89,7 +89,7 @@ def saySyntax : Say Unit := do
 /-- Whether a tactic can have run for it. A definition can have a proof inside, and an argument can have a tactic as its default. -/
 def canProve (w : Wrote) (terms : Std.HashSet Name) (foreign : Bool) : Bool :=
   foreign || w.kinds.any r.proving.contains || w.kinds.contains ``Parser.Term.byTactic || w.kinds.contains ``Parser.Term.byTactic' || terms.any fun t =>
-    t == ``GetElem.getElem || t == ``WellFounded.fix || (lastOf t).startsWith "_proof_" || (h.m.find? t).any fun c => (c.type.find? (·.isConstOf ``autoParam)).isSome
+    t == ``GetElem.getElem || t == ``WellFounded.fix || (lastOf t).startsWith "_proof_" || if p.own t then r.auto.contains t else (h.m.env.find? t).any fun c => hasAuto c.type
 
 /-- What is left of a coercion in a term: the constants in the function that it is, or nothing if that is not known. The types of its arguments are gone, as `Foo` in
 `⟨fun (x : Foo) => x.n⟩`. -/
@@ -103,15 +103,19 @@ def leftOf (m : Source) (n : Name) : List Name := Id.run do
   while f.isLambda do f := f.bindingBody!
   return if (f.find? (·.isProj)).isSome then [] else f.getUsedConstants.toList
 
-/-- Instances for one file or section, which no compiled file keeps, each with whether it is a coercion. -/
-def localInstances : List (Name × Bool) := Id.run do
-  let isCoercion (n : Name) : Bool := r.instances.getD n false || ((h.m.find? n).bind fun c => goalOf h.m.env c.type).any fun (c, _) => coercions.contains c
+/-- Names with an attribute for one file or section. No compiled file keeps that. -/
+def localNames : List (Name × Cmd) := Id.run do
   let mut out := []
   for c in h.cmds do
-    unless (c.stx.find? (·.isOfKind ``Parser.Term.local)).isSome && (c.stx.find? fun x => x.isOfKind ``Parser.Command.instance || x.isOfKind ``Parser.Attr.instance).isSome do continue
-    for (n, at_) in h.uses.loose do if c.holds at_ then out := (p.owner n, isCoercion n) :: out
-    for (n, s) in h.m.spans do if c.holds s.range.pos && p.known.contains n then out := (n, isCoercion n) :: out
-  return out.eraseDups
+    if (c.stx.find? (·.isOfKind ``Parser.Term.local)).isNone then continue
+    for (n, at_) in h.uses.loose do if c.holds at_ && p.own n then out := (p.owner n, c) :: out
+    for (n, s) in h.m.spans do if c.holds s.range.pos && p.known.contains n then out := (n, c) :: out
+  return out
+
+/-- The instances of them, each with whether it is a coercion. -/
+def localInstances : List (Name × Bool) :=
+  let isCoercion (n : Name) : Bool := r.instances.getD n false || ((h.m.find? n).bind fun c => goalOf h.m.env c.type).any fun (c, _) => coercions.contains c
+  ((localNames p h).filter fun (_, c) => (c.stx.find? fun x => x.isOfKind ``Parser.Command.instance || x.isOfKind ``Parser.Attr.instance).isSome).map fun (n, _) => (n, isCoercion n)
 
 def sayHidden (around : Around) : Say Unit := do
   let i := h.m.i
@@ -124,7 +128,7 @@ def sayHidden (around : Around) : Say Unit := do
     let src := p.name i d
     let terms := h.terms.getD d {}
     let foreign := w.kinds.any (p.isForeign r h.m)
-    let prove := canProve r h w terms foreign
+    let prove := canProve p r h w terms foreign
     -- An option that is set for it, or for all below.
     for c in (h.within[d]?).toList do
       let isOption (o : Name) : Bool := p.own o && (h.m.find? o).any (·.type.getAppFn.isConstOf ``Lean.Option)
@@ -152,6 +156,7 @@ def sayHidden (around : Around) : Say Unit := do
         gap p h.m src [e.name] <|
           if e.ext == derivesBy then s!"{p.shown i d} can be made by a deriving handler of the project, and Lean does not say by which"
           else if e.byTactic then s!"{t} is {if e.isProof then "a simp theorem that holds by rfl" else "a simproc"}, and simp leaves no trace of it"
+          else if e.ext == `Lean.Meta.unificationHintExtension then s!"{p.shown i d} can have an instance that Lean unfolds, and then nothing says so"
           else s!"{t} is registered in {plain e.ext}, and Lean does not say for which declaration something took it from there"
     -- What a coercion leaves can only get lost in a proof, or in a type that is written for a term, as in `(x : t)`.
     let keeps := ![``Parser.Term.byTactic, ``Parser.Term.show, ``Parser.Term.typeAscription, `Lean.calc].any w.kinds.contains
@@ -164,7 +169,7 @@ def sayHidden (around : Around) : Say Unit := do
       while more do
         let next := around.copied.foldl (init := asks) fun s n => if s.contains (r.classOf.getD n .anonymous) then s.insertMany (r.spare.getD n []) else s
         (asks, more) := (next, next.size > asks.size)
-      let asked := if asks.isEmpty then [] else around.copied.filter fun n => n != d && !names.contains n && asks.contains (r.classOf.getD n .anonymous) && acts n
+      let asked := if asks.isEmpty then [] else around.copied.filter fun n => asks.contains (r.classOf.getD n .anonymous) && n != d && acts n && !names.contains n
       gap p h.m src (names ++ asked) s!"{p.shown i d} can have an instance that Lean unfolds, and then nothing says so"
 
 /-- Code that Lean checked and forgot. -/
@@ -177,7 +182,7 @@ def sayForgotten : Say Unit := do
   let told := (h.uses.loose.toList.filter fun (n, at_) => inside at_ && p.own n).map fun (n, _) => p.owner n
   let untold := p.untold h w
   let src := fileName h.m.path
-  gap p h.m src (p.acting r i (told ++ untold) w.kinds.toList w.words.toList) s!"{h.m.path} has an example or a command, and it can use this without a name"
+  gap p h.m src (((localNames p h).map (·.1)) ++ p.acting r i (told ++ untold) w.kinds.toList w.words.toList) s!"{h.m.path} has an example or a command, and it can use this without a name"
   for n in untold do gap p h.m src [n] s!"{h.m.path} has the word {lastOf n} in an example or a command, and Lean does not say what it is"
 
 /-- An attribute such as `@[to_additive b]` on `a` makes `b` a copy of `a`, and nothing in `b` says so. But Lean gives `b` the place of the attribute. So a declaration that is
@@ -266,12 +271,13 @@ def Project.saidBad (p : Project) (r : Registry) (signs : List (Name × List Str
   let (path, why, text) := p.bad[k]!
   let below := (p.below.getD i {}).toList
   let gap (dst : List Name) : Ir.Gap := { src := fileName path, dst := dst.map (p.name i), why := s!"{path} {why}" }
-  let some (code, words) := text | return { name := path, gaps := #[{ (gap []) with dst := [] }] }
-  if below.any fun j => (p.imports.getD j none).isNone then return { name := path, gaps := #[{ (gap []) with dst := [] }] }
+  if below.any fun j => (p.imports.getD j none).isNone then return { name := path, gaps := #[gap []] }
+  let some (code, words) := text | return { name := path, gaps := #[gap (p.near i)] }
   let near := below.flatMap fun j => if j < p.mods.size then [] else ((p.bad.getD (j - p.mods.size) default).2.2.map (·.2.toList)).getD []
   let kinds := (signs.filter fun (_, ts) => ts.any fun t => (code.splitOn t).length > 1).map (·.1)
   let search := searching.filter fun t => (code.splitOn t).length > 1
   let mine := p.meant i words
   let acting := p.acting r i (mine ++ p.meant i near.toArray) kinds (words.toList ++ search ++ ["#grind_lint", "#lint"].filter fun t => (code.splitOn t).length > 1)
   let dst := (mine ++ acting).eraseDups
-  return { name := path, gaps := if dst.isEmpty then #[] else #[gap dst] }
+  -- It leads to nothing else, and still nobody knows what it declares.
+  return { name := path, gaps := #[if dst.isEmpty then { gap [] with dst := [fileName path] } else gap dst] }

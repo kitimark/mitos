@@ -43,7 +43,7 @@ unsafe def main (args : List String) : IO Unit := do
   step "runs"
   let signs ← Runtime.markPersistent (if p.bad.isEmpty then [] else signsOf p)
   let out ← IO.getStdout
-  out.putStr (Lines.start (← asked.get).toList)
+  out.putStr (Lines.start (Std.HashSet.ofList (← asked.get)).toList)
   -- A few files at a time, so that what is said of one is gone when the next ones come.
   let all := (Array.range p.mods.size).map (Sum.inl ·) ++ (Array.range p.bad.size).map (Sum.inr ·)
   for k in [0:all.size:64] do
