@@ -74,7 +74,8 @@ def pages : Suite where
     try_ "one page for each form that writes to an object without the name of a member" ["0", "fills"] 0
     for seed in ["11", "12"] do try_ s!"by chance, seed {seed}" [seed, "120"] 50
     for (what, least) in [("interceptorUrl", 0), ("interceptorOther", 0), ("interceptorKeeps", 1), ("interceptorCopies", 1), ("interceptorForgets", 0), ("interceptorReplaces", 0),
-        ("interceptorReplacesBehind", 0), ("interceptorReplacesOther", 1), ("interceptorsApart", 0), ("interceptorsKept", 0), ("defaultsBase", 1), ("defaultsAssigned", 1), ("defaultsApart", 1), ("defaultsReplaced", 1), ("fetchReplaced", 0), ("fetchAssigned", 0)] do
+        ("interceptorReplacesBehind", 0), ("interceptorReplacesOther", 1), ("interceptorsApart", 0), ("interceptorsKept", 0), ("defaultsBase", 1), ("defaultsAssigned", 1), ("defaultsApart", 1), ("defaultsReplaced", 1), ("fetchReplaced", 0), ("fetchAssigned", 0), ("fetchPassedOn", 1), ("fetchPassedOnNamed", 1), ("fetchPassedOnProxy", 1),
+        ("fetchPassedOnOther", 0), ("fetchPassedOnTurned", 0), ("swrGiven", 1), ("swrGivenTwo", 0)] do
       try_ s!"code that changes a client: {what}" ["0", what] least
 
 end CliTest.Suite

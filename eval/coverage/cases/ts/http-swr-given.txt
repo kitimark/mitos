@@ -4,7 +4,8 @@ import { hit } from "net-of-case"
 import useSWR from "swr"
 hit("GET /users")
 import { SWRConfig } from "swr"
-SWRConfig({ fetcher: (url: string) => fetch(url) })
+import { createElement } from "react"
+createElement(SWRConfig, { value: { fetcher: (url: string) => fetch(url) } })
 function start() { return useSWR("/users") }
 export function other() { return fetch("/users") }
 start()
@@ -12,12 +13,18 @@ start()
 {"name": "swr", "version": "2.0.0", "type": "module", "main": "index.js", "types": "index.d.ts"}
 == node_modules/swr/index.js
 let given
-export const SWRConfig = (x) => { given = x.fetcher }
+export const SWRConfig = (x) => { given = x.value.fetcher }
 export default (key, load) => { if (key) (load ?? given)(key) }
 == node_modules/swr/index.d.ts
 declare const useSWR: <T>(key: any, load?: (key: any) => T) => T
-export declare const SWRConfig: (x: { fetcher: (url: string) => unknown }) => void
+export declare const SWRConfig: (x: { value: { fetcher: (url: string) => unknown } }) => void
 export default useSWR
+== node_modules/react/package.json
+{"name": "react", "version": "1.0.0", "type": "module", "main": "index.js", "types": "index.d.ts"}
+== node_modules/react/index.js
+export const createElement = (c, p) => c(p)
+== node_modules/react/index.d.ts
+export declare const createElement: <P>(c: (p: P) => unknown, p: P) => unknown
 == node_modules/net-of-case/package.json
 {"name": "net-of-case", "version": "1.0.0", "type": "module", "main": "index.js"}
 == node_modules/net-of-case/index.js
@@ -32,4 +39,3 @@ export function hit(op) {
 form: useSWR calls a function that a component above gave it
 true: yes
 target: GET /users
-cause: http-client
