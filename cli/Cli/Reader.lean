@@ -78,6 +78,7 @@ def readers : List Reader := [
       ("main.go", include_str ".." / "readers" / "c" / "main.go"),
       ("names.go", include_str ".." / "readers" / "c" / "names.go"),
       ("pen.go", include_str ".." / "readers" / "c" / "pen.go"),
+      ("project.go", include_str ".." / "readers" / "c" / "project.go"),
       ("schema.go", include_str ".." / "readers" / "c" / "schema.go"),
       ("steps.go", include_str ".." / "readers" / "c" / "steps.go"),
       ("views.go", include_str ".." / "readers" / "c" / "views.go"),
