@@ -1,10 +1,10 @@
 == a.go
 package main
-type T struct{ f func() }
-type U struct{ f func() }
-func start() { t := &T{target}; u := (*U)(t); u.f() }
+type From struct{ f func() }
+type To struct{ f func() }
+func start(t *To) { t.f() }
 func target() { println("HIT") }
-func main() { start() }
+func main() { p := &From{}; q := (*To)(p); p.f = target; start(q) }
 == case
-form: struct pointer converted
+form: the address of a struct becomes one of another type, and the old one is used too
 true: yes

@@ -53,6 +53,8 @@ def readers : List Reader := [
       ("go.sum", include_str ".." / "readers" / "go" / "go.sum"),
       ("index.go", include_str ".." / "readers" / "go" / "index.go"),
       ("leftout.go", include_str ".." / "readers" / "go" / "leftout.go"),
+      ("together.go", include_str ".." / "readers" / "go" / "together.go"),
+      ("libs.go", include_str ".." / "readers" / "go" / "libs.go"),
       ("unread.go", include_str ".." / "readers" / "go" / "unread.go"),
       ("linked.go", include_str ".." / "readers" / "go" / "linked.go"),
       ("main.go", include_str ".." / "readers" / "go" / "main.go"),
@@ -112,7 +114,8 @@ def readers : List Reader := [
     -- The packages that have a row in `Ir/Rows/ScriptNet.lean`, and others that send or serve.
     web := some ("\\bfetch\\b|\\bfetchEventSource\\b|\\bEventSource\\b|XMLHttpRequest|WebSocket|sendBeacon|new Request\\b|superagent|axios|[\"'](ky|got|undici|node-fetch|cross-fetch|isomorphic-fetch|" ++
       "ofetch|openapi-fetch|wretch|needle|request|phin|bent|tus-js-client|express|fastify|koa|koa-router|@koa/router|hono(/[^\"']*)?|@hono/[^\"']*|@?hapi(/hapi)?|restify|polka|h3|itty-router|elysia|next|@nestjs/(common|core)|@trpc/server(/[^\"']*)?)[\"']|[\"'](node:)?https?2?[\"']|(\\$|jQuery)\\.(ajax|get|post|getJSON)\\b")
-    source := [("facts.ts", include_str ".." / "readers" / "ts" / "facts.ts"),
+    source := [("alone.ts", include_str ".." / "readers" / "ts" / "alone.ts"),
+      ("facts.ts", include_str ".." / "readers" / "ts" / "facts.ts"),
       ("files.ts", include_str ".." / "readers" / "ts" / "files.ts"),
       ("less.ts", include_str ".." / "readers" / "ts" / "less.ts"),
       ("main.ts", include_str ".." / "readers" / "ts" / "main.ts"),
@@ -225,6 +228,11 @@ private def unitsOfAll (rs : List Reader) (root : String) (onDisk : List String)
   let mut units := []
   let mut failed := []
   for (r, t) in rs.zip running do
+    -- A large project takes a while, and a reader can also be stuck. A person has to know which one it is.
+    for i in [0:10000] do
+      if ← IO.hasFinished t then break
+      if i == 350 then IO.eprintln s!"mitos: still waiting for the reader {r.name}"
+      IO.sleep (if i < 200 then 5 else 200)
     match ← IO.wait t with
     | .ok k => units := units ++ [k]
     | .error e => failed := failed ++ [(r.rels, ← r.failed root (((toString e).take 600).copy))]
@@ -280,7 +288,8 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
       let of (f : String → Bool) := Std.HashSet.ofList (us.flatMap fun u => u.decls.filterMap fun d => if f d.file then some (shown d.name.text) else none)
       let (lean, other) := if rs.any (·.name == "lean") then (of (·.endsWith ".lean"), of fun f => f != "" && !f.endsWith ".lean") else (∅, ∅)
       let found := if lean.isEmpty then s.facts else s.facts.map (kinds lean.contains other.contains)
-      return found ++ Ir.forTests shown read ++ programs ++ Ir.callsFor calls shown s.vals us ++ found.filterMap fun
+      let alone := (us.filter (·.alone)).map (·.name)
+      return (if alone.length < 2 then [] else [.alone ["uses", "can-be", "takes"] alone]) ++ found ++ Ir.forTests shown read ++ programs ++ Ir.callsFor calls shown s.vals us ++ found.filterMap fun
         | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
         | .hole u h => if h.rel == "takes" then (h.src.name?.bind genericOf).map fun g => .hole u { h with src := .name g } else none
         | _ => none

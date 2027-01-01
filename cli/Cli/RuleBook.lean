@@ -124,6 +124,12 @@ def told (sentence : String) : Rule := ⟨"reader: " ++ sentence, sentence, .unl
 /-- What nothing in the project calls, somebody else can call: a library is made for that. -/
 def strangers : String := "a test or code outside of the project calls what nothing here calls"
 
+/-- And one that somebody calls here too can get something else from there. That is a way that nobody here knows, so an answer with it is not complete. -/
+def gives : String := "code outside of the project gives a function something else than what is given here"
+
+/-- Whether a sentence is about code outside of the project. -/
+def Rule.outside (r : Rule) : Bool := r == told strangers || r == told gives
+
 /-- Why somebody can call it. -/
 def uncalled : String := "nothing that was read calls this"
 
@@ -208,7 +214,7 @@ def Lacks.cited (l : Lacks) : String :=
   if l.cites.isEmpty then "" else s!", unless {", or ".intercalate ((l.cites.take 4).map (·.cited) ++ if l.cites.length > 4 then [s!"{l.cites.length - 4} more sentences do not hold (--json)"] else [])}"
 
 /-- Whether code outside of the project can change the answer. -/
-def Lacks.free (l : Lacks) : Bool := l.cites.any (·.rule == told strangers)
+def Lacks.free (l : Lacks) : Bool := l.cites.any (·.rule.outside)
 
 /-- For a question from one thing of the project to another one it does not matter that somebody else calls something on the way. It only does what that one hands over. -/
 def Lacks.within (l : Lacks) : Lacks :=
@@ -218,7 +224,7 @@ def Lacks.within (l : Lacks) : Lacks :=
 
 /-- What code outside can do is no doubt about the code that was read, so it has a line of its own. -/
 def Lacks.text (l : Lacks) : String :=
-  let (free, rest) := l.cites.partition (·.rule == told strangers)
+  let (free, rest) := l.cites.partition (·.rule.outside)
   let others := { l with cites := rest }
   match l.word with
   | .none => "missing: none"

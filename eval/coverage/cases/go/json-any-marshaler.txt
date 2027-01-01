@@ -1,0 +1,19 @@
+== a.go
+package main
+
+import "encoding/json"
+
+type S struct{}
+
+func (*S) MarshalJSON() ([]byte, error) { target(); return []byte("1"), nil }
+
+type Box struct{ X any }
+
+func start() { json.Marshal(Box{map[string]any{"a": []any{&S{}}}}) }
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: json.Marshal runs MarshalJSON of a pointer in a list in a map in a field of type any
+true: yes

@@ -59,6 +59,9 @@ structure Gap where
   /-- It begins with the name of what it is about. -/
   why : String
 
+/-- The set `s` of the same unit, as a side of a gap. -/
+def Name.ofSet (s : String) : Name := ⟨"", " set", s⟩
+
 inductive Question where
   | file (path : String) | there (path : String) | folder (path : String) (ends : List String) | real (path : String) | command (run : List String)
   deriving BEq, Hashable
@@ -74,6 +77,8 @@ structure Unit where
   needs : List String := []
   /-- The units that this one imports. -/
   imports : List String := []
+  /-- Names that many gaps have on one side. -/
+  sets : Array (String × List Name) := #[]
   deriving Inhabited
 
 /-! ## The bytes, in the order of the schema: numbers with seven bits in a byte, and each text once -/
@@ -153,6 +158,10 @@ def unit (asked : List Question) (u : Unit) : W := do
   nat 0
   each text u.imports
   bool false
+  bool false
+  each (fun (s, ns) => do text s; each name ns) u.sets.toList
+  nat 0
+  nat 0
 
 /-! ## The messages -/
 

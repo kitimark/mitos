@@ -1,9 +1,11 @@
 module
 
+public import Ir.Rows.Basic
 public import Ir.Rows.Http
 public import Ir.Check
 public import Ir.Only
 meta import Ir.Basic
+meta import Ir.Rows.Basic
 meta import Ir.Only
 meta import Ir.Rows.Http
 meta import Cli.Route
@@ -42,6 +44,9 @@ def httpFacts : Protocol where
 
 /-- `/shop.Orders/Get`, also behind an address. -/
 def grpcName (s : String) : Option String :=
+  let s := match s.dropPrefix? dotted with
+    | some r => match (r.copy.splitOn ".").reverse with | m :: rest => ".".intercalate rest.reverse ++ "/" ++ m | [] => ""
+    | none => s
   match (s.splitOn "/").reverse with
   | m :: svc :: _ => if m != "" && svc != "" then some s!"{svc}/{m}" else none
   | _ => none
@@ -218,7 +223,7 @@ private def asks (m u b o : List Val) (more : List (String × List Val) := []) :
 #guard asks [.text "PUT"] [.text "/a"] [] [.obj (n "o") 0] == ["GET /a", "PUT /a"] && asks [.text "PUT"] [.text "/a"] [] [.obj (n "o") 0] [("o has", [.text "method"])] == ["PUT /a"]
 #guard asks [] [.text "http://h.x/a/\u0005b"] [] [] == ["GET /{prefix}/a/b"] && asks [] [.text "http://h.x/a/\u0005/b"] [] [] == ["GET /{prefix}/b"]
 #guard asks [] [.text "http://h.x/a/b?c\u0005?d"] [] [] == ["GET /{prefix}/a/b"]
-#guard grpcName "https://h/shop.Orders/Get" == some "shop.Orders/Get"
+#guard grpcName "https://h/shop.Orders/Get" == some "shop.Orders/Get" && grpcName "rpc shop.v1.Orders.Get" == some "shop.v1.Orders/Get" && grpcName "shop.v1.Orders.Get" == none
 
 end Web
 end Ir.Rows

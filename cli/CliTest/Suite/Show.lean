@@ -176,8 +176,8 @@ private def go (c : Context) : CheckM Unit := do
     let r ← p.run ["show", s!"a.go:{addr.last}:5"]; r.code? 0 "in a field"; r.says ["a.Server  a/a.go:"]
     let r ← p.run ["show", "a/a.go:1"]; r.code? 1; r.says ["no declaration has line 1 of a/a.go. The next one is import"]
     let r ← p.run ["show", "a/a.go:999"]; r.code? 1; r.says ["and no line 999"]
-  p.case "two with one name are listed, and several names are answered in one call" do
-    let r ← p.run ["show", "Server"]; r.code? 1; r.says ["2 declarations are named Server. Which one?", "a.Server  a/a.go:", "b.Server  b/b.go:3-4"]
+  p.case "two with one name are both shown, and several names are answered in one call" do
+    let r ← p.run ["show", "Server"]; r.code? 0; r.says ["2 things are named Server, and here is each: a.Server, b.Server", "a.Server  a/a.go:", "b.Server  b/b.go:3-4"]
     let r ← p.run ["show", "b.Server", "NoSuch", "Kind"]; r.code? 1
     r.says ["// Server is another one.", "nothing is named NoSuch", "type Kind int"]
   p.case "what is in another answer is not shown again" do
