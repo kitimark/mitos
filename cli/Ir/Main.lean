@@ -2,6 +2,7 @@ module
 
 import Ir.Library
 import Ir.Symbol
+import Ir.Solved
 import Ir.Fast
 import Ir.Found
 import Ir.Go
@@ -162,50 +163,15 @@ def keepRows : List (String × List String × Nat) :=
 def wild : List String := ["(reflect.Value).Set", "(reflect.Value).SetPointer", "(reflect.Value).SetMapIndex", "(reflect.Value).Call"]
 
 /-- Functions of Go's library that run what they get at once and keep nothing. A person checks each row. -/
-def goRules : Rules where
-  forgets := ["sort.", "slices.", "maps.", "fmt.", "log.Print", "log.Fatal", "log.Panic", "strings.", "bytes.", "strconv.", "errors.", "os.", "time.", "runtime", "io.", "encoding/binary."]
-  dark := ["reflect.New", "reflect.NewAt", "reflect.Zero", "reflect.MakeFunc", "reflect.Copy"]
+def goRules : Only.Rules where
+  forgets f := ["sort.", "slices.", "maps.", "fmt.", "log.Print", "log.Fatal", "log.Panic", "strings.", "bytes.", "strconv.", "errors.", "os.", "time.", "runtime", "io.", "encoding/binary."].any (f.startsWith ·)
+  dark f := ["reflect.New", "reflect.NewAt", "reflect.Zero", "reflect.MakeFunc", "reflect.Copy"].contains f
   opens f :=
     let t := if f.startsWith "(" then ((f.splitOn ").").head!.replace "(*" "").replace "(" "" else ""
     let p := if t == "" then f else t
     let dirs := p.splitOn "/"
     let pkg := String.intercalate "/" (dirs.dropLast ++ [((dirs.getLast!).splitOn ".").head!])
     s!"set {pkg}." :: if t == "" then [] else [s!"set {t}"]
-
-/-- Where each function leads, and its open places, if only what gets outside can be called from there. -/
-def linksExact (s : State) (S : Sol) (own : HashSet Name) (outsOf : Name → List Name) : HashMap String (List (String × String)) × HashMap String (List String) := Id.run do
-  let fns := group (·.type) (s.units.toList.flatMap (·.impls))
-  let outs := group (fun i : Impl => i.word) ((S.vals outside).flatMap fun | .inst t => fns.getD t [] | _ => [])
-  let mut next : HashMap String (List (String × String)) := ∅
-  let mut holes : HashMap String (List String) := ∅
-  for (_, c) in calls s do
-    let w := c.site.word
-    let mut ts : List (String × String) := []
-    let mut hs : List String := []
-    let mut ran := false
-    match c.callee with
-    | .known f => if own.contains f then ts := [(f.text, "")] else ran := true
-    | .value p => for v in S.vals p do match v with
-      | .func f => if own.contains f then ts := (f.text, "") :: ts else ran := true
-      | .any => hs := s!"{c.site.text} calls something that is not known" :: hs
-      | .obj o _ => if o == outside then hs := s!"{c.site.text} calls a function that the library gives" :: hs else ran := true
-      | _ => pure ()
-    | .method p m =>
-      ts := [(m.text, "")]
-      for v in S.vals p do match v with
-      | .inst t => for i in fns.getD t [] do if i.word == m.word then if own.contains i.fn then ts := (i.fn.text, "") :: ts else ran := true
-      | .any => hs := s!"{c.site.text} calls something that is not known" :: hs
-      | .obj o _ => if o == outside then ts := ((outs.getD m.word []).map fun i => (i.fn.text, "a value of a library has it")) ++ ts else ran := true
-      | _ => pure ()
-    if ran then
-      for p in deep S outsOf ((box c).sub "[*]") do for v in S.vals p do match v with
-        | .func f => ts := (f.text, "a library gets it") :: ts
-        | .inst t => for i in fns.getD t [] do ts := (i.fn.text, "a library gets it") :: ts
-        | .any => hs := s!"{c.site.text} gives a library something that is not known" :: hs
-        | _ => pure ()
-    next := next.insert w ((HashSet.ofList ts).toList ++ next.getD w [])
-    unless hs.isEmpty do holes := holes.insert w (hs.eraseDups ++ holes.getD w [])
-  return (next, holes)
 
 /-- Does `a` lead to `b`? Only for the trial: reads the whole project. A call whose function is not known, and what a library gets, are marked. -/
 def reach (prog root a b : String) : IO UInt32 := do
@@ -241,19 +207,28 @@ def reach (prog root a b : String) : IO UInt32 := do
   if loud then IO.eprintln s!"read {s.units.size} units, {s.units.foldl (fun n u => n + u.steps.length) 0} steps in {t1-t0} ms"
   let exact := (← IO.getEnv "EXACT").isSome
   let lib' := (← IO.getEnv "API").isSome
-  let (S, facts, net) := whole { goRules with stop := ((← IO.getEnv "STOP").bind String.toNat?).getD 1000000000, api := fun F => lib' && (F.name.word.toList.head?.any Char.isUpper) && !(F.name.unit.splitOn "/").any (· == "internal") } exact s.units
+  let rules : Only.Rules := { goRules with api := fun F => lib' && (F.name.word.toList.head?.any Char.isUpper) && !(F.name.unit.splitOn "/").any (· == "internal") }
+  let us := (s.units.toList).map (·.quiet)
+  let code := Only.Code.of us
+  let stop := ((← IO.getEnv "STOP").bind String.toNat?).getD 1000000000
+  let (X, n) := if exact then Only.solved rules code us stop else default
+  let (S, facts, net) := if exact then ({ vals := fun _ => [], need := fun _ => true, loose := false }, n, {}) else whole {} false s.units
   if facts == 1 then IO.eprintln ""
   let t2 ← IO.monoMsNow
-  if (← IO.getEnv "STOP").isSome then
+  if exact && (← IO.getEnv "STOP").isSome then
+    let mut by' : HashMap String (Nat × Nat) := ∅
     let mut top : Array (Nat × Nat × Nat × String) := #[]
-    for i in [0:net.names.size] do
-      let n := net.has[i]!.size; let e := net.to[i]!.size; let w := net.when[i]!.size
-      if n * (e + w) > 200000 then top := top.push (n, e, w, net.names[i]!.text)
-    IO.eprintln s!"{net.names.size} places, {net.edge.size} edges, {net.valOf.size} values, {top.size} large"
-    for (n, e, w, t) in (top.insertionSort fun x y => x.1 * (x.2.1 + x.2.2.1) > y.1 * (y.2.1 + y.2.2.1)).toList.take 30 do IO.eprintln s!"{n} values, {e} out, {w} when  {t}"
+    let inv := X.place.fold (fun (m : HashMap Nat Name) p i => m.insert i p) ∅
+    for i in [0:X.vals.size] do
+      let n := X.vals[i]!.size; let w := X.acts[i]!.list; let e := X.to[i]!.size
+      for k in w do let t := (((repr X.act[k]!).pretty 1000000).splitOn " ").head!; let (a, b) := by'.getD t (0, 0); by' := by'.insert t (a + 1, b + n)
+      top := top.push (n, w.length, e, ((inv[i]?).getD default).text)
+    for (t, a, b) in by'.toList do IO.eprintln s!"{t}: {a} acts, {b} times a value"
+    IO.eprintln s!"{X.place.size} names, {inv.size} places, {X.val.size} values, {X.goes.size} ways, {X.vals.foldl (· + ·.size) 0} values at places"
+    for (n, w, e, t) in (top.qsort fun x y => x.1 * (x.2.1 + x.2.2.1) > y.1 * (y.2.1 + y.2.2.1)).toList.take 25 do IO.eprintln s!"{n} values, {w} acts, {e} out  {t}"
   if loud then IO.eprintln s!"solved in {t2-t1} ms, {facts} facts"
   let B := s.read.tables
-  let ok := exact || check T B S []
+  let ok := if exact then Only.closed rules code X us else check T B S []
   if !ok then IO.eprintln "the check refuses it"
   let t3 ← IO.monoMsNow
   let own := fnsOf s
@@ -270,7 +245,9 @@ def reach (prog root a b : String) : IO UInt32 := do
     if f.startsWith "set " then [] else
     let gets := match keepRows.find? (·.1 == k) with | some (_, g, _) => g | none => if k.endsWith "." then [k, "*" ++ k] else [s!"(*{k}).", s!"({k})."]
     if gets.any (f.startsWith ·) then as else []
-  if exact then (next, holes) := linksExact s S own outs
+  if exact then
+    for (a, b, w) in X.goes do
+      if b == "?" then holes := holes.insert a (w :: holes.getD a []) else next := next.insert a ((b, w) :: next.getD a [])
   else for (_, c) in calls s do
     let w := c.site.word
     if let .method _ m := c.callee then next := next.insert w ((m.text, "") :: next.getD w [])
