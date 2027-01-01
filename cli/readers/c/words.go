@@ -122,6 +122,9 @@ func (r *reader) texts() {
 	for _, f := range files {
 		decls, _ := shape(r.text[f])
 		for _, x := range decls {
+			if x.kind == "proto" {
+				continue
+			}
 			w := x.path[len(x.path)-1]
 			if at[place(f, x.first)+" "+w] || x.kind == "const" && at[f+" const "+w] {
 				for i := range r.spans[f] { // the text knows where it ends

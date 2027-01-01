@@ -122,11 +122,28 @@ type found struct {
 	first, last int
 	kind        string
 	from        int // the line where all of it begins, with its type
+	inType      bool
 }
 
 // begins are words that say that what follows is no variable.
 var begins = map[string]bool{"using": true, "friend": true, "extern": true, "static_assert": true, "_Static_assert": true, "template": true, "return": true, "goto": true, "public": true,
 	"private": true, "protected": true, "namespace": true, "typename": true, "delete": true, "export": true, "asm": true, "__asm__": true}
+
+// proto gives a function that is only declared.
+func proto(ts []token) (found, bool) {
+	e := slices.IndexFunc(ts, func(t token) bool { return t.text == "(" })
+	if e < 1 || slices.ContainsFunc(ts[:e], func(t token) bool {
+		return t.text == "=" || t.text == "typedef" || t.text == "using" || t.text == "friend" || t.text == "return" || strings.HasPrefix(t.text, "__attr")
+	}) && !slices.ContainsFunc(ts[:e], func(t token) bool { return t.text == "operator" }) {
+		return found{}, false
+	}
+	f, kind := headed(ts)
+	if kind != "func" || len(f.path) > 1 || e == 1 && strings.ToUpper(ts[0].text) == ts[0].text || ts[e-1].text == "*" {
+		return found{}, false
+	}
+	f.kind, f.last = "proto", ts[len(ts)-1].line
+	return f, true
+}
 
 // held gives the variables, fields and types that a declaration without a body names. `after` says that the type stood in braces before it.
 func held(ts []token, kind string, after bool) (out []found) {
@@ -135,6 +152,9 @@ func held(ts []token, kind string, after bool) (out []found) {
 	}
 	if len(ts) > 0 && ts[0].text == "typedef" {
 		ts, kind = ts[1:], "type"
+	}
+	if f, ok := proto(ts); ok {
+		return []found{f}
 	}
 	if len(ts) == 0 || begins[ts[0].text] {
 		return nil
@@ -211,6 +231,7 @@ func shape(ts []token) (out []found, open int) {
 		if kind != "" {
 			for _, f := range held(ts[begin:e], kind, after) {
 				f.path, f.from = slices.Concat(top.path, f.path), start(e)
+				f.inType = top.kind == "type"
 				out = append(out, f)
 			}
 		}
