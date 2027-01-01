@@ -152,6 +152,7 @@ end CliTest
 open CliTest in
 public def main (args : List String) : IO UInt32 := do
   if let ["--reader", "hides", real, root] := args then Speak.hides real root; return 0
+  if let ["--reader", "edits", real, root] := args then Speak.edits real root; return 0
   let o ← match options args {} with
     | .ok o => pure o
     | .error e => IO.eprintln e; return 2
