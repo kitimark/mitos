@@ -24,6 +24,9 @@ export function memberName(n: ts.Node | undefined): string | undefined {
   return ts.isPropertyAccessExpression(e) && e.expression.getText() === "Symbol" ? `@@${e.name.text}` : undefined
 }
 
+/** Is this a member of something? Then `default` is its own name. */
+const held = (n: ts.Node) => ts.isClassElement(n) || ts.isTypeElement(n) || ts.isObjectLiteralElement(n) || ts.isEnumMember(n) || ts.isBindingElement(n)
+
 /** `["app", "use"]` for `app.use`. */
 function pathOf(e: ts.Node): string[] | undefined {
   if (ts.isIdentifier(e)) return [e.text]
@@ -66,7 +69,7 @@ export class Names {
 
   private put(node: ts.Node, shown: string, kind: string, name?: Name, lines = node): Named {
     const word = shown.slice(Math.max(shown.lastIndexOf("."), shown.lastIndexOf("/")) + 1)
-    const d = { name: name ?? { unit: this.u, word: word === "default" ? `default ${this.u}` : word, text: `${this.u} ${word}@${node.getStart(this.f)}` }, shown, kind, node, lines }
+    const d = { name: name ?? { unit: this.u, word: word === "default" && !held(node) ? `default ${this.u}` : word, text: `${this.u} ${word}@${node.getStart(this.f)}` }, shown, kind, node, lines }
     this.of.set(node, d); this.all.push(d)
     return d
   }
@@ -80,7 +83,7 @@ export class Names {
     const next = (d: Named) => this.go(n, d, d)
     if (ts.isModuleDeclaration(n)) return ts.isIdentifier(n.name) && !(n.flags & ts.NodeFlags.GlobalAugmentation) ? next(this.put(n, under(n.name.text), "const")) : this.go(n, around, held)
     if (ts.isExportAssignment(n)) return this.value(n, n.expression, under("default"))
-    if ((ts.isFunctionDeclaration(n) || ts.isClassDeclaration(n)) && atTop(n)) return next(this.put(n, under(n.name?.text), ts.isClassDeclaration(n) ? "type" : "func", ts.isClassDeclaration(n) || n.body ? this.fn(n) : undefined))
+    if ((ts.isFunctionDeclaration(n) || ts.isClassDeclaration(n)) && atTop(n)) { const d = this.put(n, under(n.name?.text), ts.isClassDeclaration(n) ? "type" : "func", ts.isClassDeclaration(n) || n.body ? this.fn(n) : undefined); return this.go(n, d, ts.isClassDeclaration(n) ? d : undefined) }
     if ((ts.isEnumDeclaration(n) || ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n)) && atTop(n)) return next(this.put(n, under(n.name.text), "type"))
     if (ts.isVariableDeclaration(n) && ts.isVariableStatement(n.parent.parent) && atTop(n.parent.parent)) {
       if (ts.isIdentifier(n.name)) return this.value(n, n.initializer, under(n.name.text), (n.parent as ts.VariableDeclarationList).declarations.length === 1 ? n.parent.parent : n)
@@ -102,7 +105,7 @@ export class Names {
         const t = `${held.shown}.${w}`
         if (isFn(n)) { const d = this.put(n, t, "method", this.fn(n)); return this.go(n, d, undefined) }
         if (ts.isMethodSignature(n) || ts.isMethodDeclaration(n) || ts.isAccessor(n)) { const d = this.put(n, t, "method"); return this.go(n, d, undefined) }
-        if (ts.isPropertySignature(n)) { const d = this.put(n, t, "field"); return this.go(n, d, d) }
+        if (ts.isPropertySignature(n)) { const d = this.put(n, t, "field"); return this.go(n, d, undefined) }
         return this.value(n, ts.isPropertyAssignment(n) || ts.isPropertyDeclaration(n) || ts.isEnumMember(n) ? n.initializer : undefined, t, n, t, "field")
       }
     }
@@ -124,7 +127,7 @@ export class Names {
       return this.go(f, d, ts.isClassExpression(f) ? d : undefined)
     }
     const d = this.put(n, shown, kind, undefined, lines)
-    ts.forEachChild(n, c => this.visit(c, d, members === shown ? d : { ...d, shown: members }))
+    ts.forEachChild(n, c => this.visit(c, d, kind === "field" ? undefined : members === shown ? d : { ...d, shown: members })) // what is in a part has no name
   }
   private fn(n: ts.Node) { return this.p.fn(n) }
 }
