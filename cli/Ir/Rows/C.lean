@@ -63,7 +63,7 @@ def canon (t : String) : String :=
 a stream has is not followed, so each one of the program can be it. -/
 def streams : List Row :=
   let T := "_ZTSSt15basic_streambufIcSt11char_traitsIcEE"
-  [{ row "std::stream" (.foreign (l "lib") :: (List.range 12).map fun i => .method (.there s!"vptr {T}") s!"{T}+{16 + 8 * i}" [v "lib", v "lib", v "lib"] []) with more := true }]
+  [{ row "std::stream" (.foreign (l "lib") :: (List.range 12).map fun i => .method (.there ⟨"", s!"vptr {T}", s!"vptr {T}"⟩) s!"{T}+{16 + 8 * i}" [v "lib", v "lib", v "lib"] []) with more := true }]
 
 /-- It finds a function by a name that only the run knows. -/
 def byName : List Row := ["dlsym", "dlvsym"].map fun f => row f [.dark out "a function by its name"]

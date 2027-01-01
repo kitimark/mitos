@@ -3,6 +3,7 @@ module
 import Ir.Rows.Operations
 import Ir.Rows.Rules
 import Ir.Symbol
+import Ir.Run
 import Cli.Reader
 
 /-!
@@ -12,7 +13,7 @@ import Cli.Reader
   mitos-rows ask <reader>,... <folder>,... <a> <b>    does `a` lead to `b`, also through an operation?
   mitos-rows questions <reader>,... <folder>,...      the same for each line `<a> tab <b>` of the input
   mitos-rows show <reader>,... <folder>,... <word>    the steps and the values of each place with this word in its name
-  mitos-rows facts <go|ts> <folder>                   the operations as `mitos` has them, one JSON object a line. `testdata/shapes` reads it
+  mitos-rows facts <go|ts> <folder>                   the links and holes that `mitos` has, one JSON object a line. `testdata/shapes` reads it
   mitos-rows used <reader>,... <folder>,...           how many calls each row has
   mitos-rows unused <reader>,... <folder>,...         the rows that nothing in these folders calls
   mitos-rows missing <reader>,... <folder>,...        the functions of libraries without a row that cause most open places
@@ -68,14 +69,15 @@ def project (progs roots : String) : IO Project := do
   return P
 
 def ops (P : Project) : IO _root_.Unit := do
-  for f in P.sent do IO.println s!"sends\t{f.op.getD "?"}\t{f.who}\t{f.at'}"
-  for f in P.served do IO.println s!"serves\t{f.op.getD "?"}\t{f.who}\t{f.at'}"
+  let D := P.ways
+  for f in P.sent D do IO.println s!"sends\t{f.op.getD "?"}\t{f.who}\t{f.at'}"
+  for f in P.served D do IO.println s!"serves\t{f.op.getD "?"}\t{f.who}\t{f.at'}"
 
 def askOne (P : Project) (links : HashMap String (List String) × HashMap String (List String)) (a b : String) : IO UInt32 := do
   let (next, holes) := links
   -- An operation that nobody here sends comes to routes too.
   let (next, holes) := if Cli.Route.isHttp a then
-      let to := (routesFor a (P.served.filter (·.http))).1.map (·.who) ++ next.getD a []
+      let to := (routesFor a ((P.served P.ways).filter (·.http))).1.flatMap P.runs ++ next.getD a []
       (next.insert a to, if to.isEmpty then holes.insert a (P.byHand.take 1 ++ holes.getD a []) else holes)
     else (next, holes)
   let all := P.units.flatMap fun u => u.fns.map (·.name.text)
@@ -91,7 +93,8 @@ def askOne (P : Project) (links : HashMap String (List String) × HashMap String
     if ["(reflect.Value).Set", "(reflect.Value).SetPointer", "(reflect.Value).SetMapIndex", "(reflect.Value).Call"].contains f then some s!"{c.site.text} calls {f}, which can change each value" else none).take 1
   -- The language calls each init before main.
   let inits := if a == "main" then all.filter fun t => (t.splitOn ".init").length > 1 else []
-  let as := named a; let bs := if Cli.Route.isHttp b then b :: next.keys.filter (near · b) else named b
+  let as := (named a).flatMap fun a => if next.contains (a ++ "(…)") || holes.contains (a ++ "(…)") then [a, a ++ "(…)"] else [a]
+  let bs := if Cli.Route.isHttp b then b :: next.keys.filter (near · b) else named b
   if as.isEmpty || bs.isEmpty then IO.println s!"NAME {a} {as.length} {b} {bs.length}"; return 2
   let mut seen : HashMap String String := HashMap.ofList ((as ++ inits).map (·, ""))
   let mut todo := as ++ inits
@@ -201,7 +204,7 @@ def used (progs roots : String) : IO _root_.Unit := do
       if names.contains n then count := count.insert n (count.getD n 0 + 1)
   for (w, n) in (count.toArray.qsort fun x y => x.2 > y.2 || x.2 == y.2 && x.1 < y.1) do IO.println s!"{n}\t{w}"
 
-/-- What `mitos` says of the operations of this Git folder. -/
+/-- What `mitos` says of this Git folder: who sends and serves an operation, and what each function leads to. -/
 def facts (reader root : String) : IO UInt32 := do
   let some r := Cli.readers.find? (·.name == reader) | IO.eprintln s!"there is no reader {reader}"; return 2
   let git ← IO.Process.output { cmd := "git", args := #["ls-files", "-co", "--exclude-standard"], cwd := some root }
@@ -209,7 +212,8 @@ def facts (reader root : String) : IO UInt32 := do
   for (_, f) in ← Cli.readCore [r] root ((git.stdout.splitOn "\n").filter (· != "")) false false do
     if let some why := f.failed then IO.eprintln why; bad := true
     let line (xs : List (String × String)) := IO.println (Lean.Json.mkObj (xs.map fun (k, v) => (k, Lean.Json.str v))).compress
-    for l in f.links do if ["sends", "serves", "forwards"].contains l.rel then line [("rel", l.rel), ("from", l.src), ("to", l.dst), ("at", l.at_)]
+    IO.println (Lean.Json.mkObj [("group", Lean.Json.str Ir.httpGroup), ("under", Lean.Json.arr (["GET ", "HEAD ", "POST ", "PUT ", "PATCH ", "DELETE ", "OPTIONS ", "* "].map Lean.Json.str).toArray)]).compress
+    for l in f.links do line [("rel", l.rel), ("from", l.src), ("to", l.dst), ("at", l.at_)]
     for h in f.holes do
       line ([("rel", h.rel), ("hole", h.why), ("from", h.src.name?.getD "")] ++ match h.dst with | .name n => [("to", n)] | .group g => [("among", g)] | .any => [])
   return if bad then 1 else 0
