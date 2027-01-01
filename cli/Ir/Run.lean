@@ -470,7 +470,7 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   -- A variable that others can read has a place with its own name only in Go. Where it has none, nobody knows what is in it.
   let given := if all || shared.any (fun d => !(S.place.contains d.name || d.file.endsWith ".go")) then none else
     some (open'.toList ++ (Only.outside :: shared.map (·.name)).flatMap (has S fun f => out.contains f && !gave.contains f))
-  -- Nobody calls those of `out`, and nobody gave away those that are not in `gave`. So each is there as one that can be called, and not as one that somebody gave away.
+  -- Nobody calls those of `out`. If nobody gave one away either, it is there only as one that can be called.
   let P : Program := { rules := L, units := us, ans := S, only := hands.only, own := hands.own, giver := hands.giver, starts := hands.starts, rep := less.rep, few := less.few, via := less.via, rank := less.rank, shown, place, cause, wild := Rows.Rules.wild, rels, who, refs, given }
   let facts ← timed "facts" (fun fs => s!"{fs.length}") fun _ => P.facts
   -- What a library got is no name of a source. But a name without a file could be in any group, so each open place would stand behind it.

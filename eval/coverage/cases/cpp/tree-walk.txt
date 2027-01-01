@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <set>
+typedef void (*fn)();
+void start() { std::set<fn> s; s.insert(target); for (fn f : s) f(); }
+== case
+form: a set of pointers to functions, walked from begin to end
+true: yes

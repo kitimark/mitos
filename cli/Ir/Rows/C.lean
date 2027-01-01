@@ -90,7 +90,8 @@ code of the library itself. -/
 
 /-- How the names of these begin for the linker: strings, the start of the library's own buffers, exceptions and how they are thrown, sizes of hash tables, time and locale. They call
 nothing of the program and keep nothing of it. Those that join the nodes of a tree or a list are not here, since what is in one node is found from another one then, and neither are
-those that keep an exception. They stay code that nobody reads. -/
+those that keep an exception. They stay code that nobody reads.
+A row for the nodes was tried: of 332 open places in Lean's kernel and runtime it closes one. -/
 def plain : List String :=
   ["_ZNSt7__cxx11", "_ZNKSt7__cxx11", "_ZNKRSt7__cxx11", "_ZNSs", "_ZNKSs", "_ZNSaI", "_ZStplI", "_ZSteqI", "_ZNSt13basic_filebuf", "_ZNKSt13basic_filebuf",
    "_ZNSt9exception", "_ZNKSt9exception", "_ZNSt11logic_error", "_ZNKSt11logic_error", "_ZNSt13runtime_error", "_ZNKSt13runtime_error", "_ZNSt12out_of_range", "_ZNSt16invalid_argument", "_ZNSt12length_error",
