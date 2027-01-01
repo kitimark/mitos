@@ -33,7 +33,7 @@ def ends : Suite where
       let j ← p.answer 3 ["ask", "GET /page"]
       expectEq "each place" (← (← items j "ends_at_http").mapM (text · "at")) ["srv/b.go:6"]
     p.case "two of them" do
-      let r ← p.run ["ask", "srv.Page"]; r.says ["missing: none", "for 2 reasons", open_ "srv/b.go:6" "net/http.Get", open_ "srv/b.go:7" "net/http.Get"]
+      let r ← p.run ["ask", "srv.Page"]; r.says ["missing: none", "for 2 reasons", "  ? 2 like \"sends an HTTP request with net/http.Get, and which operation that is, is not known\": srv/b.go:7, srv/b.go:6"]
       (← p.run ["ask", "srv.rules", "--back"]).silent "over HTTP"
     -- The reader for TypeScript knows the operation, also behind a function that sends for its callers, or says that it does not.
     p.case "TypeScript" do
@@ -60,8 +60,26 @@ def ends : Suite where
     group "a long answer" do
       let ls := (List.range 100).map fun i => s!"line {i}"
       expectEq "with room" (Cli.fit 10000 ls) ls
-      expectEq "without" (Cli.fit 20 ls) ["line 0", "line 1", "… and 98 more lines (--all)"]
-      expectEq "with --all" (Cli.readable true 1 (ls ++ ["".pushn 'x' 50000])).length 101
+      expectEq "without" (Cli.fit 20 ls) ["line 0", "line 1", s!"… and 98 more lines ({Cli.cutHint})"]
+      -- An agent asks for `--all` by habit, and one answer had 1,370,000 characters. So that has the same limit, and says where the rest is.
+      let all := Cli.readable true 1 (ls ++ ["".pushn 'x' 50000])
+      expect "with --all" (all.length == 101 && all.all (·.length < 2100) && has (all.getLastD "") "(--json)") (all.getLastD "")
+      let long := Cli.readable true 1 ((List.range 1000).map fun i => s!"line {i}")
+      let note := s!"… and 801 more lines ({Cli.cutHint})"
+      expectEq "with --all, and too long" (long.length, long.take 3, long.getLastD "") (201, ["line 0", note, "line 1"], note)
       expect "one line" ((Cli.readable false 1 ["".pushn 'x' 50000]).all (·.length < 700)) ""
+    -- What the text leaves out with `--all` is counted exactly, and `--json` has the names.
+    p.case "a long answer of the program" do
+      let names := (List.range 400).map fun i => s!"F{i}x"
+      p.write "srv/many.go" ("package srv\n\nfunc Many() {\n" ++ String.join (names.map (s!"\t{·}()\n")) ++ "}\n" ++ String.join (names.map (s!"func {·}() \{}\n")))
+      let out := (← p.run ["ask", "srv.Many", "--all"]).out
+      let lines := out.splitOn "\n"
+      let there := names.filter fun n => has out s!"srv.{n} "
+      let some note := lines[1]? | throw (.userError out)
+      expect "the second line says it" (note.startsWith "… and " && (lines.filter (· == note)).length == 2 && there.length < 400) note
+      let j ← p.answer 0 ["ask", "srv.Many"]
+      let all ← (← items j "groups").flatMapM fun g => return (← items g "names").filterMap (·.getStr?.toOption)
+      expectEq "--json has each name" (names.filter fun n => !all.contains s!"srv.{n}") []
+      expect "the number is exact" (has note s!"and {400 - there.length} more lines") note
 
 end CliTest.Suite
