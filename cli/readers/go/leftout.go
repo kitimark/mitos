@@ -121,7 +121,7 @@ func (w *writer) fills(f *ast.File, n ast.Node, why string) {
 			}
 			for i := range g.Signature().Params().Len() {
 				if matters(g.Signature().Params().At(i).Type()) {
-					w.dark(x.sub(fmt.Sprintf("(%d)", i+k)), why)
+					w.dark(ofType(x.sub(fmt.Sprintf("(%d)", i+k)), g.Signature().Params().At(i).Type()), why)
 				}
 			}
 		}

@@ -206,16 +206,50 @@ def reach (prog root a b : String) : IO UInt32 := do
   if facts == 1 then IO.eprintln ""
   let t2 ← IO.monoMsNow
   if exact && (← IO.getEnv "STOP").isSome then
+    IO.eprintln s!"solved in {t2-t1} ms"
+    let tag : Only.Act → String
+      | .load .. => "load" | .store .. => "store" | .blind .. => "blind" | .call .. => "call" | .away .. => "away" | .lent .. => "lent" | .out => "out" | .ran .. => "ran"
+      | .nest .. => "nest" | .fill .. => "fill" | .lend .. => "lend"
     let mut by' : HashMap String (Nat × Nat) := ∅
-    let mut top : Array (Nat × Nat × Nat × String) := #[]
-    let inv := X.place.fold (fun (m : HashMap Nat Name) p i => m.insert i p) ∅
+    let mut top : Array (Nat × Nat × Nat × Nat) := #[]
+    let inv := X.place.fold (fun (m : HashMap Nat Name) p i => if (m[i]?).any (·.text.length ≤ p.text.length) then m else m.insert i p) ∅
+    let any := (X.valId[Val.any]?).getD 0
     for i in [0:X.vals.size] do
       let n := X.vals[i]!.size; let w := X.acts[i]!.list; let e := X.to[i]!.size
-      for k in w do let t := (((repr X.act[k]!).pretty 1000000).splitOn " ").head!; let (a, b) := by'.getD t (0, 0); by' := by'.insert t (a + 1, b + n)
-      top := top.push (n, w.length, e, ((inv[i]?).getD default).text)
+      let open' := X.vals[i]!.has any
+      for k in w do
+        let t := tag X.act[k]!; let (a, b) := by'.getD t (0, 0); by' := by'.insert t (a + 1, b + n)
+        if open' then if let .store s f := X.act[k]! then IO.eprintln s!"a store through something that is not known: {((inv[i]?).getD default).text} {f} <- {s.text}"
+      if n * (w.length + e) > 1000 then top := top.push (n, w.length, e, i)
     for (t, a, b) in by'.toList do IO.eprintln s!"{t}: {a} acts, {b} times a value"
     IO.eprintln s!"{X.place.size} names, {inv.size} places, {X.val.size} values, {X.goes.size} ways, {X.vals.foldl (· + ·.size) 0} values at places"
-    for (n, w, e, t) in (top.qsort fun x y => x.1 * (x.2.1 + x.2.2.1) > y.1 * (y.2.1 + y.2.2.1)).toList.take 25 do IO.eprintln s!"{n} values, {w} acts, {e} out  {t}"
+    if let some w := ← IO.getEnv "RING" then -- all places that are one with this one
+      for (n, i) in X.place.toList do if n.text == w then for (m, j) in X.place.toList do if i == j then IO.eprintln s!"RING {m.text}"
+    -- Why is this value there? The way back to a place that gets it without a link.
+    if let some w := ← IO.getEnv "WHY" then
+      let [p, v] := w.splitOn " <- " | throw (.userError "WHY='place <- value'")
+      let mut back : Array (List Nat) := .replicate X.vals.size []
+      for i in [0:X.to.size] do for j in X.to[i]!.list do back := back.modify j (i :: ·)
+      for (n, i) in X.place.toList do if n.text == p then
+        for (x, k) in X.valId.toList do if ((repr x).pretty 100000).contains v && X.vals[i]!.has k then
+          let mut from' : HashMap Nat Nat := HashMap.ofList [(i, i)]
+          let mut todo := [i]
+          let mut last := i
+          repeat
+            let j :: r := todo | break
+            todo := r
+            last := j
+            let bs := back[j]!.filter fun b => X.vals[b]!.has k && !from'.contains b
+            for b in bs do from' := from'.insert b j
+            if bs.isEmpty && todo.isEmpty then break
+            todo := todo ++ bs
+          IO.eprintln s!"{(repr x).pretty 200}"
+          let mut j := last
+          for _ in [0:60] do
+            IO.eprintln s!"    {((inv[j]?).getD default).text}"
+            if from'[j]! == j then break
+            j := from'[j]!
+    for (n, w, e, i) in (top.qsort fun x y => x.1 * (x.2.1 + x.2.2.1) > y.1 * (y.2.1 + y.2.2.1)).toList.take 25 do IO.eprintln s!"{n} values, {w} acts, {e} out  {((inv[i]?).getD default).text}"
   if loud then IO.eprintln s!"solved in {t2-t1} ms, {facts} facts"
   let B := s.read.tables
   let ok := if exact then Only.closed rules code X us else check T B S []

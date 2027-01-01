@@ -114,6 +114,7 @@ func (r *reader) steps(ps []*packages.Package, out func(Unit)) {
 		return
 	}
 	fset = ps[0].Fset
+	isOwn = func(p *types.Package) bool { return p != nil && r.units[p.Path()] != nil }
 	var wait sync.WaitGroup
 	var lock sync.Mutex
 	next := make(chan int)
@@ -270,7 +271,19 @@ func (w *writer) dark(d Name, why string) {
 func (w *writer) calls(c Call) { w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: c}) }
 
 func (w *writer) local(s string) Name { return Name{w.unit.Name, "", w.name.Text + s} }
-func (w *writer) fresh() Name         { w.n++; return w.local(fmt.Sprintf(" ~%d", w.n)) }
+func (w *writer) fresh(t types.Type) Name {
+	w.n++
+	return ofType(w.local(fmt.Sprintf(" ~%d", w.n)), t)
+}
+
+// ofType marks a place that can hold only texts (`Name.isText` in Ir/Mean.lean). A question about calls leaves it out.
+func ofType(n Name, t types.Type) Name {
+	if t != nil && !carries(t) && !strings.HasPrefix(n.Text, "'") {
+		n.Text = "'" + n.Text
+	}
+	return n
+}
+
 func (w *writer) site(p token.Pos) Name {
 	return Name{w.unit.Name, w.name.Text, w.at(p)}
 }

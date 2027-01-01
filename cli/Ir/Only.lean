@@ -33,13 +33,17 @@ def outside : Name := ⟨"", "", "outside"⟩
 /-- Objects that stand for all that a library got, at one call or for good. The word is none of a source. -/
 @[expose] def boxWord : String := " box"
 @[expose] def Name.isBox (o : Name) : Bool := o.word == boxWord
+/-- An object that is no variable and no list: what reflection finds in a value, or any struct of a type. So no step of the project reads or writes `[*]` of it, or
+itself. A reader gives it this word. With many values in one interface, all lists of a program would meet there. -/
+@[expose] def viewWord : String := " view"
+@[expose] def Name.closed (o : Name) (path : String) : Bool := o.word == viewWord && (path == "" || path == "[*]")
 /-- What the library got at this call. -/
 @[expose] def box (c : Call) : Name := ⟨c.site.unit, boxWord, s!"{c.site.word} {c.site.text} {(c.outs.head?.getD default).text} box"⟩
 /-- What a function of a library got in this unit, at all calls. What it gives back can be that. With one for each call, an `error` of a large program could be
 any of thousands, and each in each other one. -/
 @[expose] def made (c : Call) : Name := match c.callee with
-  | .known f => ⟨c.site.unit, boxWord, s!"{c.site.unit} {f.text} box"⟩
-  | .method _ m => ⟨c.site.unit, boxWord, s!"{c.site.unit} {m.text} box"⟩
+  | .known f => ⟨f.unit, boxWord, s!"{f.unit} gives box"⟩
+  | .method _ m => ⟨m.unit, boxWord, s!"{m.unit} gives box"⟩
   | .value _ => box c
 /-- What a package keeps under this name. -/
 @[expose] def keptBy (unit what : String) : Name := ⟨unit, boxWord, s!"{unit} {what} box"⟩
@@ -52,10 +56,13 @@ any of thousands, and each in each other one. -/
 @[expose] def kids (b : Name) : Name := b.sub " boxes"
 /-- What in it has a method with this word, and for no word what can be called. Most of what is in a box does not fit. -/
 @[expose] def fitting (b : Name) (word : String) : Name := b.sub s!" .{word}"
-/-- What somebody puts at this part of each object in it. -/
-@[expose] def gets (b : Name) (path : String) : Name := b.sub s!" gets {path}"
+/-- What the project stores at this part of an object that a library gave. It can be one of its own that got outside, so each of them has this box there. -/
+@[expose] def lentTo (path : String) : Name := ⟨"", boxWord, s!"stored at {path} box"⟩
 /-- Each object that the project makes. -/
 @[expose] def each : Name := ⟨"", "", "each object"⟩
+
+/-- What is stored at this part of an object that nobody knows. Each object of the project can be that one. -/
+@[expose] def somewhere (path : String) : Name := ⟨"", "", s!"somewhere {path}"⟩
 
 /-- Only `lib` is here. -/
 @[expose] def there : Name := ⟨"", "", "the code outside"⟩
@@ -66,6 +73,7 @@ any of thousands, and each in each other one. -/
 inductive Act where
   | load (d : Name) (path : String)
   | store (s : Name) (path : String)
+  | lend (path : String)                 -- an object that is outside can have what somebody stored there
   | blind (path : String)                -- a store through something that is not known
   | call (c : Call)
   | away (c : Call)                      -- the call can go to code that nobody gave. 
@@ -165,16 +173,17 @@ variable (L : Rules) (K : Code)
 @[expose] def react (w : Act) (v : Val) : List Clause :=
   match w, v with
   | .load d _, .any => [.put d .any]
-  | .load d f, .obj o n => if o = outside ∨ Name.isBox o = true then [.put d v] else (parts f n).map fun x => .link (o.sub x) d
+  | .load d f, .obj o n => if o = outside ∨ Name.isBox o = true then [.put d v] else if Name.closed o f = true then [] else (parts f n).map fun x => .link (o.sub x) d
   | .load .., _ => []
-  | .store s f, .any => [.link s outside, .on each (.blind f)]
-  | .store s f, .obj o _ => -- through what a library gives: into each object that got outside
-    let all' := gets outside f
-    if o = outside ∨ Name.isBox o = true then if s = all' then [] else
-      (if o = outside then [] else [.link s (all o)]) ++ [.link s outside, .link s all', .on outside (.store all' f)]
-    else [.link s (o.sub f)]
+  | .store s f, .any => [.link s outside, .link s (somewhere f), .on each (.blind f)] -- the place is not known, and what gets there is
+  | .store s f, .obj o _ => -- through what a library gives: into each object that got outside, as one value
+    if o = outside ∨ Name.isBox o = true then
+      (if o = outside then [] else [.link s (all o)]) ++ .link s outside :: .link s (all (lentTo f)) :: .on outside (.lend f) :: useBox (lentTo f)
+    else if Name.closed o f = true then [] else [.link s (o.sub f)]
   | .store .., _ => []
-  | .blind f, .obj o _ => [.put (o.sub f) .any]
+  | .lend f, .obj o _ => if o = outside ∨ Name.isBox o = true ∨ Name.closed o f = true then [] else [.put (o.sub f) (.obj (lentTo f) 0)]
+  | .lend .., _ => []
+  | .blind f, .obj o _ => if Name.closed o f = true then [] else [.link (somewhere f) (o.sub f)]
   | .blind _, _ => []
   | .call c, .any => .goes c.site.word "?" s!"{c.site.text} calls something that is not known" :: .on there (.away c) :: c.outs.map (.put · .any)
   | .call c, .obj o _ => if (L.typed = true ∨ ofPart c = true) ∧ o ≠ outside ∧ Name.isBox o = false then [] else .on there (.away c) :: -- an object of the project is called by its type
