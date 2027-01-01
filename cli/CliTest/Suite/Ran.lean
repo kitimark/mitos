@@ -46,9 +46,11 @@ a.sync(); await a.wait(); a.loop(); a.make(); await a.fails(); await a.al(); a.f
 
 /-- A call that the reader does not find, as in `ts/cast-number-to-any` of the coverage. If the reader learns it, this needs another one. -/
 private def missed := "export function target() { return 1 }
-const f = target as unknown as number
-export function run(x: any) { return x() }
-export function main() { run(f) }
+export function main() {
+  const e: any = [1]
+  Object.defineProperty(e, Symbol.isConcatSpreadable, { get: target })
+  return ([] as number[]).concat(e)
+}
 "
 
 def ran : Suite where

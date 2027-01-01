@@ -47,8 +47,8 @@ def spelled : Suite where
       asks p "y.dev/lib/app.Load" ["nothing is named", "code:app.Load"]
     let q ← c.project "spelled-ts" ts
     q.case "forms of TypeScript" do
-      means q "src/orders.Order.submit" ["src/orders.ts:Order.submit", "src/orders.ts#Order.submit", "orders.ts::Order.submit", "Order#submit", "Order.prototype.submit",
+      means q "src/orders.Order.submit" (at_ := " (src/orders.ts:2)") ["src/orders.ts:Order.submit", "src/orders.ts#Order.submit", "orders.ts::Order.submit", "Order#submit", "Order.prototype.submit",
         "orders.ts:submit", "src/orders.ts/Order.submit", "src/orders:Order.submit", "./src/orders.ts:Order#submit"]
-      means q "src/bills.go" ["src/bills.ts:go", "bills.ts#go"]
+      means q "src/bills.go" (at_ := " (src/bills.ts:1)") ["src/bills.ts:go", "bills.ts#go"]
 
 end CliTest.Suite

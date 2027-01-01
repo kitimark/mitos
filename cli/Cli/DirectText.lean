@@ -39,7 +39,12 @@ def Direct.report (d : Direct) (conf : Config) (c : Code) (all : Bool) : Report 
   let name (s : State) := if s.point == d.start.point then s.name else s!"{s.point} {s.name}"
   -- One row for each user and file. The other lines of it stand behind the first one, and it is as sure as the surest of them.
   let place? (h : Hop) (p : Place) := if d.back then c.place h.before.name h.after.name p else p
-  let every := d.hops.flatMap fun h => (Place.all h.link.at_).map fun p => (h, name h.after, place? h p)
+  -- Lean gives one place for each user. The other lines of that one with the word are of the same use, and who edits needs them.
+  let also_ (h : Hop) (p : Place) : List Place := if !d.back || !p.path.endsWith ".lean" then [] else match c.spans[h.after.name]?, c.files[p.path]? with
+    | some s, some ls => if s.file != p.path || !(c.line p).any (hasWord (word h.before.name)) then [] else
+        (List.range (s.last + 1 - p.line)).filterMap fun i => if i > 0 && mentions p.path [word h.before.name] (ls.getD (p.line + i - 1) "") then some ⟨p.path, p.line + i⟩ else none
+    | _, _ => []
+  let every := d.hops.flatMap fun h => (Place.all h.link.at_).flatMap fun p => let q := place? h p; (q :: also_ h q).map fun q => (h, name h.after, q)
   let lines := every.foldl (init := (∅ : Std.HashMap (String × String) (List Nat))) fun m (_, n, p) =>
     let ls := m.getD (n, p.path) []
     if ls.contains p.line then m else m.insert (n, p.path) (ls ++ [p.line])

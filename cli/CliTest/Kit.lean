@@ -203,13 +203,7 @@ def Project.answer (p : Project) (code : UInt32) (args : List String) : CheckM J
   match Json.parse r.out with
   | .ok j =>
     let raw ← flag j "complete"
-    -- What a library can have outside of the project is a sentence in the line `missing`, and here it counts as complete: nothing of the project can be missing.
-    let free ← match ← ((key j "missing").toBaseIO) with
-      | .ok m => if (m.getObjValAs? String "word").toOption != some "unless" then pure false else do
-          let held ← (← items m "unless").filterM fun u => return !(← texts u "reasons").isEmpty
-          pure (!held.isEmpty && (← held.allM fun u => return (← text u "says") == Cli.Book.strangers))
-      | .error _ => pure false
-    let complete := raw || free
+    let complete := raw
     -- What a type checker resolves is never called all, so then it counts whether a place was not resolved.
     let missing := (key j "missing").toBaseIO
     let resolved ← match ← missing with
@@ -226,7 +220,7 @@ def Project.answer (p : Project) (code : UInt32) (args : List String) : CheckM J
     if asks then
       if let .ok w := (← key j "missing").getObjValAs? String "word" then
         -- An answer that needs only sentences is open if one of them belongs to a hole.
-        let held ← (← items (← key j "missing") "unless").anyM fun u => return !(← texts u "reasons").isEmpty
+        let held ← (← items (← key j "missing") "unless").anyM fun u => return !(← texts u "reasons").isEmpty && (← text u "says") != Cli.Book.strangers
         expect "`missing` agrees with `complete`" ((w == "can be" || w == "resolved" || w == "unless" && held) == !raw) r.show
     return j
   | .error e => throw (.userError s!"no JSON: {e}\n{r.show}")
