@@ -118,6 +118,14 @@ And if a file that somebody generates is not there and nothing asks for a name o
 resolves`. In the JSON `leads` is `unknown` then and `complete` is false, so a program does not take it for a "no". If the walk also meets a hole of another kind, such as a call of a value whose type is `any`, the answer is `can be`, and one line
 counts the places that were not resolved.
 
+In some forms the words are all that `ask` says: a call `x.f()` comes to something that the type of `x` does not say, and no place is named, since each call of a member is such a place. 19 cases in `eval/coverage/cases/ts/` have them, and count as `missed`:
+
+- The type says something else than the value: a list of dogs that gets a cat through an `Animal[]`, a field that is written through a wider type, a type that was narrowed before a call changed the value, `declare` with another type,
+  a cast to a type with one more member, and an `unknown` that two generic functions give back as `T` (`unsound-*`, `lands-cast-more`, `unknown-as-twice`).
+- Who calls a function decides its `this` or its arguments: `list.forEach(f, x)`, `Reflect.apply(f, x, [])`, `o["f"]()`, `f.bind(null, 1).bind(null, x)`, `bind` with a rest parameter and `f.call(null, ...list)` (`lands-this-*`, `lands-bind-*`, `lands-call-spread`).
+- A slot is filled in a way that the reader does not follow: `for (o.f of list)`, `[this.f] = list`, `signal.onabort = f`, `Error.prepareStackTrace`, and a getter that is defined on an `any`, on a type of a library or by a function that was handed on
+  (`fill-*`, `event-onabort`, `library-stack-trace`, `define-getter-*`, `getter-any-other-member`).
+
 No reader says which operation a request in Go is, such as `http.Get(url)`, `http.Redirect` or the `httptest.NewRequest` of a test. Each one is a doubt in the part `over HTTP`, and who asks for an operation gets it under `missing`
 (`unnamed_open`). A file that no reader reads, such as a script or a page in HTML, can send a request too. If it writes the last part of the path, after a `/` or in quotes, it is named in the same way
 (`strays_all`). The clients are a [written list](Cli/RuleBook.lean), so a library that is not on it is not seen. Not seen either is a request in YAML, JSON or Markdown, such as a `curl` in the settings of CI or a
