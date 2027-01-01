@@ -344,8 +344,8 @@ def callers : Suite where
     q.case "one step" do
       (← shown q ["ask", "v.Run", "--direct"]).says ["missing: none", "v.Run (v.go:3), what does it use: nothing\n"]
       let users (more : List String) := do (← items (← q.answer 0 (["uses", v "y", "--json"] ++ more)) "uses").mapM (text · "name")
-      expectEq "who names y" (← users []) ["v.B"]
-      expectEq "and who has to change with its signature: A gives x to the same parameter" (← users ["--signature"]) ["v.Run", "v.A", "v.B"]
+      expectEq "who names y, and who calls the parameter that it is given to" (← users []) ["v.B", "v.Run"]
+      expectEq "and who has to change with its signature: A gives x to the same parameter" (← users ["--signature"]) ["v.B", "v.Run", "v.A"]
       discard <| shown q ["uses", v "y"]
     q.case "rules, and what a project adds" do
       let rule (says from_ : String) := s!"[[rule]]\nsays = \"{says}\"\nfrom = \"{from_}\"\nnever = [\"v.y\"]\n"

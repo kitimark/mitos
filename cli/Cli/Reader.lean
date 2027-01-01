@@ -283,7 +283,8 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
       -- `It.At(of int)` is `It.At` for one argument of the type.
       let shown (t : String) : String := (typed[t]?).getD <| match t.splitOn "(of " with
         | g :: r@(_ :: _) => s!"{typed.getD g g}(of {"(of ".intercalate r}"
-        | _ => t
+        -- `Run(f)` is the parameter of `Run`.
+        | _ => match t.splitOn "(" with | g :: r@(_ :: _) => (if t.endsWith ")" then typed[g]? else none).elim t (s!"{·}({"(".intercalate r}") | _ => t
       if names then
         -- What JavaScript gets to by a name that only a run knows, no checker says.
         -- A method that an interface only asks for is named if somebody has or calls it.

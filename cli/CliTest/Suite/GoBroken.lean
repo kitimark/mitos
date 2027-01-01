@@ -24,6 +24,13 @@ abbrev Link := String × String × String
 
 def asked (p : Project) (args : List String) : IO Ran := p.run (["ask", "--use", "grpc"] ++ args)
 
+/-- The answer says that nothing of the code is missing. An open answer ends with 0 too, so the exit code says nothing of that. -/
+def whole (r : Ran) (what : String) : CheckM Unit := do
+  r.code? 0 what
+  expect what (["missing: none", "? no", "? yes"].any (has r.out ·) && !has r.out "? not known") r.show
+
+def leads (r : Ran) (what : String) : CheckM Unit := do r.code? 0 what; expect what (has r.out "? yes") r.show
+
 /-- No such name is there, and what follows is the code that can have it. -/
 def notRead (r : Ran) : Bool := ["it is not known if", "does not compile", "could not be loaded"].any (has r.err ·)
 
@@ -358,7 +365,7 @@ def checkUnloaded (p : Project) (cases : List Unloaded) : CheckM Unit := do
       for args in k.opened do
         let r ← asked p args
         expect s!"{args} is open" (has r.out "missing: can be") r.show
-      for args in k.closed do (← asked p args).code? 0 s!"{args} is complete"
+      for args in k.closed do whole (← asked p args) s!"{args} is complete"
 
 /-- Without its go.sum, a module is read with the versions of its go.mod from the cache of Go. This is the module that the reader itself needs. -/
 def cached (c : Context) : CheckM Unit := do
@@ -372,18 +379,18 @@ def cached (c : Context) : CheckM Unit := do
     modules.filter fun (f, _) => f.startsWith "far/")
   let ordinary ← exec (p.dir / "app") "go" #["list", "./..."]
   ordinary.code? 0 "Go loads it with its go.sum"
-  (← asked p ["app.Sort"]).code? 0 "the module is whole with its go.sum"
+  whole (← asked p ["app.Sort"]) "the module is whole with its go.sum"
   p.case "a module without its go.sum" do
     p.remove "app/go.sum"
     let r ← asked p ["app.Sort", "--to", "app.help"]
-    r.code? 0 "nothing is missing"
+    whole r "nothing is missing"
   p.case "a version that another module needs a newer one of" do
     p.remove "app/go.sum"
     p.write "old/go.mod" s!"module example.test/old\n{go}\nrequire {need}\n"
     p.write "app/go.mod" s!"module example.test/app\n{go}\nrequire golang.org/x/mod v0.1.0\nrequire example.test/old v0.0.0\nreplace example.test/old => ../old\n"
     let r ← asked p ["app.help", "--back"]
     expect "app.help --back is open" (has r.out "missing: can be") r.show
-    (← asked p ["far.step", "--back"]).code? 0 "far.step --back is complete"
+    whole (← asked p ["far.step", "--back"]) "far.step --back is complete"
 
 end GoBroken
 
@@ -393,15 +400,15 @@ def goBroken : Suite where
   run c := do
     let p ← c.project "m" GoBroken.files
     let fine : List (List String) := [["well.Well"], ["well.Tell"], ["well.sleep", "--back"], ["well.Bed.Rest", "--back"], ["m.Other/Hear", "--back"]]
-    for args in fine do (← asked p args).code? 0 s!"{args} is complete in the whole module"
-    for (rel, a, b) in well do unless rel == "serves" do (← asked p [a, "--to", b]).code? 0 s!"{a} leads to {b}"
+    for args in fine do whole (← asked p args) s!"{args} is complete in the whole module"
+    for (rel, a, b) in well do unless rel == "serves" do leads (← asked p [a, "--to", b]) s!"{a} leads to {b}"
     for k in cases do
       p.case k.name do
         k.edit p
         noWrongNo p k.want
-        for (_, a, b) in well do (← asked p [a, "--to", b]).code? 0 s!"{a} still leads to {b}"
+        for (_, a, b) in well do leads (← asked p [a, "--to", b]) s!"{a} still leads to {b}"
         unless k.wide do
-          for args in fine do (← asked p args).code? 0 s!"{args} is complete"
+          for args in fine do whole (← asked p args) s!"{args} is complete"
     -- What `third` is made of is not in the repository.
     for (f, t) in third do (⟨c.tmp / "third", p.mitos⟩ : Project).write f t
     checkUnloaded (← c.project "modules" modules) unloaded

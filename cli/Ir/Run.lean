@@ -780,9 +780,39 @@ def placed (us : List Unit) (facts : List Cli.Fact) : List Cli.Fact :=
     | .group g => .group { g with files := files[g.name]?.or g.files }
     | f => f
 
+/-- **Who calls a parameter uses what is put there.** The parameter is a thing of its own, `Run(f)`, and it can be each function that a call writes there. The reader for Go says
+that itself, with the name of the parameter. Elsewhere it has its number. -/
+def callsParameter (us : List Unit) : List Unit :=
+  let met := HashSet.ofList (us.flatMap fun u => u.refs.filterMap fun r => if r.how == "can-be" && r.src.text.endsWith ")" then some r.src.text else none)
+  let fns := us.foldl (init := (∅ : HashMap String (Name × Nat × Bool))) fun m u => u.fns.foldl (init := m) fun m F =>
+    F.params.zipIdx.foldl (fun m (p, i) => if p.text == "" then m else m.insert p.text (F.name, i, F.line.contains ".go:")) m
+  let called (u : Unit) : List (Name × Nat × String × String) :=
+    -- The first step of a function puts what it got into the variable with the name of the parameter.
+    let vars := u.steps.foldl (init := (∅ : HashMap String (Name × Nat × String))) fun m s => match s with
+      | .copy d s => match fns[s.text]? with
+        | some (F, i, _) => if d.text.startsWith (F.text ++ ".") then m.insert d.text (F, i, s!"{F.text}({(d.text.splitOn ".").getLastD ""})") else m
+        | none => m
+      | _ => m
+    u.steps.filterMap fun
+      | .call { callee := .value p, site, .. } => match vars[p.text]?, fns[p.text]? with
+        | some (F, i, t), _ => if met.contains t then some (F, i, t, site.text) else none
+        | _, some (F, i, false) => some (F, i, s!"{F.text}(parameter {i})", site.text)
+        | _, _ => none
+      | _ => none
+  let all := us.map called
+  let names := HashMap.ofList (all.flatten.filterMap fun (F, i, t, _) => if met.contains t then none else some ((F.text, i), { F with text := t }))
+  (us.zip all).map fun (u, mine) =>
+    let values := if names.isEmpty then ∅ else u.steps.foldl (init := (∅ : HashMap String Name)) fun m s => match s with | .is p (.func f) => m.insert p.text f | _ => m
+    { u with refs := u.refs ++ mine.map (fun (F, _, t, at') => { src := F, dst := { F with text := t }, how := "uses", at' }) ++
+        if names.isEmpty then [] else u.steps.flatMap fun
+          | .call { callee := .known f, args, site, .. } => args.zipIdx.filterMap fun (a, i) => do
+            let p ← names[(f.text, i)]?
+            return { src := p, dst := ← values[a.text]?, how := "can-be", at' := site.text }
+          | _ => [] }
+
 /-- The facts for a question about who names a thing. Nothing runs in it, so nothing is solved. `by_` resolved the names, if nobody can know more than that. -/
 def named (shown : String → String) (rels : List String) (who : String → String) (refs : String → Option String) (by_ : Option String) (us : List Unit) : List Cli.Fact :=
-  let P : Program := { rules := {}, units := Fits.join us, ans := default, shown, rels, who, refs }
+  let P : Program := { rules := {}, units := Fits.join (callsParameter us), ans := default, shown, rels, who, refs }
   -- A place that can name anything can name only what has the language of its reader.
   let facts := if by_.isNone then P.facts else .group { name := ours, own := true } :: P.facts.map fun
     | .hole u h => if h.dst == .any then .hole u { h with dst := .group ours } else .hole u h
