@@ -246,6 +246,14 @@ def operations (shown : String → String) (S : Only.Ans) (less : Fewer) (us : L
     | .call { callee := .method _ f, site, .. } => if site.word.contains "_Handler" && (shown site.word).contains s!"_{f.word}_Handler" then m.insert ((site.word.splitOn "_Handler").headD "" ++ "_Handler") else m
     | _ => m
   let nobody (f : String) : Bool := asked.contains f && idle.getD f true
+  -- People know the method that somebody wrote, and not the function that `protoc` made in front of it. So the operation leads to that one too.
+  let lines := HashMap.ofList (us.flatMap fun u => u.fns.map fun F => (F.name.text, F.line))
+  let real := S.goes.fold (init := (∅ : HashMap String (List String))) fun m (a, b, w) =>
+    if w != Program.lent && a.contains "_Handler" && (words.getD b "") != "" && (lines.getD b "").contains ':' && (shown a).contains s!"_{words.getD b ""}_Handler" then
+      m.alter ((a.splitOn "_Handler").headD "" ++ "_Handler") fun o => some (b :: o.getD []) else m
+  let wrote (t : Rows.Told) (who : List String) : List Cli.Fact := match t.op with
+    | some op => if t.http then [] else (Told.once (who.flatMap fun h => if asked.contains h then real.getD h [] else [])).map fun f => Told.link (home.getD f top) "serves" (shown f) op (lines.getD f "")
+    | none => []
   -- One operation can be said many times, such as once for each way to it.
   let one (ts : List Rows.Told) : List Rows.Told := (ts.foldl (init := (([] : List Rows.Told), (∅ : HashSet (String × Option String × String × Bool × List String)))) fun (out, seen) t =>
     let k := (t.who, t.op, t.at', t.http, t.through ++ "" :: t.not ++ "" :: t.makers ++ "" :: t.methods); if seen.contains k then (out, seen) else (t :: out, seen.insert k)).1.reverse
@@ -254,7 +262,7 @@ def operations (shown : String → String) (S : Only.Ans) (less : Fewer) (us : L
     if t.who == "" then [Told.hole top "serves" .any (if t.http then .group httpGroup else .any) s!"{t.at'} serves operations that are not known"] else
       -- The code at the route calls `newHandler(s)`, and that is the name that people ask about.
       let who := run t
-      if !t.http && !who.isEmpty && who.all nobody then [] else fact "serves" (Told.once (who ++ t.makers.filter (home.contains ·))) t),
+      if !t.http && !who.isEmpty && who.all nobody then [] else wrote t who ++ fact "serves" (Told.once (who ++ t.makers.filter (home.contains ·))) t),
     served.flatMap run)
 
 /-- What can be at a place. -/
@@ -488,6 +496,7 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   let reads := us.flatMap fun u => u.refs.filterMap fun r =>
     if r.how != "uses" then none else if held.contains r.src.text then some (Told.link u.name "takes" (shown r.src.text) (shown r.dst.text) r.at')
     else if held.contains r.dst.text && defined.contains r.src.text then some (Told.link u.name "uses" (shown r.src.text) (shown r.dst.text) r.at') else none
+  let source := us
   let own := HashSet.ofList (us.map (·.name))
   let sym := bySymbol us
   let asked := us.flatMap fun u => u.asked.filter (· matches .file _)
@@ -612,13 +621,24 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
         [Told.hole u.name "takes" (.name (shown F.name.text)) (.group g) s!"{F.line} {Cli.Book.given}"]
     else []
   -- **Where the project puts nothing, only code outside can put something**, such as into a field that others can name. Else the call would go nowhere without a word.
-  let empty := us.flatMap fun u => if !own.contains u.name then [] else u.steps.filterMap fun
+  -- What a library gives back is its own, and a row does not always say that it gives something.
+  let given' := us.foldl (init := (∅ : HashSet String)) fun m u => u.steps.foldl (init := m) fun m s => match s with | .call c => c.outs.foldl (fun m o => m.insert o.text) m | _ => m
+  let comes := us.foldl (init := (∅ : HashMap String (List String))) fun m u => u.steps.foldl (init := m) fun m s => match s with
+    | .copy d s => m.alter d.text fun o => some (s.text :: o.getD []) | .load d p _ => m.alter d.text fun o => some (p.text :: o.getD []) | _ => m
+  let byCall (p : Name) : Bool :=
+    let rec go (todo seen : List String) : Nat → Bool
+      | 0 => true
+      | n + 1 => match todo with
+        | [] => false
+        | x :: todo => if seen.contains x then go todo seen n else given'.contains x || go (comes.getD x [] ++ todo) (x :: seen) n
+    go [p.text] [] 200
+  let empty := source.flatMap fun u => u.steps.filterMap fun
     | .call c => if made.contains c.site.word || Program.isBox c.site.word || !c.site.text.contains ':' then none else
       let (p, dst) := match c.callee with
         | .value p => (some p, if given.isSome && counts.contains c.args.length then Program.away c.args.length else Told.byHand)
-        | .method p m => (some p, Told.byName m.word)
+        | .method p m => (if own.contains m.unit then some p else none, Told.byName m.word)
         | .known _ => (none, "")
-      if p.any fun p => p.text != "" && (valsOf S p).isEmpty then some (Told.hole u.name "uses" (.name (shown c.site.word)) (.group dst) s!"{c.site.text} calls what only code outside of the project can put there") else none
+      if p.any fun p => p.text != "" && (valsOf S p).isEmpty && !byCall p then some (Told.hole u.name "uses" (.name (shown c.site.word)) (.group dst) s!"{c.site.text} calls what only code outside of the project can put there") else none
     | _ => none
   let more := more ++ empty
   let calls := (if calls.isEmpty then [] else [Cli.Fact.unless Cli.Book.strangers (calls.map fun (F, _) => why F) false false]) ++ (match Told.once (theirs.toList.map (·.2.1) ++ more.filterMap fun | .hole _ h => some h.why | _ => none) with | [] => [] | whys => [Cli.Fact.unless Cli.Book.gives whys false false]) ++ more ++ calls.map (·.2)
@@ -643,6 +663,11 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
     return out.eraseDups
   -- The name of a function that no line has is no place.
   let facts := if made.isEmpty then facts else facts.map fun | .link u l => if l.at_ == "" || l.at_.contains ':' then .link u l else .link u { l with at_ := "" } | f => f
+  -- Boxes that have each other have one name, so one link can be there for each of them.
+  let (facts, _) := facts.foldl (init := (([] : List Cli.Fact), (∅ : HashSet (String × String × String)))) fun (out, seen) f => match f with
+    | .link _ l => if l.src.startsWith Program.boxHead || l.dst.startsWith Program.boxHead then
+        if seen.contains (l.src, l.rel, l.dst) then (out, seen) else (f :: out, seen.insert (l.src, l.rel, l.dst)) else (f :: out, seen)
+    | _ => (f :: out, seen)
   return { facts := facts ++ ops ++ calls ++ behind ++ reads ++ unknown, vals, lent, fits := (maybe.getD · []), ok }
 
 /-- The facts for a question about who names a thing. Nothing runs in it, so nothing is solved. `by_` resolved the names, if nobody can know more than that. -/
