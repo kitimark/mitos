@@ -381,6 +381,8 @@ func (d *declarer) uses(from Name, node ast.Node, owner types.Object) {
 			if o := info.Uses[x]; o != nil {
 				named(o, x.Pos())
 			}
+		case *ast.CallExpr:
+			d.hands(from, x)
 		case *ast.CompositeLit:
 			t := info.TypeOf(x)
 			if t == nil {
@@ -422,6 +424,74 @@ func (d *declarer) uses(from Name, node ast.Node, owner types.Object) {
 		}
 		return true
 	})
+}
+
+// hands says which types of the project a library gets here behind an interface, also in parts of a value, since it can call their methods. Which ones it calls is
+// decided in Ir/Fits.lean. `panic` prints what it gets.
+func (d *declarer) hands(from Name, c *ast.CallExpr) {
+	info := d.p.TypesInfo
+	own := func(p *types.Package) bool { return p != nil && d.r.units[p.Path()] != nil }
+	var s *types.Signature
+	switch f := d.object(c.Fun).(type) {
+	case *types.Func:
+		if own(f.Pkg()) {
+			return
+		}
+		if s, _ = info.TypeOf(c.Fun).(*types.Signature); s == nil {
+			return
+		}
+	case *types.Builtin:
+		if f.Name() != "panic" {
+			return
+		}
+	default:
+		return
+	}
+	seen := map[types.Type]bool{}
+	var in func(t types.Type, at token.Pos)
+	in = func(t types.Type, at token.Pos) {
+		if t == nil || seen[t] || types.IsInterface(t) {
+			return
+		}
+		seen[t] = true
+		if n := namedType(t); n != nil && own(n.Pkg()) {
+			d.ref(from, d.name(n), "gives", at)
+		}
+		switch u := t.Underlying().(type) {
+		case *types.Pointer:
+			in(u.Elem(), at)
+		case *types.Slice:
+			in(u.Elem(), at)
+		case *types.Array:
+			in(u.Elem(), at)
+		case *types.Map:
+			in(u.Key(), at)
+			in(u.Elem(), at)
+		case *types.Struct:
+			for f := range u.Fields() {
+				if f.Exported() {
+					in(f.Type(), at)
+				}
+			}
+		}
+	}
+	for i, a := range c.Args {
+		if s != nil {
+			n := s.Params().Len()
+			if n == 0 {
+				return
+			}
+			p := s.Params().At(min(i, n-1)).Type()
+			if l, ok := p.(*types.Slice); ok && s.Variadic() && i >= n-1 && !c.Ellipsis.IsValid() {
+				p = l.Elem()
+			}
+			if !types.IsInterface(p) {
+				continue
+			}
+		}
+		clear(seen)
+		in(info.TypeOf(a), a.Pos())
+	}
 }
 
 // object is what an expression names.
