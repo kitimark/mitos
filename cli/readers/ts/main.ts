@@ -61,7 +61,7 @@ function linkDescribed(out: Out, files: ReadonlySet<string>): void {
 }
 
 /** Files that can use the code and are not read. Such a file can only name what its text has. */
-function readAsText(out: Out, root: string, files: readonly string[]): void {
+function readAsText(out: Out, root: string, files: readonly string[], senders: ReadonlyMap<string, ReadonlySet<string>>): void {
   /** From a word of a text to the last parts of the names that it can stand for. */
   const meant = new Map<string, Set<string>>();
   for (const n of out.names.keys()) setOf(meant, lastPart(n)).add(lastPart(n));
@@ -74,7 +74,11 @@ function readAsText(out: Out, root: string, files: readonly string[]): void {
   for (const f of files) {
     if (!fs.existsSync(`${root}/${f}`)) continue;
     out.name(f, f);
-    const text = fs.readFileSync(`${root}/${f}`, "utf8").match(/[\w$#-]+/g) ?? [];
+    const all = fs.readFileSync(`${root}/${f}`, "utf8");
+    const text = all.match(/[\w$#-]+/g) ?? [];
+    const by = text.find((w) => senders.has(w));
+    if (web.test(all)) out.httpHole(f, `${f} is not read, and its text can send an HTTP request`, undefined);
+    else if (by !== undefined) out.httpHole(f, `${f} is not read, and its text can call ${[...senders.get(by)!][0]}, which sends an HTTP request`, undefined);
     const words = new Set(text.flatMap((w) => [w, ...w.split("-")]));
     const why = `${f} is not read, and its text has the name`;
     out.unknown(f, { kind: "code named", words: [...words].flatMap((w) => [...(meant.get(w) ?? [])]) }, why, "unread");
@@ -175,7 +179,7 @@ function read(root: string, wants: string[]): (Line | Asked)[] {
     out.unit = "Files beside TypeScript";
     units.push(out.unit);
     for (const f of others) setOf(rests, out.unit).add(`${root}/${f}`);
-    readAsText(out, root, others);
+    readAsText(out, root, others, waiting.words);
   }
   // The groups come first, since a line can only name a group that is there.
   const groups = out.close();
