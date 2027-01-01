@@ -360,6 +360,8 @@ def callsFor (wanted : List String) (shown : String → String) (vals : Name →
   let impls := group (fun i : Impl => (i.type, i.word)) (us.flatMap (·.impls))
   us.flatMap fun u => if u.test then [] else
     let text := Rows.textOf u
+    -- In JavaScript each call hands `this` on, and it comes first.
+    let script := [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro", ".mdx", ".html"].any (u.name.endsWith ·)
     u.steps.flatMap fun
       | .call c =>
         let on : List Val := match c.callee with | .known _ => [] | .value p | .method p _ => vals p
@@ -374,7 +376,7 @@ def callsFor (wanted : List String) (shown : String → String) (vals : Name →
           | _, _ => .mkObj []
         to.eraseDups.map (fun (f : Name) =>
           -- The receiver is no argument for a person. A function that is called through a value can have it bound already.
-          let given := if f.text.startsWith "(" && !(c.callee matches .value _) then c.args.drop 1 else c.args
+          let given := if script || f.text.startsWith "(" && !(c.callee matches .value _) then c.args.drop 1 else c.args
           .call (Lean.Json.mkObj [("unit", u.name), ("call", true), ("from", named c.site.word), ("to", shown f.text), ("args", .arr (given.map arg).toArray), ("path", path), ("line", line)]).compress) ++
         if on.contains .any then wanted.map (Cli.Fact.lostCall · s!"{c.site.text} calls something that is not known") else []
       | _ => []
