@@ -257,6 +257,8 @@ def empty (shown : String → String) (S : Only.Ans) (vals : Name → List Val) 
   for u in us do for s in u.steps do
     let .call c := s | continue
     if live.contains c.site.word || Program.isBox c.site.word then continue
+    -- What asks a value for its text calls `toString` of it, and nobody who hands over a text means that one.
+    if (match c.callee with | .value p => p.text.endsWith "› as text" | _ => false) then continue
     let (p, to) ← match c.callee with
       | .value p => pure (p, Mitos.Region.group Told.byHand)
       | .method p m => pure (p, .group (Told.byName m.word))
