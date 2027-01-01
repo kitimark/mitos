@@ -36,6 +36,7 @@ structure Net where
   when : Array (Array When) := #[]
   work : Array (Nat × Nat) := #[]
   facts : Nat := 0
+  opened : HashSet Nat := ∅
   did : HashSet (String × String × String × String) := ∅
 
 abbrev N := StateM Net
@@ -50,8 +51,8 @@ def valId (v : Val) : N Nat := do
   | none => modifyGet fun s => (s.valOf.size, { s with valIds := s.valIds.insert v s.valOf.size, valOf := s.valOf.push v })
 def put (p v : Nat) : N _root_.Unit := modify fun s =>
   if s.has[p]!.contains v then s else
-    let { ids, names, valIds, valOf, has, to, edge, when, work, facts, did } := s
-    { ids, names, valIds, valOf, did, has := has.modify p (·.insert v), to, edge, when, work := work.push (p, v), facts := facts + 1 }
+    let { ids, names, valIds, valOf, has, to, edge, when, work, facts, did, opened } := s
+    { ids, names, valIds, valOf, did, opened, has := has.modify p (·.insert v), to, edge, when, work := work.push (p, v), facts := facts + 1 }
 def link (a q : Nat) : N _root_.Unit := do
   if a == q || (← get).edge.contains (a, q) then return
   modify fun s => { s with edge := s.edge.insert (a, q), to := s.to.modify a (·.push q) }
@@ -121,9 +122,7 @@ def whole (rules : Rules) (exact : Bool) (units : Array Unit) : Sol × Nat × Ne
       for q in F.params.take 1 do put (← idOf q) v
       for q in F.params.drop 1 do put (← idOf q) (← valId lib)
       for o in F.outs do link (← idOf o) (← idOf outside)
-    | .out, .obj o n => if o != outside then
-      unless o.text.endsWith " box" do put (← idOf o) (← valId lib) -- the library can write a variable whose address it has
-      for x in parts "[*]" n do link (← idOf (o.sub x)) (← idOf outside)
+    | .out, .obj o n => if o != outside then for x in parts "[*]" n do link (← idOf (o.sub x)) (← idOf outside)
     | .out, _ => pure ()
     | .ran b, .func f => for F in fns.getD f [] do for o in F.outs do link (← idOf o) b
     | .ran _, _ => pure ()
@@ -136,9 +135,15 @@ def whole (rules : Rules) (exact : Bool) (units : Array Unit) : Sol × Nat × Ne
     | .load d f, .obj o n =>
       if exact && o == outside then put d v else
         for x in parts f n do link (← idOf (o.sub x)) d
-        if exact && o.text.endsWith " box" then -- it can be what the library got, or a part of that: then it is in the box all the same
-          link (← idOf (o.sub "[*]")) d
-          put d v
+        if exact && o.text.endsWith " box" then -- it can be a part of what the library got
+          let b ← idOf (o.sub "[*]")
+          let e ← idOf (o.sub "[*] in it")
+          link b d
+          link e d
+          unless (← get).opened.contains b do
+            modify fun s => { s with opened := s.opened.insert b }
+            on b (.load e "") act any
+            on b (.load e "[*]") act any
     | .load .., _ => pure ()
     | .join d b first, x =>
       unless (← get).has[d]!.contains any do
@@ -148,7 +153,7 @@ def whole (rules : Rules) (exact : Bool) (units : Array Unit) : Sol × Nat × Ne
           if (← get).has[d]!.size > 40 || z.pieces.length > 12 || z.pieces.any (·.length > 2000) then put d any else put d (← valId z)
     | .call c, .any => if exact then ext act c none any
                        for o in c.outs do put (← idOf o) any
-    | .call c, .obj o _ => if exact && (o == outside || o.text.endsWith " box") then
+    | .call c, .obj o _ => if exact then
         ext act c none any
         if o == outside then for o in c.outs do put (← idOf o) v
     | .call c, .func f => if c.callee matches .value _ then back act c f any
