@@ -1,6 +1,7 @@
 // The files that are asked for, with TypeScript's checker. It is made for what is asked, and let go when it has grown.
 import { dirname, join } from "node:path"
 import ts from "typescript"
+import { Runners } from "./alone.ts"
 import { Said, bare, loads } from "./facts.ts"
 import { type Conf, Files } from "./files.ts"
 import { Names, stem } from "./names.ts"
@@ -22,6 +23,7 @@ export class Project {
   checker!: ts.TypeChecker
   /** What was asked about all files, for the file that is written now. */
   rests = new Set<string>()
+  runners: Runners
   private conf?: Conf
   private roots = new Set<string>()
   private trees = new Map<string, ts.SourceFile | undefined>()
@@ -29,7 +31,7 @@ export class Project {
   private ambient?: string[]
   private limit = 0
 
-  constructor(root: string) { this.root = root; this.files = new Files(root); this.said = new Said(this.files) }
+  constructor(root: string) { this.root = root; this.files = new Files(root); this.said = new Said(this.files); this.runners = new Runners(this.files, this.said) }
 
   /** Gets ready to read these files, which have the same settings. */
   open(conf: Conf, us: string[]) {
