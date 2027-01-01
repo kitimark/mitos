@@ -109,9 +109,23 @@ where lastFile (n : String) : String := (n.splitOn "/").getLastD ""
 
 #guard unwritable "a.New.func1" && unwritable "src/a" && unwritable "a.run(f)" && !unwritable "a.function" && !unwritable "src/a.f"
 
-/-- Whether the code writes the name that a link leads to, at one of the places of the link. A call can go on in the next line. Only Go and TypeScript are looked at,
+/-- The first of these lines, and the next ones as long as a bracket is open. -/
+def statement (ls : List String) : List String :=
+  let rec go (open_ : Int) : List String → List String
+    | [] => []
+    | l :: ls =>
+      let open_ := l.foldl (fun n c => if c == '(' then n + 1 else if c == ')' then n - 1 else n) open_
+      l :: if open_ > 0 then go open_ ls else []
+  go 0 ls
+
+#guard statement ["f(a,", "  b)", "g(c)"] == ["f(a,", "  b)"] && statement ["f(a)", "g(c)"] == ["f(a)"]
+
+/-- Whether the code writes the name that a link leads to, at one of the places of the link. A call can go on in the next line, and what a library gets stands in the brackets. Only Go and TypeScript are looked at,
 with the relation of their readers: Lean says itself that a term has a name, also if a tactic put it there. A file that cannot be shown counts as one that does. -/
 def Code.writes (c : Code) (l : Link) : Bool :=
+  if l.rel == "gives" then l.place.line == 0 || unwritable l.dst || match c.files[l.place.path]? with
+    | none => true
+    | some ls => (Place.all l.at_).any fun p => (statement (ls.extract (p.line - 1) (p.line + 40)).toList).any (mentions p.path [word l.dst]) else
   l.rel != "uses" || l.place.line == 0 || l.place.path.endsWith ".lean" || unwritable l.dst || match c.files[l.place.path]? with
     | none => true
     | some ls => (Place.all l.at_).any fun p => mentions p.path [word l.dst] ((ls[p.line - 1]?).getD "") || mentions p.path [word l.dst] ((ls[p.line]?).getD "")

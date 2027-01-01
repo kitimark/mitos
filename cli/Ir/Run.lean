@@ -704,9 +704,10 @@ def solved (alone : Bool) (mine : String → Bool) (spells : String → String �
   -- outside. The ones that the project itself gave away are links, and the others stand behind the line.
   let scripted := us.filter fun u => own.contains u.name && u.decls.any (script ·.file)
   let homes := HashMap.ofList (scripted.flatMap fun u => u.fns.map fun F => (F.name.text, u.name))
+  let had := given.map HashSet.ofList
   let handed := scripted.flatMap fun u =>
     let named := HashSet.ofList (u.decls.filterMap fun d => if d.kind == "func" || d.kind == "method" then some d.name.text else none)
-    u.fns.filterMap fun F => if named.contains F.name.text && !out.contains F.name.text && !open'.contains F.name.text && !(hands.needs.getD F.name.text []).isEmpty then
+    u.fns.filterMap fun F => if named.contains F.name.text && had.all (·.contains F.name.text) && !out.contains F.name.text && !(hands.needs.getD F.name.text []).isEmpty then
       some (Told.hole u.name "takes" (.name (shown F.name.text)) (.group anyScript) s!"{F.line} {Cli.Book.given}") else none
   -- `b.cmp()` names the method, so each `cmp` of a class here fits, however many other functions there are.
   let byMember := group (·.1) (scripted.flatMap fun u => u.decls.filterMap fun d => if d.kind == "method" && defined.contains d.name.text then some (((d.shown.splitOn ".").getLastD ""), d.name.text) else none)

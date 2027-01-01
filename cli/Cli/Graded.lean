@@ -32,15 +32,36 @@ def Wired.found (w : Wired) (start : State) (links : List Link) (writes : Link �
   let targets (k : String × Name) := (Std.HashSet.ofList ((w.graph.idx.look (k.1, .src, k.2)).map (·.dst))).size
   let crowded := Std.HashSet.ofList ((unique ((links.filter fun l => l.rel == oneSignature || l.rel == meets || l.rel == "runs it").map fun l => (l.rel, l.src))).filter fun k => targets k > Book.many)
   let general := w.read.foldl (init := (∅ : Std.HashSet Name)) fun s f => f.apart.fold (fun s n why => if n == start.name || edit && why == onlyTests then s else s.insert n) s
+  -- What a library got from two functions, it can run for both. So a way from one of them to what only the other one gave can be there, and no line says it.
+  let (gives, runs) := (links.filter (·.rel == "gives"), links.filter (·.rel == "runs it"))
+  let boxes := unique (gives.map (·.dst))
+  let shared := Std.HashSet.ofList (boxes.filter fun b => (Std.HashSet.ofList ((w.graph.idx.look ("gives", .dst, b)).map (·.src))).size > 1)
+  let keeps := (links.filter (·.rel == "keeps")).foldl (init := (∅ : Std.HashMap Name (List Name))) fun m l => m.insert l.src (l.dst :: m.getD l.src [])
+  -- What only one function gave, and all that it has in it.
+  let inside : Std.HashMap Name (Std.HashSet Name) := .ofList ((boxes.filter (!shared.contains ·)).map fun b => (b, Id.run do
+    let mut seen : Std.HashSet Name := ∅
+    let mut todo := [b]
+    repeat
+      let x :: rest := todo | break
+      todo := rest
+      if seen.contains x || shared.contains x then continue
+      seen := seen.insert x
+      todo := keeps.getD x [] ++ todo
+    return seen))
+  let given (g l : Link) : Bool := (inside[g.dst]?).any (·.contains l.src) ||
+    if ((lastPart l.dst).dropPrefix? "func").any (·.all Char.isDigit) then l.dst.startsWith (g.src ++ ".") else writes { g with dst := l.dst }
+  -- Two long lists are not compared.
+  let few := gives.length * runs.length ≤ 100000
+  let sure := Std.HashSet.ofList ((gives.filter fun g => runs.isEmpty || few && runs.any (given g ·)) ++ runs.filter fun l => gives.isEmpty || few && gives.any (given · l))
   Answer.memo (ks := links) fun l =>
     if general.contains l.src || general.contains l.dst then Book.general
     else if l.rel == meets && w.clear.contains (l.src, l.dst) then Book.route
     else if l.rel == meets && (strangeTo l.src l.dst || w.fallback.contains (l.src, l.dst)) then Book.strangeRoute
     -- That a library gets something is what the code says. The other half is what it runs of that.
-    else if l.rel == "gives" || l.rel == "keeps" || l.rel == "runs it" && writes l then Book.names
+    else if l.rel == "keeps" || sure.contains l then Book.names
     else if crowded.contains (l.rel, l.src) then Book.oneOfMany
     else if l.rel == meets then Book.oneRoute
-    else if l.rel == oneSignature then Book.fits else if writes l then Book.names else Book.handed
+    else if l.rel == oneSignature then Book.fits else if l.rel != "gives" && l.rel != "runs it" && writes l then Book.names else Book.handed
 
 def Wired.grades (w : Wired) (start : State) (links : List Link) (writes : Link → Bool := fun _ => true) (edit : Bool := false) : Std.HashMap Link Book.Grade :=
   (w.found start links writes edit).map fun _ r => match r.effect with | .finds g => g | _ => .wide
