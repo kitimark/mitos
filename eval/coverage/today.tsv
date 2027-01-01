@@ -30,7 +30,7 @@ c/asm	reached	reached
 c/asm-name	open	open
 c/atexit	reached	reached
 c/bsearch	reached	reached
-c/by-offset	open	open
+c/by-offset	reached	reached
 c/by-value	reached	reached
 c/by-value-small	reached	reached
 c/byte-loop	reached	reached
@@ -125,6 +125,7 @@ c/vector	reached	reached
 c/void-array	reached	reached
 c/weak	reached	reached
 c/weak-lost	apart	apart
+c/web-address	reached	reached
 c/xmacro	reached	reached
 cpp-uses/alias	reached	reached
 cpp-uses/class	reached	reached
@@ -182,7 +183,7 @@ cpp/for-each	reached	reached
 cpp/function	reached	reached
 cpp/function-big	reached	reached
 cpp/function-field	reached	reached
-cpp/function-never	too-wide	too-wide
+cpp/function-never	apart	apart
 cpp/function-object	reached	reached
 cpp/function-type-other	too-wide	too-wide
 cpp/hash	reached	reached
@@ -201,7 +202,7 @@ cpp/list-walk	reached	reached
 cpp/map-order	reached	reached
 cpp/mem-fn	reached	reached
 cpp/member-pointer	reached	reached
-cpp/member-pointer-data	open	open
+cpp/member-pointer-data	reached	reached
 cpp/member-pointer-other	apart	apart
 cpp/member-pointer-table	reached	reached
 cpp/member-pointer-virtual	reached	reached
