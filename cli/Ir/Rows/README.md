@@ -34,6 +34,7 @@ row "WeakRef"   (born "ref" ++ [to self " value" (a 1)])        -- a constructor
 - `Inside.lean` finds the handler inside its middleware, `m.Handle("/a", wrap(newPage(s)))`: it follows the value at the route into the calls that made it. If a part of that is
   not known, the route keeps what the whole program says. What runs before the handler has the relation `runs first`, from the operation. Middleware that is known to hand on to this
   handler only has `goes through`, and no walk goes on from there, since it stands around other handlers too. What it runs besides has links from the operation.
+- **A package asked about itself** has its own code and no row in its place. Only the rows of a package that serves or sends stand next to its code, since no code says which operation a route is.
 - Middleware with a path, `app.use("/admin/*", login)`, tells `can serve HTTP`: it is an operation if the project wrote it, and routes that its path never meets leave it out.
 - A call into a library that can get to gRPC and is not read is an open place for the operations, unless `Go.known` lists its package. The reader for Go finds these functions by name
   (`readers/go/speaks.go`), so some of them may send nothing.

@@ -183,6 +183,15 @@ def routes : Suite where
         -- No handler of another route, where each call on the way says which one it hands on to. `inner` does it in a closure, `mw` has it in a field, and `keep` in a variable of all.
         unless [2, 3, 4, 5, 9, 10].contains i do for k in List.range' 1 13 do if k != i then noReach j s!"code:shop.h{if k < 10 then "0" else ""}{k}"
       let r ← around.run (ask "shop.deny" ["--back", "--all"]); r.says ["operation * /1 ", "operation GET /12 "]; r.silent "operation * /7 "
+    -- The repository of a router, which has its own code and its own pages.
+    let own ← c.project "chi" [("go.mod", "module github.com/go-chi/chi/v5\n\ngo 1.24\n"), ("mux.go", "package chi\n\nimport \"net/http\"\n\ntype Mux struct{ all map[string]http.HandlerFunc }\n\nfunc NewRouter() *Mux { return &Mux{all: map[string]http.HandlerFunc{}} }\n" ++
+      "func (m *Mux) Get(path string, h http.HandlerFunc)  { m.add(path, h) }\nfunc (m *Mux) add(path string, h http.HandlerFunc) { m.all[path] = h; checked() }\nfunc checked()                                      {}\n"),
+      ("pages/pages.go", "package pages\n\nimport (\n\t\"net/http\"\n\n\t\"github.com/go-chi/chi/v5\"\n)\n\nfunc a(http.ResponseWriter, *http.Request) {}\nfunc b(http.ResponseWriter, *http.Request) {}\n\nfunc Pages() { r := chi.NewRouter(); r.Get(\"/a\", a); r.Get(\"/b\", b) }\n")]
+    own.case "the package of a router itself" do
+      let ops := ((← own.run (ask "pages.a" ["--back", "--all"])).out.splitOn "\n").filter (has · "operation GET")
+      expect "only its own path" (ops.length == 1 && ops.all fun l => l.trimAscii.copy.startsWith "operation GET /" && has l "/a ") (toString ops)
+      -- What the row says stands next to the code, and not in its place.
+      reaches (← own.answer 0 (ask "pages.Pages")) "code:v5.checked"
     -- Longer runs are by hand, with other seeds (`testdata/shapes/shapes.go`).
     for seed in ["1", "2"] do
       let p ← project s!"shapes{seed}" (← must c.tmp shapes #["write", seed, "50"])

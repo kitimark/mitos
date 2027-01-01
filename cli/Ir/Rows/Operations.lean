@@ -103,12 +103,12 @@ def Told.reason (t : Told) (sends : Bool) : String := if t.why != "" then t.why 
 def Project.calls (P : Project) : List Call := P.units.flatMap fun u => u.steps.filterMap fun | .call c => if P.idle c then none else some c | _ => none
 
 /-- The functions that run if somebody runs a value of these. -/
-def handlersOf (P : Project) (vs : List Val) : List String :=
-  -- What is in a list of a list, too: `get(path, [login, [show]])`.
+def handlersOf (P : Project) (vs : List Val) (deep : Bool := false) : List String :=
+  -- In JavaScript what is in a list of a list, too: `get(path, [login, [show]])`.
   let inner (v : Val) : List Val := match v with
     | .obj o n => ((parts "[*]" n).flatMap fun x => P.words.others (o.sub x)).filter fun | .obj .. => true | _ => false
     | _ => []
-  (vs ++ vs.flatMap inner).flatMap fun
+  (if deep then vs ++ vs.flatMap inner else vs).flatMap fun
   | .func f => [f.text]
   | .inst t => P.units.flatMap fun u => u.impls.filterMap fun i => if i.type == t && i.word == "ServeHTTP" then some i.fn.text else none
   | .obj o n => (parts "[*]" n).flatMap fun x => (P.words.others (o.sub x)).filterMap fun | .func f => some f.text | _ => none
@@ -253,6 +253,22 @@ def leadsTo (to' : HashMap String (List String)) (fs : List String) (through : S
       for g in to'.getD f [] do if !seen.contains g && through g then todo := g :: todo
   return seen
 
+/-- The links from the other side. -/
+def turned (to' : HashMap String (List String)) : HashMap String (List String) :=
+  to'.fold (init := ∅) fun m a bs => bs.foldl (init := m) fun m b => m.alter b fun o => some (a :: o.getD [])
+
+/-- All that lead to one of these, where each step on the way and the end is `through`. -/
+def leadHere (from' : HashMap String (List String)) (fs : List String) (through : String → Bool := fun _ => true) : HashSet String := Id.run do
+  let mut seen : HashSet String := ∅
+  let mut todo := (fs.filter through).flatMap (from'.getD · [])
+  repeat
+    let f :: more := todo | break
+    todo := more
+    unless seen.contains f do
+      seen := seen.insert f
+      if through f then for g in from'.getD f [] do if !seen.contains g then todo := g :: todo
+  return seen
+
 /-- Does this function of a row run only what code outside gives? -/
 def Project.givenOutside (P : Project) (f : String) : Bool :=
   let runs := P.calls.filterMap fun c => if c.site.word != f then none else match c.callee with | .value q | .method q _ => some (P.words.others q) | _ => none
@@ -279,16 +295,15 @@ def Project.servedWhole (P : Project) (D : Ways) (routes : List String) : List T
   let handlers := P.calls.flatMap fun c => if !told c "serves each HTTP" then [] else
     let byHand := match c.args with | [_, q] => (P.words.others q).any (fun | .obj o _ => !(P.words.vals (o.sub " root")).isEmpty | _ => false) | _ => true
     if !byHand then [] else ((handlersOf P ((c.args[0]?.map P.words.vals).getD [])).eraseDups.filter fun f => own.contains f && !f.startsWith "‹").map (c, ·)
-  -- Many calls have the same handler, such as each one of an interface.
-  let paths := HashMap.ofList ((HashSet.ofList (handlers.map (·.2))).toList.map fun f =>
-    let on := leadsTo to' [f]
-    let hands := on.toList.any fun g => g.endsWith "› route" || g.endsWith ".ServeHTTP"
-    (f, if hands && !looks.any (fun g => g == f || on.contains g) then [] else
-      -- A path that it compares with is one that it serves. It can take others too, such as all with the same start.
-      -- What another handler compares is its own affair.
-      let near := leadsTo to' [f] fun g => !g.endsWith "› route" && !g.endsWith "ServeHTTP" && !g.startsWith "what "
-      "/{**}" :: ((looks.filter fun g => g == f || near.contains g).flatMap (paths.getD · [])).eraseDups.filter fun p => !p.contains '{' && (Cli.Route.Op.of? ("* " ++ p)).isSome))
-  let all := handlers.flatMap fun (c, f) => (paths.getD f []).map fun p => { op := some ("* " ++ p), who := f, at' := D.line c {}, http := true, not := [""] }
+  let from' := if handlers.isEmpty then ∅ else turned to'
+  let ends := from'.toList.filterMap fun (g, _) => if g.endsWith "› route" || g.endsWith ".ServeHTTP" then some g else none
+  let (hands, sees) := (leadHere from' ends, leadHere from' looks)
+  -- A path that it compares with is one that it serves. It can take others too, such as all with the same start.
+  -- What another handler compares is its own affair.
+  let near := (looks.filter fun g => !(paths.getD g []).isEmpty).map fun g => (g, leadHere from' [g] fun g => !g.endsWith "› route" && !g.endsWith "ServeHTTP" && !g.startsWith "what ")
+  let serves (f : String) : List String := if hands.contains f && !looks.contains f && !sees.contains f then [] else
+    "/{**}" :: ((near.filter fun (g, to) => g == f || to.contains f).flatMap fun (g, _) => paths.getD g []).eraseDups.filter fun p => !p.contains '{' && (Cli.Route.Op.of? ("* " ++ p)).isSome
+  let all := handlers.flatMap fun (c, f) => (serves f).map fun p => { op := some ("* " ++ p), who := f, at' := D.line c {}, http := true, not := [""] }
   let known := leadsTo to' (routes ++ all.map (·.who))
   all ++ (looks.filter fun f => !known.contains f && !all.any (·.who == f)).map fun f => { op := none, who := f, at' := "", http := true, not := [""], why := s!"{f} looks at the path of a request by itself" }
 
@@ -313,7 +328,7 @@ def Project.pathed (P : Project) (routes : List Told) : List Told :=
   let S : Sol := { vals := made P.words.vals, need := fun _ => true, loose := false }
   let ways := P.calls.flatMap fun c => if !told c "can serve HTTP" then [] else
     let ops := (Web.serves S.vals { c with args := c.args.take 5 })
-    (handlersOf P ((c.args.drop 5).flatMap P.words.vals)).map (·, ops)
+    (handlersOf P ((c.args.drop 5).flatMap P.words.vals) true).map (·, ops)
   if ways.isEmpty then routes else
   let by_ := (group (·.1) ways).map fun _ xs => xs.flatMap (·.2)
   let meets (o : Cli.Route.Op) : Option Cli.Route.Op → Bool
@@ -333,13 +348,14 @@ where servedRoutes (P : Project) (D : Ways) : List Told :=
   P.calls.flatMap fun c =>
   let at' := D.line c {}
   -- Most middleware with a path only looks at the request. What a library made, such as `cors()`, would be an operation that leads nowhere, and without a path it is no operation.
-  if servesHttp c && !(told c "can serve HTTP" && ((handlersOf P ((c.args.drop 5).flatMap P.words.vals)).isEmpty || (c.args[2]?.map P.words.texts).all (·.isEmpty))) then
+  if servesHttp c && !(told c "can serve HTTP" && ((handlersOf P ((c.args.drop 5).flatMap P.words.vals) true).isEmpty || (c.args[2]?.map P.words.texts).all (·.isEmpty))) then
     let fs := ((c.args[3]?.map P.words.vals).getD []).filterMap fun | .func f => some f.text | _ => none
     -- The dialect and the route are of this call. The rest belongs together.
     let given := (c.args.drop 5)
-    let all := handlersOf P (given.flatMap P.words.vals)
+    let script := !["go", "brace", "gateway"].any fun d => ((c.args[0]?.map P.words.texts).getD []).contains (.text d)
+    let all := handlersOf P (given.flatMap P.words.vals) script
     ((D.split c (c.args.drop 1 |>.eraseIdx 2)).flatMap fun (w, V) =>
-      let here := handlersOf P (given.flatMap V)
+      let here := handlersOf P (given.flatMap V) script
       -- What gives a router gives no handler: the routes of that one have theirs.
       let vs := given.flatMap (made V)
       let router := vs.any (fun | .obj .. => true | _ => false) && vs.all fun | .obj o _ => o.text.endsWith "› router" | .inst _ | .text _ | .mix _ => true | _ => false
