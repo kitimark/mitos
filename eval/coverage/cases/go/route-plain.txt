@@ -1,0 +1,24 @@
+== a.go
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+)
+
+func ask(h http.Handler, method, path string) {
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, path, nil))
+}
+
+func target(http.ResponseWriter, *http.Request) { println("HIT") }
+
+func other(http.ResponseWriter, *http.Request) {}
+
+func main() {
+	http.HandleFunc("/a", target)
+	ask(http.DefaultServeMux, "GET", "/a")
+}
+== case
+form: a route of `http.HandleFunc`
+true: yes
+start: * /a

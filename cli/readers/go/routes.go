@@ -24,8 +24,9 @@ import (
 //   - A route that was read is never left out. If its path, its handler or the place of its router is not known, it is a hole of `serves` with its place, for the operations with
 //     the methods and the end that are known.
 //
-// A router has a place if a server gets it. A server without a router gives its handler each path. A route that puts another router below it is a hole, and so is one whose
-// handler comes from a call. What stands behind a handler is in `behind.go`.
+// A router has a place if a server gets it, or if it stands in another router that has one. Then it has the path of that place in front, and loses what `http.StripPrefix` takes away.
+// A function in front of a router that compares the path by itself is a hole for all paths there, and one that changes it makes each path behind it not known (see `pathuse.go`).
+// A server without a router gives its handler each path. What stands behind a handler is in `behind.go`.
 //
 // Left out, and nothing says so in the output:
 //
@@ -33,11 +34,15 @@ import (
 //   - A route that a library registers when it is imported. Only `net/http/pprof` and `expvar` are known.
 //   - A handler for what no route has, if a field or a function of the router sets it: `NotFoundHandler` of gorilla, `HTTPErrorHandler` of echo.
 
+// aroundRoutes is what has to be true if nothing is missing at a function around a handler.
+const aroundRoutes = "a function that is put around a handler, such as one that checks a login, leads there"
+
 // server is a function that serves, or that stands around one that does.
 type server struct {
 	name string
 	of   any          // a *types.Func, or its text
 	lit  *ast.FuncLit // if it has no name in the code
+	why  string       // it is not sure that it serves
 }
 
 // placed is a router.
@@ -45,6 +50,7 @@ type placed struct {
 	id     ident
 	router *router
 	strip  string // what is taken away from the path before it gets a request
+	lost   bool   // the part of the path that the router around it hands on is not known either
 	// These are of a part of it: what its paths start with, and the only methods.
 	prefix   string
 	methods  []string
@@ -144,18 +150,22 @@ type route struct {
 	router       *router
 	in           ident
 	method, path string
-	below        bool
+	below, mount bool
 	to           answers
 	at           token.Pos
 	ways         map[string]bool // the conditions that it needs
 	quiet        bool            // it says nothing if the place of its router is not known
 }
 
-// location is a place of a router: what stands before its paths.
+// location is a place of a router: what stands before its paths, what is taken away from the path of a request, and what the routers around it let through. The first two differ
+// for a router in one of its own kind, which hands on the rest of the path beside the request.
 type location struct {
-	prefix, method string
-	ways           map[string]bool
-	why            string // if it is not known
+	prefix, cut, method string
+	within              []taken
+	before              []taken // routes beside it that get a request first
+	around              []server
+	ways                map[string]bool
+	why                 string // if it is not known
 }
 
 // top is a router that gets each request.
@@ -171,9 +181,12 @@ type routing struct {
 	tops   []top // the routers that a server has
 	asked  []top // those that get a request which the program made itself. This counts only for a router that is nowhere else
 	places map[string][]location
-	old    bool // before Go 1.22 a pattern had no method and no parameter. What it is there is not known.
-	itself bool // the program asks a handler itself
-	nobody bool // a server has no handler, so it takes the default router
+	owns   map[*types.Func]bool // see hasRouter
+	looked map[[2]any]pathUse
+	old    bool     // before Go 1.22 a pattern had no method and no parameter. What it is there is not known.
+	wraps  []string // the reasons of holes for `aroundRoutes`
+	itself bool     // the program asks a handler itself
+	nobody bool     // a server has no handler, so it takes the default router
 }
 
 // found is a call of a method of a router.
@@ -187,7 +200,7 @@ type found struct {
 
 // serveRoutes finds each route, and prints what serves it.
 func (v *values) serveRoutes() {
-	g := &routing{values: v, places: map[string][]location{}}
+	g := &routing{values: v, places: map[string][]location{}, looked: map[[2]any]pathUse{}, owns: map[*types.Func]bool{}}
 	all, tops := g.scan()
 	if len(tops) == 0 && !g.itself && !slices.ContainsFunc(all, func(f found) bool { return f.row.kind == aRoute || f.row.kind == aMount }) {
 		return
@@ -216,6 +229,10 @@ func (v *values) serveRoutes() {
 	g.byImport()
 	for _, r := range g.routes {
 		g.print(r)
+	}
+	if len(g.wraps) > 0 {
+		slices.Sort(g.wraps)
+		v.r.lines = append(v.r.lines, line{Unless: aroundRoutes, Holes: slices.Compact(g.wraps)})
 	}
 }
 
@@ -282,12 +299,17 @@ func (g *routing) serveAll(t origin, real bool) {
 			g.nobody = true
 			return
 		}
-		if len(to.routers) == 0 && real { // it answers each request by itself
+		decides := g.decides(to.around, taken{method: "*", path: "/"})
+		if len(to.routers) > 0 {
+			g.decides(to.by, taken{method: "*", path: "/"})
+		} else if real && (!decides || len(to.by) == 1) { // it answers each request by itself
 			g.routes = append(g.routes, route{router: routers[0], method: "*", path: "/", in: ident{node: "a server"}, to: to, at: t.expr.Pos()})
+		} else if !decides {
+			g.decides(to.by, taken{method: "*", path: "/"})
 		}
 		for _, r := range to.routers {
 			if r.id.node != nil {
-				g.tops = append(g.tops, top{r.id, location{prefix: r.strip, method: "*", ways: maps.Clone(g.w.chosen)}})
+				g.tops = append(g.tops, top{r.id, location{prefix: r.strip, cut: r.strip, method: "*", around: to.around, ways: maps.Clone(g.w.chosen)}})
 			}
 		}
 	})
@@ -489,7 +511,7 @@ func (g *routing) found(f found, once set) bool {
 			if verb == "" {
 				continue
 			}
-			new := route{f.router, in.id, verb, f.router.joined(in.prefix, path), below, to, f.call.Lparen, maps.Clone(w.chosen), false}
+			new := route{f.router, in.id, verb, f.router.joined(in.prefix, path), below, f.row.kind == aMount, to, f.call.Lparen, maps.Clone(w.chosen), false}
 			if k := g.key(new); !once[k] {
 				once[k] = true
 				g.routes = append(g.routes, new)
@@ -557,33 +579,75 @@ func (g *routing) router(o origin, r *router) placed {
 	return one
 }
 
-// locations gives each place of a router.
-func (g *routing) locations(id ident) []location {
+// locations gives each place of a router. `within` has the routers whose places are looked for now.
+func (g *routing) locations(id ident, within []ident) []location {
 	k := id.String()
 	if id.node == nil {
-		return []location{{prefix: unknown, method: "*", why: "serves a path in a router that is not known"}}
+		return []location{{prefix: unknown, cut: unknown, method: "*", why: "serves a path in a router that is not known"}}
 	}
-	if all, ok := g.places[k]; ok {
+	if slices.ContainsFunc(within, func(w ident) bool { return w.String() == k }) {
+		return nil
+	}
+	if all, ok := g.places[k]; ok && within == nil {
 		return all
 	}
 	if id.node == "a server" {
 		return []location{{method: "*"}}
 	}
-	all := []location(nil)
+	all, shut := []location(nil), false
 	for _, t := range g.tops {
 		if t.id.is(id) {
 			all = append(all, t.loc)
 		}
 	}
+	for _, r := range g.routes {
+		for _, p := range r.to.routers {
+			if !p.id.is(id) {
+				continue
+			}
+			for _, l := range g.locations(r.in, append(slices.Clone(within), id)) {
+				m := both(l.method, r.method)
+				if m == "" || !agree(l.ways, r.ways) {
+					shut = true
+					continue
+				}
+				in := location{prefix: l.cut + p.strip, cut: l.cut + p.strip, method: m, within: slices.Clone(l.within), around: slices.Concat(l.around, r.to.around), ways: merged(l.ways, r.ways), why: l.why}
+				if r.mount && p.router == r.router {
+					if in.prefix, in.cut = g.taken(r, l).path, l.cut; p.lost {
+						in.prefix, in.cut = another, another
+					}
+				}
+				if s := g.taken(r, l); !strings.Contains(s.path, unknown) {
+					in.within = append(in.within, s)
+					in.before = append(slices.Clone(l.before), g.beside(r, l, s)...)
+				}
+				all = append(all, in)
+			}
+		}
+	}
 	for _, t := range g.asked {
-		if len(all) == 0 && t.id.is(id) {
+		if len(all) == 0 && !shut && t.id.is(id) {
 			all = append(all, t.loc)
 		}
 	}
-	if len(all) == 0 { // nothing here puts it anywhere, or only into itself
-		all = []location{{prefix: unknown, method: "*", why: "serves a path in a router whose place is not seen"}}
+	if len(all) == 0 && !shut { // nothing here puts it anywhere, or only into itself
+		all = []location{{prefix: unknown, cut: unknown, method: "*", why: "serves a path in a router whose place is not seen"}}
 	}
-	g.places[k] = all
+	if within == nil {
+		g.places[k] = all
+	}
+	return all
+}
+
+// beside gives the routes of the same `http.ServeMux` that take a part of what this one could give to the router below it.
+func (g *routing) beside(r route, l location, s taken) (all []taken) {
+	for _, q := range g.routes {
+		if q.router == routers[0] && q.router == r.router && q.at != r.at && q.in.is(r.in) {
+			if t := g.taken(q, l); t.method != "" && !strings.Contains(t.path+t.method, unknown) && t.above(s) {
+				all = append(all, t)
+			}
+		}
+	}
 	return all
 }
 
@@ -597,6 +661,15 @@ func agree(a, b map[string]bool) bool {
 	return true
 }
 
+func merged(a, b map[string]bool) map[string]bool {
+	all := maps.Clone(a)
+	if all == nil {
+		return b
+	}
+	maps.Copy(all, b)
+	return all
+}
+
 // taken reads the path of a route at a place of its router.
 func (g *routing) taken(r route, l location) taken {
 	s := r.router.path(r.path)
@@ -607,12 +680,25 @@ func (g *routing) taken(r route, l location) taken {
 
 // print says what serves one route, at each place of its router.
 func (g *routing) print(r route) {
-	for _, l := range g.locations(r.in) {
+	for _, l := range g.locations(r.in, nil) {
 		s := g.taken(r, l)
 		if s.method == "" || !agree(l.ways, r.ways) {
 			continue
 		}
 		computed := strings.Contains(s.path+s.method, unknown)
+		if !computed && !s.below && slices.ContainsFunc(l.before, func(b taken) bool { return b.takes(s.path) && (b.method == "*" || b.method == s.method) }) {
+			continue
+		}
+		if !computed && slices.ContainsFunc(l.within, func(w taken) bool {
+			return !w.meets(s.path) && !(s.below && taken{path: s.path, below: true}.meets(w.path))
+		}) {
+			continue // the router around it never gives it such a request
+		}
+		for _, w := range l.within { // a route for all paths gets only those that the router around it hands on
+			if !computed && s.below && len(w.path) > len(s.path) && s.meets(w.path) {
+				s.path, s.below = w.path, w.below
+			}
+		}
 		by := r.to.by
 		if r.to.unknown {
 			by = append(slices.Clone(by), server{})
@@ -624,6 +710,10 @@ func (g *routing) print(r route) {
 				if !r.quiet {
 					g.lose(r.at, cmp.Or(l.why, "serves a path that is computed"), s, f)
 				}
+			case f.why != "":
+				for _, op := range s.names() {
+					g.r.hole("serves", f.name, op, g.r.at(r.at)+": this "+f.why)
+				}
 			case f.name == "":
 				for _, op := range s.names() {
 					g.r.hole("serves", "", op, g.r.at(r.at)+" does not show which function serves "+op)
@@ -633,6 +723,26 @@ func (g *routing) print(r route) {
 					g.r.emit(line{Rel: "serves", From: f.name, To: op, At: g.r.at(r.at)})
 				}
 			}
+		}
+		if len(r.to.routers) > 0 && !computed {
+			g.decides(r.to.around, s)
+		}
+		if computed {
+			continue
+		}
+		if len(by) == 0 {
+			continue
+		}
+		for _, f := range slices.Concat(l.around, r.to.around) {
+			if slices.ContainsFunc(by, func(b server) bool { return b.name == f.name }) {
+				continue // it has the link already
+			}
+			g.keep(f)
+			why := g.r.at(r.at) + " puts " + f.name + " around what serves it"
+			for _, op := range s.names() {
+				g.r.hole("serves", f.name, op, why)
+			}
+			g.wraps = append(g.wraps, why)
 		}
 	}
 }
