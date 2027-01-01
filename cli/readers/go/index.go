@@ -282,6 +282,7 @@ func (r *reader) packages(m *module, ps []*packages.Package, through, dirs []str
 		}
 		u.files = append(u.files, files...)
 		u.source = append(append(u.source, p.GoFiles...), p.OtherFiles...)
+		u.source = append(u.source, p.IgnoredFiles...) // `leftOut` reads them
 		for path, i := range p.Imports {
 			u.imports = append(u.imports, i.PkgPath)
 			speaks.speaks(i)

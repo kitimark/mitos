@@ -331,7 +331,6 @@ def rowsFor (root form : String) (spans : List Span) (all : Bool) (name : String
   if form == "name" then return (unique (sure.map (text "name")), why)
   let places := unique ((sure ++ arr "itself" j).map fun u => (text "name" u, text "at" u))
   let split (at_ : String) : String × Nat := let ps := at_.splitOn ":"; (":".intercalate ps.dropLast, ((ps.getLastD "").toNat?).getD 0)
-  let w := Cli.word name
   let mut out := []
   let mut known : Std.HashMap String (Array String) := {}
   for (user, at_) in places do
@@ -344,7 +343,8 @@ def rowsFor (root form : String) (spans : List Span) (all : Bool) (name : String
         pure ls
     -- Lean says that a declaration uses it, and one place. The other lines of that one with the word are of the same use.
     let more := if !f.endsWith ".lean" then [] else match spans.find? fun s => s.name == user && s.file == f with
-      | some s => (List.range (s.last + 1 - s.first)).filterMap fun i => if hasWord w (ls.getD (s.first + i - 1) "") then some (s.first + i) else none
+      | some s => let bare := bareIn name user ls
+        (List.range (s.last + 1 - s.first)).filterMap fun i => if usesAgain name bare f (ls.getD (s.first + i - 1) "") then some (s.first + i) else none
       | none => []
     for n in (if more.contains n || more.isEmpty then n :: more else more).eraseDups.mergeSort do out := out ++ [s!"{f}:{n}:{(ls.getD (n - 1) "")}"]
   return (unique out, why)
@@ -419,7 +419,8 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
     let asked := unique (names.map fun n => word (withDots (tidy ((n.splitOn ":").getLastD ""))))
     let mut said := []
     for (r, language, _) in spoken do
-      if only.contains r || !reads w.files r && !others.any (·.1 == r) then continue
+      -- Of a function of C the answer speaks itself too.
+      if only.contains r || only.contains "c" || !reads w.files r && !others.any (·.1 == r) then continue
       let says (f : String) (what : String) (more : Nat) := s!"{language} {what} too, in {f}{if more == 0 then "" else s!" and {more} more"} (--lang {langOf language})"
       if let some (_, f) := others.find? (·.1 == r) then said := said ++ [says f s!"declares {", ".intercalate asked}" 0]; continue
       -- Of these the answer speaks itself (`Asking.seam`).
@@ -434,7 +435,7 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   let scope := Scope.of folders
   let asking : Asking := { o, w, root, scope, homes := w.homes root, unsaid := took.isSome, reading := w.reading, found, tests := o.direct && o.back || inTests, apart := !only.isEmpty }
   -- What an answer always rests on is for `--all`. "missing" stays, and "wrong" if something is unsure.
-  let short (r : Report) : Report := let r := { r with groups := r.groups.map fun g => { g with lines := onceEach g.lines } }; if !uses || o.all then r else { r with basis := [], weak := r.weak.filter fun (w, _) => w.fits + w.wide > 0 }
+  let short (r : Report) : Report := let r := if o.all then r else gathered r; let r := { r with groups := r.groups.map fun g => { g with lines := onceEach g.lines } }; if !uses || o.all then r else { r with basis := [], weak := r.weak.filter fun (w, _) => w.fits + w.wide > 0 }
   let mut (means, heads) := ([], [])
   for n in unique o.names do
     let (each, said) ← asking.spread n
@@ -451,7 +452,7 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
       let (rows, why) ← rowsFor root o.form w.spans o.all name j
       for l in rows do IO.println l
       return ← sayOpen why
-    IO.println (if o.json then j.pretty else (short r).text o.all)
+    IO.println (if o.json then (forPrograms w o.all j).pretty else (short r).text o.all)
     return 0
   -- With several names, one that is not there takes no answer away from the others.
   if ["name", "line"].contains o.form then
@@ -467,7 +468,7 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   let mut (reports, all, lost) := (#[], #[], false)
   for name in names do
     match ← (asking.answer name).toBaseIO with
-    | .ok (r, j) => (reports, all) := (reports.push (.ok (short r)), all.push (j.setObjVal! "asked" name))
+    | .ok (r, j) => (reports, all) := (reports.push (.ok (short r)), all.push ((forPrograms w o.all j).setObjVal! "asked" name))
     | .error e => (reports, all, lost) := (reports.push (.error (toString e)), all.push (.mkObj [("asked", name), ("error", toString e)]), true)
   IO.println (if o.json then (Lean.Json.arr all).pretty else together reports.toList o.all)
   return if lost then 1 else 0

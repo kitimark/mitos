@@ -20,11 +20,12 @@ type places struct {
 	has  map[*types.Var][]placed
 	name map[*types.Var]string // of those inside of a function
 	all  []*types.Var
+	met  []placed // fields of two structs that become each other
 }
 
 // together reads one function, or the value of a variable.
 func (d *declarer) together(f *types.Func, node ast.Node) *places {
-	p := &places{d, map[*types.Var][]placed{}, map[*types.Var]string{}, nil}
+	p := &places{d: d, has: map[*types.Var][]placed{}, name: map[*types.Var]string{}}
 	info := d.p.TypesInfo
 	var out []*types.Signature // of each function around
 	if f != nil {
@@ -33,6 +34,12 @@ func (d *declarer) together(f *types.Func, node ast.Node) *places {
 	}
 	var visit func(ast.Node) bool
 	visit = func(n ast.Node) bool {
+		if r, ok := n.(*ast.ReturnStmt); ok {
+			if s := out[len(out)-1]; s != nil {
+				p.meetAll(tuple(s.Results()), p.typesOf(r.Results), r.Pos())
+			}
+		}
+		p.meets(n)
 		switch n := n.(type) {
 		case *ast.FuncLit:
 			s, _ := info.TypeOf(n).(*types.Signature)
@@ -219,6 +226,9 @@ func (p *places) say(name Name, to *types.Var, least int) {
 
 // done says all places of a function. What only others know of a parameter stays with them.
 func (p *places) done(f Name) {
+	for _, x := range p.met {
+		p.d.ref(f, p.d.name(x.value), "uses", x.at)
+	}
 	for _, v := range p.all {
 		if p.has[v] == nil {
 			continue
@@ -261,29 +271,191 @@ func holdsFunc(t types.Type) bool {
 	return false
 }
 
-// converted names the fields of both types, if a struct is made from one of another type: they have to stay the same.
-func (d *declarer) converted(x *ast.CallExpr, named func(types.Object, token.Pos)) {
-	info := d.p.TypesInfo
-	if !info.Types[x.Fun].IsType() || len(x.Args) != 1 {
-		return
-	}
-	a, b := info.TypeOf(x.Fun), info.TypeOf(x.Args[0])
-	if a == nil || b == nil || types.Identical(a, b) {
-		return
-	}
-	for range 2 {
-		p, ok := a.Underlying().(*types.Pointer)
-		q, ok2 := b.Underlying().(*types.Pointer)
-		if !ok || !ok2 {
-			break
+// A value of one struct type can go to a place of another one with the same fields, if one of them has no name, and `T(x)` does it with two names. Then the fields
+// of both have to stay the same, and no word in the source says so.
+
+// meet: a value of type b goes to a place of type a, or is compared with one.
+func (p *places) meet(a, b types.Type, at token.Pos) {
+	for a != nil && b != nil && !types.Identical(a, b) {
+		x, ok := a.Underlying().(*types.Pointer)
+		y, ok2 := b.Underlying().(*types.Pointer)
+		if ok && ok2 {
+			a, b = x.Elem(), y.Elem()
+			continue
 		}
-		a, b = p.Elem(), q.Elem()
-	}
-	for _, t := range []types.Type{a, b} {
-		if s := structOf(t); s != nil && structOf(a) != nil && structOf(b) != nil {
+		s, t := structOf(a), structOf(b)
+		if s == nil || t == nil {
+			return
+		}
+		for _, s := range []*types.Struct{s, t} {
 			for f := range s.Fields() {
-				named(f, x.Pos())
+				p.met = append(p.met, placed{f, at})
 			}
 		}
+		return
+	}
+}
+
+func (p *places) meetAll(to, from []types.Type, at token.Pos) {
+	if len(to) == len(from) || len(to) == 1 && len(from) == 2 { // the second one of `v, ok := m[k]`
+		for i := range to {
+			p.meet(to[i], from[i], at)
+		}
+	}
+}
+
+func tuple(t *types.Tuple) (out []types.Type) {
+	for v := range t.Variables() {
+		out = append(out, v.Type())
+	}
+	return
+}
+
+// typesOf gives one for each value: a call can give more than one.
+func (p *places) typesOf(es []ast.Expr) (out []types.Type) {
+	for _, e := range es {
+		t := p.d.p.TypesInfo.TypeOf(e)
+		if ts, ok := t.(*types.Tuple); ok && len(es) == 1 {
+			return tuple(ts)
+		}
+		out = append(out, t)
+	}
+	return
+}
+
+// meets looks at each place where a value gets another type without a word.
+func (p *places) meets(n ast.Node) {
+	of := p.d.p.TypesInfo.TypeOf
+	one := func(to types.Type, es ...ast.Expr) {
+		for _, e := range es {
+			if e != nil {
+				p.meet(to, of(e), e.Pos())
+			}
+		}
+	}
+	switch n := n.(type) {
+	case *ast.AssignStmt:
+		p.meetAll(p.typesOf(n.Lhs), p.typesOf(n.Rhs), n.Pos())
+	case *ast.ValueSpec:
+		if n.Type != nil {
+			for _, t := range p.typesOf(n.Values) {
+				p.meet(of(n.Type), t, n.Pos())
+			}
+		}
+	case *ast.SendStmt:
+		if c, ok := under(of(n.Chan)).(*types.Chan); ok {
+			one(c.Elem(), n.Value)
+		}
+	case *ast.BinaryExpr:
+		if n.Op == token.EQL || n.Op == token.NEQ {
+			one(of(n.X), n.Y)
+		}
+	case *ast.SwitchStmt:
+		if n.Tag != nil {
+			for _, c := range n.Body.List {
+				one(of(n.Tag), c.(*ast.CaseClause).List...)
+			}
+		}
+	case *ast.RangeStmt:
+		if n.Tok != token.ASSIGN {
+			return
+		}
+		var k, v types.Type
+		switch t := under(of(n.X)).(type) {
+		case *types.Slice:
+			v = t.Elem()
+		case *types.Array:
+			v = t.Elem()
+		case *types.Pointer:
+			if a := arrayOf(t.Elem()); a != nil {
+				v = a.Elem()
+			}
+		case *types.Map:
+			k, v = t.Key(), t.Elem()
+		case *types.Chan:
+			k = t.Elem()
+		case *types.Signature: // an iterator: what it gives to the loop
+			if y, ok := t.Params().At(0).Type().Underlying().(*types.Signature); ok {
+				if ts := tuple(y.Params()); len(ts) > 0 {
+					k = ts[0]
+					if len(ts) > 1 {
+						v = ts[1]
+					}
+				}
+			}
+		}
+		if n.Key != nil {
+			p.meet(of(n.Key), k, n.Pos())
+		}
+		if n.Value != nil {
+			p.meet(of(n.Value), v, n.Pos())
+		}
+	case *ast.IndexExpr:
+		if t := of(n.X); t != nil {
+			if m, ok := under(t).(*types.Map); ok {
+				one(m.Key(), n.Index)
+			}
+		}
+	case *ast.CompositeLit:
+		if t := of(n); t != nil {
+			p.elements(t, n)
+		}
+	case *ast.CallExpr:
+		if t := p.d.p.TypesInfo.Types[n.Fun]; t.IsType() {
+			one(t.Type, n.Args...)
+		} else if s, ok := underOf(t.Type).(*types.Signature); ok {
+			to, from := tuple(s.Params()), p.typesOf(n.Args)
+			if s.Variadic() && !n.Ellipsis.IsValid() {
+				last := to[len(to)-1]
+				to = to[:len(to)-1]
+				if l, ok := last.Underlying().(*types.Slice); ok { // `append([]byte, string...)` has a text
+					for len(to) < len(from) {
+						to = append(to, l.Elem())
+					}
+				}
+			}
+			p.meetAll(to, from, n.Pos())
+		}
+	}
+}
+
+func underOf(t types.Type) types.Type {
+	if t == nil {
+		return nil
+	}
+	return under(t)
+}
+
+// elements of a list, a map or a struct that is written out.
+func (p *places) elements(t types.Type, x *ast.CompositeLit) {
+	if q, ok := under(t).(*types.Pointer); ok {
+		t = q.Elem()
+	}
+	var k, v types.Type
+	s := structOf(t)
+	switch u := under(t).(type) {
+	case *types.Slice:
+		v = u.Elem()
+	case *types.Array:
+		v = u.Elem()
+	case *types.Map:
+		k, v = u.Key(), u.Elem()
+	}
+	for i, e := range x.Elts {
+		to, value := v, e
+		if kv, ok := e.(*ast.KeyValueExpr); ok {
+			value = kv.Value
+			if s != nil {
+				to = nil
+				if f := p.place(kv.Key); f != nil {
+					to = f.Type()
+				}
+			} else if k != nil {
+				p.meet(k, p.d.p.TypesInfo.TypeOf(kv.Key), e.Pos())
+			}
+		} else if s != nil && i < s.NumFields() {
+			to = s.Field(i).Type()
+		}
+		p.meet(to, p.d.p.TypesInfo.TypeOf(value), value.Pos())
 	}
 }

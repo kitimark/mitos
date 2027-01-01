@@ -48,7 +48,7 @@ def grpcName (s : String) : Option String :=
     | some r => match (r.copy.splitOn ".").reverse with | m :: rest => ".".intercalate rest.reverse ++ "/" ++ m | [] => ""
     | none => s
   match (s.splitOn "/").reverse with
-  | m :: svc :: _ => if m != "" && svc != "" then some s!"{svc}/{m}" else none
+  | m :: svc :: rest => if s.startsWith "/" && rest.length > 1 then none else if m != "" && svc != "" then some s!"{svc}/{m}" else none
   | _ => none
 
 namespace Web
@@ -223,7 +223,7 @@ private def asks (m u b o : List Val) (more : List (String × List Val) := []) :
 #guard asks [.text "PUT"] [.text "/a"] [] [.obj (n "o") 0] == ["GET /a", "PUT /a"] && asks [.text "PUT"] [.text "/a"] [] [.obj (n "o") 0] [("o has", [.text "method"])] == ["PUT /a"]
 #guard asks [] [.text "http://h.x/a/\u0005b"] [] [] == ["GET /{prefix}/a/b"] && asks [] [.text "http://h.x/a/\u0005/b"] [] [] == ["GET /{prefix}/b"]
 #guard asks [] [.text "http://h.x/a/b?c\u0005?d"] [] [] == ["GET /{prefix}/a/b"]
-#guard grpcName "https://h/shop.Orders/Get" == some "shop.Orders/Get" && grpcName "rpc shop.v1.Orders.Get" == some "shop.v1.Orders/Get" && grpcName "shop.v1.Orders.Get" == none
+#guard grpcName "https://h/shop.Orders/Get" == some "shop.Orders/Get" && grpcName "rpc shop.v1.Orders.Get" == some "shop.v1.Orders/Get" && grpcName "shop.v1.Orders.Get" == none && grpcName "/f./shop.Orders/Get" == none
 
 end Web
 end Ir.Rows

@@ -1,0 +1,9 @@
+== a.c
+#define _GNU_SOURCE
+#include "head.h"
+#include <link.h>
+static int each(struct dl_phdr_info *i, size_t n, void *data) { ((void (*)(void))data)(); return 1; }
+void start(void) { dl_iterate_phdr(each, (void *)target); }
+== case
+form: a function for each library that is loaded
+true: yes

@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <map>
+struct D { ~D() { target(); } };
+void start() { std::map<int, D> m; m.try_emplace(1); m.erase(1); }
+== case
+form: a map with an object that goes away
+true: yes

@@ -50,7 +50,18 @@ func main() {
 				fmt.Fprintf(out, "%s\t%s%s\t%d\t%d\t%d\t%s\n", kind, prefix, name, i, above(lines, first), last, broken)
 			}
 		}
+		has := map[string]bool{}
 		for _, d := range decls {
+			if d.kind == "func" {
+				has[strings.Join(d.path, ".")] = true
+			}
+		}
+		header := strings.HasPrefix(path.Ext(f), ".h")
+		for _, d := range decls {
+			// What a header declares is there for a person. In another file it is only for the compiler, if it is not of a class.
+			if d.kind == "proto" && (has[strings.Join(d.path, ".")] || !header && !d.inType) {
+				continue
+			}
 			kind := "named"
 			if d.kind == "field" || d.kind == "const" {
 				kind = "part"

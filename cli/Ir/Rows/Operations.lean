@@ -16,9 +16,15 @@ This is what the bridge asks for. It needs the units with their rows (`grown`) a
 namespace Ir.Rows
 open Ir Std
 
+/-- No object is here. What gets a text gets a part of this instead, so the exact rule knows that somebody writes there: a part of an object that nobody writes is no place.
+A copy would make one place of all that get the same. -/
+def aText : Name := ⟨"", "", "a text"⟩
 /-- The units for the exact rule, without what is only a text. A list of texts is left out too, but not in a program that sends or serves something: a path can come out of one. -/
 def heard (us : List Unit) : List Unit :=
-  if us.any unit' then us.map fun u => { u with steps := u.steps.filter (!·.isText) } else us.map (·.quiet)
+  if us.any unit' then us.map fun u => { u with steps := u.steps.filterMap fun
+    | .is d v => some (if v.words then .load d aText " text" else .is d v)
+    | .join d .. => some (.load d aText " text")
+    | s => some s } else us.map (·.quiet)
 where unit' (u : Unit) : Bool := u.steps.any fun | .call c => (match c.callee with | .known f => f.unit == factUnit | _ => false) | _ => false
 
 structure Project where
@@ -161,6 +167,16 @@ def Project.watched (P : Project) (D : Ways) : List Told :=
     | .text s => if (s.splitOn "healthCheckConfig").length > 1 then [some "grpc.health.v1.Health/Watch"] else []
     | _ => [none]).eraseDups.map fun o => { op := o, who := c.site.word, at' := D.line c {}, http := false }
 
+/-- Where a call of `Invoke` or `NewStream` has the name of the operation, by an interface that the project wrote and with an object that nobody here makes. Who wrote
+`Invoke(ctx, "/shop.Shop/Buy", in, out)` means a connection of gRPC, which fits the interface. -/
+def Project.byShape (P : Project) (c : Call) : Option Name :=
+  match c.callee with
+  | .method v f =>
+    let at' := if f.text.endsWith ").Invoke" && c.args.length > 4 then some 2 else if f.text.endsWith ").NewStream" && c.args.length > 3 then some 3 else none
+    let vs := P.words.others v
+    if vs.isEmpty || vs.any (fun v => v == .any || v == Only.lib) then (at'.bind (c.args[·]?)).filter fun a => (P.words.texts a).any fun | .text s => s.startsWith "/" && (grpcName s).isSome | _ => false else none
+  | _ => none
+
 def Project.sentAll (P : Project) (D : Ways) : List Told :=
   let urls := addresses D
   -- The address in `app.get("/a", f)` is one that it serves.
@@ -169,10 +185,10 @@ def Project.sentAll (P : Project) (D : Ways) : List Told :=
   if told c "sends HTTP" then sentBy D c (fun V => (Web.sends V c).map (·.map Web.name)) true fun V => match c.args with
     | [m, _, _, options] => let ms := Web.methods V m options; if ms.all fun m => m.any ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].contains then (ms.filterMap id).eraseDups else []
     | _ => []
-  else if told c "sends gRPC" then
-    let ops (V : Name → List Val) := let vs := (c.args[1]?.map V).getD []
+  else if let some op := if told c "sends gRPC" then c.args[1]? else P.byShape c then
+    let ops (V : Name → List Val) := let vs := V op
       (if vs.isEmpty then [none] else vs.map fun | .text s => grpcName s | .mix ps => ps.getLast?.bind grpcName | _ => none).eraseDups
-    sentBy D { c with args := c.args.drop 1 } ops false
+    sentBy D { c with args := if told c "sends gRPC" then c.args.drop 1 else [op] } ops false
   else
     -- A package of somebody else that gets an address can ask for it, and so can what nobody knows.
     let other := match c.callee with
@@ -314,11 +330,17 @@ def nobodys (called : HashSet String) (f : String) : Bool := f.startsWith "‹" 
 /-- What something else leads to. Made once: a function that gives a function makes it again at each call. -/
 def called (X : Only.Ans) : HashSet String := X.goes.fold (init := ∅) fun m (a, b, _) => if a == b then m else m.insert b
 
-/-- What makes a text of a value asks it for `toString`. If code outside gives the value, that is its own code, and nobody means it who reads `fetch(url)`. These are the reasons
-for an open place that say only that. -/
+/-- What makes a text of a value asks it for `toString`, and gRPC runs the interceptors of a connection or a server. If code outside gives the value, that is its own code,
+and nobody means it who reads `fetch(url)` or `client.Buy(ctx, order)`. These are the reasons for an open place that say only that. -/
 def textAsks (us : List Unit) : HashSet String :=
+  let quiet (p : Name) : Bool := p.text.endsWith "› as text" || p.text.endsWith "› interceptor" || p.text.endsWith "› interceptor of streams" || p.text.endsWith "› stats"
+  -- What a server runs for a description, and if the description is not known, `served` says it.
+  let told (p : Name) : Bool := p.text.startsWith "‹" && ["› Methods ", "› Streams ", "› intercept "].any fun s => (p.text.splitOn s).length > 1
   let (asks, others) := (us.flatMap (·.steps)).foldl (init := ((∅ : HashSet String), (∅ : HashSet String))) fun (asks, others) s => match s with
-    | .call c => (match c.callee with | .value p => if p.text.endsWith "› as text" then (asks.insert c.site.text, others) else (asks, others.insert c.site.text) | .method .. => (asks, others.insert c.site.text) | .known _ => (asks, others))
+    | .call c => (match c.callee with
+      | .value p => if quiet p then (asks.insert c.site.text, others) else if told p then (asks, others) else (asks, others.insert c.site.text)
+      | .method _ f => if f.text.startsWith "(google.golang.org/grpc." then (asks, others) else (asks, others.insert c.site.text)
+      | .known _ => (asks, others))
     | _ => (asks, others)
   .ofList ((asks.toList.filter (!others.contains ·)).map (· ++ " calls a function that the library gives"))
 

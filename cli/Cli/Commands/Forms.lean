@@ -36,7 +36,8 @@ instance : Inhabited Row := ⟨⟨[], { name := "", file := "", first := 0, last
 /-- A name without what the place says already: the folder in Go, and the file in TypeScript. -/
 def shortName (d : Decl) : String :=
   let last := (d.name.splitOn "/").getLastD ""
-  if d.kind == .unnamed || d.file.endsWith ".lean" then d.name else let ps := last.splitOn "."; if ps.length > 1 then ".".intercalate (ps.drop 1) else last
+  -- In C and C++ a class and a namespace stand in the name too, and only a folder before it.
+  if d.kind == .unnamed || d.file.endsWith ".lean" || Head.tongue d.file == .c && !d.file.contains '/' then d.name else let ps := last.splitOn "."; if ps.length > 1 then ".".intercalate (ps.drop 1) else last
 
 /-- Whether this is worth a line though it has no name: a test in TypeScript. -/
 private def isTest (d : Decl) : Bool := ["describe", "it", "test"].any fun w => d.name.startsWith (w ++ "(") || d.name.startsWith (w ++ ".")
@@ -51,7 +52,9 @@ def rowsOf (ds : List Decl) (text : Array String) (all : Bool) : List Row := Id.
     if d.kind == .part && !all then
       if let some (_, i) := open_.find? (·.1.kind == .named) then out := out.modify i fun r => { r with members := r.members + 1 }
       continue
-    if let some i := out.findIdx? (·.decl.place == d.place) then
+    -- In this order those of one place stand side by side, so only the last row can be it.
+    if out.back?.any (·.decl.place == d.place) then
+      let i := out.size - 1
       if out[i]!.decl.kind == d.kind then out := out.modify i fun r => { r with names := r.names ++ [d.name] }; continue
     let h := Head.of d.file (d.kind == .part) d.first ((text.extract (d.first - 1) d.last).toList)
     -- In `const ( … )` the word stands before the bracket.

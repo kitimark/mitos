@@ -1,0 +1,11 @@
+== a.c
+#include "head.h"
+static int idle(int x) { return x + 1; }
+static void other(void) { target(); }
+void start(void) {}
+== case
+form: a static function that nobody calls, next to one that calls target
+true: no
+truth: hand
+start: idle
+note: Clang makes no code of it, since nobody uses it. Its text says what it calls
