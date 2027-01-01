@@ -436,6 +436,52 @@ func (m *module) structOf(id string) *typ {
 	return nil
 }
 
+// called gives the type of a variable with the names that the source has. From Clang 19 on a variable with a value has a type without one, and with the room
+// between its fields: `{ i32, [4 x i8], ptr }`.
+func (m *module) called(t *typ, id string, deep int) *typ {
+	id, n := m.strip(id)
+	t.lay()
+	if deep > 20 || t.name != "" {
+		return t
+	}
+	switch {
+	case t.kind == 'a' && n.kind == "array_type":
+		if e := m.called(t.elem, n.base, deep+1); e != t.elem {
+			return (&typ{kind: 'a', n: t.n, elem: e}).lay()
+		}
+	case t.kind == 's' && n.kind == "array_type": // elements of different forms, such as those of a union
+		_, e := m.strip(n.base)
+		if e.size == 0 || t.size%e.size != 0 {
+			return t
+		}
+		u := *t
+		u.fields = nil
+		for i, f := range t.fields {
+			if t.offs[i]%e.size == 0 && f.lay().size == e.size {
+				f = m.called(f, n.base, deep+1)
+			}
+			u.fields = append(u.fields, f)
+		}
+		return &u
+	case t.kind == 's' && n.kind == "structure_type":
+		u := *t
+		m.index()
+		u.name = m.typeName(id)
+		u.fields = nil
+		for i, f := range t.fields {
+			for _, k := range m.info[n.base].list {
+				if b := m.info[k]; (b.kind == "member" || b.kind == "inheritance") && b.off == t.offs[i] && f.kind != 'p' {
+					f = m.called(f, k, deep+1)
+					break
+				}
+			}
+			u.fields = append(u.fields, f)
+		}
+		return &u
+	}
+	return t
+}
+
 // object gives the struct that a pointer of this type leads to, as the source says it.
 func (m *module) object(id string) *typ {
 	_, n := m.strip(id)

@@ -228,10 +228,11 @@ func (w *writer) global(n string) []*root {
 	for _, s := range w.symbol(n) {
 		r := w.made[s.Unit+"\x00"+s.Text]
 		if r == nil {
-			r = &root{at: s, typ: g.typ.lay(), out: s.Unit == "", list: w.m.leads(g.dbg), note: g.dbg}
+			r = &root{at: s, typ: w.m.called(g.typ, g.dbg, 0), out: s.Unit == "", list: w.m.leads(g.dbg), note: g.dbg}
 			if r.typ.size == 0 && s.Unit != w.m.name && s.Unit != "" { // `extern T x[]`: who defines it knows the size
 				if o := w.r.mods[s.Unit].globals[n]; o != nil {
-					r.typ = o.typ.lay()
+					m := w.r.mods[s.Unit]
+					r.typ = m.called(o.typ, o.dbg, 0)
 				}
 			}
 			if r.out && r.typ.kind == 'a' && r.typ.n == 0 { // the linker puts something there
@@ -1621,6 +1622,13 @@ func (w *writer) move(to, from addr, size int) {
 
 func (w *writer) calls(x *instr, to Name, has bool) {
 	if x.fn.kind == 'g' && strings.HasPrefix(x.fn.name, "llvm.") {
+		for _, a := range x.args { // what LLVM does with a function is to call it, as where a coroutine waits
+			if a.kind == 'g' && w.isFun(a.name) {
+				for _, f := range w.symbol(a.name) {
+					w.call(Call{Site: w.site(x), Callee: Callee{Known: f}})
+				}
+			}
+		}
 		switch {
 		case strings.HasPrefix(x.fn.name, "llvm.mem") && !strings.HasPrefix(x.fn.name, "llvm.memset"):
 			n := -1
