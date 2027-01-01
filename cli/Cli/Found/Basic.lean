@@ -158,17 +158,38 @@ theorem Found.inside_own {f : Found} {k : String} {g : Group} {n : Name} (hg : f
 /-- info: 'Cli.Found.inside_own' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Found.inside_own
 
-/-- Each reader gets to know what only other ones list. -/
+/-- Each name at an end of a link. Code from outside has no other trace, such as `io.Closer.Close` of Go. -/
+def Found.ends (f : Found) : Std.HashSet String := f.parts.foldl (init := ∅) fun s p => p.links.foldl (init := s) fun s l => (s.insert l.src).insert l.dst
+
+/-- What other readers list and this one does not, and what only their links have. A name that this reader lists or that one of its links has is one of its own. -/
+def strangersOf (own ends : Std.HashSet String) (listed linked : List String) : List String := listed.filter (!own.contains ·) ++ linked.filter fun n => !own.contains n && !ends.contains n
+
+/-- **A name that only links of another reader have is a stranger**, so no place of this language hides it (`Found.inside_own`), -/
+theorem strangersOf_link {own ends : Std.HashSet String} {listed linked : List String} {n : Name} (h : n ∈ linked) (h1 : own.contains n = false) (h2 : ends.contains n = false) :
+    n ∈ strangersOf own ends listed linked := List.mem_append_right _ (List.mem_filter.2 ⟨h, by simp [h1, h2]⟩)
+
+/-- **and one that this reader lists never is.** One that is only in its links is not, unless another reader lists it. -/
+theorem strangersOf_own {own ends : Std.HashSet String} {listed linked : List String} {n : Name} (h : n ∈ strangersOf own ends listed linked) :
+    own.contains n = false ∧ (ends.contains n = false ∨ n ∈ listed) := by
+  rcases List.mem_append.1 h with h | h <;> have := List.mem_filter.1 h <;> simp_all
+
+/-- Each reader gets to know what is only of other ones. -/
 def apartFrom (fs : List Found) : List Found :=
   if fs.length < 2 then fs else
-  let all := fs.map fun f => (f, f.names.map (·.2))
-  all.map fun (f, own) =>
-    let own := Std.HashSet.ofList own
-    { f with strangers := .ofList ((all.flatMap (·.2)).filter (!own.contains ·)) }
+  let all := fs.map fun f => (f, f.names.map (·.2), f.ends)
+  -- What the reader has itself is filtered out, so it needs no list of the other ones.
+  let listed := all.flatMap fun (_, own, _) => own
+  let linked := all.flatMap fun (_, _, ends) => ends.toList
+  all.map fun (f, own, ends) => { f with strangers := .ofList (strangersOf (.ofList own) ends listed linked) }
 
-private def two_ := apartFrom [{ names := [("uses", "web/c.f"), ("uses", "both")], groups := .ofList [("ts", { own := true }), ("operations", {})] }, { names := [("uses", "shop.check"), ("uses", "both")] }]
+private def two_ :=
+  let part (ls : List (String × String)) : Part := { unit := "u", links := ls.map fun (a, b) => ⟨"uses", a, b, "x:1"⟩ }
+  apartFrom [{ names := [("uses", "web/c.f"), ("uses", "both")], groups := .ofList [("ts", { own := true }), ("operations", {})], parts := [part [("web/c.f", "lib.run"), ("web/c.f", "each")]] },
+    { names := [("uses", "shop.check"), ("uses", "both")], parts := [part [("shop.check", "io.Closer.Close"), ("shop.check", "each")]] }]
 #guard two_.map (fun f => ["web/c.f", "both", "shop.check", "nobody"].map (f.inside "ts")) == [[true, true, false, true], [true, true, true, true]]
 #guard (two_.map (·.inside "operations" "shop.check")).all id
+-- What is only in a link of the other language is not of this one. What a link of this one has stays, and so does what nobody has.
+#guard ["io.Closer.Close", "lib.run", "each", "nobody"].map ((two_.headD {}).inside "ts") == [false, true, true, true]
 
 /-- A reader that fails has read nothing, and that opens each answer that needs it. -/
 def Found.fail (what name : String) (rels : List String) (why : String) : Found :=

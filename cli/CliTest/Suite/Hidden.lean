@@ -161,6 +161,16 @@ def hidden : Suite where
       p.write "mitos.toml" ("use = [\"grpc\"]\n" ++ rule "must")
       let r ← p.run ["rules"]; r.code? 1; r.says ["[BROKEN, as far as TypeScript resolves] it is a rule"]
       let r ← p.run ["ask", "a.start", "--to", "b.target"]; r.code? 0; r.says ["? no, as far as TypeScript resolves"]
+    -- No place in TypeScript can use a name of Go, but a page can send a request to it.
+    let ts := ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"types\": [], \"lib\": [\"es2022\", \"dom\"] } }\n")
+    let both (name go : String) (web : String) : IO Project := c.project name [("mitos.toml", "use = [\"grpc\"]\n"), ("go.mod", "module x\n\ngo 1.24\n"), ("main.go", "package main\n\n" ++ go), ts, ("web/a.ts", web)]
+    group "a name of Go that only its links have" do
+      let p ← both "outside" "import \"io\"\n\ntype file struct{}\n\nfunc (file) Close() error { a(); return nil }\nfunc a() {}\nfunc stop(c io.Closer) { c.Close() }\nfunc main() { stop(file{}) }\n"
+        "export class Box { get size() { return 1; } }\nexport const copy = (p: Box) => ({ ...p });\n"
+      let r ← p.run ["ask", "x.a", "--back"]; r.code? 0; r.says ["io.Closer.Close", "missing: none\n"]
+      (← p.run ["uses", "io.Closer.Close"]).says ["missing: none\n"]
+      -- The getter is one of TypeScript, so there the place counts.
+      (← p.run ["uses", "Box.size"]).says ["missing: none that TypeScript resolves. Not resolved, and can reach it:", "web/a.ts:2"]
     group "a module of Go without an error" do
       let files := (unloaded "func x() { _ = a.T{} }").map fun (f, t) => (f, (t.replace "\t_ \"example.invalid/gone\"\n" "").replace "\texample.invalid/gone v1.0.0\n" "")
       let j ← (← c.project "whole" files).answer 0 ["uses", "a.Fn"]
