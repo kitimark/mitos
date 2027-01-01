@@ -74,7 +74,9 @@ variable (P : Program)
 /-- The relations of `rel`. -/
 @[expose] def libraryRels : List String := ["gives", "keeps", "runs it"]
 
-@[expose] def boxName (t : String) : String := "what a library got: " ++ (if t.endsWith " box" then (t.dropEnd 4).copy else t)
+/-- How the name of a box begins. -/
+@[expose] def boxHead : String := "what a library got: "
+@[expose] def boxName (t : String) : String := boxHead ++ (if t.endsWith " box" then (t.dropEnd 4).copy else t)
 /-- The name of an end. -/
 @[expose] def name (t : String) : String := if isBox t then boxName (P.rep t) else P.shown t
 
