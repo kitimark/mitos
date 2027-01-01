@@ -216,7 +216,37 @@ def jsSample : Sample where
   later := { ask := ["shape.price", "--back"], want := "code:lib/later.later"
              edit := (·.write "lib/later.js" "const { price } = require('./shape');\nmodule.exports = { later() { return price(); } };\n") }
 
-def samples (c : Context) : IO (List Sample) := return [goSample, leanSample (← IO.FS.readFile (c.cli / "lean-toolchain")), tsSample, jsSample]
+private def cShape := "#include <dlfcn.h>
+
+struct shape { int (*area)(int side); };
+
+static int square(int side) { return side * side; }
+
+const struct shape squares = { square };
+
+int price(void) { return 2; }
+
+int total(const struct shape *s) { return s->area(3) * price(); }
+
+int named(const char *name) { return 0; }
+
+int main(void) { return total(&squares) + named(\"price\"); }
+"
+
+/-- A struct of functions is the interface of C. -/
+def cSample : Sample where
+  reader := "c"
+  files := [("mitos.toml", "use = [\"grpc\"]\n"), ("shape.c", cShape)]
+  use := { ask := ["price", "--back"], want := "code:total" }
+  implementation := { ask := ["total"], want := "code:square" }
+  computed := { ask := ["named"], want := "calls something that is not known"
+                edit := (·.edit "shape.c" "{ return 0; }" "{ return ((int (*)(void))dlsym(RTLD_DEFAULT, name))(); }") }
+  broken := { ask := ["price", "--back"], want := "does not compile"
+              edit := (·.append "shape.c" "\nint broken(void) { return missing; }\n") }
+  later := { ask := ["price", "--back"], want := "code:later"
+             edit := (·.append "shape.c" "\nint later(void) { return price(); }\n") }
+
+def samples (c : Context) : IO (List Sample) := return [goSample, cSample, leanSample (← IO.FS.readFile (c.cli / "lean-toolchain")), tsSample, jsSample]
 
 namespace Suite
 
