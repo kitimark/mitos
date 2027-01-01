@@ -61,36 +61,4 @@ def timeAt (dir : System.FilePath) : IO IO.FS.SystemTime := do
   IO.FS.writeFile own ""
   try return (← own.metadata).modified finally IO.FS.removeFile own
 
-/-- Keep what a reader found, for as long as each answer is the same that it asked the disk for (`Asks.same_answers`). `who` names the reader. Calls that
-start together wait for the first one. -/
-def keptByAnswers (root name : String) (who : UInt64) (make : IO (List Fact)) : IO (List Fact) := do
-  let dir ← folderOf root
-  let file := s!"{name}-{who}"
-  let saved : IO (Option (List Fact)) := try
-      let some s := Snapshot.load (← IO.FS.readBinFile (dir / file)) | return none
-      let now ← answers root (s.asked.map (·.1))
-      let disk := Std.HashMap.ofList ((s.asked.map (·.1)).zip now)
-      return if unchanged id s.asked (disk.getD · 0) then some s.facts else none
-    catch _ => pure none
-  -- When the kept file was written, if there is one.
-  let written : IO (Option IO.FS.SystemTime) := try some <$> (·.modified) <$> (dir / file).metadata catch _ => pure none
-  let before ← written
-  if let some x ← saved then return x
-  alone dir name do
-    -- Another call can have written it since then. All that was asked is not asked twice for the same file.
-    if (← written) != before then if let some x ← saved then return x
-    let now : IO (Option IO.FS.SystemTime) := try some <$> timeAt dir catch _ => pure none
-    let first ← now
-    let facts ← make
-    let asked := unique (facts.filterMap fun | .asked _ q => some q | _ => none)
-    -- Only what a unit rests on is needed later.
-    let facts := facts.filter fun | .asked none _ => false | _ => true
-    let found ← answers root asked
-    -- If something was written while the reader ran, nobody knows which text it read. One that asked nothing would be right for ever.
-    let kept ← match first, ← now with
-      | some a, some b => pure <| if asked.isEmpty || (← writtenIn root asked a b) then none else some (Snapshot.save { asked := asked.zip found, facts })
-      | _, _ => pure (some .empty) -- Nothing can be written there, and `putNewest` says so.
-    if let some bytes := kept then putNewest dir name file bytes
-    return facts
-
 end Cli
