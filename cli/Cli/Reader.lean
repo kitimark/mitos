@@ -1,5 +1,6 @@
 module
 
+public import Cli.GoMod
 public import Cli.Found
 public import Cli.Passed
 public import Cli.Store
@@ -251,6 +252,44 @@ def kinds (lean other : String → Bool) : Fact → List Fact
   | .name u rel n f note g s => [.name u (if lean n then "computes" else rel) n f note g s]
   | f => [f]
 
+/-- Of each unit that could not be read: its text with the modules of the project that it requires, if all of that is known, and the modules whose go.mod could not be read. -/
+private def unreadable (root : String) (onDisk : List String) (us : List Ir.Unit) : IO (List (String × Option (String × List String) × List String)) := do
+  if us.isEmpty then return []
+  let folder (f : String) : String := "/".intercalate (f.splitOn "/").dropLast
+  let at_ (f : String) : System.FilePath := if f.startsWith "/" then f else s!"{root}/{f}"
+  let text (f : String) : IO (Option String) := do try return some (← IO.FS.readFile (at_ f)) catch _ => return none
+  let under (d f : String) : Bool := d == "" || f.startsWith (d ++ "/")
+  let goMods ← (onDisk.filter fun f => (f.splitOn "/").getLast! == "go.mod").filterMapM fun f => do return (← text f).map (folder f, ·)
+  let named := goMods.filterMap fun (d, t) => (modulePath t).map (d, ·)
+  let own := Std.HashSet.ofList (named.map (·.2))
+  -- In a go.work each module can come to each other one.
+  let together ← (onDisk.filter fun f => (f.splitOn "/").getLast! == "go.work").filterMapM fun f => do
+    let some t ← text f | return none
+    let ds := (t.replace "(" " ").replace ")" " " |>.splitOn "\n" |>.flatMap fun l => ((l.splitOn "//").headD "").splitOn " " |>.map (·.trimAscii.copy) |>.filter (·.startsWith ".")
+    return some (ds.filterMap fun d => named.lookup (let d := (d.dropPrefix? "./").elim "" (·.copy); if folder f == "" then d else if d == "" then folder f else s!"{folder f}/{d}"))
+  us.mapM fun u => do
+    let files ← (unique (u.decls.map (·.file) ++ u.gaps.filterMap fun g => match g.at'.splitOn ":" with | f :: _ :: _ => some f | _ => none)).filterM fun f => (at_ f).pathExists
+    let modules := files.filter fun f => f.endsWith "go.mod" || f.endsWith "go.work"
+    let paths ← modules.filterMapM fun f => do return (← text f).bind modulePath
+    let lost := (u.name, none, paths)
+    let some first := files.head? | return lost
+    if files.any (·.endsWith "go.work") then return lost
+    -- The module around it, and its go.mod.
+    let mut d := folder first
+    for _ in [0:40] do
+      if d == "" || (← (at_ s!"{d}/go.mod").pathExists) then break
+      d := folder d
+    let some goMod ← text (if d == "" then "go.mod" else s!"{d}/go.mod") | return lost
+    let some needs := requiresOf goMod | return lost
+    let inner := goMods.map (·.1) |>.filter fun e => e != d && under d e
+    let all := if modules.isEmpty then let ds := unique (files.map folder); onDisk.filter fun f => ds.contains (folder f) else onDisk.filter fun f => f.endsWith ".go" && under d f && !inner.any (under · f)
+    let texts ← (unique (files ++ all)).filterMapM text
+    -- Where the text of an import does not end, nobody knows what comes in.
+    let cut := texts.any fun t => (((t.splitOn "\nfunc ").headD "").splitOn "\"").length % 2 == 0
+    let mine := (modulePath goMod).toList
+    let near := (together.filter fun ms => mine.any ms.contains).flatten
+    return (u.name, if cut || first.startsWith "/" && !modules.isEmpty then none else some ("\n".intercalate texts, unique (mine ++ needs.filter own.contains ++ near)), paths)
+
 /-- What these found, solved as one program. A value can go from one language to another one. `direct`: with the tests. `names`: about who names what. `alone`: nobody else
 is read, so what is not known can be anything. -/
 private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool) (root : String) (onDisk calls : List String) (direct names : Bool) : IO (List String × Found) := do
@@ -293,17 +332,7 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
         let by_ := if rs.any (·.name == "ts") then some "TypeScript" else none
         return Ir.forTests shown others read ++ Ir.placed us (Ir.named shown rels who directRefs by_ us) ++ Ir.callsFor calls shown (fun _ => []) (fun _ => []) (fun _ => []) us
       let disk := Std.HashSet.ofList onDisk
-      -- The text of what could not be read, by the folders of its files.
-      let folder (f : String) : String := "/".intercalate (f.splitOn "/").dropLast
-      let blind ← (us.filter fun u => u.gaps.any (·.src.text == "")).mapM fun u => do
-        let files := unique (u.decls.map (·.file) ++ u.gaps.map fun g => ((g.at'.splitOn ":").headD "")) |>.filter disk.contains
-        let folders := unique (files.map folder)
-        let texts ← (onDisk.filter fun f => folders.contains (folder f)).mapM fun f => try IO.FS.readFile s!"{root}/{f}" catch _ => pure ""
-        -- Of a module whose go.mod cannot be read nobody knows the folders, and where the text of an import does not end nobody knows what comes in.
-        let modules := files.filter fun f => f.endsWith "go.mod" || f.endsWith "go.work"
-        let paths := (← modules.mapM fun f => try IO.FS.readFile s!"{root}/{f}" catch _ => pure "").flatMap fun t => (t.splitOn "\n").filterMap fun l => (l.dropPrefix? "module ").map fun r => r.trimAscii.copy
-        let cut := texts.any fun t => (((t.splitOn "\nfunc ").headD "").splitOn "\"").length % 2 == 0
-        return (u.name, (if files.isEmpty || !modules.isEmpty || cut then none else some ("\n".intercalate texts)), paths)
+      let blind ← unreadable root onDisk (us.filter fun u => u.gaps.any (·.src.text == ""))
       let paths := blind.flatMap (·.2.2)
       let blind := Std.HashMap.ofList (blind.map fun (u, t, _) => (u, t))
       let s ← Ir.solved alone disk.contains (fun u => (blind[u]?).join) (fun u => paths.any fun p => u == p || u.startsWith (p ++ "/")) shown (rels ++ Ir.Program.libraryRels) who walkRefs us

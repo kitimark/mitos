@@ -30,16 +30,17 @@ structure Reach where
   unit : String
   /-- The packages of the project that it imports, also through others. -/
   packages : HashSet String
-  /-- Something that it imports is not there, and that can import anything. Or somebody hands it values of other packages. -/
+  /-- Somebody hands it values of other packages, or nobody knows what it imports. -/
   wide : Bool
   /-- It can use a library that sends or serves. -/
   net : Bool
   text : String
 
-/-- `text` is the text of a package that nobody could read, if it is known. `handed` says that other code calls this one. -/
-def reach (text : String → Option String) (units : HashMap String Unit) (handed : String → Bool) (u : Unit) : Option Reach := do
-  let own ← text u.name
-  guard (!(u.decls.map (·.file) ++ u.gaps.map fun g => ((g.at'.splitOn ":").headD "")).any fun f => f != "" && f.contains '.' && !f.endsWith ".go")
+/-- `text` is the text of a package that nobody could read, if it is known, with the modules of the project that its go.mod leads to. `handed` says that other code calls this one. -/
+def reach (text : String → Option (String × List String)) (units : HashMap String Unit) (handed : String → Bool) (u : Unit) : Option Reach := do
+  let (own, _) ← text u.name
+  let places : List String := u.decls.map (·.file) ++ u.gaps.filterMap fun (g : Gap) => match g.at'.splitOn ":" with | f :: _ :: _ => some f | _ => none
+  guard (places.all fun f => f == "" || f.endsWith ".go" || f.endsWith "go.mod")
   return Id.run do
     let mut seen : HashSet String := ∅
     let mut wide := handed u.name
@@ -52,12 +53,14 @@ def reach (text : String → Option String) (units : HashMap String Unit) (hande
       seen := seen.insert x
       let some v := units[x]? | continue
       if v.gaps.any (·.src.text == "") then
-        let some t := text x | wide := true; net := true; continue
-        -- A package outside of the project knows nothing of it. One that is not found can be of the project.
-        if v.gaps.any fun g => (g.why.splitOn "could not import").length > 1 || (g.why.splitOn "not found").length > 1 then wide := true; net := true
+        let some (t, modules) := text x | wide := true; net := true; continue
         for p in importsOf t do
           if units.contains p then todo := p :: todo
-          else if p.startsWith "net" || ((p.splitOn "/").headD "").contains '.' then net := true
+          else if p.startsWith "net" then net := true
+          else if ((p.splitOn "/").headD "").contains '.' then
+            net := true
+            -- What is not there can import what the go.mod leads to, and no more.
+            todo := (units.toList.filterMap fun (q, _) => if modules.any fun m => q == m || q.startsWith (m ++ "/") then some q else none) ++ todo
       else todo := v.imports ++ todo
     return { unit := u.name, packages := seen, wide, net, text := own }
 
