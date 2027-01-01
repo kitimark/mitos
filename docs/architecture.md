@@ -6,25 +6,25 @@ plugins that read files, with proofs that they read them right. The two share th
 ## The program
 
 ```text
-source ─ readers ─ links + holes ─ ledger ─ walk ─ check ─ answer: names, what can be missing, what can be wrong
-                                             │
-                      question: a table of wires (mitos.toml)
+source ─ readers ─ IR ─ solver ─ check ─ links + holes ─ walk ─ check ─ answer: names, what can be missing, what can be wrong
+                    │                                     │
+          rules: what a library does          question: a table of wires (mitos.toml)
 ```
 
 | Part | What it does |
 |---|---|
-| A reader | Runs the tool of one language, such as Go's type checker or Lean, and writes **links** between names |
+| A reader | Asks the compiler of one language, and translates what it says. It follows no value and knows no library |
+| The IR | One small language in Lean for what runs, the same for each language |
+| A rule | Says once what a function of a library or a protocol does, such as gRPC |
+| The solver | Finds which value gets where. A check accepts what it found, or stops with an error |
 | A hole | Says where a link can be missing, because something could not be read |
-| The ledger | Keeps the links, the holes, and who read what |
-| A wire | Says which links a question follows, from one kind of thing to another. gRPC is four of them |
-| The walk | Follows the wires from a start |
-| The check | Accepts what the walk found, or stops with an error |
+| A wire | Says which links a question follows, from one kind of thing to another |
+| The walk | Follows the wires from a start. A check accepts what it found here too |
 
-- **The join is proved, the reading is not.** If the readers tell the truth, an answer that met no hole lacks nothing. The answer names
-  the readers. [What is proved](../cli/README.md#what-is-proved) lists the theorems.
+- **The joining is proved in parts, the reading is not.** If the readers tell the truth and the rules are right, an answer that met no hole lacks nothing. The answer names
+  the readers. [What is proved](../cli/README.md#what-is-proved) lists the theorems, and what is missing between them.
 - **Silence is a hole.** What nobody read, or what changed since, stands in the line `missing` of the answer.
 - **A link that only fits is not one that the code writes.** The line `wrong` says how many names need one.
-- **Questions, protocols and languages are data.** `cli/Mitos/` knows none of them.
 - **A project can add a reader** in Lean, with or without a proof.
 
 `mitos checks` follows imports, Lake targets, the checks of `mitos.toml` and the scripts that they start. `mitos ask` follows the
