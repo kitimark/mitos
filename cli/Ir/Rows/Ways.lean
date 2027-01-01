@@ -184,7 +184,9 @@ def Ways.eval (D : Ways) (w : Way) (site : String) : Nat → List Name → Nat �
           | .load b f => do
             let objects ← match w.objects.lookup b with | some v => pure [v] | none => D.eval w site n (p :: on) level b
             return (← objects.mapM fun
-              | .obj o k => if o == Only.outside || Only.Name.isBox o then return [.obj o k] else return (← (parts f k).mapM fun x => if eachCall o then D.eval w site n (p :: on) level (o.sub x) else D.all (o.sub x)).flatten
+              | .obj o k => if o == Only.outside || Only.Name.isBox o then return [.obj o k] else
+                -- A part that nobody writes is no place, and nothing is there.
+                return (← ((parts f k).filter fun x => D.words.ans.place.contains (o.sub x)).mapM fun x => if eachCall o then D.eval w site n (p :: on) level (o.sub x) else D.all (o.sub x)).flatten
               | .any => return [.any]
               | _ => return []).flatten
           | .join a b => do

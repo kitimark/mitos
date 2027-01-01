@@ -16,9 +16,15 @@ This is what the bridge asks for. It needs the units with their rows (`grown`) a
 namespace Ir.Rows
 open Ir Std
 
+/-- No object is here. What gets a text gets a part of this instead, so the exact rule knows that somebody writes there: a part of an object that nobody writes is no place.
+A copy would make one place of all that get the same. -/
+def aText : Name := ⟨"", "", "a text"⟩
 /-- The units for the exact rule, without what is only a text. A list of texts is left out too, but not in a program that sends or serves something: a path can come out of one. -/
 def heard (us : List Unit) : List Unit :=
-  if us.any unit' then us.map fun u => { u with steps := u.steps.filter (!·.isText) } else us.map (·.quiet)
+  if us.any unit' then us.map fun u => { u with steps := u.steps.filterMap fun
+    | .is d v => some (if v.words then .load d aText " text" else .is d v)
+    | .join d .. => some (.load d aText " text")
+    | s => some s } else us.map (·.quiet)
 where unit' (u : Unit) : Bool := u.steps.any fun | .call c => (match c.callee with | .known f => f.unit == factUnit | _ => false) | _ => false
 
 structure Project where
@@ -182,7 +188,7 @@ def Project.sentAll (P : Project) (D : Ways) : List Told :=
   else if let some op := if told c "sends gRPC" then c.args[1]? else P.byShape c then
     let ops (V : Name → List Val) := let vs := V op
       (if vs.isEmpty then [none] else vs.map fun | .text s => grpcName s | .mix ps => ps.getLast?.bind grpcName | _ => none).eraseDups
-    sentBy D { c with args := [op] } ops false
+    sentBy D { c with args := if told c "sends gRPC" then c.args.drop 1 else [op] } ops false
   else
     -- A package of somebody else that gets an address can ask for it, and so can what nobody knows.
     let other := match c.callee with
