@@ -156,7 +156,8 @@ def places (V : Vals) : Nat → List Name → Bool → Name → List (Bool × Op
     let from' (us : List Name) := few ((us.filter (!on.contains ·)).flatMap (places V n (r :: on) (short && r.text.endsWith " request")))
     let behind (ps : List (Bool × Option String)) (qs : List (Option String)) : List (Bool × Option String) := ps.flatMap fun (open', p) =>
       (if qs.isEmpty then [some ""] else qs).map fun q => (open', do if (← q) == "" then return (← p) else return (← p) ++ "\u0004" ++ (← q))
-    let all := few (behind (roots.map (·, some "")) at' ++ behind (from' (ups " up")) at' ++ from' (ups " via"))
+    -- What it was put into says its place, also if requests come by too many other ways.
+    let all := (few (behind (roots.map (·, some "")) at' ++ behind (from' (ups " up")) at') ++ from' (ups " via")).eraseDups
     if all.isEmpty && (ups " up" ++ ups " via").isEmpty then behind [((V (r.sub " alone")).isEmpty, some "")] at' else all
 
 def prefixed (o : Op) (front : Bool) : Option Op := if front && o.path.texts.isEmpty then none else some { o with prefixed := front }
