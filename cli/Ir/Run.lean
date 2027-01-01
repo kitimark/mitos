@@ -132,7 +132,8 @@ partial def beyond (next : HashMap String (List (String × String × String))) (
 /-- Each operation that somebody sends or serves, as the rows say it. A function that a row made stands for those that it runs, and for those that lead to it. -/
 def operations (shown : String → String) (S : Only.Ans) (us : List Unit) : List Cli.Fact :=
   let P := Rows.Project.of us S
-  let (sent, served) := (P.sent, P.served)
+  let D := P.ways
+  let (sent, served) := (P.sent D, P.served D)
   if sent.isEmpty && served.isEmpty then [] else
   let on := group (·.1) S.goes.toList
   let to := group (·.2.1) S.goes.toList
@@ -142,10 +143,20 @@ def operations (shown : String → String) (S : Only.Ans) (us : List Unit) : Lis
     | some op => Told.link (home.getD a top) rel (shown a) op t.at'
     | none => Told.hole (home.getD a top) rel (.name (shown a)) (if t.http then .group httpGroup else .any) s!"{t.at'} {verb} an operation that is not known"
   let who (t : Rows.Told) := beyond to (·.1) [t.who] ∅ []
-  let run (t : Rows.Told) := (beyond on (·.2.1) [t.who] ∅ []).filter fun f => f != Program.dark && !f.endsWith (Rows.ofProject "")
+  -- A method that is a value stands for the methods that it runs.
+  let run (t : Rows.Told) := ((beyond on (·.2.1) [t.who] ∅ []).filter fun f => f != Program.dark && !f.endsWith (Rows.ofProject "") && !t.not.contains f).flatMap fun f =>
+    if f.endsWith " bound" then ((on.getD f []).map (·.2.1)).filter (· != Program.dark) else [f]
+  -- What a helper sends for its callers is at its parameter, `get(…)`. A question about `get` has it, and one about a caller only what this one asks for.
+  let between (t : Rows.Told) : List Cli.Fact := (t.through.filter fun f => !Program.isBox f).flatMap fun f =>
+    let at' := s!"{shown f}(…)"
+    Told.link (home.getD f top) "takes" (shown f) at' t.at' :: match t.op with
+      | some op => [Told.link (home.getD f top) "sends" at' op t.at']
+      | none => [Told.hole (home.getD f top) "sends" (.name at') (if t.http then .group httpGroup else .any) s!"{t.at'} sends an operation that is not known"]
   let group : Cli.Fact := .group { name := httpGroup, under := some ["GET ", "HEAD ", "POST ", "PUT ", "PATCH ", "DELETE ", "OPTIONS ", "CONNECT ", "TRACE ", "QUERY ", "* "] }
-  group :: (sent.flatMap (fun t => fact "sends" "sends" (who t) t) ++ served.flatMap fun t =>
-    if t.who == "" then [Told.hole top "serves" .any (if t.http then .group httpGroup else .any) s!"{t.at'} serves operations that are not known"] else fact "serves" "serves" (run t) t).eraseDups
+  group :: (sent.flatMap (fun t => fact "sends" "sends" (who t) t ++ between t) ++ served.flatMap fun t =>
+    if t.who == "" then [Told.hole top "serves" .any (if t.http then .group httpGroup else .any) s!"{t.at'} serves operations that are not known"] else
+      -- The code at the route calls `newHandler(s)`, and that is the name that people ask about.
+      fact "serves" "serves" (run t ++ t.makers.filter (home.contains ·)).eraseDups t).eraseDups
 
 /-! ### The answer -/
 
