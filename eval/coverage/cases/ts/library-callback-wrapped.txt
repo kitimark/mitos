@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+const wrapped = { inner: new URLSearchParams("a=1") as any, each(f: () => void) { this.inner.forEach(f) } }
+function start() { wrapped.each(() => target()) }
+start()
+== case
+form: an object around one of the library hands a function on
+true: yes

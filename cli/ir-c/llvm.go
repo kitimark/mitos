@@ -54,9 +54,15 @@ type fun struct {
 	body   bool
 	local  bool
 	weak   bool
+	odr    bool // each file that has it has the same one
+	fresh  bool // what it gives is a new object that nobody else has
+	attrs  string
 	dbg    string
 	slots  map[string]string // the note of each local variable
 	code   []instr
+	slot   map[string]virtual // functions that are read out of a table of virtual functions
+	stores map[string][]value
+	types  map[string]*typ // what an object without a type is used as
 }
 type global struct {
 	name    string
@@ -65,11 +71,14 @@ type global struct {
 	defined bool
 	local   bool
 	weak    bool
+	odr     bool
 	dbg     string
+	fits    []string // the notes with the classes that an address in this table stands for
 }
 type alias struct {
 	to                 string
 	local, weak, isFun bool
+	odr                bool
 	lazy               bool // what it stands for is what this function gives
 	typ                *typ
 }
@@ -82,16 +91,16 @@ type module struct {
 	alias   map[string]alias
 	lines   map[string]string
 	info    map[string]note
-	fields  map[string]string // the note of each field
-	odd     map[string]int    // what has no rule
+	fields  map[string][]string // the notes of each place in a struct
+	structs map[string][]string // the notes of each struct
+	odd     map[string]string   // what has no rule, and where
+	named   map[string][]*typ
+	makes   map[string]bool // attributes of a function that gives a new object
+	bare    map[string]string
+	said    map[string]string
 	asm     bool
-}
-
-// note is what the debug information says of a type or a variable. LLVM's pointers have no type, so only this shows a cast.
-type note struct {
-	kind, name, base string
-	off              int
-	list             []string
+	version string
+	dir     string
 }
 
 type cursor struct {
@@ -327,10 +336,9 @@ func (c *cursor) value(t *typ) value {
 			if c.i+1 < len(c.s) && (c.s[c.i+1] == '{' || c.s[c.i+1] == '"') {
 				c.i++
 				if c.s[c.i] == '"' {
-					c.quoted()
-				} else {
-					c.group()
+					return value{kind: 'c', typ: t, name: c.quoted()}
 				}
+				c.group()
 			} else {
 				c.i++
 				n := "!" + c.word()
@@ -444,7 +452,7 @@ func parse(name string, r io.Reader) (m *module, err error) {
 			panic(x)
 		}
 	}()
-	m = &module{name: name, types: map[string]*typ{}, funcs: map[string]*fun{}, globals: map[string]*global{}, alias: map[string]alias{}, lines: map[string]string{}, info: map[string]note{}, odd: map[string]int{}}
+	m = &module{name: name, types: map[string]*typ{}, funcs: map[string]*fun{}, globals: map[string]*global{}, alias: map[string]alias{}, lines: map[string]string{}, info: map[string]note{}, odd: map[string]string{}, makes: map[string]bool{}}
 	in := bufio.NewReaderSize(r, 1<<20)
 	var f *fun
 	for {
@@ -481,6 +489,11 @@ func parse(name string, r io.Reader) (m *module, err error) {
 				}
 			case s[0] == '!':
 				m.line(s)
+			case strings.HasPrefix(s, "attributes #"):
+				k, v, _ := strings.Cut(s[len("attributes "):], " = ")
+				if strings.Contains(v, " allocsize(") {
+					m.makes[k] = true
+				}
 			case strings.HasPrefix(s, "module asm"):
 				m.asm = true
 			}
@@ -493,59 +506,14 @@ func parse(name string, r io.Reader) (m *module, err error) {
 	}
 }
 
-func (m *module) line(s string) {
-	k, v, ok := strings.Cut(s, " = ")
-	if !ok {
-		return
-	}
-	get := func(f string) string {
-		_, r, ok := strings.Cut(v, f)
-		if !ok {
-			return ""
-		}
-		e := strings.IndexAny(r, ",)")
-		return r[:max(e, 0)]
-	}
-	num := func(f string) int { n, _ := strconv.Atoi(get(f)); return n }
-	tag := strings.TrimPrefix(get("tag: "), "DW_TAG_")
-	switch {
-	case strings.HasPrefix(v, "!{"):
-		m.info[k] = note{list: strings.Split(strings.Trim(v[1:], "{}"), ", ")}
-	case strings.Contains(v, "!DIDerivedType("):
-		m.info[k] = note{kind: tag, name: strings.Trim(get("name: "), `"`), base: get("baseType: "), off: num(" offset: ") / 8}
-	case strings.Contains(v, "!DICompositeType("):
-		m.info[k] = note{kind: tag, name: strings.Trim(get("name: "), `"`), base: get("elements: ")}
-		if tag == "array_type" {
-			m.info[k] = note{kind: tag, base: get("baseType: ")}
-		}
-	case strings.Contains(v, "!DISubroutineType("):
-		m.info[k] = note{kind: "function", base: get("types: ")}
-	case strings.Contains(v, "!DIGlobalVariableExpression("):
-		m.info[k] = note{kind: "variable", base: get("var: ")}
-	case strings.Contains(v, "!DIBasicType("):
-		m.info[k] = note{kind: "number", name: strings.Trim(get("name: "), `"`)}
-	case strings.Contains(v, "!DILocalVariable("), strings.Contains(v, "!DIGlobalVariable("):
-		m.info[k] = note{kind: "variable", base: get(" type: ")}
-	}
-	switch {
-	case strings.Contains(v, "!DILocation("):
-		m.lines[k] = get("line: ")
-	case strings.Contains(v, "!DISubprogram("):
-		m.lines[k] = get("file: ") + ":" + get(" line: ")
-		m.info[k] = note{kind: "subprogram", base: get(" type: ")}
-	case strings.Contains(v, "!DIFile("):
-		m.lines[k] = strings.Trim(get("filename: "), `"`)
-	}
-}
-
-func linkage(c *cursor) (local, weak, outside bool) {
+func linkage(c *cursor) (local, weak, odr, outside bool) {
 	for {
 		w := c.seeWord()
 		switch w {
 		case "internal", "private":
 			local = true
 		case "weak", "weak_odr", "linkonce", "linkonce_odr", "common":
-			weak = true
+			weak, odr = true, strings.HasSuffix(w, "_odr")
 		case "external", "extern_weak", "available_externally":
 			outside = true
 		case "dso_local", "dso_preemptable", "hidden", "protected", "default", "unnamed_addr", "local_unnamed_addr", "thread_local", "addrspace", "appending", "externally_initialized", "dllimport", "dllexport", "fastcc", "ccc", "coldcc":
@@ -563,7 +531,7 @@ func (m *module) global(c *cursor) {
 	c.i++
 	n := c.ident()
 	c.need("=")
-	local, weak, outside := linkage(c)
+	local, weak, odr, outside := linkage(c)
 	switch w := c.word(); w {
 	case "alias", "ifunc":
 		t := c.typ()
@@ -572,9 +540,9 @@ func (m *module) global(c *cursor) {
 		for v.kind == 'x' || v.kind == 'e' {
 			v = v.sub[0]
 		}
-		m.alias[n] = alias{to: v.name, local: local, weak: weak, isFun: t.kind == 'F' || w == "ifunc", lazy: w == "ifunc", typ: t}
+		m.alias[n] = alias{to: v.name, local: local, weak: weak, odr: odr, isFun: t.kind == 'F' || w == "ifunc", lazy: w == "ifunc", typ: t}
 	case "global", "constant":
-		g := &global{name: n, local: local, weak: weak, defined: !outside, typ: c.typ()}
+		g := &global{name: n, local: local, weak: weak, odr: odr, defined: !outside, typ: c.typ()}
 		if !outside {
 			v := c.value(g.typ)
 			g.init = &v
@@ -582,21 +550,37 @@ func (m *module) global(c *cursor) {
 		if _, d, ok := strings.Cut(c.s, ", !dbg "); ok {
 			g.dbg = strings.Trim(strings.Fields(d)[0], ",")
 		}
+		for r := c.s; ; {
+			var ok bool
+			if _, r, ok = strings.Cut(r, ", !type "); !ok {
+				break
+			}
+			g.fits = append(g.fits, strings.Trim(strings.Fields(r)[0], ","))
+		}
 		m.globals[n] = g
 		m.order = append(m.order, n)
 	}
 }
 
+func typeWord(w string) bool {
+	switch w {
+	case "ptr", "void", "float", "double", "half", "bfloat", "x86_fp80", "fp128", "token":
+		return true
+	}
+	return len(w) > 1 && w[0] == 'i' && w[1] >= '0' && w[1] <= '9'
+}
+
 func (m *module) head(c *cursor) *fun {
 	f := &fun{body: c.word() == "define"}
 	var out bool
-	f.local, f.weak, out = linkage(c)
+	f.local, f.weak, f.odr, out = linkage(c)
 	// attributes, and then the type
 	for {
 		w := c.seeWord()
-		if w == "" || w == "ptr" || w == "void" || w == "float" || w == "double" || w == "half" || w == "x86_fp80" || w == "fp128" || len(w) > 1 && w[0] == 'i' && w[1] >= '0' && w[1] <= '9' {
+		if w == "" || typeWord(w) {
 			break
 		}
+		f.fresh = f.fresh || w == "noalias"
 		c.word()
 		if c.peek() == '(' {
 			c.group()
@@ -626,6 +610,9 @@ func (m *module) head(c *cursor) *fun {
 	if _, d, ok := strings.Cut(c.s[c.i:], "!dbg "); ok {
 		f.dbg = strings.Fields(d)[0]
 	}
+	if _, d, ok := strings.Cut(c.s[c.i:], " #"); ok {
+		f.attrs = "#" + strings.Fields(d)[0]
+	}
 	if out {
 		f.body = f.body && false
 	}
@@ -645,6 +632,15 @@ func init() {
 }
 
 func (m *module) instr(c *cursor, f *fun) {
+	if strings.HasPrefix(c.s, "    #dbg_declare(") { // from Clang 19 on
+		c.i = len("    #dbg_declare(")
+		v := c.value(c.typ())
+		c.need(",")
+		c.skip()
+		c.i++
+		f.local_(v.name, "!"+c.word())
+		return
+	}
 	if c.s[0] != ' ' || strings.HasPrefix(c.s, "    ") || strings.HasPrefix(c.s, "  ]") {
 		return // a label, or the cases of a switch
 	}
@@ -717,6 +713,8 @@ func (m *module) instr(c *cursor, f *fun) {
 		if c.eat("to") {
 			x.typ = c.typ()
 		}
+	case "landingpad":
+		x.typ = c.typ()
 	case "extractvalue", "insertvalue", "extractelement", "insertelement":
 		x.args = []value{c.value(c.typ())}
 		x.typ = x.args[0].typ
@@ -733,9 +731,10 @@ func (m *module) instr(c *cursor, f *fun) {
 		args()
 		x.typ = x.args[1].typ
 	case "call", "invoke":
+		x.op = "call"
 		for { // attributes of what it gives
 			w := c.seeWord()
-			if w == "" || w == "ptr" || w == "void" || w == "float" || w == "double" || w == "half" || w == "x86_fp80" || w == "fp128" || len(w) > 1 && w[0] == 'i' && w[1] >= '0' && w[1] <= '9' {
+			if w == "" || typeWord(w) {
 				break
 			}
 			c.word()
@@ -759,12 +758,13 @@ func (m *module) instr(c *cursor, f *fun) {
 			c.eat(",")
 		}
 		if x.fn.name == "llvm.dbg.declare" {
-			if f.slots == nil {
-				f.slots = map[string]string{}
-			}
-			f.slots[x.args[0].name] = x.args[1].name
+			f.local_(x.args[0].name, x.args[1].name)
 			return
 		}
+	case "va_arg":
+		x.args = []value{c.value(c.typ())}
+		c.need(",")
+		x.typ = c.typ()
 	default:
 		if plain[x.op] {
 			if x.op == "add" || x.op == "sub" || x.op == "and" || x.op == "or" || x.op == "xor" {
@@ -777,7 +777,7 @@ func (m *module) instr(c *cursor, f *fun) {
 				return
 			}
 		} else {
-			m.odd[x.op]++
+			m.odd[x.op] = f.name
 			x.op = "?"
 			if x.out == "" {
 				return
@@ -785,4 +785,11 @@ func (m *module) instr(c *cursor, f *fun) {
 		}
 	}
 	f.code = append(f.code, x)
+}
+
+func (f *fun) local_(name, note string) {
+	if f.slots == nil {
+		f.slots = map[string]string{}
+	}
+	f.slots[name] = note
 }

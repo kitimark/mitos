@@ -1,0 +1,9 @@
+== a.cpp
+#include "head.h"
+#include <unordered_set>
+struct K { int k; bool operator==(const K &o) const { return k == o.k; } };
+template <> struct std::hash<K> { size_t operator()(const K &k) const { target(); return k.k; } };
+void start() { std::unordered_set<K> s; s.insert(K{1}); }
+== case
+form: a hash of the program for unordered_set
+true: yes

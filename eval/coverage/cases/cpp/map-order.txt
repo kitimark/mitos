@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <map>
+struct Less { bool operator()(int a, int b) const { target(); return a < b; } };
+void start() { std::map<int, int, Less> m; m[1] = 2; m[2] = 3; }
+== case
+form: the order of a map
+true: yes

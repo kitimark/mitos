@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+template <class T> static void run() { if constexpr (sizeof(T) == 1) target(); }
+void start() { run<int>(); }
+== case
+form: a branch that the compiler takes out
+true: no

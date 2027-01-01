@@ -1,0 +1,10 @@
+== a.go
+package main
+type T struct{ f func() }
+func mk() struct{ f func() } { return struct{ f func() }{target} }
+func start() { var t T = mk(); t.f() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: anonymous struct assigned
+true: yes

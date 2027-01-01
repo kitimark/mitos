@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+struct I { int k; int operator*() const { return k; } I &operator++() { k++; target(); return *this; } bool operator!=(const I &o) const { return k != o.k; } };
+struct R { I begin() const { return {0}; } I end() const { return {2}; } };
+void start() { for (int x : R()) {} }
+== case
+form: an iterator of the program in a loop
+true: yes

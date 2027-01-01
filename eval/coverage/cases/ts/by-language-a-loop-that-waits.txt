@@ -1,0 +1,10 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+class I { async *[Symbol.asyncIterator]() { target(); yield 1 } }
+export async function start() { for await (const _ of new I()); }
+on = true
+start()
+== case
+form: the language makes the call: a loop that waits
+true: yes

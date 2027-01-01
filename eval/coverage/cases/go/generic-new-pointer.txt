@@ -1,0 +1,11 @@
+== a.go
+package main
+type T struct{}
+func (*T) M() { target() }
+func f[E any, P interface{ *E; M() }]() { P(new(E)).M() }
+func start() { f[T]() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: generic new pointer
+true: yes

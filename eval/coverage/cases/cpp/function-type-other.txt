@@ -1,0 +1,9 @@
+== a.cpp
+#include "head.h"
+#include <functional>
+static std::function<void(int)> a; static std::function<void(const char *)> b;
+void start() { a = [](int) {}; a(1); }
+void other() { b = [](const char *) { target(); }; b(""); }
+== case
+form: two std::function of two types
+true: no

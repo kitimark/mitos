@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+#include <cstdlib>
+void start() { int v[] = {2, 1}; qsort(v, 2, sizeof *v, [](const void *, const void *) { target(); return 0; }); }
+== case
+form: qsort from C++
+true: yes

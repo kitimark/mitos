@@ -1,0 +1,14 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+class K { static m() {} }
+class L extends K { static m() { target() } }
+let k: typeof K = K;
+export function set() { k = L }
+export function start() { k.m() }
+set()
+on = true
+start()
+== case
+form: a function gets somewhere in another way: a class below
+true: yes

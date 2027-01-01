@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+#include <tuple>
+void start() { auto t = std::make_tuple(1, target); std::apply([](int, void (*f)()) { f(); }, t); }
+== case
+form: std::apply
+true: yes

@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -22,6 +24,7 @@ type writer struct {
 	list bool   // the function reads arguments that have no name
 	did  map[string]bool
 	made map[string]*root
+	busy map[string]bool // registers that are being followed
 }
 
 // root is a variable.
@@ -30,12 +33,15 @@ type root struct {
 	typ    *typ
 	parts  []part // where a pointer can be
 	parted bool
+	folds  bool   // a list of numbers is one place
+	note   string // what the source says of it
 	list   string // the kind of address that leads to a part with no struct around it
 	out    bool   // its code is not here
 }
 type part struct {
 	off, fold int
 	key       string // the type around it, and where in it
+	num       bool   // a number that can hold one
 }
 
 // addr is what the code says of an address.
@@ -46,6 +52,7 @@ type addr struct {
 	whole bool   // any part
 	key   string // of an object that is not known: the type and the place in it
 	elem  *typ
+	num   bool // what goes there or comes from there is a number
 	bytes bool // counted in bytes from an address that is not known
 	base  value
 }
@@ -61,12 +68,12 @@ func (r *reader) write(m *module) *Unit {
 			if n == "llvm.global_ctors" || n == "llvm.global_dtors" {
 				w.around(g, n)
 			}
-		} else {
+		} else if !g.odr || w.owns(n) {
 			w.start(g)
 		}
 	}
 	for _, n := range sorted(m.funcs) {
-		if f := m.funcs[n]; f.body {
+		if f := m.funcs[n]; f.body && (!f.odr || w.owns(n)) {
 			w.function(f)
 		}
 	}
@@ -81,7 +88,16 @@ func (r *reader) write(m *module) *Unit {
 			w.call(Call{Site: Name{m.name, d.Text, m.name}, Callee: Callee{IsCallee: CalleeValue, Value: o}})
 		}
 	}
+	if !r.first {
+		w.join(m)
+	}
 	return w.unit
+}
+
+// owns says if this file has the one that counts, of a function or a variable that each file has in the same form.
+func (w *writer) owns(n string) bool {
+	ds := w.r.defs[n]
+	return len(ds) == 0 || ds[0].unit == w.m.name || len(ds) > 1
 }
 
 func (w *writer) step(s Step) { w.unit.Steps = append(w.unit.Steps, s) }
@@ -162,6 +178,7 @@ func (w *writer) start(g *global) {
 		return
 	}
 	r := w.global(g.name)[0]
+	w.makes(g.typ)
 	w.fill(r, *g.init, g.typ, 0)
 }
 
@@ -203,7 +220,7 @@ func (w *writer) global(n string) []*root {
 	for _, s := range w.symbol(n) {
 		r := w.made[s.Unit+"\x00"+s.Text]
 		if r == nil {
-			r = &root{at: s, typ: g.typ.lay(), out: s.Unit == "", list: w.m.leads(g.dbg)}
+			r = &root{at: s, typ: g.typ.lay(), out: s.Unit == "", list: w.m.leads(g.dbg), note: g.dbg}
 			if r.typ.size == 0 && s.Unit != w.m.name && s.Unit != "" { // `extern T x[]`: who defines it knows the size
 				if o := w.r.mods[s.Unit].globals[n]; o != nil {
 					r.typ = o.typ.lay()
@@ -215,7 +232,9 @@ func (w *writer) global(n string) []*root {
 			w.made[s.Unit+"\x00"+s.Text] = r
 			if r.out {
 				for _, p := range r.all() {
-					w.is(w.exact(r, p.off), anyVal)
+					if !p.num {
+						w.is(w.exact(r, p.off), anyVal)
+					}
 				}
 			}
 		}
@@ -229,13 +248,26 @@ func (t *typ) key() string {
 	if n == "" {
 		return t.shape()
 	}
-	if strings.HasPrefix(n, "struct.anon") {
+	if anon(n) {
 		return t.shape() // its number is another one in each file
 	}
 	if i := strings.LastIndexByte(n, '.'); i > 6 && strings.Trim(n[i+1:], "0123456789") == "" {
 		n = n[:i]
 	}
-	return n
+	return strings.TrimSuffix(n, ".base") // without the room that a class below can use
+}
+
+// inner says that a struct has no name, so that the source reaches it only by the struct around it. What a lambda keeps has a type of its own.
+func (t *typ) inner() bool { return t.name == "" || strings.HasPrefix(t.name, "struct.anon") }
+
+func onward(key string, off int) string {
+	i := strings.LastIndexByte(key, '@')
+	n, _ := strconv.Atoi(key[i+1:])
+	return fmt.Sprintf("%s@%d", key[:i], n+off)
+}
+
+func anon(n string) bool {
+	return strings.HasPrefix(n, "struct.anon") || strings.HasPrefix(n, "class.anon") || strings.HasPrefix(n, "union.anon")
 }
 func (t *typ) shape() string {
 	switch t.kind {
@@ -248,7 +280,7 @@ func (t *typ) shape() string {
 	case 'a':
 		return fmt.Sprintf("[%d %s]", t.n, t.elem.shape())
 	case 's':
-		if t.name != "" && !strings.HasPrefix(t.name, "struct.anon") && !strings.HasPrefix(t.name, "union.anon") {
+		if t.name != "" && !anon(t.name) {
 			return t.key()
 		}
 		var b strings.Builder
@@ -272,7 +304,10 @@ func (r *root) all() []part {
 	go_ = func(t *typ, off, fold int, in string, at int) {
 		t.lay()
 		switch t.kind {
-		case 'p':
+		case 'p', 'i':
+			if !t.pointers() {
+				return
+			}
 			k := r.list
 			if k == "" {
 				k = blank
@@ -280,17 +315,24 @@ func (r *root) all() []part {
 			if in != "" {
 				k = fmt.Sprintf("%s@%d", in, at)
 			}
-			r.parts = append(r.parts, part{off, fold, k})
+			r.parts = append(r.parts, part{off, fold, k, t.kind == 'i'})
 		case 'a':
 			for i := 0; i < t.n; i++ {
+				if i > 0 && !t.elem.real() {
+					r.folds = true
+					break
+				}
 				if i > 0 && (!t.elem.pointers() || len(r.parts) > most) {
 					break
 				}
 				go_(t.elem, off+i*t.elem.size, fold, in, at)
 			}
 		case 's':
+			if t.union() && in == "" && !anon(t.name) && t.name != "" {
+				in, at = t.key(), 0
+			}
 			for i, f := range t.fields {
-				if t.union() || in != "" && t.name == "" {
+				if t.union() || in != "" && t.inner() {
 					go_(f, off+t.offs[i], fold+t.offs[i], in, at+t.offs[i])
 				} else {
 					go_(f, off+t.offs[i], fold+t.offs[i], t.key(), t.offs[i])
@@ -305,11 +347,30 @@ func (t *typ) pointers() bool {
 	switch t.kind {
 	case 'p':
 		return true
+	case 'i':
+		return t.bits == 64
 	case 'a':
 		return t.elem.pointers()
 	case 's':
 		for _, f := range t.fields {
 			if f.pointers() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// real says that the type itself has a pointer, and not only a number that can hold one.
+func (t *typ) real() bool {
+	switch t.kind {
+	case 'p':
+		return true
+	case 'a':
+		return t.elem.real()
+	case 's':
+		for _, f := range t.fields {
+			if f.real() {
 				return true
 			}
 		}
@@ -337,17 +398,13 @@ func fold(t *typ, off int) int {
 
 // object is what the address of a variable leads to. All structs of a type are one: what is read through an address goes by the type too.
 func (r *root) object() Name {
-	t := r.typ
-	for t.kind == 'a' {
-		t = t.elem
+	if t := r.struct_(); t != nil {
+		return object(t)
 	}
-	if t.kind != 's' {
-		return r.at
-	}
-	return Name{"", t.key(), "object " + t.key()}
+	return r.at
 }
 
-func (r *root) big() bool { return len(r.all()) > most }
+func (r *root) big() bool { return len(r.all()) > most || r.folds }
 func (w *writer) exact(r *root, off int) Name {
 	if r.big() {
 		off = fold(r.typ, off)
@@ -358,7 +415,7 @@ func (w *writer) exact(r *root, off int) Name {
 }
 func (w *writer) pointerAt(r *root, off int) bool {
 	for _, p := range r.all() {
-		if p.off == off || r.big() && p.fold == fold(r.typ, off) {
+		if !p.num && (p.off == off || r.big() && p.fold == fold(r.typ, off)) {
 			return true
 		}
 	}
@@ -371,71 +428,16 @@ const (
 	wild  = "*"  // somebody reads or writes there, and does not say as which type: it can be each of them
 )
 
-// strip goes through names and const.
-func (m *module) strip(id string) (string, note) {
-	for range 50 {
-		n := m.info[id]
-		switch n.kind {
-		case "variable", "member", "typedef", "const_type", "volatile_type", "restrict_type", "atomic_type":
-			id = n.base
-			continue
-		}
-		return id, n
-	}
-	return "", note{}
-}
-
-func (m *module) canon(id string, deep int) string {
-	id, n := m.strip(id)
-	switch n.kind {
-	case "function":
-		return "fn"
-	case "pointer_type":
-		if deep > 5 {
-			return "?"
-		}
-		return m.canon(n.base, deep+1) + "*"
-	case "structure_type", "union_type":
-		if n.name == "" {
-			return "struct"
-		}
-		return n.name
-	case "number", "enumeration_type":
-		return "number"
-	case "array_type":
-		return m.canon(n.base, deep+1)
-	}
-	if id == "" {
-		return "void"
-	}
-	return "?"
-}
-
-// leads gives the key of a place that holds a pointer, from the note of the place.
-func (m *module) leads(id string) string {
-	_, n := m.strip(id)
-	for n.kind == "array_type" {
-		_, n = m.strip(n.base)
-	}
-	if n.kind != "pointer_type" {
-		return blank
-	}
-	return "*" + m.canon(n.base, 0)
-}
-
-// behind gives the key of what an address of this type leads to.
-func (m *module) behind(id string) string {
-	if _, n := m.strip(id); n.kind == "pointer_type" {
-		if k := m.leads(n.base); k != blank {
-			return k
-		}
-	}
-	return wild
-}
-
 // note gives what the source says of the type of a pointer.
 func (w *writer) note(v value, deep int) string {
 	x := w.regs[v.name]
+	if v.kind == 'r' && x == nil {
+		for i, p := range w.f.params {
+			if p == v.name {
+				return w.m.sign(w.f, i+1)
+			}
+		}
+	}
 	if v.kind != 'r' || x == nil || deep > 20 {
 		return ""
 	}
@@ -445,16 +447,24 @@ func (w *writer) note(v value, deep int) string {
 		if n, ok := w.f.slots[a.name]; ok && a.kind == 'r' {
 			return n
 		}
-		if d := w.addr(a); d.key != "" {
-			return w.m.member(d.key)
-		} else if d.root != nil {
-			if a.kind == 'g' && w.m.globals[a.name] != nil {
-				return w.m.globals[a.name].dbg
-			}
-			for _, p := range d.root.all() {
-				if p.off == d.off {
-					return w.m.member(p.key)
+		if y := w.regs[a.name]; a.kind == 'r' && y != nil && y.op == "alloca" && y.typ.kind == 'p' { // the compiler made this variable
+			for i := len(w.f.code) - 1; i >= 0; i-- {
+				if z := &w.f.code[i]; z.op == "ret" && len(z.args) > 0 {
+					if l := w.regs[z.args[0].name]; l != nil && l.op == "load" && l.args[0].name == a.name {
+						return w.m.sign(w.f, 0)
+					}
 				}
+			}
+			for _, v := range w.stores()[a.name] {
+				if n := w.note(v, deep+1); n != "" {
+					return n
+				}
+			}
+			return ""
+		}
+		if d := w.addr(a); d.key != "" || d.root != nil {
+			if n := w.notes(a); len(n) == 1 {
+				return n[0]
 			}
 		} else if _, n := w.m.strip(w.note(d.base, deep+1)); n.kind == "pointer_type" {
 			return n.base
@@ -511,10 +521,13 @@ func (w *writer) tie(key string) {
 			w.tie(wild)
 			w.copy(field("any ", wild), field("any ", key))
 			w.copy(field("far ", key), field("far ", wild))
+			// Who has a place without a type joins these two. In a program without one, what goes in as one type does not come out as another.
 			if key != blank {
-				w.tie(blank)
-				w.copy(field("any ", key), field("any ", blank))
-				w.copy(field("far ", blank), field("far ", key))
+				w.copy(field("any ", key), field("out of ", blank))
+				w.copy(field("into ", blank), field("far ", key))
+			} else {
+				w.copy(field("out of ", blank), field("any ", blank))
+				w.copy(field("far ", blank), field("into ", blank))
 			}
 		}
 		w.copy(field("any ", key), field("far ", key))
@@ -548,17 +561,80 @@ func (w *writer) leak(r *root) {
 		w.copy(field("any ", p.key), e)
 		w.tie(p.key)
 	}
-	o, in := r.object(), Name{}
-	if o == r.at {
-		in, _ = w.each(r, 0, true)
+	if t := r.struct_(); t != nil {
+		w.shape(t)
+		return
 	}
+	in, _ := w.each(r, 0, true)
+	o := r.at
 	o.Text += "[*]"
 	w.copy(o, in) // who gets the object gets what is in it
-	if in.Text == "" {
-		for _, p := range r.all() {
-			w.copy(o, field("any ", p.key))
+}
+
+func (r *root) struct_() *typ {
+	t := r.typ
+	for t.kind == 'a' {
+		t = t.elem
+	}
+	if t.kind != 's' {
+		return nil
+	}
+	return t
+}
+
+func object(t *typ) Name { return Name{"", t.key(), "object " + t.key()} }
+
+// shape says what is in an object of this type, for a library that gets one. All objects of a type are one.
+func (w *writer) shape(t *typ) Name {
+	o := object(t)
+	if !w.once("shape " + o.Text) {
+		return o
+	}
+	for _, p := range (&root{typ: t}).all() {
+		w.tie(p.key)
+		w.copy(o.sub("[*]"), field("any ", p.key))
+		for _, f := range w.m.members(p.key) {
+			if u := w.m.object(f); u != nil && u.kind == 's' {
+				w.is(o.sub("[*]"), Val{IsVal: ValObj, Obj: Obj{w.shape(u), 0}})
+			}
 		}
 	}
+	w.m.index()
+	if c := w.m.said[strings.ReplaceAll(t.key(), "> >", ">>")]; c != "" && w.r.classes[c] {
+		w.copy(o.sub("[*]"), vptr(c))
+	}
+	return o
+}
+func (n Name) sub(s string) Name { n.Text += s; return n }
+
+// given says that a pointer to this struct goes where nothing says its type any more.
+func (w *writer) given(t *typ) {
+	if w.r.first && t.kind == 's' {
+		w.r.view(w.m, t).given = true
+	}
+}
+
+// taken says that a pointer without a type is used as one to this struct.
+func (w *writer) taken(t *typ) {
+	if w.r.first && t.kind == 's' {
+		w.r.view(w.m, t).used = true
+	}
+}
+
+// outside gives the argument for code that is not known here, or not before the program runs. That one can look at what is in the object.
+func (w *writer) outside(v value, n Name) Name {
+	t := w.object(v)
+	if r := w.addr(v).root; t == nil && r != nil {
+		t = r.struct_() // a list of them
+	}
+	if v.typ.kind != 'p' || t == nil || t.kind != 's' {
+		return n
+	}
+	w.given(t)
+	d := w.fresh()
+	w.copy(d, n)
+	w.is(d, Val{IsVal: ValObj, Obj: Obj{w.shape(t), 0}})
+	return d
 }
 
 func (w *writer) function(f *fun) {
@@ -575,7 +651,7 @@ func (w *writer) function(f *fun) {
 	w.from = w.m.lines[file]
 	d := Fn{Name: w.name, Line: w.from + ":" + line, Method: f.name == "main" || !w.r.main && !f.local}
 	for i, p := range f.params {
-		q := Name{}
+		q := w.nowhere()
 		if f.ptypes[i].lay().pointers() {
 			q = Name{w.name.Unit, w.name.Word, fmt.Sprintf("%s(%d)", w.name.Text, i)}
 			w.copy(w.local("%"+p), q)
@@ -586,6 +662,7 @@ func (w *writer) function(f *fun) {
 		d.Outs = []Name{w.local(" result")}
 	}
 	w.unit.Fns = append(w.unit.Fns, d)
+	w.decl(f)
 	if !f.local && w.name.Text[len(w.name.Text)-1] != ')' {
 		w.unit.Symbols = append(w.unit.Symbols, Symbol{f.name, w.name})
 	}
@@ -620,7 +697,7 @@ func (w *writer) addr(v value) addr {
 					if len(x.args) > 0 && (x.args[0].kind != 'c' || x.args[0].num != 1) {
 						t = (&typ{kind: 'a', n: 1, elem: t}).lay()
 					}
-					r = &root{at: w.local("%" + v.name), typ: t, list: w.m.leads(w.f.slots[v.name])}
+					r = &root{at: w.local("%" + v.name), typ: t, list: w.m.leads(w.f.slots[v.name]), note: w.f.slots[v.name]}
 					w.made[w.name.Text+"%"+v.name] = r
 				}
 				return addr{root: r, elem: r.typ}
@@ -629,6 +706,11 @@ func (w *writer) addr(v value) addr {
 			case "bitcast", "addrspacecast", "freeze":
 				v = x.args[0]
 				continue
+			case "call":
+				if strings.HasPrefix(x.fn.name, "llvm.threadlocal.address") {
+					v = x.args[0]
+					continue
+				}
 			}
 			break
 		}
@@ -653,8 +735,11 @@ func (w *writer) addr(v value) addr {
 
 func (w *writer) gep(a addr, t *typ, idx []value) addr {
 	t.lay()
-	if t.kind == 's' && !t.union() && a.elem != nil && a.elem.kind != 'o' && a.elem.key() != t.key() && !(a.elem.kind == 'a' && a.elem.elem.key() == t.key()) {
+	if t.kind == 's' && !t.union() && !t.inner() && a.elem != nil && a.elem.kind != 'o' && a.elem.key() != t.key() && !(a.elem.kind == 'a' && a.elem.elem.key() == t.key()) {
 		w.recast(a, t)
+	}
+	if t.kind == 's' && t.name != "" && t.inner() && a.root == nil && a.key == "" {
+		a = w.start_(a) // it is in the struct that the source names there
 	}
 	move := func(v value, size int) {
 		if v.kind == 'c' {
@@ -681,7 +766,9 @@ func (w *writer) gep(a addr, t *typ, idx []value) addr {
 			e = e.elem
 		case 's':
 			a.off += e.offs[v.num]
-			if a.root == nil && !e.union() {
+			if a.root == nil && a.key != "" && !a.bytes && (e.union() || e.inner()) {
+				a.key = onward(a.key, e.offs[v.num])
+			} else if a.root == nil && !e.union() {
 				a.key, a.bytes = fmt.Sprintf("%s@%d", e.key(), e.offs[v.num]), false
 			}
 			e = e.fields[v.num]
@@ -735,14 +822,33 @@ func (w *writer) recast(a addr, t *typ) {
 				}
 			}
 			if a.elem.union() {
-				w.same(p.key, a.key)
+				k := a.key
+				if k == blank {
+					k = fmt.Sprintf("%s@%d", a.elem.key(), p.off)
+				}
+				w.same(p.key, k)
 			}
 		}
 	}
 }
 
+// start gives the first field, for the address of a struct that is read as it is.
+func (w *writer) start_(a addr) addr {
+	if a.root == nil && a.key == "" && !a.bytes && !a.some && a.off == 0 {
+		if t := w.object(a.base); t != nil {
+			for _, p := range (&root{typ: t}).all() {
+				if p.off == 0 {
+					a.key = p.key
+				}
+			}
+		}
+	}
+	return a
+}
+
 // at gives the places that an address can name: to read there, and to write there.
 func (w *writer) at(a addr) (in, out Name) {
+	a = w.start_(a)
 	switch {
 	case a.root != nil && (a.whole || a.off < 0 || a.off >= max(a.root.typ.size, 1) && !a.some):
 		return w.each(a.root, 0, true)
@@ -755,9 +861,32 @@ func (w *writer) at(a addr) (in, out Name) {
 		w.tie(a.key)
 		return field("any ", a.key), field("far ", a.key)
 	}
-	k := w.m.behind(w.note(a.base, 0))
-	w.tie(k)
-	return field("any ", k), field("far ", k)
+	// A union says more than one thing of what it leads to.
+	var ks []string
+	if x := w.regs[a.base.name]; a.base.kind == 'r' && x != nil && x.op == "load" {
+		for _, n := range w.notes(x.args[0]) {
+			if k := w.m.behind(n); !slices.Contains(ks, k) {
+				ks = append(ks, k)
+			}
+		}
+	}
+	if len(ks) < 2 || slices.Contains(ks, wild) {
+		k := w.m.behind(w.note(a.base, 0))
+		if k == wild && a.num {
+			k = "*long" // a number with 64 bits is read and written as one, unless it was made from an address right there
+		}
+		w.tie(k)
+		return field("any ", k), field("far ", k)
+	}
+	in, out = w.local("%"+a.base.name+" has"), w.local("%"+a.base.name+" gets")
+	if w.once("union " + in.Text) {
+		for _, k := range ks {
+			w.tie(k)
+			w.copy(in, field("any ", k))
+			w.copy(field("far ", k), out)
+		}
+	}
+	return in, out
 }
 
 // val gives a place with this value.
@@ -785,8 +914,15 @@ func (w *writer) val(v value) Name {
 
 func (w *writer) address(d Name, a addr) {
 	if a.root == nil {
-		if a.key != "" && a.elem != nil && a.elem.kind != 's' {
-			w.same(a.key, w.m.leads(w.m.member(a.key))) // the address of a field
+		if a.key != "" && a.elem != nil && a.elem.kind == 's' && a.elem.name != "" && (a.elem.inner() || a.elem.union()) {
+			for _, p := range (&root{typ: a.elem}).all() { // a union, or a struct without a name, on its own
+				w.same(onward(a.key, p.off), p.key)
+			}
+		}
+		if a.key != "" && a.elem != nil && (a.elem.kind != 's' || a.elem.name == "" || a.elem.union()) {
+			for _, f := range w.m.members(a.key) {
+				w.same(a.key, w.m.leads(f)) // the address of a field
+			}
 		}
 		w.copy(d, w.val(a.base))
 		return
@@ -796,14 +932,32 @@ func (w *writer) address(d Name, a addr) {
 	for e != nil && e.kind == 'a' {
 		e = e.elem
 	}
-	if e == nil || e.kind != 's' || e.union() {
-		for _, p := range a.root.all() {
-			if a.some || a.whole || p.off >= a.off && (a.elem == nil || p.off < a.off+max(a.elem.size, 8)) {
-				w.same(p.key, w.m.leads(w.m.member(p.key)))
+	if e != nil && e.kind == 's' && e.name != "" && (e.inner() || e.union()) && a.root.typ != e {
+		for _, p := range (&root{typ: e}).all() {
+			for _, q := range a.root.all() {
+				if q.off == a.off+p.off {
+					w.same(q.key, p.key)
+				}
 			}
 		}
 	}
-	if len(a.root.all()) > 0 {
+	if e == nil || e.kind != 's' || e.union() || e.name == "" {
+		for _, p := range a.root.all() {
+			if a.some || a.whole || p.off >= a.off && (a.elem == nil || p.off < a.off+max(a.elem.size, 8)) {
+				if p.key[0] == '*' {
+					continue // it has the key of its type
+				}
+				fs := w.m.members(p.key)
+				if fs[0] == "" && a.root.note != "" {
+					fs = w.m.at(a.root.note, p.off, 0, nil)
+				}
+				for _, f := range fs {
+					w.same(p.key, w.m.leads(f))
+				}
+			}
+		}
+	}
+	if len(a.root.all()) > 0 && a.root.struct_() == nil { // the type of a pointer to a struct says it
 		w.is(d, Val{IsVal: ValObj, Obj: Obj{a.root.object(), 0}})
 	}
 }
@@ -827,7 +981,9 @@ func (w *writer) put(d Name, v value) {
 			w.address(d, addr{root: r, elem: r.typ})
 		}
 	case 'e':
-		w.address(d, w.addr(v))
+		if !w.built(v) {
+			w.address(d, w.addr(v))
+		}
 	case 'x':
 		if v.op == "inttoptr" {
 			w.is(d, anyVal)
@@ -844,94 +1000,6 @@ func (w *writer) put(d Name, v value) {
 	}
 }
 
-// number follows a whole number back to an address that it was made from.
-func (w *writer) number(v value, deep int) (Name, bool) {
-	if v.kind == 'x' && v.op == "ptrtoint" {
-		return w.val(v.sub[0]), true
-	}
-	x := w.regs[v.name]
-	if v.kind != 'r' || x == nil || deep > 20 {
-		return Name{}, false
-	}
-	switch x.op {
-	case "ptrtoint":
-		return w.val(x.args[0]), true
-	case "load":
-		in, _ := w.at(w.addr(x.args[0]))
-		return in, true
-	case "add", "sub", "and", "or", "xor":
-		for _, a := range x.args {
-			if n, ok := w.number(a, deep+1); ok {
-				return n, true
-			}
-		}
-	}
-	return Name{}, false
-}
-
-// object gives the struct that a pointer of this type leads to, as the source says it.
-func (m *module) object(id string) *typ {
-	p := ""
-	for range 20 {
-		n := m.info[id]
-		switch n.kind {
-		case "variable", "member", "const_type", "volatile_type", "restrict_type":
-		case "typedef":
-			p = n.name
-		case "pointer_type":
-			p = "*"
-			for {
-				n = m.info[n.base]
-				if n.kind == "typedef" {
-					p = n.name
-				} else if n.kind != "const_type" && n.kind != "volatile_type" {
-					break
-				}
-			}
-			if n.kind == "union_type" && n.name != "" {
-				return m.types["union."+n.name]
-			} else if n.kind == "union_type" {
-				return m.types["union."+p]
-			} else if n.kind != "structure_type" {
-				return nil
-			}
-			if n.name != "" {
-				p = n.name
-			}
-			return m.types["struct."+p]
-		default:
-			return nil
-		}
-		id = n.base
-	}
-	return nil
-}
-
-// member gives the note of a field.
-func (m *module) member(key string) string {
-	if m.fields == nil {
-		m.fields = map[string]string{}
-		named := map[string]string{}
-		for _, n := range m.info {
-			if n.kind == "typedef" && m.info[n.base].kind == "structure_type" && m.info[n.base].name == "" {
-				named[n.base] = n.name
-			}
-		}
-		for id, n := range m.info {
-			if n.kind == "structure_type" {
-				s := n.name
-				if s == "" {
-					s = named[id]
-				}
-				for _, f := range m.info[n.base].list {
-					m.fields[fmt.Sprintf("struct.%s@%d", s, m.info[f].off)] = f
-				}
-			}
-		}
-	}
-	return m.fields[key]
-}
-
 // inMemory gives the struct that the pointer at this address leads to.
 func (w *writer) inMemory(v value) *typ {
 	if v.kind == 'r' {
@@ -939,16 +1007,8 @@ func (w *writer) inMemory(v value) *typ {
 			return w.m.object(n)
 		}
 	}
-	a := w.addr(v)
-	if a.key != "" {
-		return w.m.object(w.m.member(a.key))
-	}
-	if a.root != nil && !a.whole {
-		for _, p := range a.root.all() {
-			if p.off == a.off {
-				return w.m.object(w.m.member(p.key))
-			}
-		}
+	if n := w.notes(v); len(n) == 1 {
+		return w.m.object(n[0])
 	}
 	return nil
 }
@@ -959,14 +1019,28 @@ func (w *writer) object(v value) *typ {
 		switch x.op {
 		case "load":
 			return w.inMemory(x.args[0])
+		case "phi", "select", "freeze", "bitcast":
+			for _, a := range x.args {
+				if a.kind == 'r' && a.name != v.name {
+					if y := w.regs[a.name]; y != nil && y.op != "phi" {
+						return w.object(a)
+					}
+				}
+			}
 		case "call":
 			if x.fn.kind == 'g' && w.m.funcs[x.fn.name] != nil {
-				return w.m.signature(w.m.funcs[x.fn.name], 0)
+				if t := w.m.signature(w.m.funcs[x.fn.name], 0); t != nil {
+					return t
+				}
 			}
+			return w.uses()[v.name]
 		}
 	}
 	if a := w.addr(v); a.elem != nil && a.elem.kind == 's' {
 		return a.elem
+	}
+	if w.regs[v.name] == nil {
+		return w.m.object(w.note(v, 0))
 	}
 	return nil
 }
@@ -998,48 +1072,365 @@ func (w *writer) cast(from, to *typ) {
 	}
 }
 
+// uses gives the type of each new object: what the first code that has it takes it for.
+func (w *writer) uses() map[string]*typ {
+	if w.f.types != nil {
+		return w.f.types
+	}
+	w.f.types = map[string]*typ{}
+	set := func(v value, t *typ) {
+		if x := w.regs[v.name]; v.kind == 'r' && x != nil && x.op == "call" && t != nil && w.f.types[v.name] == nil {
+			w.f.types[v.name] = t
+		}
+	}
+	for i := range w.f.code {
+		switch x := &w.f.code[i]; x.op {
+		case "store":
+			set(x.args[0], w.inMemory(x.args[1]))
+		case "getelementptr":
+			if x.src.kind == 's' {
+				set(x.args[0], x.src)
+			}
+		case "call":
+			if f := w.m.funcs[x.fn.name]; x.fn.kind == 'g' && f != nil {
+				for i, a := range x.args {
+					set(a, w.m.signature(f, i+1))
+				}
+			}
+		}
+	}
+	return w.f.types
+}
+
+// notes gives what the source says of the place at this address. A union says more than one.
+func (w *writer) notes(v value) []string {
+	a := w.addr(v)
+	if a.key != "" {
+		return w.m.members(a.key)
+	}
+	if a.root == nil || a.whole {
+		return nil
+	}
+	off := a.off
+	if a.root.note != "" {
+		if out := w.m.at(a.root.note, off, 0, nil); out != nil {
+			return out
+		}
+	}
+	if a.root.big() || a.some {
+		off = fold(a.root.typ, off)
+	}
+	for _, p := range a.root.all() {
+		if (p.off == off || p.fold == off) && p.key[0] != '*' {
+			return w.m.members(p.key)
+		}
+	}
+	return nil
+}
+
+// typed says that the source gives a struct for the pointer at this address.
+func (w *writer) typed(v value) bool {
+	if n, ok := w.f.slots[v.name]; ok && v.kind == 'r' {
+		return w.m.object(n) != nil
+	}
+	ns := w.notes(v)
+	for _, n := range ns {
+		if w.m.object(n) == nil {
+			return false
+		}
+	}
+	return len(ns) > 0
+}
+
+// says says that a pointer to this struct can stand at this address, as the source has it. A union says more than one.
+func (w *writer) says(v value, t *typ) bool {
+	for _, f := range w.notes(v) {
+		if o := w.m.object(f); o != nil && o.key() == t.key() {
+			return true
+		}
+	}
+	return false
+}
+
+// pass says that a pointer goes to a place whose note is `to`.
+// A pointer to a struct that the source names carries nothing: its type says which object is there. It gets its object where it goes to a place
+// without such a type.
+func (w *writer) pass(v value, to string) {
+	a, b := w.object(v), w.m.object(to)
+	if to != "" {
+		w.cast(a, b)
+		w.turn(v, to)
+	}
+	if a != nil && b == nil {
+		w.given(a)
+	} else if a == nil && b != nil && w.unsaid(v, b) {
+		w.taken(b)
+	}
+	if b != nil && v.kind == 'r' && !w.kept(v, 0) {
+		w.makes(b)
+	}
+}
+
+// kept says that this pointer can lead to an object that somebody put away: it comes from a parameter, from memory, or from a function that only hands
+// out such ones. An allocator gives old memory for a new object, and what was in the old one is not read there. So it is no reason to join two types.
+func (w *writer) kept(v value, deep int) bool {
+	x := w.regs[v.name]
+	if v.kind != 'r' || x == nil || deep > 30 {
+		return true
+	}
+	if w.busy[v.name] {
+		return false // it is made from itself, such as `p += n`: the others say what it is
+	}
+	if w.busy == nil {
+		w.busy = map[string]bool{}
+	}
+	w.busy[v.name] = true
+	defer delete(w.busy, v.name)
+	switch x.op {
+	case "load":
+		y := w.regs[x.args[0].name]
+		if x.args[0].kind != 'r' || y == nil || y.op != "alloca" {
+			return true
+		}
+		some := false
+		for _, v := range w.stores()[x.args[0].name] {
+			some = true
+			if (v.kind != 'c' || v.num != 0) && v.name != x.args[0].name && w.kept(v, deep+5) {
+				return true
+			}
+		}
+		return !some
+	case "phi", "select":
+		for _, a := range x.args {
+			if a.kind != 'c' && w.kept(a, deep+5) {
+				return true
+			}
+		}
+		return false
+	case "getelementptr", "freeze", "bitcast", "inttoptr", "ptrtoint":
+		return w.kept(x.args[0], deep+1)
+	case "call":
+		if x.fn.kind != 'g' {
+			return false
+		}
+		for _, n := range w.symbol(x.fn.name) {
+			m := w.r.mods[n.Unit]
+			if m == nil || m.funcs[x.fn.name] != nil && !w.r.hands(m, x.fn.name) {
+				return false // what a library gives is no object of which something is known here
+			}
+		}
+		return true
+	}
+	return true
+}
+
+// new gives the calls that made this pointer, without what was kept.
+func (w *writer) new(v value, deep int) []value {
+	x := w.regs[v.name]
+	if v.kind == 'g' || v.kind == 'e' || v.kind == 'x' {
+		return []value{v}
+	}
+	if v.kind != 'r' || x == nil || deep > 10 {
+		return nil
+	}
+	var from []value
+	switch x.op {
+	case "load":
+		if y := w.regs[x.args[0].name]; x.args[0].kind == 'r' && y != nil && y.op == "alloca" {
+			from = w.stores()[x.args[0].name]
+		}
+	case "phi", "select":
+		from = x.args
+	case "getelementptr", "freeze", "bitcast":
+		from = x.args[:1]
+	case "call":
+		if !w.kept(v, 0) {
+			return []value{v}
+		}
+	}
+	var out []value
+	for _, v := range from {
+		if x.op != "load" || v.name != x.args[0].name {
+			out = append(out, w.new(v, deep+1)...)
+		}
+	}
+	return out
+}
+
+func (w *writer) stores() map[string][]value {
+	if w.f.stores == nil {
+		w.f.stores = map[string][]value{}
+		for _, x := range w.f.code {
+			if x.op == "store" && x.args[1].kind == 'r' {
+				w.f.stores[x.args[1].name] = append(w.f.stores[x.args[1].name], x.args[0])
+			}
+		}
+	}
+	return w.f.stores
+}
+
+// hands says that all a function gives back was kept somewhere.
+func (r *reader) hands(m *module, n string) bool {
+	f := m.funcs[n]
+	if a, ok := r.hand[f]; ok {
+		return a
+	}
+	if !f.body {
+		return true
+	}
+	if r.hand == nil {
+		r.hand = map[*fun]bool{}
+	}
+	r.hand[f] = true // for one that calls itself
+	w := &writer{r: r, m: m, f: f, regs: map[string]*instr{}}
+	for i := range f.code {
+		w.regs[f.code[i].out] = &f.code[i]
+	}
+	delete(w.regs, "")
+	for _, x := range f.code {
+		if x.op == "ret" && len(x.args) > 0 && !w.all(x.args[0], 0) {
+			r.hand[f] = false
+		}
+	}
+	return r.hand[f]
+}
+
+// all says the same of each value that can be there, for a function that has one way out.
+func (w *writer) all(v value, deep int) bool {
+	if x := w.regs[v.name]; v.kind == 'r' && x != nil && x.op == "load" && deep < 30 {
+		if y := w.regs[x.args[0].name]; x.args[0].kind == 'r' && y != nil && y.op == "alloca" {
+			for _, v := range w.stores()[x.args[0].name] {
+				if (v.kind != 'c' || v.num != 0) && !w.all(v, deep+5) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	return w.kept(v, deep)
+}
+
+// unsaid says that the source gives no type of what this pointer leads to.
+func (w *writer) unsaid(v value, t *typ) bool {
+	if x := w.regs[v.name]; v.kind == 'r' && x != nil && x.op == "load" && w.says(x.args[0], t) {
+		return false
+	}
+	if x := w.regs[v.name]; v.kind == 'r' && x != nil && x.op == "call" && x.fn.kind == 'g' && w.fresh_(x) {
+		return false
+	}
+	n := w.note(v, 0)
+	return v.kind == 'r' && (n == "" || w.m.vague(n)) && w.kept(v, 0)
+}
+
+// fresh_ says that this call gives a new object.
+func (w *writer) fresh_(x *instr) bool {
+	f := w.m.funcs[x.fn.name]
+	return f != nil && (f.fresh || w.m.makes[f.attrs])
+}
+
+// sign gives the note of a parameter.
+func (m *module) sign(f *fun, i int) string {
+	if l := m.info[m.info[m.info[f.dbg].base].base].list; i < len(l) && len(l) >= len(f.params)+1 {
+		return l[i]
+	}
+	return ""
+}
+
 func (w *writer) instr(x *instr, d Fn) {
 	switch x.op {
 	case "store":
 		if x.args[0].typ.kind == 'p' {
-			w.cast(w.object(x.args[0]), w.inMemory(x.args[1]))
 			if n, ok := w.f.slots[x.args[1].name]; ok && x.args[1].kind == 'r' {
-				w.turn(x.args[0], n)
+				w.pass(x.args[0], n)
 			} else if d := w.addr(x.args[1]); d.key != "" {
-				w.turn(x.args[0], w.m.member(d.key))
+				if a := w.object(x.args[0]); a == nil || !w.says(x.args[1], a) {
+					w.pass(x.args[0], w.m.member(d.key))
+				}
+			} else if x.args[1].kind == 'g' && w.m.globals[x.args[1].name] != nil {
+				w.pass(x.args[0], w.m.globals[x.args[1].name].dbg)
+			} else if a := w.object(x.args[0]); a == nil || !w.says(x.args[1], a) {
+				w.cast(a, w.inMemory(x.args[1]))
+				n := ""
+				if _, p := w.m.strip(w.note(x.args[1], 0)); p.kind == "pointer_type" {
+					n = p.base
+				}
+				w.pass(x.args[0], n)
 			}
 		}
 	case "getelementptr":
-		if x.src.kind == 's' && !x.src.union() {
-			w.cast(w.object(x.args[0]), x.src)
+		if x.src.kind == 's' && !x.src.union() && !x.src.inner() {
+			if a := w.object(x.args[0]); a != nil {
+				w.cast(a, x.src)
+			} else if w.unsaid(x.args[0], x.src) {
+				w.taken(x.src)
+			}
+			if x.args[0].kind == 'r' && !w.kept(x.args[0], 0) {
+				w.makes(x.src)
+			}
+		}
+	case "ptrtoint":
+		if a := w.object(x.args[0]); a != nil {
+			w.given(a)
 		}
 	case "call":
 		if f := w.m.funcs[x.fn.name]; x.fn.kind == 'g' && f != nil && f.body {
 			for i, a := range x.args {
-				w.cast(w.object(a), w.m.signature(f, i+1))
-				if l := w.m.info[w.m.info[w.m.info[f.dbg].base].base].list; i+1 < len(l) && len(l) >= len(f.params)+1 {
-					w.turn(a, l[i+1])
-				}
+				w.pass(a, w.m.sign(f, i+1))
 			}
 		}
 	case "ret":
 		if len(x.args) > 0 {
-			w.cast(w.object(x.args[0]), w.m.signature(w.f, 0))
+			w.pass(x.args[0], w.m.sign(w.f, 0))
 		}
 	}
 	to := w.local("%" + x.out)
 	has := x.out != "" && x.typ != nil && x.typ.lay().pointers()
 	switch x.op {
-	case "alloca", "getelementptr", "add", "sub", "and", "or", "xor", "ptrtoint":
-	case "load":
+	case "alloca":
+		w.makes(x.typ)
+	case "getelementptr", "landingpad":
+	case "add", "sub", "and", "or", "xor", "ptrtoint":
 		if has {
-			w.load(to, w.addr(x.args[0]))
+			as := x.args
+			if x.op == "sub" { // an address less a number is one, and what is between two addresses is not
+				as = as[:1]
+				if w.address_(x.args[0]) && w.address_(x.args[1]) {
+					as = nil
+				}
+			}
+			for _, a := range as {
+				if a.kind != 'c' {
+					w.put(to, a)
+				}
+			}
+		}
+	case "load":
+		if v, ok := w.m.virtuals(w.f)[x.out]; ok {
+			if v.slot != "" {
+				w.is(to, anyVal) // for who does not call it at once
+			}
+		} else if has && (x.typ.kind != 'p' || w.object(value{kind: 'r', name: x.out}) == nil) {
+			w.load(to, w.addr(x.args[0]), x.typ)
 		}
 	case "store":
-		w.store(w.addr(x.args[1]), x.args[0])
+		a := w.addr(x.args[1])
+		if t := w.object(x.args[0]); x.args[0].typ.kind == 'p' && t != nil && x.args[0].kind == 'r' && w.typed(x.args[1]) {
+			w.val(x.args[0])
+			return // both say their type, so nothing has to go along
+		}
+		w.store(a, x.args[0])
+		if a.root != nil && a.root.out && x.args[0].kind != 'c' && x.args[0].typ.lay().real() { // a library has this variable, so it gets what is put there
+			w.call(Call{Site: w.site(x), Callee: Callee{Known: a.root.at}, Args: []Name{w.val(x.args[0])}})
+		}
 	case "ret":
 		if len(x.args) > 0 && len(d.Outs) > 0 {
-			w.put(d.Outs[0], x.args[0])
+			if n := w.m.sign(w.f, 0); n != "" && w.m.vague(n) && x.args[0].typ.kind == 'p' && !w.r.hands(w.m, w.f.name) {
+				for _, v := range w.new(x.args[0], 0) { // an allocator that can also give back what it got, as realloc does
+					w.put(d.Outs[0], v)
+				}
+			} else {
+				w.put(d.Outs[0], x.args[0])
+			}
 		}
 	case "phi", "select", "bitcast", "addrspacecast", "freeze", "extractvalue", "insertvalue":
 		if has {
@@ -1052,14 +1443,15 @@ func (w *writer) instr(x *instr, d Fn) {
 			w.copy(to, w.val(x.args[0]))
 		}
 	case "inttoptr":
-		w.is(to, anyVal)
-		if n, ok := w.number(x.args[0], 0); ok {
-			w.copy(to, n)
+		w.put(to, x.args[0])
+		// The first half of a pointer to a method is the function. Any other number can be anything.
+		if y := w.regs[x.args[0].name]; x.args[0].kind != 'r' || y == nil || y.op != "extractvalue" || y.args[0].typ == nil || y.args[0].typ.key() != "{i64 i64 }" {
+			w.is(to, anyVal)
 		}
 	case "atomicrmw", "cmpxchg":
 		a := w.addr(x.args[0])
 		if has {
-			w.load(to, a)
+			w.load(to, a, x.typ)
 		}
 		w.store(a, x.args[len(x.args)-1])
 	case "call":
@@ -1071,38 +1463,92 @@ func (w *writer) instr(x *instr, d Fn) {
 	}
 }
 
-func (w *writer) load(to Name, a addr) {
-	if a.root != nil && !a.some && !a.whole && !w.pointerAt(a.root, a.off) {
+// parts goes through a value of more than one part, such as a small struct that a function gives back.
+func (a addr) parts(t *typ, act func(a addr, t *typ)) {
+	t.lay()
+	var go_ func(t *typ, off int)
+	go_ = func(t *typ, off int) {
+		t.lay()
+		switch {
+		case t.kind == 's':
+			for i, f := range t.fields {
+				go_(f, off+t.offs[i])
+			}
+		case t.kind == 'a' && t.n <= most:
+			for i := range t.n {
+				go_(t.elem, off+i*t.elem.size)
+			}
+		case t.pointers():
+			b := a
+			b.off += off
+			if a.key != "" {
+				b.key = onward(a.key, off)
+			}
+			act(b, t)
+		}
+	}
+	go_(t, 0)
+}
+
+func (w *writer) load(to Name, a addr, t *typ) {
+	if t.kind == 's' || t.kind == 'a' {
+		a.parts(t, func(a addr, t *typ) {
+			w.load(to, a, t)
+			key := a.key
+			if a.root != nil && !a.whole {
+				for _, p := range a.root.all() {
+					if p.off == a.off {
+						key = p.key
+					}
+				}
+			}
+			if o := w.m.object(w.m.member(key)); o != nil && o.kind == 's' {
+				w.is(to, Val{IsVal: ValObj, Obj: Obj{w.shape(o), 0}})
+			}
+		})
+		return
+	}
+	if t.real() && a.root != nil && !a.some && !a.whole && !w.pointerAt(a.root, a.off) {
 		w.is(to, anyVal) // no pointer is there, as far as the type says
 	}
-	if a.bytes || a.root != nil && a.root.out {
+	if t.real() && (a.bytes || a.root != nil && a.root.out) {
 		w.is(to, anyVal)
 	}
+	a.num = t.kind == 'i'
 	in, _ := w.at(a)
 	w.copy(to, in)
 	if w.list && a.root == nil && a.key == "" {
-		w.copy(to, field("any ", "..."))
+		w.copy(to, w.more(w.name, kindWord(t)))
 	}
 }
 
 func (w *writer) store(a addr, v value) {
-	if a.bytes && v.typ.lay().pointers() {
+	if (v.typ.kind == 's' || v.typ.kind == 'a') && v.kind != 'c' {
+		a.parts(v.typ, func(a addr, t *typ) { v := v; v.typ = t; w.store(a, v) })
+		return
+	}
+	if a.bytes && v.typ.lay().real() {
 		w.put(somewhere, v)
 	}
+	a.num = v.typ.kind == 'i' && !w.address_(v)
 	_, out := w.at(a)
 	if v.typ.lay().pointers() {
 		w.put(out, v)
-		return
-	}
-	if n, ok := w.number(v, 0); ok && v.typ.size == 8 {
-		if x := w.regs[v.name]; x == nil || x.op != "load" {
-			w.copy(out, n)
+		// A number that no rule follows, where a pointer is.
+		if v.kind != 'r' || v.typ.kind != 'i' || w.regs[v.name] != nil || a.root == nil || a.some || a.whole || !w.pointerAt(a.root, a.off) {
 			return
 		}
 	}
 	if a.root != nil && v.kind != 'c' && (a.whole || a.some && !a.root.strides(v.typ.size) || !a.some && w.pointerAt(a.root, a.off)) {
 		w.is(out, anyVal) // a number where a pointer is
 	}
+}
+
+func kindOf(p part) *typ {
+	if p.num {
+		return &typ{kind: 'i', bits: 64, size: 8, align: 8, done: true}
+	}
+	return pointer
 }
 
 // move copies bytes from one object to another.
@@ -1116,7 +1562,7 @@ func (w *writer) move(to, from addr, size int) {
 			e := w.exact(to.root, p.off)
 			switch {
 			case from.root != nil && !from.some && !from.whole:
-				w.load(e, addr{root: from.root, off: p.off - to.off + from.off})
+				w.load(e, addr{root: from.root, off: p.off - to.off + from.off}, kindOf(p))
 			case from.root != nil:
 				in, _ := w.each(from.root, 0, true)
 				w.copy(e, in)
@@ -1158,15 +1604,29 @@ func (w *writer) calls(x *instr, to Name, has bool) {
 		}
 		return
 	}
-	c := Call{Site: Name{w.m.name, w.name.Text, w.from + ":" + w.m.lines[x.dbg]}}
-	outs := []Name{{}}
-	if has {
+	fn := x.fn
+	for fn.kind == 'x' {
+		fn = fn.sub[0]
+	}
+	known := fn.kind == 'g' && w.isFun(fn.name)
+	lib := known && w.symbol(fn.name)[0].Unit == ""
+	if lib && w.made_(x, to) {
+		return
+	}
+	c := Call{Site: w.site(x)}
+	outs := []Name{w.nowhere()}
+	if has && (x.typ.kind != 'p' || w.object(value{kind: 'r', name: x.out}) == nil) {
 		outs[0] = to
 	}
-	for _, a := range x.args {
+	for i, a := range x.args {
 		n := Name{}
-		if a.typ.lay().pointers() && a.kind != 'c' {
+		if f := w.m.funcs[x.fn.name]; x.fn.kind == 'g' && f != nil && f.body && a.kind == 'r' && w.object(a) != nil && w.m.object(w.m.sign(f, i+1)) != nil {
+			w.val(a) // both say their type, so nothing goes along. But others have the address now
+		} else if a.typ.lay().pointers() && a.kind != 'c' {
 			n = w.val(a)
+			if x.fn.kind != 'g' || lib {
+				n = w.outside(a, n)
+			}
 		}
 		c.Args = append(c.Args, n)
 	}
@@ -1180,20 +1640,42 @@ func (w *writer) calls(x *instr, to Name, has bool) {
 		w.call(c)
 		return
 	}
-	fn := x.fn
-	for fn.kind == 'x' {
-		fn = fn.sub[0]
-	}
-	known := fn.kind == 'g' && w.isFun(fn.name)
-	if x.vari && (!known || w.symbol(fn.name)[0].Unit != "") {
-		for _, a := range c.Args {
-			w.copy(field("any ", "..."), a)
+	if x.vari && !lib {
+		to := []Name{field("any ", "..."), field("any ", "... by address")}
+		if known {
+			to = to[:1]
+			for _, s := range w.symbol(fn.name) {
+				to = append(to, field("any ", "... of "+s.Text))
+			}
+		}
+		for i, a := range c.Args {
+			if f := w.m.funcs[fn.name]; known && f != nil && i < len(f.params) {
+				continue // it has a name
+			}
+			for _, t := range to {
+				t.Word += kindWord(x.args[i].typ)
+				t.Text += kindWord(x.args[i].typ)
+				w.copy(t, a)
+			}
 		}
 	}
 	if !known {
-		c.Callee, c.Outs = Callee{IsCallee: CalleeValue, Value: w.val(fn)}, outs
-		w.call(c)
+		for _, t := range w.callees(fn, 0) {
+			c.Callee, c.Outs = t, outs
+			w.call(c)
+			if t.IsCallee == CalleeMethod && !w.r.local[t.Method.On.Text[len("vptr "):]] { // a library can have made the object
+				c.Callee = Callee{Known: Name{"", "a library's " + t.Method.M.Word, "a library's " + t.Method.M.Word}}
+				w.call(c)
+			}
+		}
 		return
+	}
+	if lib {
+		if has && w.fresh_(x) {
+			outs = []Name{w.nowhere()} // nothing is in it that anybody here does not know
+		} else if has && !x.typ.real() {
+			outs = []Name{w.nowhere()}
+		}
 	}
 	for _, f := range w.symbol(fn.name) {
 		c := c
@@ -1203,7 +1685,9 @@ func (w *writer) calls(x *instr, to Name, has bool) {
 				if a.typ.kind == 'p' && a.kind != 'c' {
 					if r := w.addr(a).root; r != nil {
 						for _, p := range r.all() {
-							c.Outs = append(c.Outs, w.exact(r, p.off))
+							if !p.num {
+								c.Outs = append(c.Outs, w.exact(r, p.off))
+							}
 						}
 					}
 				}
@@ -1211,6 +1695,61 @@ func (w *writer) calls(x *instr, to Name, has bool) {
 		}
 		w.call(c)
 	}
+}
+
+// address_ says that this number was made from an address just before.
+func (w *writer) address_(v value) bool {
+	x := w.regs[v.name]
+	return v.kind == 'x' && v.op == "ptrtoint" || v.kind == 'r' && x != nil && x.op == "ptrtoint"
+}
+
+// nowhere is for what nobody wants. It is not the empty name: that one is also what a call has for a plain number, and then the two would meet.
+func (w *writer) nowhere() Name { return Name{w.m.name, "", "nowhere"} }
+
+// more gives the place of the arguments without a name that this function reads: its own ones, or those of everybody if it got the list from another one.
+func (w *writer) more(f Name, kind string) Name {
+	for _, x := range w.f.code {
+		if x.op == "call" && strings.HasPrefix(x.fn.name, "llvm.va_start") {
+			own := field("any ", "... of "+f.Text+kind)
+			if w.once("more " + own.Text) {
+				w.copy(own, field("any ", "... by address"+kind))
+			}
+			return own
+		}
+	}
+	return field("any ", "..."+kind)
+}
+
+func kindWord(t *typ) string {
+	if t.kind == 'i' {
+		return " number"
+	}
+	return ""
+}
+
+func (w *writer) site(x *instr) Name {
+	return Name{w.m.name, w.name.Text, w.from + ":" + w.m.lines[x.dbg]}
+}
+
+// callees says what this value calls. A table of virtual functions is asked by the class.
+func (w *writer) callees(v value, deep int) []Callee {
+	if v.kind == 'r' {
+		if s := w.m.virtuals(w.f)[v.name]; s.slot != "" {
+			return []Callee{{IsCallee: CalleeMethod, Method: Method{vptr(s.class), Name{"", s.slot, s.slot}}}}
+		}
+		if x := w.regs[v.name]; x != nil && x.op == "phi" && deep < 5 {
+			for _, a := range x.args {
+				if w.m.virtuals(w.f)[a.name].slot != "" {
+					var out []Callee
+					for _, a := range x.args {
+						out = append(out, w.callees(a, deep+1)...)
+					}
+					return out
+				}
+			}
+		}
+	}
+	return []Callee{{IsCallee: CalleeValue, Value: w.val(v)}}
 }
 
 // moves says if the program copies bytes between two objects of which the code says no type.

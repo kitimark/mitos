@@ -1,0 +1,375 @@
+package main
+
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/version"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+
+	"golang.org/x/mod/modfile"
+	"golang.org/x/tools/go/packages"
+)
+
+// unit is a package, or the tests of one.
+type unit struct {
+	mod     *module
+	files   []string
+	imports []string // units
+	module  []string // files that say what the module is
+	absent  []string // the folder of each package of the module that an import names and that is not there
+	failed  string   // why the module could not be loaded. Then this is no package
+}
+
+// module is a folder where Go is asked. A module that Go refuses is asked once more with a copy of its go.mod, which Go may change.
+type module struct {
+	dir   string
+	flags []string
+}
+
+func (m *module) config(mode packages.LoadMode) *packages.Config {
+	c := &packages.Config{Dir: m.dir, Mode: mode | packages.NeedName | packages.NeedModule, BuildFlags: m.flags}
+	if m.flags != nil {
+		c.Env = append(os.Environ(), "GOWORK=off")
+	}
+	return c
+}
+
+// repaired is this module with a go.mod of its own, which can lack what the real one lacks. No file of the project changes.
+func (m *module) repaired() (*module, error) {
+	src, err := os.ReadFile(filepath.Join(m.dir, "go.mod"))
+	if err != nil {
+		return nil, err
+	}
+	f, err := modfile.Parse("go.mod", src, func(_, v string) (string, error) { return v, nil })
+	if err != nil {
+		return nil, err
+	}
+	if v := strings.TrimPrefix(runtime.Version(), "go"); f.Go != nil && version.Compare("go"+f.Go.Version, "go"+v) > 0 {
+		f.AddGoStmt(v)
+		f.DropToolchainStmt()
+	}
+	for _, r := range f.Replace { // a folder that is not there: then only who imports it does not compile
+		p := r.New.Path
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(m.dir, p)
+		}
+		if _, err := os.Stat(filepath.Join(p, "go.mod")); r.New.Version == "" && err != nil {
+			old := r.Old
+			f.DropReplace(old.Path, old.Version)
+			f.DropRequire(old.Path)
+		}
+	}
+	dir, err := os.MkdirTemp("", "mitos-go")
+	if err != nil {
+		return nil, err
+	}
+	if src, err = f.Format(); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), src, 0o600); err != nil {
+		return nil, err
+	}
+	if sum, err := os.ReadFile(filepath.Join(m.dir, "go.sum")); err == nil {
+		os.WriteFile(filepath.Join(dir, "go.sum"), sum, 0o600)
+	}
+	return &module{m.dir, []string{"-mod=mod", "-modfile=" + filepath.Join(dir, "go.mod")}}, nil
+}
+
+// modules gives the folders of the modules of the repository. Those of a go.work are read together.
+func (r *reader) modules() (dirs []string, work bool) {
+	out, err := exec.Command("git", append([]string{"-C", r.root}, gitModules[1:]...)...).Output()
+	if err != nil {
+		out = nil
+	}
+	_, err = os.Stat(filepath.Join(r.root, "go.work"))
+	work = err == nil
+	for m := range strings.SplitSeq(string(out), "\x00") {
+		if _, err := os.Stat(filepath.Join(r.root, m)); m != "" && err == nil && !strings.Contains("/"+m, "/testdata/") && !strings.Contains("/"+m, "/vendor/") {
+			dirs = append(dirs, filepath.Join(r.root, filepath.Dir(m)))
+		}
+	}
+	if len(dirs) == 0 {
+		dirs = []string{r.root}
+	}
+	r.list = []Question{goEnv, driver, {IsQuestion: QuestionCommand, Command: Command{Run: gitModules}}}
+	for _, f := range []string{"go.work", "go.work.sum"} {
+		r.list = append(r.list, Question{IsQuestion: QuestionFile, File: f})
+	}
+	for _, d := range dirs {
+		r.list = append(r.list, Question{IsQuestion: QuestionFile, File: r.rel(filepath.Join(d, "go.mod"))})
+	}
+	return
+}
+
+var gitModules = []string{"git", "ls-files", "-z", "-co", "--exclude-standard", "--", "go.mod", "**/go.mod"}
+
+// walked adds what the list of units rests on: each folder that Go looks through, and each file of Go there that no unit has, since it can become one.
+func (r *reader) walked(dirs []string) {
+	has := map[string]bool{}
+	for _, u := range r.units {
+		for _, f := range u.files {
+			has[f] = true
+		}
+	}
+	var walk func(dir string)
+	walk = func(dir string) {
+		es, err := os.ReadDir(dir)
+		if err != nil {
+			return
+		}
+		r.list = append(r.list, Question{IsQuestion: QuestionFolder, Folder: folder(r.rel(dir))})
+		for _, e := range es {
+			name, file := e.Name(), filepath.Join(dir, e.Name())
+			if !e.IsDir() {
+				if strings.HasSuffix(name, ".go") && !has[file] {
+					r.list = append(r.list, Question{IsQuestion: QuestionFile, File: r.rel(file)})
+				}
+				continue
+			}
+			if _, err := os.Stat(filepath.Join(file, "go.mod")); err == nil || name[0] == '.' || name[0] == '_' || name == "testdata" || name == "vendor" {
+				continue
+			}
+			walk(file)
+		}
+	}
+	for _, d := range dirs {
+		walk(d)
+	}
+}
+
+func folder(dir string) Folder { return Folder{dir, append([]string{"go.mod"}, built...)} }
+
+// index names the packages of the project, and those of others that import one of these. No type is checked.
+func (r *reader) index(through []string) ([]string, error) {
+	r.units, r.folders, r.words = map[string]*unit{}, map[string]string{}, map[string]map[string]bool{}
+	dirs, work := r.modules()
+	done := map[string]bool{}
+	load := func(m *module, what string) error {
+		c := m.config(packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports | packages.NeedDeps | packages.NeedForTest)
+		c.Tests = true
+		ps, err := packages.Load(c, what)
+		if err != nil {
+			return err
+		}
+		if !r.packages(m, ps, through, done) { // Go has only errors for it, or the module has no package
+			for _, p := range ps {
+				for _, e := range p.Errors {
+					return e
+				}
+			}
+		}
+		return nil
+	}
+	if work && load(&module{dir: r.root}, "work") != nil { // each module of the workspace
+		done = map[string]bool{}
+	}
+	for _, d := range dirs {
+		if done[d] {
+			continue
+		}
+		m := &module{dir: d}
+		err := load(m, "./...")
+		if err != nil {
+			if again, e := m.repaired(); e == nil && load(again, "./...") == nil {
+				r.temporary = append(r.temporary, again)
+				continue
+			}
+			mod := r.rel(filepath.Join(d, "go.mod"))
+			why, _, _ := strings.Cut(err.Error(), "; to add:\n") // what Go says next is a command, and often not the right one
+			r.units[mod] = &unit{mod: m, module: []string{filepath.Join(d, "go.mod")}, failed: mod + " could not be loaded: " + strings.TrimSpace(why)}
+		}
+	}
+	if len(r.units) == 0 {
+		return nil, fmt.Errorf("no package is in %s", r.root) // to read nothing is no answer
+	}
+	for _, u := range r.units {
+		u.imports = slices.DeleteFunc(u.imports, func(p string) bool { return r.units[p] == nil })
+		slices.Sort(u.imports)
+		u.imports = slices.Compact(u.imports)
+	}
+	r.walked(dirs)
+	return sorted(r.units), nil
+}
+
+func (r *reader) packages(m *module, ps []*packages.Package, through []string, done map[string]bool) (found bool) {
+	packages.Visit(ps, nil, func(p *packages.Package) {
+		if slices.Contains(through, p.PkgPath) {
+			return // the library itself is what the rules speak of
+		}
+		own := p.Module != nil && p.Module.Main
+		if own {
+			done[p.Module.Dir] = true
+		} else if p.Module == nil && len(p.GoFiles) > 0 { // Go names no module for its own source, which can be the project
+			s, err := filepath.Rel(r.root, p.GoFiles[0])
+			own = err == nil && filepath.IsLocal(s)
+		}
+		if own {
+			found = true
+		}
+		for _, t := range through {
+			own = own || p.Imports[t] != nil
+		}
+		files := p.CompiledGoFiles
+		if len(files) == 0 {
+			files = p.GoFiles
+		}
+		if !own || len(files) == 0 || strings.HasSuffix(p.ID, ".test") {
+			return
+		}
+		name := p.PkgPath
+		if t := testsOf(p); t != "" {
+			name = t + testUnit
+			files = slices.DeleteFunc(slices.Clone(files), func(f string) bool { return !strings.HasSuffix(f, "_test.go") })
+			if len(files) == 0 {
+				return
+			}
+		}
+		u := r.units[name]
+		if u == nil {
+			u = &unit{mod: m}
+			r.units[name] = u
+		} else if u.mod != m {
+			return // two modules read it
+		}
+		u.files = append(u.files, files...)
+		for path, i := range p.Imports {
+			u.imports = append(u.imports, i.PkgPath)
+			if p.Module != nil && len(i.Errors) > 0 && len(i.GoFiles) == 0 && strings.HasPrefix(path, p.Module.Path+"/") {
+				u.absent = append(u.absent, filepath.Join(p.Module.Dir, strings.TrimPrefix(path, p.Module.Path)))
+			}
+		}
+		if t := testsOf(p); t != "" {
+			u.imports = append(u.imports, t)
+			if r.folders[t] == "" { // it can have only tests
+				r.folders[t] = r.folderOf(p)
+			}
+		} else {
+			r.folders[p.PkgPath] = r.folderOf(p)
+		}
+		if p.Module != nil {
+			u.module = []string{p.Module.GoMod}
+		}
+	})
+	return
+}
+
+// testsOf gives the package whose tests are in this version of a package, if it has any.
+func testsOf(p *packages.Package) string {
+	files := append(slices.Clone(p.GoFiles), p.CompiledGoFiles...)
+	if p.ForTest == "" && len(files) > 0 && !slices.ContainsFunc(files, func(f string) bool { return !strings.HasSuffix(f, "_test.go") }) {
+		return strings.TrimSuffix(p.PkgPath, "_test") // Go does not say it if something is wrong there
+	}
+	return p.ForTest
+}
+
+// settings are those of Go that can change what it finds. Another one, GOGCCFLAGS, has a new folder each time.
+var settings = []string{"GOVERSION", "GOROOT", "GOMODCACHE", "GOFLAGS", "GOWORK", "GOOS", "GOARCH", "GOEXPERIMENT", "GOTOOLCHAIN", "GO111MODULE",
+	"GO386", "GOAMD64", "GOARM", "GOARM64", "GOMIPS", "GOMIPS64", "GOPPC64", "GORISCV64", "GOWASM",
+	"CGO_ENABLED", "CC", "CXX", "CGO_CFLAGS", "CGO_CPPFLAGS", "CGO_CXXFLAGS", "CGO_LDFLAGS", "PKG_CONFIG"}
+
+var (
+	goEnv  = Question{IsQuestion: QuestionCommand, Command: Command{Run: append([]string{"go", "env"}, settings...)}}
+	driver = Question{IsQuestion: QuestionVariable, Variable: "GOPACKAGESDRIVER"}
+)
+
+// built has the ends of the files that Go makes a package of.
+var built = []string{".go", ".c", ".cc", ".cpp", ".cxx", ".m", ".h", ".hh", ".hpp", ".hxx", ".f", ".F", ".for", ".f90", ".s", ".S", ".sx", ".swig", ".swigcxx", ".syso"}
+
+// asked is what this unit rests on: the files of its packages, and of those that it imports, since their types are in its steps. What Go keeps in its cache
+// and in GOROOT never changes for one version.
+func (r *reader) asked(name string) []Question {
+	out := []Question{goEnv, driver}
+	files, seen := map[string]bool{}, map[string]bool{}
+	folders := map[string]bool{}
+	var add func(u string)
+	add = func(name string) {
+		u := r.units[name]
+		if u == nil || seen[name] {
+			return
+		}
+		seen[name] = true
+		for _, f := range u.files {
+			if s := r.rel(f); !filepath.IsAbs(s) {
+				files[s] = true
+				folders[filepath.Dir(s)] = true
+			}
+		}
+		for _, m := range u.module {
+			files[r.rel(m)] = true
+			files[r.rel(filepath.Join(filepath.Dir(m), "go.sum"))] = true
+			files[r.rel(filepath.Join(filepath.Dir(m), "vendor/modules.txt"))] = true
+		}
+		for _, i := range u.imports {
+			add(i)
+		}
+		for _, d := range u.absent { // a package that is not there can come
+			out = append(out, Question{IsQuestion: QuestionFolder, Folder: folder(r.rel(d))})
+		}
+	}
+	add(name)
+	for _, f := range []string{"go.work", "go.work.sum"} {
+		files[f] = true
+	}
+	for _, d := range sorted(folders) {
+		out = append(out, Question{IsQuestion: QuestionFolder, Folder: folder(d)})
+	}
+	for _, f := range sorted(files) {
+		out = append(out, Question{IsQuestion: QuestionFile, File: f})
+	}
+	return out
+}
+
+func (r *reader) wordsOf(u string) map[string]bool {
+	if w := r.words[u]; w != nil {
+		return w
+	}
+	w := map[string]bool{}
+	for _, name := range r.units[u].files {
+		f, _ := parser.ParseFile(token.NewFileSet(), name, nil, parser.SkipObjectResolution|parser.ParseComments)
+		if f == nil {
+			continue
+		}
+		for _, l := range linknames([]*ast.File{f}) {
+			for _, s := range l {
+				w[s[strings.LastIndexByte(s, '.')+1:]] = true
+			}
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.Ident:
+				w[n.Name] = true
+				w[aStore] = w[aStore] || n.Name == "append" || n.Name == "copy"
+			case *ast.AssignStmt:
+				for _, l := range n.Lhs {
+					part(w, l)
+				}
+			case *ast.RangeStmt:
+				part(w, n.Key)
+				part(w, n.Value)
+			case *ast.SendStmt, *ast.CompositeLit:
+				w[aStore] = true
+			}
+			return true
+		})
+	}
+	r.words[u] = w
+	return w
+}
+
+// aStore is the word of each unit with a step `store` (`storeWord` in Ir/Mean.lean).
+const aStore = "a store"
+
+// part: a write to an element, or through an address.
+func part(w map[string]bool, l ast.Expr) {
+	switch ast.Unparen(l).(type) {
+	case *ast.IndexExpr, *ast.StarExpr:
+		w[aStore] = true
+	}
+}

@@ -1,0 +1,6 @@
+== a.cpp
+#include "head.h"
+void start() { [] { target(); }(); }
+== case
+form: a lambda that is called at once
+true: yes

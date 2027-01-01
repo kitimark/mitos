@@ -1,4 +1,4 @@
-module mitos.dev/readers/go
+module mitos.dev/reader-go
 
 go 1.26.0
 

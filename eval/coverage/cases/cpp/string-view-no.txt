@@ -1,0 +1,9 @@
+== a.cpp
+#include "head.h"
+#include <string>
+#include <vector>
+void other() { target(); }
+void start() { std::vector<std::string> v; v.push_back("a"); for (auto &s : v) std::puts(s.c_str()); }
+== case
+form: strings and vectors, and no way to target
+true: no

@@ -1,0 +1,94 @@
+module
+
+public import Ir.Rows.ScriptNet
+public import Ir.Rows.GoNet
+public import Ir.Rows.C
+
+public section
+
+/-! # The rows of all languages, and which one a name has -/
+
+namespace Ir.Rows
+
+def all : List Row := Script.all ++ Script.net ++ Go.all ++ Go.net ++ C.all
+
+/-- A method of a library that has no row can still be one that the project gave this object. Then it runs, next to what the library does. -/
+def ofObject (name : String) : Row :=
+  { callee := "", word := "", more := true, body := [.load (.its "f") (.arg 0) (.fix s!".{name}"), .call (.own (.its "f")) [.arg 0, .from 1] [.out 0]] }
+
+/-- `js axios.*.get` is for `js axios.Axios.get`. -/
+def anyType (t : String) : String :=
+  match t.splitOn "." with
+  | p :: r@(_ :: _) => p ++ ".*." ++ r.getLast!
+  | _ => t
+
+def scripts : Once Name (Option Row) :=
+  let exact := table (Script.all ++ Script.net) (fun n => Script.canon n.text) fun _ => false
+  let wide := table (Script.all ++ Script.net) (fun n => anyType (Script.canon n.text)) fun _ => false
+  ⟨fun n => exact.ask n <|> wide.ask n⟩
+
+/-- `own`: a unit of the project. `beside`: somebody keeps a description, a prototype or a proxy beside an object. -/
+def find (own : String → Bool) (beside : Bool) : Once Name (Option Row) :=
+  let script := scripts
+  let go := table (Go.all ++ Go.net) (fun n => Go.canon n.text) own
+  let c := table C.all (·.text) own
+  Once.mk fun n =>
+    if own n.unit then none
+    else if n.unit == "library" then match script.ask n with
+      | some r => some r
+      | none => match (n.text.splitOn ".").reverse with
+        | m :: _ :: _ => if n.text.startsWith "get " || n.text.startsWith "set " then none else some (ofObject m)
+        | _ => none
+    else if n.unit == "" && isPart n.text then
+      if let some r := script.ask n then some r else if beside then match n.text.splitOn " " with | how :: rest => some (Script.part how (" ".intercalate rest)) | [] => none else none
+    else if n.unit == "" then c.ask n
+    else go.ask n
+
+/-- These words keep something beside an object. -/
+def besideWords : List String := ["defineProperty", "defineProperties", "assign", "create", "setPrototypeOf", "getPrototypeOf", "__defineGetter__", "__defineSetter__", "Proxy", "getOwnPropertyDescriptors"]
+
+/-! ### Methods of a library that a value of an interface has
+
+A call of an interface can go to a type of the library, `s.RegisterService` to `(*grpc.Server).RegisterService`. That method gets the steps of its row too, once for the
+whole program. If the interface has a row of its own, that one says more, since it stands at the call: then the call goes on only to types of the project.
+This pass is for the exact rule, which needs no promise of a reader. -/
+
+def hosted (f : Name) : Name := { fact ("‹row› " ++ f.text) with word := "" }
+
+/-- The function with the steps of this row. -/
+def host (find : Name → Option Row) (nr : Nat) (f : Name) : List Step × List Fn :=
+  match find f with
+  | none => ([], [])
+  | some r =>
+    let h : Here := ⟨factUnit, nr, "", [], [], fun _ => none⟩
+    let ps := (List.range r.arity).map fun i => h.own (.par "it" i)
+    let os := (List.range r.results).map fun i => h.own (.res "it" i)
+    let x := r.at' { h with args := ps, outs := os } (hosted f).text
+    (unsaid ⟨find, fun _ => none, fun _ => false⟩ r ⟨h.its "it", .known f, ps, os⟩ ++ x.1, ⟨hosted f, "", true, ps, os⟩ :: x.2)
+
+def methods (find : Name → Option Row) (us : List Unit) : List Unit :=
+  let words := Std.HashSet.ofList (all.filterMap fun r => if r.more && r.callee.startsWith "(" && !r.callee.startsWith "(*" then some r.word else none)
+  let fns := (us.flatMap fun u => u.impls.filterMap fun i => if (find i.fn).isSome then some i.fn else none).eraseDups
+  let made := fns.zipIdx.map fun (f, k) => host find k f
+  let unit := facts all
+  us.map (fun u => { u with
+    impls := u.impls.flatMap fun i => if (find i.fn).isSome then [{ i with fn := hosted i.fn }] else if words.contains i.word then [i, { i with word := ofProject i.word }] else [i]
+    steps := u.steps.map fun
+      | .call c => match c.callee with
+        | .method p m => if words.contains m.word && (find m).any (·.more) then .call { c with callee := .method p { m with word := ofProject m.word } } else .call c
+        | _ => .call c
+      | s => s }) ++
+  [{ unit with fns := unit.fns ++ made.flatMap (·.2), steps := made.flatMap (·.1) }]
+
+def grown (us : List Unit) (own : String → Bool) : List Unit :=
+  let names (s : Step) : List Name := match s with | .call c => (Callee.name c.callee).toList | .is _ (.func f) => [f] | _ => []
+  let beside := us.any fun u => u.steps.any fun s => (names s).any fun n => n.unit == "library" && besideWords.contains (n.text.splitOn "." |>.getLast!) || n.unit == "" && (scripts.ask n).isSome
+  -- A read of a part runs nothing if no unit has a getter of this name and nobody keeps something beside an object. Most calls of a program in JavaScript are such ones.
+  let hooks : Std.HashSet String := us.foldl (fun h u => u.impls.foldl (fun h i => h.insert i.word) h) ∅
+  let idle (s : Step) : Bool := match s with | .call c => (match c.callee with | .method _ m => m.unit == "" && isPart m.text && !hooks.contains m.word | _ => false) | _ => false
+  let us := if beside then us else us.map fun u => { u with steps := u.steps.filter (!idle ·) }
+  let rows := find own beside
+  let f := rows.ask
+  methods f (us.map (·.withRows f))
+
+end Ir.Rows

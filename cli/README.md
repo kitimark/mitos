@@ -575,7 +575,8 @@ that each command runs, from the lines of the readers to the list that is printe
 
 - `ask_complete`: what an answer of `mitos ask` with `missing: none` does not list, nothing that runs comes to. What runs stays in one program until a link such as a
   call of gRPC leaves it (`Runs` in [`Programs`](Mitos/Programs.lean)). With `--in` the list is shorter, and the answer is
-  still about all of it. `ask_unless` says it for `none, unless …`, if the holes with these sentences hide no link.
+  still about all of it. `ask_unless` says it for `none, unless …`, if the holes with these sentences hide no link. What a library
+  got is walked through and not listed.
 - `ask_no`: a `no` of `ask A --to B` is one in the code, in the same sense, also for a name that a pattern fits and nobody listed.
 - `uses_complete`: an answer of `mitos uses` with `missing: none` has each use from the folder, if the readers told the truth about places too. `uses_behind`: in any
   answer, a use that is not listed goes with a hole that the answer names.

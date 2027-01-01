@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+template <class D> struct S { void run() { static_cast<D *>(this)->f(); } }; struct A : S<A> { void f() { target(); } };
+void start() { A().run(); }
+== case
+form: a base that knows the class below by a template
+true: yes

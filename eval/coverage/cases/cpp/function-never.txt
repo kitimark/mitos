@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <functional>
+struct Button { std::function<void(int)> on; };
+void start() { Button b; b.on = [](int) { target(); }; }
+== case
+form: a std::function that nobody calls
+true: no

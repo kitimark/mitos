@@ -1,0 +1,355 @@
+module
+
+public import Ir.Check
+public import Std.Data.HashMap
+public import Std.Data.HashSet
+
+public section
+
+/-!
+# The exact rule: what code outside can run is only what gets there
+
+`Holds` says that each function that is used as a value can be called with anything. Here that is so only for what gets to code outside of the project. The whole
+project has to be read, and then no promise of a reader is needed.
+
+The meaning is one table, `react`: what follows if a value gets to a place where somebody waits for it. `Only` is all that follows. `Closed` looks at an
+answer, and `only_found` says that an answer that is closed has everything. The solver uses the same table, and nobody trusts it.
+
+Texts are left out: no text is a function.
+
+Assumed, and not said by a row: code outside writes into an object of the project only what `react` says: what it got at the same call, or what a store of the
+project puts there.
+-/
+
+set_option linter.unusedVariables false
+
+namespace Ir.Only
+open Std
+
+/-- A value of the code outside. It can lead to all that got outside. -/
+def outside : Name := ⟨"", "", "outside"⟩
+@[expose] def lib : Val := .obj outside 0
+
+/-- Objects that stand for all that a library got, at one call or for good. The word is none of a source. -/
+@[expose] def boxWord : String := " box"
+@[expose] def Name.isBox (o : Name) : Bool := o.word == boxWord
+/-- What a function of a library got in this unit. Its calls there share one box. -/
+@[expose] def box (c : Call) : Name :=
+  ⟨c.site.unit, boxWord, s!"{c.site.unit} {match c.callee with | .known f => f.text | .method _ m => m.text | .value _ => c.site.word ++ " " ++ c.site.text} box"⟩
+/-- What a package keeps under this name. -/
+@[expose] def keptBy (unit what : String) : Name := ⟨unit, boxWord, s!"{unit} {what} box"⟩
+/-- What is in it, and what is in the objects there. -/
+@[expose] def all (b : Name) : Name := b.sub "[*]"
+/-- What is at a place, as a box. So calls that give the same share it. -/
+@[expose] def ref (a : Name) : Name := ⟨a.unit, boxWord, s!"{a.text} box"⟩
+/-- The box itself is here if it is more than texts and things of a library: a store through it has to reach the objects too. -/
+@[expose] def full (b : Name) : Name := b.sub " if full"
+/-- What the project stores at this path through a value that a library gave. Each object that got outside can have it there. One place, so it is not put into each. -/
+@[expose] def far (f : String) : Name := ⟨"", "", s!"outside put {f}"⟩
+/-- All of that, as a box. -/
+@[expose] def farBox : Name := ⟨"", boxWord, "outside put box"⟩
+/-- `lib` is here if this object got outside. -/
+@[expose] def gone (o : Name) : Name := o.sub " got outside"
+/-- What is in some box. What it leads to is said here once, and not for each box. -/
+@[expose] def given : Name := ⟨"", "", "given"⟩
+/-- Each object that the project makes. -/
+@[expose] def each : Name := ⟨"", "", "each object"⟩
+
+/-- A box with nothing in it that can run. A value of it is a library's own. -/
+@[expose] def own : Name := ⟨"", boxWord, "its own box"⟩
+/-- The methods with this word of what got outside. -/
+@[expose] def lentBy (word : String) : Name := ⟨"", word, s!"outside.{word}"⟩
+
+/-- Who waits at a place. -/
+inductive Act where
+  | load (d : Name) (path : String)
+  | store (s : Name) (path : String)
+  | blind (path : String)                -- a store through something that is not known
+  | call (c : Call)
+  | away (c : Call)                      -- the call can go to code that nobody gave. 
+  | lent (c : Call)                      -- a method that is called on a value of a library: it can be one that got outside
+  | out                                  -- code outside has it
+  | ran (b : Name)                       -- a library has it in this box, and can run it
+  | first                                -- some library has it
+  | look (d : Name) (path : String)      -- this reads a part of an object that got outside
+  | gain (b : Name)                      -- and this box has such an object
+  | fill (s : Name)                      -- an object of a library gets this
+  deriving DecidableEq, Hashable, Repr, Inhabited
+
+inductive Clause where
+  | put (p : Name) (v : Val)
+  | link (a q : Name)                    -- all that is at a is at q
+  | on (p : Name) (w : Act)
+  | goes (src to : String) (why : String)   -- the function, or the box, leads there. `?`: to something that is not known
+  deriving DecidableEq, Hashable, Repr
+
+/-- What a person says of a language and its library. -/
+structure Rules where
+  /-- Functions that code outside can call by name. -/
+  api : Fn → Bool := fun _ => false
+  /-- These functions keep nothing. -/
+  forgets : String → Bool := fun _ => false
+  /-- What these give is not known: they make a value from a type. -/
+  dark : String → Bool := fun _ => false
+  /-- A call of this can run what these got. -/
+  opens : String → List String := fun _ => []
+  /-- A function of a library that has the steps of a row. -/
+  inside : Name → Bool := fun _ => false
+  /-- Each object of the project that a method is called on stands beside its type (`inst`), and no object of it is a function. Then the object itself says
+  nothing at a call. A promise of the reader: without it a method of a library on an object of the project would be a wrong "no". -/
+  typed : Bool := false
+
+/-- The functions of the project, and the methods of its types. -/
+structure Code where
+  fns : Name → List Fn
+  methods : String → List Impl
+  /-- Parts of objects that a step reads by name, with the object. -/
+  parts : List (Name × String) := []
+
+/-- The names that a step or the end of a function reads. -/
+@[expose] def reads (u : Unit) : List Name := u.fns.flatMap (·.outs) ++ u.steps.flatMap fun
+  | .copy _ s => [s]
+  | .load _ p _ => [p]
+  | .store p _ s => [p, s]
+  | .call c => (match c.callee with | .value p | .method p _ => [p] | .known _ => []) ++ c.args
+  | _ => []
+/-- Each name that is an object and then a path that something is stored at. -/
+@[expose] def partsOf (us : List Unit) : List (Name × String) :=
+  let steps := us.flatMap (·.steps)
+  let objects := HashSet.ofList (steps.filterMap fun | .is _ (.obj o _) => some o | _ => none)
+  let paths := HashSet.ofList (steps.filterMap fun | .store _ f _ => some f | _ => none)
+  let firsts := HashSet.ofList (paths.toList.filterMap (·.toList.head?))
+  (HashSet.ofList (us.flatMap reads)).toList.flatMap fun n =>
+    (if objects.contains n && paths.contains "" then [(n, "")] else []) ++
+    let rec go (before : List Char) : List Char → List (Name × String)
+      | [] => []
+      | c :: cs =>
+        let rest := go (c :: before) cs
+        if firsts.contains c then
+          let f := String.ofList (c :: cs)
+          let o := { n with text := String.ofList before.reverse }
+          if paths.contains f && objects.contains o then (o, f) :: rest else rest
+        else rest
+    go [] n.text.toList
+
+/-- The code of these units. `mem_group` says that nothing is lost in it. -/
+@[expose] def Code.of (us : List Unit) : Code :=
+  let f := group (·.name) (us.flatMap (·.fns))
+  let i := group (·.type) (us.flatMap (·.impls))
+  { fns := fun n => f.getD n [], methods := fun t => i.getD t [], parts := partsOf us }
+
+variable (L : Rules) (K : Code)
+
+/-- A box: a library can run what is in it, and what is in the objects there. -/
+@[expose] def asBox (b : Name) : List Clause := [.on (all b) (.ran b)]
+/-- What these functions give, if a library runs them, is a box: many boxes have the same value. -/
+@[expose] def runs (r : Name) (fs : List Name) : List Clause :=
+  asBox r ++ fs.flatMap fun f => .goes r.text f.text "a library gets it" :: (K.fns f).flatMap fun F => F.outs.map (.link · (all r))
+/-- This value is in the box `b`, and leads to the box `r`. -/
+@[expose] def inBox (b r : Name) (v : Val) : List Clause :=
+  [.put (full b) (.obj b 0), .goes b.text r.text "", .link (full r) (all b), .put given v]
+/-- The methods of a type. -/
+@[expose] def methodsBox (t : String) : Name := ⟨"", boxWord, s!"methods of {t} box"⟩
+
+/-- A library gets what is at `a`. -/
+@[expose] def useRef (a : Name) : List Clause :=
+  let b := ref a
+  [.link a outside, .link a (all b)] ++ asBox b
+
+/-- A call of code that nobody gave. `f`: its name, if it has one. -/
+@[expose] def ext (c : Call) (f : Option Name) : List Clause :=
+  let b := box c
+  let as := ((match c.callee with | .value p => [p] | _ => []) ++ c.args).filter (·.text != "")
+  let made := if f.any (L.dark ·.text) then Val.any else .obj own 0
+  let boxes := match f with
+    | none => []
+    | some f => (if L.forgets f.text then [] else [keptBy f.unit "kept"]) ++ (L.opens f.text).map (keptBy f.unit)
+  as.flatMap (fun a => .link (full (ref a)) (all b) :: useRef a) ++ c.outs.map (.put · made) ++ c.outs.map (.link (full b) ·) ++ .goes c.site.word b.text "" :: asBox b ++
+  boxes.flatMap (fun k => .put (all b) (.obj k 0) :: asBox k) ++
+  match f with
+  | none => []
+  | some f =>
+    (if f.text.startsWith "set " then as.map (fun a => .link (full (ref a)) (all (keptBy f.unit f.text))) else []) ++
+    if L.forgets f.text then [] else
+    if f.text.startsWith "(" then match as with | a :: r => r.map fun x => .on a (.fill x) | [] => []
+    else if c.outs.isEmpty then as.map (fun a => .link (full (ref a)) (all (keptBy f.unit "kept"))) else []
+
+/-- Who has no name is nobody. -/
+@[expose] def pairs (as bs : List Name) : List Clause := (as.zip bs).filterMap fun (a, b) => if a.text = "" ∨ b.text = "" then none else some (.link a b)
+
+/-- The call goes to `f`. -/
+@[expose] def goTo (c : Call) (f : Name) : List Clause :=
+  match K.fns f with
+  | [] => ext L c (some f)
+  | Fs => .goes c.site.word f.text "" :: Fs.flatMap fun F => pairs c.args F.params ++ pairs F.outs c.outs
+
+/-- The methods of a type that code outside can run. What a library does with its own ones, which have the steps of a row, is not seen here. -/
+@[expose] def seen (t : String) : List Impl := (K.methods t).filter fun i => !L.inside i.fn
+
+/-- To read, write, ask for or delete a part of an object is no call of a method: `get size`. What runs for it has a type, or a row says it. -/
+@[expose] def ofPart (c : Call) : Bool := match c.callee with | .method _ m => ["get ", "set ", "has ", "delete "].any (m.word.startsWith ·) | _ => false
+
+/-- **The table.** -/
+@[expose] def react (w : Act) (v : Val) : List Clause :=
+  match w, v with
+  | .load d _, .any => [.put d .any]
+  | .load d f, .obj o n => if o = outside ∨ Name.isBox o = true then [.put d v] else (parts f n).flatMap fun x => [.link (o.sub x) d, .on (gone o) (.look d x)]
+  | .load .., _ => []
+  | .store s f, .any => [.link s outside, .on each (.blind f)]
+  | .store s f, .obj o _ =>
+    if o = own then [.link s outside] else if o = outside ∨ Name.isBox o = true then
+      (if o = outside then [] else [.link s (all o)]) ++ [.link s outside, .link s (far f), .link s (all farBox)] ++ asBox farBox
+    else [.link s (o.sub f)]
+  | .store .., _ => []
+  | .blind f, .obj o _ => [.put (o.sub f) .any]
+  | .blind _, _ => []
+  | .call c, .any => .goes c.site.word "?" s!"{c.site.text} calls something that is not known" :: .on (all own) (.away c) :: c.outs.map (.put · .any)
+  | .call c, .obj o _ => if (L.typed = true ∨ ofPart c = true) ∧ o ≠ outside ∧ Name.isBox o = false then [] else .on (all own) (.away c) :: -- an object of the project is called by its type
+      if o = outside then c.outs.map (.put · v) ++ match c.callee with
+        | .value _ => [.goes c.site.word "?" s!"{c.site.text} calls a function that the library gives"]
+        | .method _ m => [.on (lentBy m.word) (.lent c)]
+        | .known _ => []
+      else if o = own then [] else if Name.isBox o = true then [.put (all (box c)) v] else []
+  | .call c, .func f => match c.callee with | .value _ => goTo L K c f | _ => []
+  | .call c, .inst t => match c.callee with | .method _ m => ((K.methods t).filter (·.word == m.word)).flatMap fun i => goTo L K c i.fn | _ => []
+  | .call _, _ => []
+  | .away c, v => if v = lib then ext L c none else []
+  | .lent c, .func f => [.goes c.site.word f.text "a value of a library has it"]
+  | .lent _, _ => []
+  | .out, .func f => (K.fns f).flatMap fun F => F.params.map (.put · lib) ++ F.outs.map (.link · outside)
+  | .out, .inst t => (seen L K t).flatMap fun i => .put (lentBy i.word) (.func i.fn) :: (K.fns i.fn).flatMap fun F =>
+      (F.params.take 1).map (.put · v) ++ (F.params.drop 1).map (.put · lib) ++ F.outs.map (.link · outside)
+  | .out, .obj o n => if o = outside then [] else .put (gone o) lib :: ("{*}" :: parts "[*]" n).map fun x => .link (o.sub x) outside
+  | .out, _ => []
+  | .ran b, .text _ | .ran b, .mix _ => []
+  | .ran b, .any => [.put (full b) (.obj b 0), .goes b.text "?" "gives a library something that is not known"]
+  | .ran b, .func f => inBox b (ref f) v
+  | .ran b, .inst t => inBox b (methodsBox t) v
+  | .ran b, .obj o _ => if o = own then [] else .put (full b) (.obj b 0) ::
+      if o = outside then [] else if Name.isBox o = true then [.goes b.text o.text ""] else [.link (full (ref o)) (all b), .put given v]
+  | .first, .func f => runs K (ref f) [f]
+  | .first, .inst t => runs K (methodsBox t) ((seen L K t).map (·.fn))
+  | .first, .obj o n => let b := ref o -- each object is a box once, so a box that leads to it does not copy what is in it
+      asBox b ++ .on (gone o) (.gain b) :: ("" :: "{*}" :: parts "[*]" n).map fun x => .link (o.sub x) (all b)
+  | .first, _ => []
+  | .look d f, .obj _ _ => [.link (far f) d]
+  | .look .., _ => []
+  | .gain b, .obj _ _ => [.link (full farBox) (all b)]
+  | .gain _, _ => []
+  | .fill s, .obj o _ => if o = outside ∨ o = own then [] else [.link s (o.sub "[*]")]
+  | .fill _, _ => []
+
+/-- What a step says. -/
+@[expose] def ofStep : Step → List Clause
+  | .is d v => if v.words then [] else .put d v :: match v with | .obj .. => [.put each v] | _ => []
+  | .copy d s => [.link s d]
+  | .load d p f => [.on p (.load d f)]
+  | .store p f s => [.on p (.store s f)]
+  | .dark d _ => [.put d .any]
+  | .join .. => []
+  | .call c => match c.callee with
+    | .known f => goTo L K c f
+    | .value p => [.on p (.call c)]
+    | .method p m => [.goes c.site.word m.text "", .on p (.call c)]
+
+@[expose] def start (us : List Unit) : List Clause :=
+  .on outside .out :: .put outside lib :: .put (all own) lib :: .on given .first :: K.parts.flatMap (fun (o, f) => [.on (gone o) (.look (o.sub f) f)]) ++ us.flatMap fun u => (u.fns.filter L.api).map (fun F => .put outside (.func F.name)) ++ u.steps.flatMap (ofStep L K)
+
+/-- **What can happen**, if only what gets outside can be called from there. -/
+inductive Only (us : List Unit) : Clause → Prop
+  | start {x} : x ∈ start L K us → Only us x
+  | react {p w v x} : Only us (.on p w) → Only us (.put p v) → x ∈ react L K w v → Only us x
+  | link {a q v} : Only us (.link a q) → Only us (.put a v) → Only us (.put q v)
+
+/-! ### An answer, and its check -/
+
+/-- Numbers. The form with a table is only for many. -/
+structure Bag where
+  few : Array Nat := #[]
+  many : HashSet Nat := ∅
+  deriving Inhabited
+
+namespace Bag
+@[expose] def has (b : Bag) (k : Nat) : Bool := if b.many.isEmpty then b.few.contains k else b.many.contains k
+@[expose] def list (b : Bag) : List Nat := if b.many.isEmpty then b.few.toList else b.many.toList
+theorem has_list {b : Bag} {k} (h : b.has k = true) : k ∈ b.list := by
+  unfold has at h; unfold list; split at h <;> rename_i e <;> simp only [e]
+  · simpa using h
+  · simpa using h
+def size (b : Bag) : Nat := if b.many.isEmpty then b.few.size else b.many.size
+def add (b : Bag) (k : Nat) : Bag :=
+  let { few, many } := b
+  if many.isEmpty then if few.size < 12 then { few := few.push k, many } else { few := #[], many := few.foldl (·.insert ·) (many.insert k) }
+  else { few, many := many.insert k }
+end Bag
+
+/-- Each place has a number, and places that lead to each other have the same one. -/
+structure Ans where
+  place : HashMap Name Nat
+  valId : HashMap Val Nat
+  val : Array Val
+  actId : HashMap Act Nat
+  act : Array Act
+  vals : Array Bag
+  acts : Array Bag
+  to : Array Bag
+  goes : HashSet (String × String × String)
+  deriving Inhabited
+
+@[expose] def at' (bs : Array Bag) (i : Nat) : Bag := bs[i]?.getD {}
+
+@[expose] def Ans.Has (S : Ans) : Clause → Bool
+  | .put p v => match S.place[p]?, S.valId[v]? with | some i, some k => (at' S.vals i).has k | _, _ => false
+  | .link a q => match S.place[a]?, S.place[q]? with | some i, some j => i == j || (at' S.to i).has j | _, _ => false
+  | .on p w => match S.place[p]?, S.actId[w]? with | some i, some k => (at' S.acts i).has k | _, _ => false
+  | .goes a b w => S.goes.contains (a, b, w)
+
+/-- Nothing follows from this answer that is not in it. -/
+@[expose] def closed (S : Ans) (us : List Unit) : Bool :=
+  (start L K us).all S.Has &&
+  S.valId.toList.all (fun x => S.val[x.2]? == some x.1) && S.actId.toList.all (fun x => S.act[x.2]? == some x.1) &&
+  (List.range S.vals.size).all fun i =>
+    let vs := (at' S.vals i).list
+    (at' S.acts i).list.all (fun w => match S.act[w]? with
+      | none => true
+      | some w => vs.all fun v => match S.val[v]? with | none => true | some v => (react L K w v).all S.Has) &&
+    (at' S.to i).list.all fun j => let to := at' S.vals j; vs.all to.has
+
+/-- **What can happen is in an answer that is closed.** -/
+theorem only_found {S : Ans} {us : List Unit} (h : closed L K S us = true) {x} (o : Only L K us x) : S.Has x = true := by
+  simp only [closed, Bool.and_eq_true, List.all_eq_true, List.mem_range] at h
+  obtain ⟨⟨⟨h0, hv⟩, ha⟩, h⟩ := h
+  have small {i k} (e : (at' S.vals i).has k = true) : i < S.vals.size := by
+    apply Classical.byContradiction; intro n
+    simp [at', Array.getElem?_eq_none (Nat.le_of_not_lt n), Bag.has] at e
+  induction o with
+  | start h => exact h0 _ h
+  | @react p w v x _ _ hx i1 i2 =>
+    simp only [Ans.Has] at i1 i2
+    split at i1 <;> try cases i1
+    split at i2 <;> try cases i2
+    rename_i i k e1 e2 _ _ i' k' e3 e4
+    obtain rfl : i = i' := by rw [e1] at e3; exact Option.some.inj e3
+    have a := ha (w, k) (HashMap.mem_toList_iff_getElem?_eq_some.2 e2)
+    have b := hv (v, k') (HashMap.mem_toList_iff_getElem?_eq_some.2 e4)
+    simp only [beq_iff_eq] at a b
+    have := (h i (small i2)).1 k (Bag.has_list i1)
+    simp only [a, List.all_eq_true] at this
+    have := this k' (Bag.has_list i2)
+    simp only [b, List.all_eq_true] at this
+    exact this _ hx
+  | @link a q v _ _ i1 i2 =>
+    simp only [Ans.Has] at i1 i2 ⊢
+    split at i1 <;> try cases i1
+    split at i2 <;> try cases i2
+    rename_i i j e1 e2 _ _ i' k' e3 e4
+    obtain rfl : i = i' := by rw [e1] at e3; exact Option.some.inj e3
+    rw [e2, e4]; simp only [Bool.or_eq_true, beq_iff_eq] at i1 ⊢
+    rcases i1 with rfl | i1
+    · exact i2
+    · exact (h i (small i2)).2 j (Bag.has_list i1) k' (Bag.has_list i2)
+
+/-- info: 'Ir.Only.only_found' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms only_found
+
+end Ir.Only

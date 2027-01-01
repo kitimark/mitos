@@ -1,0 +1,15 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+interface S { m(): void }
+export const s = { i: {} } as { i: S }
+class K { f: unknown; constructor(g: unknown) { this.f = g; s.i = { m: () => { (this.f as () => void)(); } }; } }
+export function start0() { new K(target); }
+export function start() { s.i.m() }
+
+start0()
+on = true
+start()
+== case
+form: a function that is put into an object by another function: a field of type unknown
+true: yes

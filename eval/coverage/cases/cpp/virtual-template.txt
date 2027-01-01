@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+template <class T> struct S { virtual void f(T) = 0; }; template <class T> struct A : S<T> { void f(T) override { target(); } };
+static void run(S<int> &s) { s.f(1); }
+void start() { A<int> a; run(a); }
+== case
+form: a virtual method of a template
+true: yes

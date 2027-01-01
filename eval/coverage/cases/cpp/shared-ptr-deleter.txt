@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+#include <memory>
+void start() { std::shared_ptr<int> p(new int, [](int *p) { target(); delete p; }); }
+== case
+form: a deleter of shared_ptr
+true: yes
