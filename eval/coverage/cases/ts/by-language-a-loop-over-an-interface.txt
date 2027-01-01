@@ -1,0 +1,11 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+class I implements Iterable<number> { *[Symbol.iterator]() { target(); yield 1 } }
+function all(i: Iterable<number>) { for (const _ of i); }
+export function start() { all(new I()) }
+on = true
+start()
+== case
+form: the language makes the call: a loop over an interface
+true: yes

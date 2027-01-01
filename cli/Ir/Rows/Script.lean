@@ -322,6 +322,7 @@ def canon (t : String) : String := Id.run do
     let file := dirs'.getLast!.splitOn "."
     t := pkg ++ "." ++ String.intercalate "." (file.drop 1)
   if t.startsWith "node:" then t := (t.drop 5).toString
+  if t.startsWith "js." then t := (t.drop 3).toString
   for (x, y) in [("global.", ""), ("ReadonlyArray.", "Array."), ("ConcatArray.", "Array."), ("ReadonlyMap.", "Map."), ("ReadonlySet.", "Set."), ("PromiseLike.", "Promise."), ("events.internal.", "events.EventEmitter.")] do
     if t.startsWith x then t := y ++ (t.drop x.length).toString
   for x in ["IteratorObject", "Generator", "IterableIterator", "ArrayIterator", "MapIterator", "SetIterator", "StringIterator", "RegExpStringIterator"] do

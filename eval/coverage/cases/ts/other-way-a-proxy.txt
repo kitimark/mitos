@@ -1,0 +1,14 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+export function run(f: () => void) { f(); }
+interface S { run(): void }
+let s: S = { run() {} };
+export function set() { s = new Proxy(s, { get: () => target }) }
+export function start() { s.run() }
+set()
+on = true
+start()
+== case
+form: a function gets somewhere in another way: a proxy
+true: yes
