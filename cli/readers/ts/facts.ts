@@ -39,10 +39,13 @@ export function bare(e: ts.Node): ts.Node {
 export const loads = (e: ts.Node): ts.Expression | undefined => ts.isCallExpression(e) && (e.expression.kind === K.ImportKeyword || ts.isIdentifier(e.expression) && e.expression.text === "require") ? e.arguments[0] : undefined
 /** What `require("x")` loads. */
 export const required = (e: ts.Node): ts.StringLiteralLike | undefined => { const s = loads(e); return s && ts.isStringLiteralLike(s) && (e as ts.CallExpression).expression.kind !== K.ImportKeyword ? s : undefined }
+/** What a comment right before a thing says with a tag and a name: `@generated from rpc shop.Orders.Get` gives `@generated from rpc` and the name. */
+export const tags = (comment: string): [string, string][] => [...comment.matchAll(tag)].map(m => [m[1]!.trim(), m[2]!])
+const tag = /^[ \t/*]*(@\w+(?:[ \t]+\w+)*:?)[ \t]+([\w$]+(?:[./][\w$]+)+)[ \t]*(?:\*\/)?[ \t]*\r?$/gm
 /** Does this bring the parts of another object? */
 export const inherits = (p: ts.Node) => ts.isSpreadAssignment(p) || ts.isPropertyAssignment(p) && !ts.isComputedPropertyName(p.name) && p.name.getText().includes("__proto__")
 /** What a file has of steps that others have to know. The first word is the one of `Ir/Mean.lean`, storeWord. */
-export const ways = { part: "a store", key: "a part by its key =" }
+export const ways = { part: "a store", key: "a part by its key =", tag: "a tag with a name" }
 
 export class Said {
   private all = new Map<string, Facts>()
@@ -233,6 +236,7 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
     ts.forEachChild(n, go)
   }
   go(f)
+  if (c.text.includes("@") && tags(c.text).length) out.ways.add(ways.tag)
   for (const w of used) if (!declared.has(w)) says.free.add(`=${w}`)
   for (const [b, w] of protos) if (!declared.has(b)) { says.shared.add(`=${w}`); says.free.add(`=${w}`) }
   for (const w of free) if (!declared.has(w)) says.writes.add(`=${w}`) // `onload = f`, a part of the global object

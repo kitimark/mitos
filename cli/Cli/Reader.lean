@@ -65,6 +65,26 @@ def readers : List Reader := [
       ("types.go", include_str ".." / "readers" / "go" / "types.go")]
     core := true
     build := ("go", ["build", "-o", "reader", "."]) },
+  -- Clang says what each file does, and the reader is a program in Go that reads that. A project in C without Clang has no answer.
+  { name := "c", file := "compile_commands.json", endings := [".c", ".cc", ".cpp", ".cxx"], rels := ["uses", "can-be", "takes"]
+    tool := some ("clang", "--version"), compiled := false
+    -- A few files of C next to a program in Go must not need Clang: Go says itself which symbols it needs, and those stay open. So a failure opens nothing else.
+    meets := some "import \"C\""
+    source := [("asked.go", include_str ".." / "readers" / "c" / "asked.go"),
+      ("cxx.go", include_str ".." / "readers" / "c" / "cxx.go"),
+      ("debug.go", include_str ".." / "readers" / "c" / "debug.go"),
+      ("go.mod", include_str ".." / "readers" / "c" / "go.mod"),
+      ("llvm.go", include_str ".." / "readers" / "c" / "llvm.go"),
+      ("main.go", include_str ".." / "readers" / "c" / "main.go"),
+      ("names.go", include_str ".." / "readers" / "c" / "names.go"),
+      ("pen.go", include_str ".." / "readers" / "c" / "pen.go"),
+      ("project.go", include_str ".." / "readers" / "c" / "project.go"),
+      ("schema.go", include_str ".." / "readers" / "c" / "schema.go"),
+      ("steps.go", include_str ".." / "readers" / "c" / "steps.go"),
+      ("views.go", include_str ".." / "readers" / "c" / "views.go"),
+      ("words.go", include_str ".." / "readers" / "c" / "words.go")]
+    core := true
+    build := ("go", ["build", "-o", "reader", "."]) },
   -- Only the Lean that made a compiled file can read it, so the reader is built with the Lean of the project.
   { name := "lean", file := "lean-toolchain", rels := ["states", "computes", "proves", "names", "runs", "uses", "takes"], fits := true
     tool := some ("lean", "--version")
@@ -84,21 +104,19 @@ def readers : List Reader := [
       ("Said.lean", include_str ".." / "readers" / "lean" / "Said.lean"),
       ("Run.lean", include_str ".." / "readers" / "lean" / "Run.lean"),
       ("Steps.lean", include_str ".." / "readers" / "lean" / "Steps.lean"),
-      ("Lines.lean", include_str ".." / "readers" / "lean" / "Lines.lean"),
       ("Main.lean", include_str ".." / "readers" / "lean" / "Main.lean")]
     core := true
     -- Each file after the ones that it imports, and the C that comes of them beside each other. The parser of Lean looks for its own functions in the program, so they stay in it.
-    build := ("sh", ["-ec", "mv peek.c native.c; for m in Cli/Registered/Derive Cli/Registered/Needs Cli/Registered/Runs Say Lex Disk Peek Parse World Project Registry Gaps Said Run Steps Lines Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; " ++
+    build := ("sh", ["-ec", "mv peek.c native.c; for m in Cli/Registered/Derive Cli/Registered/Needs Cli/Registered/Runs Say Lex Disk Peek Parse World Project Registry Gaps Said Run Steps Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; " ++
       "ls *.c Cli/Registered/*.c | xargs -P4 -I{} leanc -c -O3 -DNDEBUG -o {}.o {}; leanc -rdynamic -o reader *.o Cli/Registered/*.o; rm -r *.c *.o *.olean Cli"]) },
-  -- The reader brings TypeScript 6. Version 7 is not faster here (`readers/README.md`).
+  -- The reader brings TypeScript 6, for a project that has none or version 7 (`readers/README.md`).
   { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "takes", "sends", "serves"]
     tool := some ("node", "--version"), compiled := false
     endings := [".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".jsx"], meets := some "grpc|connectrpc|protobuf-ts"
-    -- `readers/ts/clients.ts` has the same words, for clients and for servers.
+    -- The packages that have a row in `Ir/Rows/ScriptNet.lean`, and others that send or serve.
     web := some ("\\bfetch\\b|\\bfetchEventSource\\b|\\bEventSource\\b|XMLHttpRequest|WebSocket|sendBeacon|new Request\\b|superagent|axios|[\"'](ky|got|undici|node-fetch|cross-fetch|isomorphic-fetch|" ++
       "ofetch|openapi-fetch|wretch|needle|request|phin|bent|tus-js-client|express|fastify|koa|koa-router|@koa/router|hono(/[^\"']*)?|@hono/[^\"']*|@?hapi(/hapi)?|restify|polka|h3|itty-router|elysia|next|@nestjs/(common|core)|@trpc/server(/[^\"']*)?)[\"']|[\"'](node:)?https?2?[\"']|(\\$|jQuery)\\.(ajax|get|post|getJSON)\\b")
-    source := [(".gitignore", include_str ".." / "readers" / "ts" / ".gitignore"),
-      ("facts.ts", include_str ".." / "readers" / "ts" / "facts.ts"),
+    source := [("facts.ts", include_str ".." / "readers" / "ts" / "facts.ts"),
       ("files.ts", include_str ".." / "readers" / "ts" / "files.ts"),
       ("less.ts", include_str ".." / "readers" / "ts" / "less.ts"),
       ("main.ts", include_str ".." / "readers" / "ts" / "main.ts"),
@@ -114,22 +132,7 @@ def readers : List Reader := [
       ("tsconfig.json", include_str ".." / "readers" / "ts" / "tsconfig.json")]
     core := true
     -- Node runs TypeScript as it is, so nothing is compiled.
-    build := ("sh", ["-ec", "npm ci --ignore-scripts --no-audit --no-fund >&2; a=app-$$; mkdir ../$a; mv *.ts package.json node_modules ../$a/; sed \"s/APP/$a/\" start.sh > reader; chmod +x reader"]) },
-  -- Clang says what the code does. A project that has no file with its flags needs none, if each file compiles by itself.
-  { name := "c", file := "compile_commands.json", rels := ["uses", "can-be", "takes"]
-    tool := some ("clang", "--version"), compiled := false, endings := [".c", ".cc", ".cpp", ".cxx", ".c++", ".C"]
-    source := [("cxx.go", include_str ".." / "ir-c" / "cxx.go"),
-      ("debug.go", include_str ".." / "ir-c" / "debug.go"),
-      ("go.mod", include_str ".." / "ir-c" / "go.mod"),
-      ("llvm.go", include_str ".." / "ir-c" / "llvm.go"),
-      ("main.go", include_str ".." / "ir-c" / "main.go"),
-      ("names.go", include_str ".." / "ir-c" / "names.go"),
-      ("pen.go", include_str ".." / "ir-c" / "pen.go"),
-      ("schema.go", include_str ".." / "ir-c" / "schema.go"),
-      ("steps.go", include_str ".." / "ir-c" / "steps.go"),
-      ("views.go", include_str ".." / "ir-c" / "views.go")]
-    core := true
-    build := ("go", ["build", "-o", "reader", "."]) }]
+    build := ("sh", ["-ec", "npm ci --ignore-scripts --no-audit --no-fund >&2; a=app-$$; mkdir ../$a; mv *.ts package.json node_modules ../$a/; sed \"s/APP/$a/\" start.sh > reader; chmod +x reader"]) }]
 
 /-- Whether this file turns the reader on. -/
 def named (r : Reader) (f : String) : Bool :=
@@ -215,7 +218,7 @@ def Reader.read (r : Reader) (root : String) (onDisk : List String) (calls : Lis
 def contract : UInt64 := hash [include_str ".." / "Ir" / "Basic.lean", include_str "Codec.lean"]
 
 /-- A walk follows what runs, and the values say that. So a name that is only written is no step of one, but for a language without steps. -/
-def walkRefs (how : String) : Option String := if ["uses", "can-be", "gives", "imports", "type", "written", "text", "markup"].contains how then none else some how
+def walkRefs (how : String) : Option String := if ["has", "asks", "uses", "can-be", "gives", "imports", "type", "written", "text", "markup"].contains how then none else some how
 /-- Who has to change something looks at each place that names it. -/
 def directRefs (how : String) : Option String := if ["gives", "imports", "type", "written", "text", "markup"].contains how then some "uses" else some how
 

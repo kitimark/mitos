@@ -54,8 +54,7 @@ def Code.line (c : Code) (p : Place) : Option String := do
 
 /-- How the files of each reader end. -/
 def endingsOf : List (String × List String) :=
-  [("go", ["go"]), ("lean", ["lean"]), ("ts", ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"]),
-    ("c", ["c", "cc", "cpp", "cxx", "c++", "C", "h", "hh", "hpp", "hxx"])]
+  [("go", ["go"]), ("lean", ["lean"]), ("ts", ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"]), ("c", ["c", "cc", "cpp", "cxx", "h", "hh", "hpp"])]
 
 /-- What an answer is said to rest on. TypeScript is left out if the answer has names and all of it is code of another language: each link and each reason has a
 place, and none is in a file of TypeScript. A code link never goes from one language to another, only an operation can join them. In JSON `given` still has all. -/

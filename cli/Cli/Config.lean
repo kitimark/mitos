@@ -85,10 +85,10 @@ def Config.keys : List Lean.Name := [`use, `extensions, `wire, `point, `link, `c
 
 /-- The wirings that come with Mitos. They are written as a project would write them. -/
 def builtIn : List (String × String) := [
-  ("grpc", include_str ".." / "wiring" / "grpc.toml"), ("http", include_str ".." / "wiring" / "http.toml"), ("lean", include_str ".." / "wiring" / "lean.toml"), ("c", include_str ".." / "wiring" / "c.toml")]
+  ("grpc", include_str ".." / "wiring" / "grpc.toml"), ("http", include_str ".." / "wiring" / "http.toml"), ("lean", include_str ".." / "wiring" / "lean.toml")]
 
 /-- What each wiring reads, in the words that people type. `grpc` also follows code without gRPC, so its name alone misleads. -/
-def languages : List (String × List String) := [("grpc", ["Go", "TypeScript", "JavaScript"]), ("http", ["Go", "TypeScript", "JavaScript"]), ("lean", ["Lean"]), ("c", ["C", "C++"])]
+def languages : List (String × List String) := [("grpc", ["Go", "TypeScript", "JavaScript", "C", "C++"]), ("http", ["Go", "TypeScript", "JavaScript"]), ("lean", ["Lean"])]
 
 /-- The wiring that a name in `use` means: its own name, or a language that it reads. -/
 def wiringOf (asked : String) : Option String :=
@@ -98,7 +98,7 @@ def wiringOf (asked : String) : Option String :=
     (languages.find? (·.2.any (·.toLower == a))).map (·.1)
 
 #guard ["go", "Go", "golang", "typescript", "ts", "javascript", "JS", "grpc"].all (wiringOf · == some "grpc")
-#guard ["lean", "Lean", "lean4"].all (wiringOf · == some "lean") && ["c", "C++", "cpp"].all (wiringOf · == some "c") && ["soap", "", "rust"].all (wiringOf · == none)
+#guard ["lean", "Lean", "lean4"].all (wiringOf · == some "lean") && ["soap", "", "rust"].all (wiringOf · == none)
 -- Each wiring says what it reads, and only the wirings that are there are named.
 #guard languages.map (·.1) == builtIn.map (·.1)
 

@@ -166,8 +166,7 @@ def routes : Suite where
       q.write "late.go" "package main\n\nimport (\n\t\"net/http\"\n\n\t\"github.com/go-chi/chi/v5\"\n)\n\nfunc late(http.ResponseWriter, *http.Request) {}\n\nfunc Late(r chi.Router) { r.Get(\"/late\", late) }\n"
       openFor (← q.answer 3 (ask "shop.late" ["--back"])) "late.go:11 serves a path in a router that is not known"
     let mods := c.cli / "CliTest/testdata/routers"
-    let reader := (c.tmp / "routes-reader").toString
-    discard <| must (c.cli / "readers/go") "go" #["build", "-o", reader, "."]
+    let reader := (c.cli / ".lake/build/bin/mitos-rows").toString
     let shapes := (c.tmp / "shapes").toString
     discard <| must (c.cli / "CliTest/testdata/shapes") "go" #["build", "-o", shapes, "shapes.go"]
     let project (name code : String) : CheckM Project := do

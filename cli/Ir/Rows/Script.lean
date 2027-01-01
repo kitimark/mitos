@@ -183,7 +183,7 @@ def part (how name : String) : Row :=
   let here (d : Own) (o : At) : List Do := if name == "*" then [at' d o "{*}", at' d o "[*]"] else if isIndex name then [at' d o s!"[{name}]", at' d o "[?]"] else [at' d o s!".{name}", at' d o "{?}"]
   let all := [at' (l "q") x " parts", at' (l "q") (v "q") " parts"]
   let desc := near (l "e") x " desc" ++ near (l "e") (v "q") " desc" ++ [at' (l "ds") x " descs", at' (l "ds") (v "q") " descs", at' (l "from") (v "ds") " of"] ++ here (l "e") (v "ds")
-  { callee := "", word := ""
+  { callee := "", word := "", more := true -- the object itself can have it, too
     body := match how with
       | "get" => all ++ desc ++ here out (v "q") ++ here out (v "from") ++ [.method (v "q") s!"get {name}" [x] [out], .method (v "from") s!"get {name}" [x] [out],
           at' out (v "e") ".value", at' (l "g") (v "e") ".get", .call (v "g") [x] [out]] ++ trap x "get" [no, x] [out]
@@ -304,7 +304,7 @@ def texts : List Row :=
   rows "String" ["trim", "trimStart", "trimEnd", "toLowerCase", "toUpperCase", "slice", "substring", "substr", "padStart", "padEnd", "repeat", "charAt", "at", "normalize"] [unknownText out] ++
   nothing "String" ["charCodeAt", "codePointAt"] ++ rows "String" ["startsWith", "endsWith", "includes", "indexOf", "lastIndexOf", "localeCompare"] (texted (a 1)) ++
   [row "String.concat" ([.put (l "x") (.from 1)] ++ texted (v "x") ++ [unknownText out]),
-   row "String" (texted (a 1) ++ [unknownText out]), row "encodeURIComponent" (texted (a 1) ++ [unknownText out]), row "encodeURI" (texted (a 1) ++ [unknownText out]),
+   row "String" ([.text (l "none") "", .join out (a 1) (v "none")] ++ texted (a 1)), row "encodeURIComponent" (texted (a 1) ++ [unknownText out]), row "encodeURI" (texted (a 1) ++ [unknownText out]),
    row "JSON.stringify" ([.put (l "x") (a 1), at' (l "x") (v "x") "{*}", at' (l "x") (v "x") "[*]", .method (v "x") "get *" [v "x"] [l "x"], at' (l "f") (v "x") ".toJSON", .call (v "f") [v "x"] [l "x"],
      at' (l "date") (v "x") ".toISOString", .call (v "date") [v "x"] [],
      .call (a 2) [v "x", no, v "x"] [l "x"], unknownText out] ++ trap (v "x") "ownKeys" [] []),
