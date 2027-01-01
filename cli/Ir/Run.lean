@@ -789,7 +789,8 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
       (reaches[u.name]?).all fun r => r.wide || (homeOf[a]?).all r.packages.contains || m.any r.makes
     let names := "code that nobody could read"
     let bare := blind.any fun u => u.fns.isEmpty && u.decls.isEmpty
-    (called.flatMap fun (u, site, f) => Told.link u "uses" (shown site.word) (shown f.text) site.text :: (whys[f.unit]?.getD (whys.toList.flatMap (·.2))).map (Told.hole u "uses" (.name (shown f.text)) .any),
+    (called.flatMap fun (u, site, f) => Told.link u "uses" (shown site.word) (shown f.text) site.text :: (match whys[f.unit]? with | some ws => ws.map (f.unit, ·) | none => whys.toList.flatMap fun (v, (ws : List String)) => ws.map (v, ·)).map fun (v, w) =>
+        Told.hole u "uses" (.name (shown f.text)) (if reaches.contains v then .group (canCall v) else .any) w,
       Told.set names (blind.flatMap (fun u => u.decls.map (shown ·.name.text)) ++ called.map fun (_, _, f) => shown f.text) ::
         (HashSet.ofList (given.filterMap fun (a, at', m) => (able a m).map fun u => (a, at', m, u.name, ((whys.getD u.name []).head?).getD ""))).toList.flatMap fun (a, at', m, u, first) =>
           (match m with

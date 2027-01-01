@@ -352,7 +352,8 @@ def inWorkspace : List Unloaded := [
     lost := [joined], closed := [["alone.help", "--back"]] },
   { name := "a go.work that cannot be read"
     edit := (·.append "go.work" "nonsense (\n")
-    lost := [joined], opened := [["alone.help", "--back"]] },
+    -- Each module is read by itself then, and only its own package can name `help`.
+    lost := [joined], closed := [["alone.help", "--back"]] },
   { name := "a module that is not in the go.work around it"
     edit := (·.append "alone/go.mod" nowhere)
     closed := [["alone.help", "--back"], ["alone.Alone"], ["lib.Runner.Run"]] }]
