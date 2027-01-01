@@ -73,7 +73,7 @@ def grpc : Suite where
       "func New(c grpc.ClientConnInterface) V { return V{c.NewStream} }\nfunc (v V) Run() { v.f(nil, nil, \"/mitos.status.v1.Status/Check\") }\n") sends
     kept "a kept Invoke for a computed operation" (invoke ++ "func (v V) Run(to string) { v.f(nil, to, nil, nil) }\n") do
       let j ← p.answer 3 ["ask", "checkout.V.Run", "--use", "grpc"]
-      expect "it says why" ((← texts j "open_because").any (has · "sends an operation whose name is computed"))
+      expect "it says why" ((← texts j "open_because").any (has · "sends, and it is not known for which operation"))
     -- A client gives `NewStream` the description of its service, which has the handlers of the server too.
     let feed (name : String) (open_ : String) (more : String := "") (act : CheckM Unit) : CheckM Unit := p.case name do
       p.write "checkout/cmd/checkout/feed.go" ("package main\nimport (\n\t\"context\"\n\t\"google.golang.org/grpc\"\n)\n" ++
@@ -111,7 +111,7 @@ def grpc : Suite where
         "var lateMethods = []grpc.MethodDesc{{MethodName: \"Get\", Handler: feedGet}}\n" ++
         "var lateDesc = grpc.ServiceDesc{ServiceName: \"l.Late\", HandlerType: (*FeedServer)(nil), Methods: lateMethods}\n" ++
         "func serveLate(s grpc.ServiceRegistrar) { s.RegisterService(&lateDesc, feed{}) }\n") do
-      openFor (← p.answer 3 ["ask", "l.Late/Get", "--use", "grpc"]) "describes operations in a way that is not read"
+      reaches (← p.answer 0 ["ask", "l.Late/Get", "--use", "grpc"]) "code:checkout/cmd/checkout.got"
     let wrap (sig body : String) := s!"type Conn struct \{ cc *grpc.ClientConn }\nfunc (c Conn) Invoke(ctx context.Context, method string, a, r any{sig}) error \{ return c.cc.Invoke(ctx, {body}) }\n"
     let options := ", o ...grpc.CallOption"
     let asks (type_ : String) := s!"func asks(ctx context.Context, c {type_}) \{ c.Invoke(ctx, \"/f.Feed/Get\", nil, nil) }\n"
@@ -122,9 +122,10 @@ def grpc : Suite where
       feed name "" code do
         reaches (← p.answer 0 ["ask", "checkout.asks", "--use", "grpc"]) "operation:f.Feed/Get"
         reaches (← p.answer 0 ["ask", "f.Feed/Get", "--back", "--use", "grpc"]) "code:checkout/cmd/checkout.asks"
-    for (name, code) in [("such a type that changes the name", wrap options "\"/f.\"+method, a, r, o..."), ("such a type with another shape", wrap "" "method, a, r")] do
-      feed name "" (code ++ asks "Conn") do
-        openFor (← p.answer 3 ["ask", "checkout.asks", "--use", "grpc"]) "sends an operation whose name is computed"
+    feed "such a type that changes the name" "" (wrap options "\"/f.\"+method, a, r, o..." ++ asks "Conn") do
+      openFor (← p.answer 3 ["ask", "checkout.asks", "--use", "grpc"]) "sends, and it is not known for which operation"
+    feed "such a type with another shape" "" (wrap "" "method, a, r" ++ asks "Conn") do
+      reaches (← p.answer 0 ["ask", "checkout.asks", "--use", "grpc"]) "operation:f.Feed/Get"
     -- `proxy.Open` starts a server of its own. gRPC gives its interceptor the handler of the operation that is called. If the interceptor keeps it,
     -- nobody knows any more of which one it is, so it can be each.
     let proxy (option code : String) := "package main\nimport (\n\t\"context\"\n\t\"google.golang.org/grpc\"\n)\n" ++ "
