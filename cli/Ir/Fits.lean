@@ -78,12 +78,16 @@ def outside (us : List Unit) : (Impl → Bool) × (Name → Bool) × (Impl → B
     let form : HashMap Name String := us.foldl (init := ∅) fun t u => u.refs.foldl (init := t) fun t r => if r.how == "has" then t.insert r.dst r.at' else t
     (fun i => match form[i.fn]? with | some h => (want.getD i.word []).any fun (_, a) => same a h | none => true, find, fun i => i.word.toList.head?.any Char.isUpper)
 
+/-- Whether the reader says that it has each type of this unit, with each of its methods. If a package does not compile or a module could not be loaded, it says that something
+can be anywhere in the unit, and then a type that nobody saw can be there. In Go a package that imports a broken one is broken too. -/
+def whole (u : Unit) : Bool := u.gaps.all (·.src.text != "")
+
 /-- The pairs that `Rules.stands` rules out, from what each interface `asks` for: the method of an interface, and a function that is never behind it. Go lets a value
 stand at an interface only if its type has each of these methods. The method of an interface has the name of the interface that declares it, `(io.Writer).Write`. If no
 unit says what that one asks for, or the signature of a method is not known, nothing is ruled out. A type inside of a function is declared with its place,
 `p.I@a.go:3:7`, and its methods have no place, `(p.I).Run`. So nobody knows here which `p.I` has that method, and a name that is also declared inside of a function
-rules nothing out either. -/
-def never (us : List Unit) : HashSet (Name × Name) :=
+rules nothing out either. And each unit has to be `whole`: a type that nobody saw can have a method of any type that it embeds, and fit. -/
+def never (us : List Unit) : HashSet (Name × Name) := if !us.all whole then ∅ else
   let form : HashMap Name String := us.foldl (init := ∅) fun t u => u.refs.foldl (init := t) fun t r => if r.how == "has" then t.insert r.dst r.at' else t
   let said := table us "asks"
   let inside := said.fold (init := (∅ : HashSet String)) fun m i _ => match i.text.splitOn "@" with
@@ -114,5 +118,13 @@ def never (us : List Unit) : HashSet (Name × Name) :=
 
 /-- These rules know what code outside can call. -/
 def _root_.Ir.Only.Rules.with' (L : Only.Rules) (us : List Unit) : Only.Rules := let (asks, finds, shows) := outside us; let no := never us; { L with asks, finds, shows, unasked := fun i => !asks i, stands := fun m f => !no.contains (m, f) }
+
+/-- **Code that was not read whole rules nothing out**: with one such unit each method can stand behind each method of an interface, as if nobody asked for the form. -/
+theorem stands_open {L : Only.Rules} {us : List Unit} {u : Unit} (hu : u ∈ us) (h : whole u = false) (m f : Name) : (L.with' us).stands m f = true := by
+  have : us.all whole = false := List.all_eq_false.2 ⟨u, hu, by simp [h]⟩
+  simp [Only.Rules.with', never, this]
+
+/-- info: 'Ir.Fits.stands_open' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms stands_open
 
 end Ir.Fits
