@@ -31,7 +31,7 @@ def goName (mods : List (String × String)) (text : String) : String :=
     if folder == "" then rest else s!"{folder}.{rest}"
 
 #guard goName [("m", "")] "(*m/server/app.Server[T]).Get$Get$1" == "server/app.Server.Get"
-#guard goName [("m", "")] "x/m.start$1" == "m.start" && goName [("m", "")] "(io.Closer).Close" == "io.Closer.Close"
+#guard goName [("x/m", "")] "x/m.start$1" == "m.start" && goName [("m", "")] "(io.Closer).Close" == "io.Closer.Close"
 
 def withDecls (mods : List (String × String)) (u : Unit) : Unit :=
   let calls := u.fns.filterMap fun F => if F.name.text == u.name ++ ".main" then u.fns.findSome? fun (G : Fn) =>
