@@ -1,5 +1,6 @@
 module
 
+public import Ir.Rows.Basic
 public import Ir.Facts
 public import Ir.Only
 
@@ -46,6 +47,7 @@ def withDecls (mods : List (String × String)) (u : Unit) : Unit :=
 
 def goRules : Only.Rules where
   typed := true
+  inside f := f.unit == Rows.factUnit
   forgets f := ["sort.", "slices.", "maps.", "fmt.", "log.Print", "log.Fatal", "log.Panic", "strings.", "bytes.", "strconv.", "errors.", "os.", "time.", "runtime", "io.", "encoding/binary."].any (f.startsWith ·)
   dark f := ["reflect.New", "reflect.NewAt", "reflect.Zero", "reflect.MakeFunc", "reflect.Copy"].contains f
   opens f :=
