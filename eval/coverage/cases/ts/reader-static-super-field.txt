@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+class A { static f = target }
+class B extends A { static go() { super.f() } }
+export function start() { B.go() }
+start()
+== case
+form: super.f() of a static field
+true: yes

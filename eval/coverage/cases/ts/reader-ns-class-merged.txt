@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+class C {}
+namespace C { export const f = target }
+export function start() { C.f() }
+start()
+== case
+form: a namespace that is one with a class
+true: yes
+compile: yes

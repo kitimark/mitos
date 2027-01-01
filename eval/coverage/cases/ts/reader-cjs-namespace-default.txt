@@ -1,0 +1,12 @@
+== a.ts
+import * as b from "./b.cjs"
+export function start() { (b as any).default.f() }
+start()
+== b.cjs
+function target() { console.log("HIT") }
+module.exports = { f: target }
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true, "allowJs": true}}
+== case
+form: import * of a file in CommonJS has them as default
+true: yes
