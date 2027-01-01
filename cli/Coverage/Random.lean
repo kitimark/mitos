@@ -325,7 +325,7 @@ def ts : Vocabulary where
     { name := "forEach of functions", body := "[%].forEach(f => f())" }, { name := "optional call", body := "const last@: F | undefined = %\nlast@?.()" },
     { name := "two helpers", body := "call#(%)", top := "function call#(f: F) { last#(f) }\nfunction last#(f: F) { f() }" }]
 
-def vocabularies : List Vocabulary := [go, ts]
+def vocabularies : List Vocabulary := [ts]
 
 /-! ### Running them -/
 

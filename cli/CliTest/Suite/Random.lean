@@ -20,7 +20,7 @@ def random : Suite where
   run c := do
     let parts (places steps lasts : List String) := places.map (s!"place: {·}") ++ steps ++ lasts.map (s!"end: {·}")
     let allOf := fun (v : Vocabulary) => parts (v.places.toList.map (·.name)) (v.steps.toList.map (·.name)) (v.lasts.toList.map (·.name))
-    let all := vocabularies.map allOf ++
+    let all := (goMore :: vocabularies).map allOf ++
       [parts (leanPlaces.toList.map (·.name)) (leanSteps.toList.map (·.name)) (leanLasts.toList.map (·.name) ++ leanPlaces.toList.filterMap fun p => p.proof.map (·.replace "¹" "")).eraseDups] ++ cVocabularies.map allOf
     for (v, all) in makers.zip all do
       group v.language do
