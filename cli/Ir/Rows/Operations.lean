@@ -21,10 +21,11 @@ A copy would make one place of all that get the same. -/
 def aText : Name := ⟨"", "", "a text"⟩
 /-- The units for the exact rule, without what is only a text. A list of texts is left out too, but not in a program that sends or serves something: a path can come out of one. -/
 def heard (us : List Unit) : List Unit :=
-  if us.any unit' then us.map fun u => { u with steps := u.steps.filterMap fun
-    | .is d v => some (if v.words then .load d aText " text" else .is d v)
-    | .join d .. => some (.load d aText " text")
-    | s => some s } else us.map (·.quiet)
+  let written (u : Unit) : Unit := { u with steps := u.steps.map fun
+    | .is d v => if v.words then .load d aText " text" else .is d v
+    | .join d .. => .load d aText " text"
+    | s => s }
+  if us.any unit' then us.map written else us.map fun u => (written u).quiet
 where unit' (u : Unit) : Bool := u.steps.any fun | .call c => (match c.callee with | .known f => f.unit == factUnit | _ => false) | _ => false
 
 structure Project where
