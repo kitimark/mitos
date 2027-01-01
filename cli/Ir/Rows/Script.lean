@@ -184,8 +184,8 @@ comes from there. So each name keeps its own value. -/
 
 /-- `s` is a prototype of `o`, or something else that it has the parts of. It is among the parts too, so who gets `o`, such as a library, gets it. -/
 def under (o s : At) : List Do := [to o " parts" s, to o "{*}" s]
-/-- All parts of `s` are parts of `o`. Its accessors run now. -/
-def parts (o s : At) : List Do := under o s ++ [.method s "get *" [s] [l "got"], to o "{?}" (v "got")]
+/-- All parts of `s` are parts of `o`. Its getters run now, and the setters of `o`. -/
+def parts (o s : At) : List Do := under o s ++ [.method s "get *" [s] [l "got"], to o "{?}" (v "got"), at' (l "had") s "{*}", .method o "set *" [o, v "had"] [], .method o "set *" [o, v "got"] []]
 def described (o : At) (k : At) (d : At) : List Do := [.store o (.key " desc" k) d, to o "{*}" d]
 /-- The traps of a proxy, as functions of the project. -/
 def trap (x : At) (name : String) (args : List At) (outs : List Own) : List Do :=
@@ -364,7 +364,7 @@ def console : List Row :=
 
 /-- What the language keeps by itself about a value. To read it runs nothing and gives nothing that leads anywhere. -/
 def plain : List Row :=
-  [("Map", ["size"]), ("Set", ["size"]), ("Array", ["length"]), ("String", ["length"]), ("Function", ["length", "name"]), ("Symbol", ["description"]), ("ArrayBuffer", ["byteLength"]),
+  [("Map", ["size"]), ("Set", ["size"]), ("Array", ["length"]), ("String", ["length"]), ("Function", ["length", "name", "prototype"]), ("Symbol", ["description"]), ("ArrayBuffer", ["byteLength"]),
    ("RegExp", ["source", "flags", "global", "ignoreCase", "multiline", "sticky", "unicode", "lastIndex"]), ("Error", ["message", "name"])].flatMap fun (T, ps) =>
     ps.map fun p => { row s!"{T}.{p}" (if T == "Error" then [at' out (a 0) s!".{p}"] else []) with callee := s!"js get {T}.{p}" }
 
