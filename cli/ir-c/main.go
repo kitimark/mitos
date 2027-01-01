@@ -31,6 +31,9 @@ type reader struct {
 	local   map[string]bool         // classes whose table is in this program
 	taken   map[string]bool         // functions that somebody uses as a value
 	units   map[string]*Unit
+	hand    map[*fun]bool
+	views   map[string]*view
+	first   bool
 	places  map[string]map[string]bool // where each name is declared
 	words   map[string]map[string]bool
 }
@@ -219,6 +222,21 @@ func (r *reader) index() ([]string, error) {
 		}
 	}
 	r.classesOf()
+	r.first = true // what the whole program does with each type, before anything is written
+	for _, u := range sorted(r.mods) {
+		r.write(r.mods[u])
+	}
+	r.first = false
+	if os.Getenv("IR_VIEWS") != "" {
+		for f, h := range r.hand {
+			fmt.Fprintln(os.Stderr, "HANDS", f.name, h)
+		}
+		for _, k := range sorted(r.views) {
+			if v := r.views[k]; v.used {
+				fmt.Fprintln(os.Stderr, "VIEW", k, v.made)
+			}
+		}
+	}
 	return sorted(r.mods), nil
 }
 

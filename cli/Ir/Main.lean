@@ -247,6 +247,19 @@ def reach (prog root a b : String) : IO UInt32 := do
       if n * (e + w) > 200000 then top := top.push (n, e, w, net.names[i]!.text)
     IO.eprintln s!"{net.names.size} places, {net.edge.size} edges, {net.valOf.size} values, {top.size} large"
     for (n, e, w, t) in (top.insertionSort fun x y => x.1 * (x.2.1 + x.2.2.1) > y.1 * (y.2.1 + y.2.2.1)).toList.take 30 do IO.eprintln s!"{n} values, {e} out, {w} when  {t}"
+  if b == "edges" && (← IO.getEnv "WHY") == some "?" then  -- which values are in the most places
+    let mut n : Array Nat := Array.replicate net.valOf.size 0
+    for h in net.has do for v in h do n := n.modify v (· + 1)
+    for (k, v) in (n.zip net.valOf).insertionSort (fun x y => x.1 > y.1) |>.toList.take 40 do IO.println s!"{k} {(repr v).pretty 300}"
+    return 0
+  if b == "edges" then
+    let any ← match ← IO.getEnv "WHY" with   -- another value, by a part of its text
+      | none => pure (net.valIds.getD .any 0)
+      | some w => pure <| (net.valOf.findIdx? fun v => (match v with | .obj o _ => o.text | .func f => f.text | .inst t => t | _ => "") == w).getD 0
+    for u in s.units do for x in u.steps do if let .is d v := x then if net.valIds[v]? == some any then IO.println s!"IS\t{d.text}"
+    for i in [0:net.names.size] do if net.has[i]!.contains any then
+      IO.println s!"{net.names[i]!.text}\t{String.intercalate "\t" (net.to[i]!.toList.map fun j => net.names[j]!.text)}"
+    return 0
   if loud then IO.eprintln s!"solved in {t2-t1} ms, {facts} facts"
   let B := s.read.tables
   let ok := exact || check T B S []
@@ -307,11 +320,6 @@ def reach (prog root a b : String) : IO UInt32 := do
   if let some w := ← IO.getEnv "SHOW" then
     for u in s.units do for x in u.steps do if ((repr x).pretty 100000).contains w then IO.println ((repr x).pretty 100000)
     for i in [0:net.names.size] do if net.names[i]!.text.contains w then IO.println s!"{net.names[i]!.text} = {(net.has[i]!.toList.map fun v => (repr net.valOf[v]!).pretty 100000)}"
-  if b == "edges" then
-    let any := net.valIds.getD .any 0
-    for i in [0:net.names.size] do if net.has[i]!.contains any then
-      IO.println s!"{net.names[i]!.text}\t{String.intercalate "\t" (net.to[i]!.toList.map fun j => net.names[j]!.text)}"
-    return 0
   if a == "--links" then
     IO.eprintln s!"{s.units.size} units, {s.units.foldl (fun n u => n + u.steps.length) 0} steps, {all.length} functions, {holes.size} with an open place, {facts} facts, read {t1-t0} ms, solve {t2-t1} ms, check {t3-t2} ms: {ok}"
     for (f, ts) in next.toList do for (t, w) in ts.eraseDups do IO.println s!"{f}\t{t}\t{w}"

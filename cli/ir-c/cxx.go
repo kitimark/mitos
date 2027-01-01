@@ -216,7 +216,7 @@ func (w *writer) made_(x *instr, to Name) bool {
 		w.copy(thrown, w.val(x.args[0]))
 		if f := x.args[2]; f.kind == 'g' { // the end of the handler runs the destructor
 			for _, s := range w.symbol(f.name) {
-				w.call(Call{Site: w.site(x), Callee: Callee{Known: s}, Args: []Name{w.val(x.args[0])}, Outs: []Name{{}}})
+				w.call(Call{Site: w.site(x), Callee: Callee{Known: s}, Args: []Name{w.val(x.args[0])}, Outs: []Name{w.nowhere()}})
 			}
 		}
 	case "__cxa_begin_catch", "__cxa_get_exception_ptr":
