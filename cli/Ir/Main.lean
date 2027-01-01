@@ -224,7 +224,7 @@ def reach (prog root a b : String) : IO UInt32 := do
     let inv := X.place.fold (fun (m : HashMap Nat Name) p i => m.insert i p) ∅
     let tag : Only.Act → String
       | .load .. => "load" | .store .. => "store" | .blind .. => "blind" | .call .. => "call" | .away .. => "away" | .lent .. => "lent" | .out => "out" | .ran .. => "ran"
-      | .open' .. => "open" | .gives .. => "gives" | .fill .. => "fill"
+      | .first => "first" | .fill .. => "fill" | .down .. => "down" | .look .. => "look"
     for i in [0:X.vals.size] do
       let n := X.vals[i]!.size; let w := X.acts[i]!.list; let e := X.to[i]!.size
       if n == 0 && e == 0 then continue
@@ -236,6 +236,9 @@ def reach (prog root a b : String) : IO UInt32 := do
     for (t, a, b, c) in by'.toList do IO.eprintln s!"{t}: {a}, {b} values, {c} along edges"
     IO.eprintln s!"{X.place.size} names, {inv.size} places, {X.val.size} values, {X.goes.size} ways, {X.vals.foldl (· + ·.size) 0} values at places"
     for (n, w, e, t) in (top.qsort fun x y => x.1 * (x.2.1 + x.2.2.1) > y.1 * (y.2.1 + y.2.2.1)).toList.take 25 do IO.eprintln s!"{n} values, {w} acts, {e} out  {t}"
+    let big := (List.range X.vals.size).foldl (fun b i => if (((inv[i]?).getD default).text.endsWith "box[*]") && X.vals[i]!.size > X.vals[b]!.size then i else b) 0
+    let what := X.vals[big]!.list.take 60 |>.map fun v => (repr X.val[v]!).pretty 100000
+    IO.eprintln s!"the largest box: {((inv[big]?).getD default).text}\n  {String.intercalate "\n  " what}"
     return 0
   if loud then IO.eprintln s!"solved in {t2-t1} ms, {facts} facts"
   let B := s.read.tables
