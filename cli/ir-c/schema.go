@@ -806,6 +806,8 @@ type Unit struct {
 	Symbols []Symbol
 	Needs   []string
 	Rests   []string
+	Imports []string
+	Test    bool
 }
 
 func (p *pen) Unit(x Unit) {
@@ -850,6 +852,11 @@ func (p *pen) Unit(x Unit) {
 	for _, y := range x.Rests {
 		p.text(y)
 	}
+	p.nat(len(x.Imports))
+	for _, y := range x.Imports {
+		p.text(y)
+	}
+	p.bool(x.Test)
 }
 
 func (r *eye) Unit() (x Unit) {
@@ -904,6 +911,12 @@ func (r *eye) Unit() (x Unit) {
 		y = r.text()
 		x.Rests = append(x.Rests, y)
 	}
+	for n := r.nat(); n > 0 && r.err == nil; n-- {
+		var y string
+		y = r.text()
+		x.Imports = append(x.Imports, y)
+	}
+	x.Test = r.bool()
 	return
 }
 
