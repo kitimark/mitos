@@ -233,6 +233,7 @@ With `"only": true` the holes with these reasons are places where a name can be 
 [`Suite/Hidden.lean`](../CliTest/Suite/Hidden.lean), where each program hides a use that has to be listed or named as a place.
 
 For TypeScript [`ts/refs.ts`](ts/refs.ts) names each place that has the text of a name of the project and that the checker does not resolve.
+It also names each place that gets to parts of an object without their names, such as `x[key]` and `Object.values(x)`. Where nobody knows what `x` is, `x.f()` can mean what an export or a member `f` holds under another name.
 
 ## The calls that an extension wants
 
