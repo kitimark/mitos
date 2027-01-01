@@ -190,9 +190,7 @@ func (w *writer) parts(all Name, t types.Type, at cell) {
 			w.typeTo(all, p)
 			w.typeTo(all, types.NewPointer(p))
 		}
-		if w.rich(t) {
-			w.copy(all, w.content(t).sub("[*]"))
-		}
+		w.show(all, t)
 	}
 	switch u := t.Underlying().(type) {
 	case *types.Struct:
@@ -344,6 +342,65 @@ func leads(t types.Type, seen map[types.Type]bool) bool {
 		return leads(t.Key(), seen) || leads(t.Elem(), seen)
 	}
 	return true
+}
+
+// carries says if a function or an object of the project can be in a value of this type. In a text there is none.
+func carries(t types.Type) bool {
+	if b, ok := carriesOf[t]; ok {
+		return b
+	}
+	seen := map[types.Type]bool{}
+	var in func(t types.Type) bool
+	in = func(t types.Type) bool {
+		if seen[t] {
+			return false
+		}
+		seen[t] = true
+		switch u := t.Underlying().(type) {
+		case *types.Basic:
+			return u.Kind() == types.UnsafePointer
+		case *types.Array:
+			return in(u.Elem())
+		case *types.Slice:
+			return in(u.Elem())
+		case *types.Pointer:
+			return in(u.Elem())
+		case *types.Chan:
+			return in(u.Elem())
+		case *types.Map:
+			return in(u.Key()) || in(u.Elem())
+		case *types.Struct:
+			for f := range u.Fields() {
+				if in(f.Type()) {
+					return true
+				}
+			}
+			return false
+		}
+		return true
+	}
+	b := in(t)
+	carriesOf[t] = b
+	return b
+}
+
+var carriesOf = map[types.Type]bool{}
+
+// asText says that only the text of what is at x gets to d, whatever a library puts there.
+func (w *writer) asText(d, x Name) {
+	e := w.fresh()
+	w.is(e, Val{IsVal: ValText})
+	w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepJoin, Join: Join{d, x, e}})
+}
+
+// texts is an object of a library with nothing but texts in it, also in its parts.
+func (w *writer) texts(d Name) {
+	o := Name{w.unit.Name, "", "texts of a library"}
+	w.is(d, Val{IsVal: ValObj, Obj: Obj{o, 0}})
+	for _, x := range []Name{o, o.sub("[*]")} {
+		w.is(x, Val{IsVal: ValObj, Obj: Obj{o, 0}})
+		w.is(x, Val{IsVal: ValMix, Mix: []string{"", ""}})
+	}
 }
 
 func isString(t types.Type) bool {

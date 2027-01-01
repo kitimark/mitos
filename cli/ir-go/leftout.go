@@ -63,7 +63,6 @@ func (w *writer) leftOut() {
 			continue
 		}
 		why := fmt.Sprintf("%s is left out by the build tag `%s`", w.r.rel(name), tag)
-		w.unit.Gaps = append(w.unit.Gaps, Gap{Name{}, nil, why, w.r.rel(name) + ":1"})
 		for _, d := range f.Decls {
 			if x, ok := d.(*ast.FuncDecl); !ok || x.Recv == nil && x.Name.Name == "init" {
 				ast.Inspect(d, func(n ast.Node) bool { w.fills(f, n, why); return true })

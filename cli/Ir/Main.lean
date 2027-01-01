@@ -139,8 +139,8 @@ def end' {R} (B : Tables R) (S : Sol) (cs : List (Ir.Unit × Call)) : Nat → Li
                        else end' B S cs n (targets B S c)
       | none => [f]).eraseDups
 
-/-- All places that can be reached from what is in `x`, through lists, through the objects of a reader that puts each part also at `{*}`, and through what a function or a method there gives back. -/
-def deep (S : Sol) (outs : Name → List Name) (x : Name) (methods : String → List Name := fun _ => []) : List Name := Id.run do
+/-- All places that can be reached from what is in `x`, through lists, through the objects of a reader that puts each part also at `{*}`, and through what a function there gives back. -/
+def deep (S : Sol) (outs : Name → List Name) (x : Name) : List Name := Id.run do
   let mut seen : HashSet Name := {x}
   let mut out := [x]
   let mut new := [x]
@@ -150,7 +150,6 @@ def deep (S : Sol) (outs : Name → List Name) (x : Name) (methods : String → 
       let to := match v with
         | .obj o n => if o == outside then [] else ("{*}" :: parts "[*]" n).map (o.sub ·)
         | .func f => outs f
-        | .inst t => (methods t).flatMap outs
         | _ => []
       for q in to do unless seen.contains q do seen := seen.insert q; out := q :: out; next := q :: next
     new := next
@@ -165,6 +164,7 @@ def wild : List String := ["(reflect.Value).Set", "(reflect.Value).SetPointer", 
 
 /-- Functions of Go's library that run what they get at once and keep nothing. A person checks each row. -/
 def goRules : Only.Rules where
+  typed := true
   forgets f := ["sort.", "slices.", "maps.", "fmt.", "log.Print", "log.Fatal", "log.Panic", "strings.", "bytes.", "strconv.", "errors.", "os.", "time.", "runtime", "io.", "encoding/binary."].any (f.startsWith ·)
   dark f := ["reflect.New", "reflect.NewAt", "reflect.Zero", "reflect.MakeFunc", "reflect.Copy"].contains f
   opens f :=
@@ -208,7 +208,7 @@ def reach (prog root a b : String) : IO UInt32 := do
   if loud then IO.eprintln s!"read {s.units.size} units, {s.units.foldl (fun n u => n + u.steps.length) 0} steps in {t1-t0} ms"
   let exact := (← IO.getEnv "EXACT").isSome
   let lib' := (← IO.getEnv "API").isSome
-  let rules : Only.Rules := { goRules with api := fun F => lib' && (F.name.word.toList.head?.any Char.isUpper) && !(F.name.unit.splitOn "/").any (· == "internal") }
+  let rules : Only.Rules := { goRules with typed := (← IO.getEnv "TYPED") != some "0", api := fun F => lib' && (F.name.word.toList.head?.any Char.isUpper) && !(F.name.unit.splitOn "/").any (· == "internal") }
   let us := (s.units.toList).map (·.quiet)
   let code := Only.Code.of us
   let stop := ((← IO.getEnv "STOP").bind String.toNat?).getD 1000000000
