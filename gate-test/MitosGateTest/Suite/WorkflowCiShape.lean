@@ -129,7 +129,7 @@ def cases : List (String × Edit × Option String) :=
     -- harmless changes
     ("other names and timeouts", fun s => do
       ed "Every job succeeded, and every lane family build selected has its evidence" "Another name"
-        (← after "\n  lane:\n" "timeout-minutes: 30" "timeout-minutes: 45" s), none),
+        (← after "\n  lane:\n" "timeout-minutes: 45" "timeout-minutes: 60" s), none),
     ("one more variable", after "\n  lane:\n" "      LAKE_NO_CACHE: '1'\n" "      LAKE_NO_CACHE: '1'\n      DATA: harmless\n", none),
     ("one more step in a lane", ed laneRun (laneRun ++ "      - run: df -h\n"), none),
     ("other downloads, whose missing files prove refuses", ed "pattern: lean-tests-*" "pattern: lean-*", none),
