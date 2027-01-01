@@ -266,6 +266,16 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
       -- What only the core made rests on all of them, and one has the name.
       let who (u : String) := (whose[u]?).getD ((told.head?.map (·.2.1)).getD "")
       let read := us
+      let has := us.foldl (init := (∅ : Std.HashSet String)) fun m u => u.decls.foldl (fun m d => m.insert d.file) m
+      let asked := us.foldl (init := (∅ : Std.HashSet String)) fun m u => u.asked.foldl (fun m q => match q with | .file p => m.insert p | _ => m) m
+      let others ← (onDisk.filter fun f => f.endsWith ".go" && !f.endsWith "_test.go" && !has.contains f).foldlM (init := (∅ : Std.HashSet String)) fun m f => do
+        let text ← try IO.FS.readFile s!"{root}/{f}" catch _ => pure ""
+        -- A file that only imports has no declaration. One that the build leaves out says so, or its name has a system.
+        let parts := ((f.dropEnd 3).copy.splitOn "_").drop 1
+        if asked.contains f && !text.contains "//go:build" && !parts.any (["aix", "android", "darwin", "dragonfly", "freebsd", "illumos", "ios", "js", "linux", "netbsd", "openbsd", "plan9", "solaris",
+          "wasip1", "windows", "386", "amd64", "arm", "arm64", "loong64", "mips", "mips64", "mips64le", "mipsle", "ppc64", "ppc64le", "riscv64", "s390x", "wasm"].contains ·) then return m
+        -- The imports stand before the first declaration, each in quotes.
+        return ((text.splitOn "\nfunc ").headD "").splitOn "\"" |>.foldl (·.insert ·) m
       -- A walk from a program must not come to a test.
       let us := if direct then us else us.filter (!·.test)
       let typed := Std.HashMap.ofList (us.flatMap fun u => u.decls.map fun d => (d.name.text, d.shown))
@@ -279,7 +289,7 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
         let used := us.foldl (init := (∅ : Std.HashSet String)) fun m u => (m.insertMany (u.fns.map (·.name.text))).insertMany (u.refs.flatMap fun r => [r.src.text, r.dst.text])
         let us := us.map fun u => { u with decls := u.decls.filter fun d => d.kind != "method" || used.contains d.name.text }
         let by_ := if rs.any (·.name == "ts") then some "TypeScript" else none
-        return Ir.forTests shown read ++ Ir.named shown rels who directRefs by_ us ++ Ir.callsFor calls shown (fun _ => []) (fun _ => []) (fun _ => []) us
+        return Ir.forTests shown others read ++ Ir.named shown rels who directRefs by_ us ++ Ir.callsFor calls shown (fun _ => []) (fun _ => []) (fun _ => []) us
       let disk := Std.HashSet.ofList onDisk
       let s ← Ir.solved alone disk.contains shown (rels ++ Ir.Program.libraryRels) who walkRefs us
       unless s.ok do throw (.userError "the check refuses the answer")
@@ -290,7 +300,7 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
       let (lean, other) := if rs.any (·.name == "lean") then (of (·.endsWith ".lean"), of fun f => f != "" && !f.endsWith ".lean") else (∅, ∅)
       let found := if lean.isEmpty then s.facts else s.facts.map (kinds lean.contains other.contains)
       let alone := (us.filter (·.alone)).map (·.name)
-      return (if alone.length < 2 then [] else [.alone ["uses", "can-be", "takes"] alone]) ++ found ++ Ir.forTests shown read ++ programs ++ Ir.callsFor calls shown s.vals s.lent s.fits us ++ found.filterMap fun
+      return (if alone.length < 2 then [] else [.alone ["uses", "can-be", "takes"] alone]) ++ found ++ Ir.forTests shown others read ++ programs ++ Ir.callsFor calls shown s.vals s.lent s.fits us ++ found.filterMap fun
         | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
         | .hole u h => if h.rel == "takes" then (h.src.name?.bind genericOf).map fun g => .hole u { h with src := .name g } else none
         | _ => none

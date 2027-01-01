@@ -344,8 +344,8 @@ def outer (mine : String → Bool) (S : Only.Ans) (us : List Unit) : HashSet Str
   return out
 
 /-- **The names that only tests have**: those of a test, and those of a unit that a test imports and nothing else does but more such units. No answer rests on it: a program
-elsewhere can import such a unit too. -/
-def forTests (shown : String → String) (us : List Unit) : List Cli.Fact := Id.run do
+elsewhere can import such a unit too. `others` are what the files import that nobody read, such as those for another system. -/
+def forTests (shown : String → String) (others : HashSet String) (us : List Unit) : List Cli.Fact := Id.run do
   let (tests, code) := us.partition (·.test)
   let by' := code.foldl (init := (∅ : HashMap String (List String))) fun m u => u.imports.foldl (init := m) fun m w => if w == u.name then m else m.alter w fun o => some (u.name :: o.getD [])
   let mains := code.filter fun u => u.fns.any (·.name.text == s!"{u.name}.main")
@@ -359,7 +359,9 @@ def forTests (shown : String → String) (us : List Unit) : List Cli.Fact := Id.
       live := live.insert x
       todo := imports.getD x [] ++ todo
   -- Without a program here all of it is a library.
-  let mut only : HashSet String := if mains.isEmpty then ∅ else .ofList ((tests.flatMap fun u => u.imports.filter fun w => !u.name.startsWith w).filter fun w => imports.contains w && !live.contains w)
+  -- So it is for a package that no program here has, and for what its tests import.
+  let tested (t : String) : Bool := live.toList.any fun w => match t.dropPrefix? w with | some r => !(r.any fun c => c == '/' || c.isAlphanum) || r.startsWith "_test" || r.startsWith " " | none => false
+  let mut only : HashSet String := if mains.isEmpty then ∅ else .ofList (((tests.filter (tested ·.name)).flatMap fun u => u.imports.filter fun w => !u.name.startsWith w).filter fun w => imports.contains w && !live.contains w && !others.contains w)
   repeat
     let out := only.toList.filter fun w => (by'.getD w []).any (!only.contains ·)
     if out.isEmpty then break
@@ -513,6 +515,8 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   -- The first answer has no calls from outside yet, so what is outside there was given away by the project.
   let gave := HashSet.ofList ((valsOf S Only.outside).filterMap fun | .func f => some f.text | _ => none)
   let L := { L with api := fun F => L.api F || out.contains F.name.text }
+  -- Functions that the project uses as a value, such as one that `Update` gives back. Outside can have these without a name.
+  let taken := HashSet.ofList (us.flatMap fun u => u.steps.filterMap fun | .is p (.func f) => if p.text == "left out of the build" then none else some f.text | _ => none)
   -- Who calls it from outside can give it each of these functions, and an object of each type of the project. The reader for Go says itself which types it can make.
   let named : Name := ⟨"", "", "what code outside of the project names"⟩
   -- A library can find each function by its name.
@@ -538,7 +542,7 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   -- A file of a script that is no library can be imported all the same, such as by a test, and its reader does not say what it exports.
   let scripts := us.flatMap fun u => if own.contains u.name && u.decls.any (script ·.file) then u.fns.map (·.name.text) else []
   let given := if all || shared.any (fun d => !(S.place.contains d.name || d.file.endsWith ".go")) then none else
-    some (open'.toList ++ scripts ++ (Only.outside :: shared.map (·.name)).flatMap (has S fun f => out.contains f && !gave.contains f))
+    some (open'.toList.filter defined.contains ++ scripts ++ (Only.outside :: shared.map (·.name)).flatMap (has S fun f => out.contains f && !gave.contains f && !taken.contains f))
   -- Nobody calls those of `out`, and nobody gave away those that are not in `gave`. So each is there as one that can be called, and not as one that somebody gave away.
   let P : Program := { rules := L, units := us, ans := S, only := hands.only, own := hands.own, giver := hands.giver, starts := hands.starts, rep := less.rep, few := less.few, via := less.via, rank := less.rank, shown, place, cause, wild := Rows.Rules.wild, rels, who, refs, given }
   let facts ← timed "facts" (fun fs => s!"{fs.length}") fun _ => P.facts
@@ -607,6 +611,16 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
         let g := match ask with | .run n => if counts.contains n then Program.away n else Told.byHand | .method m => Told.byName m
         [Told.hole u.name "takes" (.name (shown F.name.text)) (.group g) s!"{F.line} {Cli.Book.given}"]
     else []
+  -- **Where the project puts nothing, only code outside can put something**, such as into a field that others can name. Else the call would go nowhere without a word.
+  let empty := us.flatMap fun u => if !own.contains u.name then [] else u.steps.filterMap fun
+    | .call c => if made.contains c.site.word || Program.isBox c.site.word || !c.site.text.contains ':' then none else
+      let (p, dst) := match c.callee with
+        | .value p => (some p, if given.isSome && counts.contains c.args.length then Program.away c.args.length else Told.byHand)
+        | .method p m => (some p, Told.byName m.word)
+        | .known _ => (none, "")
+      if p.any fun p => p.text != "" && (valsOf S p).isEmpty then some (Told.hole u.name "uses" (.name (shown c.site.word)) (.group dst) s!"{c.site.text} calls what only code outside of the project can put there") else none
+    | _ => none
+  let more := more ++ empty
   let calls := (if calls.isEmpty then [] else [Cli.Fact.unless Cli.Book.strangers (calls.map fun (F, _) => why F) false false]) ++ (match Told.once (theirs.toList.map (·.2.1) ++ more.filterMap fun | .hole _ h => some h.why | _ => none) with | [] => [] | whys => [Cli.Fact.unless Cli.Book.gives whys false false]) ++ more ++ calls.map (·.2)
   -- A question can start at a method of an interface that nobody here calls. What can stand behind it is what the types say.
   -- A reader says that of a parameter too, and that is no name to ask for.
