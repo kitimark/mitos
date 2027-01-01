@@ -41,13 +41,10 @@ export class Http {
 
   read(): void {
     const files = this.p.program.getSourceFiles().filter((sf) => !sf.isDeclarationFile && this.p.names.inside(sf.fileName) !== undefined);
-    // A client can go from one file to each other one, under any name.
-    if (!files.some((sf) => Clients.words.test(sf.text)) && !this.clients.library.size) return;
     for (const sf of files) {
       const visit = (n: ts.Node): void => {
         if (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n)) return;
         if ((ts.isCallExpression(n) || ts.isNewExpression(n)) && this.clients.canSend(n)) {
-          if (this.clients.isObject(n)) this.given(n);
           const sent = this.clients.read(n, this.texts);
           if (typeof sent === "string") this.hole(n, this.unknown(n, sent), undefined, []);
           else if (sent) this.follow(n, sent);
@@ -55,11 +52,11 @@ export class Http {
             const name = this.clients.unread(n);
             if (name !== undefined) this.hole(n, `${this.p.at(n)} sends an HTTP request with ${name}, and this client is not read`, undefined, []);
           }
-        } else if (ts.isIdentifier(n)) {
-          if (this.clients.mayBeFunction(n)) this.handed(n);
-          const x = this.clients.holders.has(n.text) ? this.texts.reference(n) : undefined;
-          if (x && this.clients.isObject(x)) this.given(x);
         }
+        // A client can have any name, so each value is asked for its type.
+        const x = ts.isIdentifier(n) ? this.texts.reference(n) : ts.isCallExpression(n) || ts.isNewExpression(n) || ts.isElementAccessExpression(n) || ts.isAwaitExpression(n) ? n : undefined;
+        if (x && this.clients.isObject(x)) this.given(x);
+        else if (x) { this.handed(n, x); if (this.clients.holds(this.p.checker.getTypeAtLocation(x))) this.hidden(x); }
         ts.forEachChild(n, visit);
       };
       visit(sf);
@@ -428,13 +425,13 @@ export class Http {
   // ### A client as a value
 
   /** Each place that names `fetch` or `axios.get` calls it, or gives it to code of the repository that has it under the type of `fetch`. Anybody else can send with it. */
-  private handed(id: ts.Identifier): void {
-    const x = this.texts.reference(id);
-    if (!x) return;
-    const e = whole(x) as ts.Expression;
+  private handed(id: ts.Node, x: ts.Expression): void {
+    const own = this.clients.typed(x)[0];
+    // `(given ?? fetch)(url)` still has the type of `fetch`. TypeScript drops one of two types that fit each other.
+    const e = own ? oneOf(x, (y) => this.clients.typed(y).includes(own)) : whole(x) as ts.Expression;
     const up = e.parent;
     if ((ts.isCallExpression(up) || ts.isNewExpression(up)) && up.expression === e) {
-      if (id.text === "Request" && ts.isNewExpression(up) && this.texts.isGlobal(x, "Request")) this.made(up);
+      if (id.getText() === "Request" && ts.isNewExpression(up) && this.texts.isGlobal(x, "Request")) this.made(up);
       return;
     }
     if (ts.isPropertyAccessExpression(up) || ts.isTypeOfExpression(up) || ts.isExpressionStatement(up) || ts.isIfStatement(up) || ts.isPrefixUnaryExpression(up) || this.onlyLooks(up) || this.texts.isWritten(x)) return;
@@ -449,24 +446,36 @@ export class Http {
       return typeof sent === "string" ? this.hole(up, this.unknown(up, sent), undefined, []) : this.follow(up as ts.CallExpression, sent);
     }
     // `const send = fetch`: a call of it has the type of `fetch`.
-    if (ts.isVariableDeclaration(up) && !up.type && ts.getCombinedNodeFlags(up) & ts.NodeFlags.Const) return;
+    if (ts.isVariableDeclaration(up) && !up.type && !this.p.isAny(this.p.checker.getTypeAtLocation(x)) && ts.getCombinedNodeFlags(up) & ts.NodeFlags.Const) return;
     const want = this.p.checker.getContextualType(e);
     const to = ts.isCallExpression(up) || ts.isNewExpression(up) ? this.p.checker.getResolvedSignature(up)?.declaration : undefined;
     const by = want && this.p.checker.getNonNullableType(want).getCallSignatures()[0]?.declaration;
-    const own = this.p.checker.getTypeAtLocation(e).getCallSignatures()[0]?.declaration;
-    if (id.text === "fetch" && own !== undefined && by === own && (to === undefined || this.p.names.isInside(to))) return;
+    if (own !== undefined && by === own && (to === undefined || this.p.names.isInside(to))) return;
     this.lost(id);
   }
 
   /** An object of a client goes to a place whose type says something else, so the calls there do not show that they send. */
   private given(x: ts.Expression): void {
-    const e = whole(x) as ts.Expression;
+    const e = oneOf(x, () => true);
     const up = e.parent;
     const want = ts.isExpression(e) && !ts.isPropertyAccessExpression(up) ? this.p.checker.getContextualType(e) : undefined;
     const to = ts.isCallExpression(up) || ts.isNewExpression(up) ? up.expression === e ? undefined : this.p.checker.getResolvedSignature(up)?.declaration : up;
     // A library that gets it is a limit, and a place without a type of its own takes the one of the client.
     if (!to || !this.p.names.isInside(to)) return;
-    if ((want && !this.clients.isObjectType(want)) || (e !== x && !this.clients.isObjectType(this.p.checker.getTypeAtLocation(e)))) this.hole(x, `${this.p.at(x)} hands on ${x.getText().slice(0, 40)}, and who gets it can send any HTTP request`, undefined, []);
+    // `[client, other]` and two `return` have one type for both.
+    const f = ts.isReturnStatement(up) ? functionOf(up) : undefined;
+    const both = want ? undefined : ts.isArrayLiteralExpression(up) ? this.p.checker.getTypeAtLocation(up).getNumberIndexType() : f && ts.isFunctionLike(f) ? this.p.checker.getSignatureFromDeclaration(f as ts.SignatureDeclaration)?.getReturnType() : undefined;
+    if (both && !this.clients.isObjectType(this.p.checker.getAwaitedType(both) ?? both)) return this.lost(x);
+    if ((want && !this.clients.isObjectType(want)) || (e !== x && !this.clients.isObjectType(this.p.checker.getTypeAtLocation(e)))) this.lost(x);
+  }
+
+  /** An object that has a client in it is seen as `any` from here on. */
+  private hidden(x: ts.Expression): void {
+    const e = whole(x) as ts.Expression;
+    const up = e.parent;
+    const to = ts.isCallExpression(up) || ts.isNewExpression(up) ? up.expression === e ? undefined : this.p.checker.getResolvedSignature(up)?.declaration : up;
+    const want = ts.isPropertyAccessExpression(up) ? undefined : this.p.checker.getContextualType(e);
+    if (to && this.p.names.isInside(to) && ((want && this.p.isUnknown(want)) || this.p.isUnknown(this.p.checker.getTypeAtLocation(e)))) this.lost(x);
   }
 
   /** `new Request("/users")` sends nothing. Who gets it does, and that is known only if it is `fetch`. */
@@ -490,9 +499,17 @@ export class Http {
     return !this.p.names.isInside(d) && /^(vitest|@vitest\/\w+|jest|@jest\/\w+|chai|sinon|expect|bun-types)$/.test(this.p.names.module(d.getSourceFile()));
   }
 
-  private lost(id: ts.Identifier): void {
-    this.hole(id, `${this.p.at(id)} hands on ${id.text}, and who gets it can send any HTTP request`, undefined, []);
+  private lost(id: ts.Node): void {
+    this.hole(id, `${this.p.at(id)} hands on ${id.getText().slice(0, 40)}, and who gets it can send any HTTP request`, undefined, []);
   }
+}
+
+/** The choice that this is a part of, as in `on ? x : y` and `x ?? y`, as long as it fits. */
+function oneOf(x: ts.Expression, fits: (e: ts.Expression) => boolean): ts.Expression {
+  const e = whole(x) as ts.Expression;
+  const up = e.parent;
+  const is = (ts.isConditionalExpression(up) && up.condition !== e) || (ts.isBinaryExpression(up) && /^(\?\?|\|\|)$/.test(up.operatorToken.getText()));
+  return is && fits(up) ? oneOf(up, fits) : e;
 }
 
 const isMember = (d: ts.Node): d is ts.MethodDeclaration | ts.PropertyDeclaration | ts.PropertyAssignment | ts.ShorthandPropertyAssignment =>
