@@ -132,6 +132,7 @@ true: yes
 - A case in Go is run with the version that `go.mod` asks for. A form that is newer than Go 1.24 needs a `go.mod` of its own, such as `go 1.27`.
 - A case in `go-grpc/` gets a function `open`, which gives a connection to a server. The cases use the health service that comes with gRPC, so no generated
   file is here.
+- A case in `http/` has `main.go`, which gives a mux to `serve`, and `web/page.ts`, which calls `start` at its end. The server really runs, and Node sends the requests of the page.
 - A second file in Lean is `A/B.lean`, and `A.lean` has `import A.B`.
 - `go.mod`, `lakefile.toml`, `tsconfig.json`, `package.json` and `mitos.toml` are added if the case has none.
 - A row that is misspelled or there twice, and a file outside of the folder, are refused.

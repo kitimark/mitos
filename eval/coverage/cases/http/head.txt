@@ -1,0 +1,21 @@
+== main.go
+package main
+
+import "net/http"
+
+func target(w http.ResponseWriter, r *http.Request) { println("HIT") }
+
+func other(w http.ResponseWriter, r *http.Request) { println("other") }
+
+func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /rules", target)
+	serve(mux)
+}
+== web/page.ts
+export async function start() { await fetch("/rules", { method: "HEAD" }); }
+
+await start();
+== case
+form: HEAD goes to the route for GET
+true: yes

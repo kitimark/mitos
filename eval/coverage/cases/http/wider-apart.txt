@@ -1,0 +1,24 @@
+== main.go
+package main
+
+import "net/http"
+
+func target(w http.ResponseWriter, r *http.Request) { println("HIT") }
+
+func other(w http.ResponseWriter, r *http.Request) { println("other") }
+
+func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /rules/new", other)
+	mux.HandleFunc("GET /rules/{id}", target)
+	serve(mux)
+}
+== web/page.ts
+export async function start() { await fetch("/rules/new"); }
+
+await start();
+== case
+form: the wider one of two routes that take the path
+true: no
+note: A router that takes the first route would come to target, so the wider one is listed as less sure.
+cause: http-wider

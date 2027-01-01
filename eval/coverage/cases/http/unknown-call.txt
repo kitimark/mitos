@@ -1,0 +1,22 @@
+== main.go
+package main
+
+import "net/http"
+
+func target(w http.ResponseWriter, r *http.Request) { println("HIT") }
+
+func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /rules/{id}", target)
+	serve(mux)
+}
+== web/page.ts
+export async function near() { await fetch("/rules/5"); }
+
+export async function start() { await fetch(JSON.parse(process.env.PAGE ?? '"/rules/7"')); }
+
+await start();
+== case
+form: a path out of data, next to a call that is known to come to the route
+true: yes
+cause: http-computed

@@ -188,7 +188,8 @@ def baseOf (language : String) : String := (language.splitOn "-").headD ""
 /-- Without its tools no case can be judged. So a missing one is an error, and never a result. -/
 def needTools (mitos : String) (languages : List String) : IO Unit := do
   for (cmd, args) in [("git", #["--version"]), (mitos, #["--help"])] do discard <| Cli.sh cmd args
-  let has (l : String) := languages.any (baseOf · == l)
+  -- A case in `http/` has both.
+  let has (l : String) := languages.any fun x => baseOf x == l || x == "http" && l != "lean"
   if has "go" then discard <| Cli.sh "go" #["version"]
   if has "lean" then for cmd in ["lean", "lake"] do discard <| Cli.sh cmd #["--version"]
   if has "ts" then

@@ -1,0 +1,22 @@
+== main.go
+package main
+
+import "net/http"
+
+func target(w http.ResponseWriter, r *http.Request) { println("HIT") }
+
+func other(w http.ResponseWriter, r *http.Request) { println("other") }
+
+func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/rules", other)
+	mux.HandleFunc("GET /api/v1/alerts", target)
+	serve(mux)
+}
+== web/page.ts
+export async function start() { await fetch("/api/v1/rules"); }
+
+await start();
+== case
+form: a page fetches another path than that of the handler
+true: no

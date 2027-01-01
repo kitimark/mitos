@@ -1,0 +1,23 @@
+== main.go
+package main
+
+import "net/http"
+
+func target(w http.ResponseWriter, r *http.Request) { println("HIT") }
+
+func other(w http.ResponseWriter, r *http.Request) { println("other") }
+
+func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /rules/{id}", target)
+	serve(mux)
+}
+== web/page.ts
+async function rule(id: string) { await fetch(`/rules/${encodeURIComponent(id)}`); }
+
+export async function start() { await rule("a/b"); }
+
+await start();
+== case
+form: a part of the path that only the run knows
+true: yes

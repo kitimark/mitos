@@ -1,0 +1,22 @@
+== main.go
+package main
+
+import "net/http"
+
+func target(w http.ResponseWriter, r *http.Request) { println("HIT") }
+
+func other(w http.ResponseWriter, r *http.Request) { println("other") }
+
+func main() {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /rules/new", target)
+	mux.HandleFunc("GET /rules/{id}", other)
+	serve(mux)
+}
+== web/page.ts
+export async function start() { await fetch("/rules/new"); }
+
+await start();
+== case
+form: two routes take the path, and the mux of Go gives it to the narrower one
+true: yes
