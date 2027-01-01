@@ -315,6 +315,32 @@ def Project.inside (P : Project) (D : Ways) : Inside :=
   let serve := group (·.1) (P.units.flatMap fun u => u.impls.filterMap fun i => if i.word == "ServeHTTP" && !i.fn.text.startsWith "‹" then some (i.type, i.fn.text) else none)
   Inside.of D P.units fun t => (serve.getD t []).map (·.2)
 
+/-- What is known of the requests of routers. It is worked out once, so it is no function. -/
+structure Apart where
+  inside : Inside
+  led : Led
+  /-- Who stored a request or its root at a router: the place of the router, and what was stored. -/
+  stores : HashMap String (List (Name × Name))
+
+def Project.apart (P : Project) (inside : Inside) : Apart :=
+  let led := inside.requests
+  { inside, led, stores := if led.through.isEmpty then ∅ else (group (·.1) (P.units.flatMap fun u => u.steps.flatMap fun
+    | .store h path s => if path != " via" && path != " root" then [] else (P.words.others h).filterMap fun | .obj o _ => if o.text.endsWith "› router" then some (o.text ++ path, h, s) else none | _ => none
+    | _ => [])).map fun _ xs => xs.map (·.2) }
+
+/-- The values of the places, where a router has the requests that it gets, and not those of each router behind the same middleware. -/
+def Apart.vals (A : Apart) (P : Project) (V : Name → List Val) (p : Name) : List Val :=
+  let of (path : String) (more : Name → List Val) : Option (List Val) := (p.text.dropSuffix? path).bind fun r => do
+    let all ← A.stores[p.text]?
+    let (behind, own) := all.partition fun (h, _) => (A.inside.owner h).any A.led.through.contains
+    if behind.isEmpty then none else
+      -- What a library gives back is there next to the request that its row makes, and it is the same one.
+      let made (vs : List Val) : List Val := let ours := vs.filter fun | .obj o _ => !Only.Name.isBox o | _ => false; if ours.isEmpty then vs else ours
+      let paired := (A.led.pairs.getD r.copy []).flatMap fun q => made (more q)
+      let said := all.flatMap fun (_, s) => V s
+      some ((own.flatMap (fun (_, s) => V s) ++ paired ++ (V p).filter (!said.contains ·)).eraseDups)
+  ((of " via" V).or (of " root" fun q => (P.words.others q).flatMap fun | .obj o _ => V (o.sub " root") | _ => [])).getD (V p)
+
 /-- Middleware with a path runs for the routes that a request for this path can come to. So each route leaves out what is for other paths. -/
 def Project.pathed (P : Project) (routes : List Told) : List Told :=
   let V := made P.words.vals
@@ -337,6 +363,7 @@ where servedRoutes (P : Project) (D : Ways) : List Told :=
   let inside := P.inside D
   let unused := P.unusedServers
   let V := made P.words.vals
+  let apart := P.apart inside
   P.calls.flatMap fun c =>
   let at' := D.line c {}
   -- Most middleware with a path only looks at the request. What a library made, such as `cors()`, would be an operation that leads nowhere, and without a path it is no operation.
@@ -356,7 +383,7 @@ where servedRoutes (P : Project) (D : Ways) : List Told :=
       let (behind, steps) := if router then (none, []) else inside.handlers scope given fs
       let (hs, more) : List String × List String := match behind with | some ms => ((ms.map Served.fn).eraseDups, (ms.flatMap Served.makers).eraseDups) | none => (here, [])
       let makers := if router then [] else if behind.isSome then more else (given.flatMap fun g => (D.rests w c.site.word 24 [] 0 g {}).makers).eraseDups
-      (Web.serves (made V) { c with args := c.args.take 5 }).flatMap fun o => fs.map fun f => { op := o.map Web.name, who := f, at' := D.line c w, http := true, not := all.filter (!here.contains ·), makers, handlers := hs, steps }).eraseDups
+      (Web.serves (apart.vals P (made V)) { c with args := c.args.take 5 }).flatMap fun o => fs.map fun f => { op := o.map Web.name, who := f, at' := D.line c w, http := true, not := all.filter (!here.contains ·), makers, handlers := hs, steps }).eraseDups
   else if told c "serves one gRPC" then if unused.contains c.site.word then [] else
     let hs := (c.args[1]?.map P.words.vals).getD []
     let fs := hs.filterMap fun | .func f => some f.text | _ => none
