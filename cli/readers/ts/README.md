@@ -1,6 +1,6 @@
 # The reader for TypeScript and JavaScript
 
-It asks TypeScript's checker, and writes the units of [`cli/Ir/Basic.lean`](../Ir/Basic.lean). It follows no value and knows no library.
+It asks TypeScript's checker, and writes the units of [`cli/Ir/Basic.lean`](../../Ir/Basic.lean). It follows no value and knows no library.
 
 | File | What it does |
 |---|---|
@@ -28,6 +28,8 @@ it imports rest on counts too, and `imports` names them. `rests` has words about
 
 ## What it does not do
 
+- **Doubt a type that is only a number or a text.** A function that is cast to `number` and then given to an `any` is lost (`ts/cast-number-to-any` in the coverage). Without this trust
+  a large program takes ten times as long to solve.
 - **TypeScript 7.** Its checker is another program with another interface. A project that has it is read with 6.0.3.
 - **The markup of a page.** Each word of it can be a use, and it gets what the script has under these words.
 - **Which files of tests run alone.** The old reader said that in a line `alone`.

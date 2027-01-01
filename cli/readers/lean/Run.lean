@@ -51,9 +51,12 @@ def tiedIn (m : Source) : Tied :=
     made := (inits.filter (!·.2.isAnonymous)).map (·.1)
     first := inits.map fun (d, f) => if f.isAnonymous then d else f }
 
+/-- The endings of such files. -/
+def native : List String := ["c", "h", "cc", "hh", "cpp", "hpp", "cxx", "hxx", "inc", "m", "mm", "rs", "zig", "s", "S"]
+
 /-- The words of each file with code in C or in another language that is linked by C names. -/
 def nativeWords (root : String) : IO (Array (String × Std.HashSet String)) := do
-  (← listed root (#["c", "h", "cc", "hh", "cpp", "hpp", "cxx", "hxx", "inc", "m", "mm", "rs", "zig", "s", "S"].map ("*." ++ ·))).toArray.filterMapM fun f => do
+  (← listed root (native.toArray.map ("*." ++ ·))).toArray.filterMapM fun f => do
     let some text ← textOf root f | return none
     return some (f, .ofList ((text.split fun c => !(c.isAlphanum || c == '_')).toList.map (·.copy)))
 

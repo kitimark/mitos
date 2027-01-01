@@ -35,7 +35,7 @@ func (w *writer) elsewhere(f *ssa.Function, d Fn) {
 	for i, o := range d.Outs {
 		w.unknown(o, f.Signature.Results().At(i).Type(), "what assembly gives")
 	}
-	any := w.fresh()
+	any := w.fresh(nil)
 	w.dark(any, "what assembly gives to a function")
 	for _, m := range a.names {
 		n := w.remote(m)
