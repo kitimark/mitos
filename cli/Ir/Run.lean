@@ -251,12 +251,14 @@ def operations (shown : String → String) (S : Only.Ans) (less : Fewer) (us : L
   let nobody (f : String) : Bool := asked.contains f && idle.getD f true
   -- One operation can be said many times, such as once for each way to it.
   let one (ts : List Rows.Told) : List Rows.Told := (ts.foldl (init := (([] : List Rows.Told), (∅ : HashSet (String × Option String × String × Bool × List String)))) fun (out, seen) t =>
-    let k := (t.who, t.op, t.at', t.http, t.through ++ "" :: t.not ++ "" :: t.makers ++ "" :: t.methods); if seen.contains k then (out, seen) else (t :: out, seen.insert k)).1.reverse
+    let k := (t.who, t.op, t.at', t.http, t.through ++ "" :: t.not ++ "" :: t.makers ++ "" :: t.methods ++ "" :: t.handlers); if seen.contains k then (out, seen) else (t :: out, seen.insert k)).1.reverse
   let group : Cli.Fact := .group { name := httpGroup, under := some ["GET ", "HEAD ", "POST ", "PUT ", "PATCH ", "DELETE ", "OPTIONS ", "CONNECT ", "TRACE ", "QUERY ", "* "] }
   (group :: methods.map (fun m => .group { name := ofMethod m, under := some [m ++ " ", "* "] }) ++ ((one sent).flatMap (fun t => fact "sends" (who.getD t.who []) t ++ between t) ++ (one served).flatMap fun t =>
     if t.who == "" then [Told.hole top "serves" .any (if t.http then .group httpGroup else .any) s!"{t.at'} serves operations that are not known"] else
       -- The code at the route calls `newHandler(s)`, and that is the name that people ask about.
       let who := run t
+      -- The handler inside its middleware is not run by the route itself.
+      let who := who ++ t.handlers.flatMap fun f => if f.endsWith " bound" then (bound.getD f []).map (·.2) else if home.contains f && !Program.isBox f then [f] else []
       if !t.http && !who.isEmpty && who.all nobody then [] else fact "serves" (Told.once (who ++ t.makers.filter (home.contains ·))) t ++
         -- Middleware runs before the handler. It is a step on the way, and serves nothing.
         (t.op.elim [] fun op => (Told.once (run t false)).filterMap fun f => if home.contains f then some (Told.link (home.getD f top) "runs first" op (shown f) t.at') else none)),
