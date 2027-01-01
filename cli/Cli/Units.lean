@@ -80,6 +80,16 @@ private def unitOf (dir : System.FilePath) (r : Row) : IO (Option Ir.Unit) := do
     return Codec.decode Ir.unitc b
   catch _ => return none
 
+/-- What other versions of this reader left, if nobody wrote there for a day. Another `mitos` can still work with a newer one. `who` ends with `-` and its version. -/
+private def forgetOld (dir : System.FilePath) (who : String) : IO Unit := do
+  try
+    let some all := dir.parent | return
+    let front := "-".intercalate (who.splitOn "-").dropLast ++ "-"
+    let now := (← timeAt all).sec
+    for e in ← all.readDir do
+      if e.fileName != who && e.fileName.startsWith front && now - (← e.path.metadata).modified.sec > 86400 then IO.FS.removeDirAll e.path
+  catch _ => pure ()
+
 /-- All units of a project, by this reader. `who` names the reader with its version, and `start` runs it. -/
 def unitsOf (root who : String) (start : IO Ir.Pipe) : IO KeptUnits := do
   let dir ← try pure (some ((← shelves root) / who)) catch _ => pure none
@@ -87,6 +97,7 @@ def unitsOf (root who : String) (start : IO Ir.Pipe) : IO KeptUnits := do
     let p ← start
     let us ← try p.all finally p.stop
     return { keys := us.2.map fun u => (u.name, hash (Codec.encode Ir.unitc u)), load := pure us.2 }
+  unless ← dir.pathExists do forgetOld dir who
   alone dir "units" do
     let old := ((← try some <$> IO.FS.readBinFile (dir / "shelf") catch _ => pure none).bind Shelf.load).getD {}
     let qs := unique ((old.asked ++ old.rows.flatMap (·.asked)).map (·.1))

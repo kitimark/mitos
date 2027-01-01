@@ -12,7 +12,11 @@ export function declare(p: Project, u: string, f: ts.SourceFile, unit: Unit): vo
   const names = p.namesOf(f)!, test = isTest(u, p.said.of(u).specs)
   const at = (n: ts.Node) => f.getLineAndCharacterOfPosition(n.getStart(f)).line + 1
   // What a file has is no part of it for who asks, so the file itself has no lines.
-  for (const d of names.all) unit.decls.push({ name: d.name, shown: d.shown, file: u, first: d.node === f ? 0 : at(d.lines), last: d.node === f ? 0 : f.getLineAndCharacterOfPosition(d.lines.end).line + 1, kind: d.kind, test, registered: false, note: "" } satisfies Decl)
+  const module = p.files.isLibrary(u) && !test ? p.checker.getSymbolAtLocation(f) : undefined
+  const given = new Set((module ? p.checker.getExportsOfModule(module) : []).flatMap(s => (s.flags & F.Alias ? p.checker.getAliasedSymbol(s) : s).declarations ?? []))
+  // A method is given with its class.
+  const outside = (n: ts.Node): boolean => given.has(n as ts.Declaration) || ts.isClassElement(n) && !(ts.getCombinedModifierFlags(n as ts.Declaration) & ts.ModifierFlags.Private) && given.has(n.parent as ts.Declaration)
+  for (const d of names.all) unit.decls.push({ name: d.name, shown: d.shown, file: u, first: d.node === f ? 0 : at(d.lines), last: d.node === f ? 0 : f.getLineAndCharacterOfPosition(d.lines.end).line + 1, kind: d.kind, test, registered: false, note: "", outside: outside(d.node) } satisfies Decl)
   const refs = new Refs(p, u, f, unit, names)
   refs.go(f, names.all[0]!, false)
   refs.markup(p.files.code(u)?.rest ?? p.files.read(u))

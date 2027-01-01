@@ -39,9 +39,14 @@ structure Program where
   /-- For a way that is not one of the few, the box that one of the few leads to on the way there, and an order in which each of the few leads down. -/
   via : HashMap (String × String) String := ∅
   rank : String → Nat := fun _ => 0
+  /-- Ways that depend on who calls: they are only for a question that starts there, and `own` has those of each caller (`Ir/Handed.lean`). -/
+  only : HashSet (String × String) := ∅
+  own : List (String × String × String) := []
+  starts : List (String × String × String) := []
   /-- The relations that the readers of these units can report. -/
   rels : List String
-  who : String
+  /-- Who says what is in a unit. -/
+  who : String → String
 
 namespace Program
 variable (P : Program)
@@ -50,8 +55,8 @@ variable (P : Program)
 
 /-- Something that is not known. -/
 @[expose] def dark : String := "?"
-/-- What only the core has a name for: what a library got, and a function that a row of a library makes. -/
-@[expose] def isBox (t : String) : Bool := t != dark && (t.endsWith " box" || t.startsWith "‹")
+/-- What only the core has a name for: what a library got, a function that a row of a library makes, and the code of other packages, which has none. -/
+@[expose] def isBox (t : String) : Bool := t != dark && (t == "" || t.endsWith " box" || t.startsWith "‹")
 
 /-- A box is a thing of its own kind for a walk, so the relation says which ends are one. `Cli.libraryWires` follows these. -/
 @[expose] def rel (a b : String) : String := match isBox a, isBox b with
@@ -122,9 +127,12 @@ structure Sites where
 
 @[expose] def ends (T : Sites) (a w : String) : List Mitos.Region := match T.ends.getD (a, w) [] with | [] => [if isBox a then .group byHand else .any] | rs => rs
 
+/-- Why it is not known where a way leads. -/
+@[expose] def says (a w : String) : String := w ++ match P.cause a w with | some w => ": " ++ w | none => ""
+
 /-- Two functions with one name are one thing for a person. That is no link, unless a function really calls itself. -/
 @[expose] def ofWay (T : Sites) (unit a b w : String) : List Cli.Fact :=
-  if b = dark then (ends T a w).map fun r => hole unit (rel a b) (.name (P.name a)) r (w ++ match P.cause a w with | some w => ": " ++ w | none => "")
+  if b = dark then (ends T a w).map fun r => hole unit (rel a b) (.name (P.name a)) r (P.says a w)
   else if P.name a = P.name b ∧ a ≠ b then [] else [link unit (how P.rels a b w) (P.name a) (P.name b) (P.place a b)]
 
 /-- A question can start at a method of an interface. What it can be is known from the calls. -/
@@ -170,19 +178,26 @@ structure Sites where
     (if lined holds d then some ⟨d.shown, d.file, d.first, d.last, ""⟩ else none)
 
 @[expose] def ofUnit (u : Unit) : List Cli.Fact :=
-  P.rels.map (.read u.name · P.who) ++ u.asked.map (.asked (some u.name) ·) ++ u.decls.map (let holds := inside u; P.decl u holds) ++ u.refs.flatMap (P.ref u) ++ u.gaps.flatMap (P.gap u) ++ u.steps.flatMap (P.loose u)
+  P.rels.map (.read u.name · (P.who u.name)) ++ u.asked.map (.asked (some u.name) ·) ++ u.decls.map (let holds := inside u; P.decl u holds) ++ u.refs.flatMap (P.ref u) ++ u.gaps.flatMap (P.gap u) ++ u.steps.flatMap (P.loose u)
 
 /-- The unit of each function, and its word. -/
 @[expose] def homes : HashMap String (String × String) := .ofList (P.units.flatMap fun u => u.fns.map fun F => (F.name.text, (u.name, F.name.word)))
 @[expose] def home : String := (P.units.map (·.name)).headD ""
 @[expose] def unitOf (H : HashMap String (String × String)) (a : String) : String := ((H[a]?).map (·.1)).getD P.home
 
+@[expose] def through (a b w : String) : Bool := w == "" && b != dark && P.only.contains (a, b)
+/-- A way through a parameter. A library is no start of a question. -/
+@[expose] def handed (unit a b : String) : List Cli.Fact :=
+  if isBox a || P.name a = P.name b then [] else [link unit "takes" (P.name a) (P.name b) (P.place a b)]
+
 @[expose] def facts : List Cli.Fact :=
   let T := sites P.units
   let H := P.homes
   let less := P.thin
   P.groups ++ P.units.flatMap P.ofUnit ++ ((if less then P.few.map fun (a, b) => link P.home "keeps" (boxName a) (boxName b) "" else []) ++ P.ans.goes.toList.flatMap fun (a, b, w) =>
-    if less && isBox a && isBox b then [] else P.ofWay T (P.unitOf H a) a b w ++ P.ofAsk T (fun b => (H[b]?).map (·.2)) (P.unitOf H a) a b)
+    if less && isBox a && isBox b then [] else if P.through a b w then P.handed (P.unitOf H a) a b else P.ofWay T (P.unitOf H a) a b w ++ P.ofAsk T (fun b => (H[b]?).map (·.2)) (P.unitOf H a) a b) ++
+  ((P.own.flatMap fun (a, b, at') => if P.name a = P.name b then [] else [link (P.unitOf H a) (rel a b) (P.name a) (P.name b) at']) ++
+  P.starts.flatMap fun (a, b, at') => if isBox a || P.name a = P.name b then [] else [link (P.unitOf H a) "takes" (P.name a) (P.name b) at'])
 
 end Program
 

@@ -173,7 +173,7 @@ variable (L : Rules) (K : Code)
 /-- A call of code that nobody gave. `f`: its name, if it has one. -/
 @[expose] def ext (c : Call) (f : Option Name) : List Clause :=
   let b := box c
-  let as := ((match c.callee with | .value p => [p] | _ => []) ++ c.args).filter (·.text != "")
+  let as := c.args.filter (·.text != "")
   let made := if f.any (L.dark ·.text) then Val.any else .obj own 0
   let boxes := match f with
     | none => []

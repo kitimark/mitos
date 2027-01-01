@@ -5,6 +5,7 @@ import Cli.Claims
 import Cli.Proofs.CaseWords
 import Cli.Proofs.Spelled
 import CliTest.Kit
+import CliTest.Speak
 import CliTest.Suite.Acme
 import CliTest.Suite.Before
 import CliTest.Suite.Callers
@@ -127,6 +128,7 @@ end CliTest
 
 open CliTest in
 public def main (args : List String) : IO UInt32 := do
+  if let ["--reader", "hides", real, root] := args then Speak.hides real root; return 0
   let o ← match options args {} with
     | .ok o => pure o
     | .error e => IO.eprintln e; return 2
