@@ -40,13 +40,23 @@ private def recv (h : IO.FS.Stream) : IO Say := do
   | some s => return s
   | none => throw (.userError "what the reader sent is not of the contract")
 
-/-- What it writes to the other output is the reason if it stops, so that goes to a person. -/
+/-- What it writes to the other output goes to a person. One that says something else than the contract can wait for ever, so it is stopped. -/
 def start (prog : String) (args : List String) (root : String) : IO Pipe := do
-  let c ← IO.Process.spawn { cmd := prog, args := args.toArray, cwd := some root, stdin := .piped, stdout := .piped, stderr := .inherit }
+  let c ← IO.Process.spawn { cmd := prog, args := args.toArray, cwd := some root, stdin := .piped, stdout := .piped, stderr := .inherit, setsid := true }
+  let good ← IO.mkRef true
   let put (a : Ask) : IO _root_.Unit := do
     let b := encode ask a
     c.stdin.write (writeNat b.size .empty ++ b); c.stdin.flush
-  return { send := fun a => do put a; recv (.ofHandle c.stdout), stop := do put .stop; discard <| c.wait }
+  return {
+    send := fun a => do
+      good.set false
+      put a
+      let x ← recv (.ofHandle c.stdout)
+      good.set true
+      return x
+    stop := do
+      if ← good.get then try put .stop catch _ => pure () else c.kill
+      discard <| c.wait }
 
 /-- Code outside that imports one of these was generated for a protocol, so it is read too. -/
 def through : List String := Rows.grpcFacts.packages ++ Rows.httpFacts.packages
@@ -150,6 +160,68 @@ def operations (shown : String → String) (S : Only.Ans) (us : List Unit) : Lis
 
 /-! ### The answer -/
 
+/-- What can be in one program. Go links a package only if the one with `main` imports it, also through others. A program with a unit that is not read whole, or that
+loads a plugin, can have more, so nothing is said of it. `rels` never lead from one program to another. -/
+def programs (shown : String → String) (rels : List String) (us : List Unit) : List Cli.Fact := Id.run do
+  -- The names of a unit begin with its folder.
+  let front (u : Unit) : Option String := (u.fns.find? fun F => F.name.text == s!"{u.name}.{F.name.word}" && F.name.word != "").bind fun F =>
+    ((shown F.name.text).dropSuffix? s!".{F.name.word}").map (·.copy)
+  let fronts := us.filterMap fun u => (front u).map (u, ·)
+  let by' := HashMap.ofList (us.map fun u => (u.name, u))
+  let mut out := []
+  for (u, at_) in fronts do
+    unless u.fns.any (·.name.text == s!"{u.name}.main") do continue
+    let mut seen : HashSet String := {u.name}
+    let mut todo := [u]
+    let mut whole := true
+    repeat
+      let v :: rest := todo | break
+      todo := rest
+      if v.imports.contains "plugin" || v.gaps.any (·.src.text == "") then whole := false
+      for w in v.imports do unless seen.contains w do
+        seen := seen.insert w
+        if let some w := by'[w]? then todo := w :: todo
+    if whole then
+      -- `v1.beta.Get` is in the package `v1.beta`, or a method of the type `beta` in `v1`.
+      let plain (f : String) := !((f.splitOn "/").getLastD "").contains '.'
+      out := .program at_ rels ((fronts.filter fun (v, f) => !seen.contains v.name && f != at_ && plain f).map (·.2)) :: out
+  return out
+
+/-- Functions that nobody in the project calls or hands on. Somebody else does, such as a program that uses this library, or nobody yet: then the answer says what would run.
+What they get comes from outside. -/
+def alone (us : List Unit) : Fn → Bool :=
+  let used := us.foldl (init := (∅ : HashSet Name)) fun m u =>
+    let m := u.impls.foldl (·.insert ·.fn) m
+    u.steps.foldl (init := m) fun m s => match s with
+      | .call { callee := .known f, .. } | .is _ (.func f) => m.insert f
+      | _ => m
+  let used := us.foldl (fun m u => u.symbols.foldl (·.insert ·.2) m) used
+  fun F => !used.contains F.name
+
+/-- The calls that an extension asked for, as they are written. A function without a name belongs to the one around it. Who keeps one of these functions as a value can
+call it somewhere else, and nobody says with what, so such a call can be missing. -/
+def callsFor (wanted : List String) (shown : String → String) (us : List Unit) : List Cli.Fact :=
+  if wanted.isEmpty then [] else
+  let inner := HashSet.ofList (us.flatMap fun u => u.decls.filterMap fun d => if d.kind == "inner" then some d.name.text else none)
+  let named (t : String) : String := if inner.contains t then ((shown t).splitOn ".func").headD "" else shown t
+  let asked (f : Name) : Option String := let n := shown f.text; wanted.find? fun w => n == w || n.endsWith ("." ++ w) || n.endsWith ("/" ++ w)
+  us.flatMap fun u => if u.test then [] else
+    let text := Rows.textOf u
+    let holds := group (·.1) (u.steps.filterMap fun | .is d (.func f) => some (d, f) | _ => none)
+    u.steps.flatMap fun
+      | .call c => match (match c.callee with | .known f => some f | .method _ m => some m | .value _ => none) with
+        | none => []
+        | some f => if (asked f).isNone then [] else
+          let args := (if f.text.startsWith "(" then c.args.drop 1 else c.args).map fun a => match text.ask a, holds.getD a [] with
+            | some t, _ => Lean.Json.mkObj [("text", t)]
+            | none, [(_, g)] => .mkObj [("name", named g.text)]
+            | _, _ => .mkObj []
+          let (path, line) := match c.site.text.splitOn ":" with | [p, n] => (p, n.toNat?.getD 0) | _ => (c.site.text, 0)
+          [.call (Lean.Json.mkObj [("unit", u.name), ("call", true), ("from", named c.site.word), ("to", shown f.text), ("args", .arr args.toArray), ("path", path), ("line", line)]).compress]
+      | .is _ (.func f) => ((asked f).map fun w => Cli.Fact.lostCall w s!"{shown f.text} is kept as a value in {u.name}").toList
+      | .dark d why => if d.text.endsWith " code" then wanted.map (Cli.Fact.lostCall · why) else []
+      | _ => []
+
 structure Solved where
   facts : List Cli.Fact
   ok : Bool
@@ -171,7 +243,8 @@ def solved (shown : String → String) (rels : List String) (who : String) (refs
     -- What only the core made rests on all that was read.
     (if sym.fns.isEmpty then us else us ++ [sym]).map fun u => (if u.asked.isEmpty && !own.contains u.name then { u with asked := asked.take 1 } else u).shared
   let us := grown.map (·.quiet)
-  let L := Rows.Rules.of own.toList
+  let far := alone us
+  let L := { Rows.Rules.of own.toList with api := far }
   let K := Only.Code.of us
   let (S, _) ← timed "solve" (fun (S, n) => s!"{n} facts, {S.goes.size} ways") fun _ => Only.solved L K us 1000000000
   let ok ← timed "check" toString fun _ => Only.closed L K S us

@@ -4,9 +4,12 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"iter"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -15,6 +18,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/hashicorp/go-hclog"
 )
 
 var hits int
@@ -252,6 +257,126 @@ func http_around() {
 	ask(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.HandlerFunc(handler).ServeHTTP(w, r) }), "/")
 }
 
+func listen() net.Listener {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	return l
+}
+func get(c *http.Client, l net.Listener) { c.Get("http://" + l.Addr().String()) }
+func group_Add_no() {
+	var g sync.WaitGroup
+	f := hit
+	g.Add(1)
+	_ = f
+	g.Done()
+	g.Wait()
+}
+func timer_Stop_no() {
+	t := time.AfterFunc(time.Hour, other)
+	t.Reset(time.Hour)
+	t.Stop()
+	time.Sleep(1)
+}
+func timer_Reset() {
+	c := make(chan int)
+	t := time.AfterFunc(time.Hour, func() { hit(); close(c) })
+	t.Reset(0)
+	<-c
+}
+func sort_Search_no() { sort.SearchStrings([]string{"a"}, "a"); sort.SearchInts([]int{1}, 1) }
+func http_Serve() {
+	l := listen()
+	go http.Serve(l, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit() }))
+	get(new(http.Client), l)
+	l.Close()
+}
+func http_Server() {
+	l := listen()
+	s := http.Server{Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit() })}
+	go s.Serve(l)
+	get(http.DefaultClient, l)
+	s.Close()
+}
+func http_Server_no() {
+	l := listen()
+	s := http.Server{Handler: http.NotFoundHandler()}
+	go s.Serve(l)
+	q, _ := http.NewRequest("GET", "http://"+l.Addr().String(), nil)
+	http.DefaultClient.Do(q)
+	s.Close()
+}
+
+func http_Timeout() {
+	h := http.AllowQuerySemicolons(http.MaxBytesHandler(http.TimeoutHandler(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit() }), time.Hour, ""), 9))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+}
+
+type shown struct{ f F }
+
+func (s shown) String() string { s.f(); return "" }
+
+type failed struct{ f F }
+
+func (s failed) Error() string { s.f(); return "" }
+
+type writes struct{}
+
+func (writes) Write(b []byte) (int, error) { hit(); return len(b), nil }
+
+type logs struct{ hclog.Logger }
+
+func (logs) Info(string, ...any) { hit() }
+
+type locks struct{ *sync.Mutex }
+
+func (l locks) Lock() { hit(); l.Mutex.Lock() }
+
+func hclog_value() { hclog.New(&hclog.LoggerOptions{Output: io.Discard}).Info("a", "b", shown{hit}) }
+func hclog_value_no() {
+	hclog.New(&hclog.LoggerOptions{Output: io.Discard}).Info("a", "b", shown{other})
+}
+func hclog_With() {
+	hclog.New(&hclog.LoggerOptions{Output: io.Discard}).With("b", failed{hit}).Named("c").Error("a")
+}
+func hclog_Output() { hclog.New(&hclog.LoggerOptions{Output: writes{}}).Warn("a") }
+func hclog_Exclude() {
+	hclog.New(&hclog.LoggerOptions{Output: io.Discard, Exclude: func(hclog.Level, string, ...any) bool { hit(); return false }}).Log(hclog.Error, "a")
+}
+func hclog_own() { var l hclog.Logger = logs{hclog.NewNullLogger()}; l.Info("a") }
+func context_plain_no() {
+	c := context.Background()
+	c.Err()
+	c.Done()
+	context.TODO().Deadline()
+	errors.New("a").Error()
+}
+func cond_Wait_no() {
+	var m sync.Mutex
+	c := sync.NewCond(&m)
+	m.Lock()
+	go func() { m.Lock(); c.Broadcast(); m.Unlock() }()
+	c.Wait()
+	c.Signal()
+	m.Unlock()
+}
+func cond_L() {
+	c := sync.NewCond(locks{new(sync.Mutex)})
+	c.L.Lock()
+	go func() { c.L.Lock(); c.Signal(); c.L.Unlock() }()
+	c.Wait()
+	c.L.Unlock()
+}
+func slices_plain_no() {
+	s := []string{"b", "a"}
+	slices.Contains(s, "a")
+	slices.Equal(s, s)
+	slices.Reverse(s)
+	slices.Index(s, "a")
+	_ = F(hit)
+}
+
 func main() {
 	for _, t := range []struct {
 		name string
@@ -345,6 +470,24 @@ func main() {
 		{"http_Mux_method", http_Mux_method},
 		{"http_Default", http_Default},
 		{"http_around", http_around},
+		{"group_Add_no", group_Add_no},
+		{"timer_Stop_no", timer_Stop_no},
+		{"timer_Reset", timer_Reset},
+		{"sort_Search_no", sort_Search_no},
+		{"hclog_value", hclog_value},
+		{"hclog_value_no", hclog_value_no},
+		{"hclog_With", hclog_With},
+		{"hclog_Output", hclog_Output},
+		{"hclog_Exclude", hclog_Exclude},
+		{"hclog_own", hclog_own},
+		{"context_plain_no", context_plain_no},
+		{"cond_Wait_no", cond_Wait_no},
+		{"cond_L", cond_L},
+		{"slices_plain_no", slices_plain_no},
+		{"http_Serve", http_Serve},
+		{"http_Timeout", http_Timeout},
+		{"http_Server", http_Server},
+		{"http_Server_no", http_Server_no},
 	} {
 		hits = 0
 		t.f()

@@ -61,7 +61,8 @@ type fun struct {
 	slots  map[string]string // the note of each local variable
 	code   []instr
 	slot   map[string]virtual // functions that are read out of a table of virtual functions
-	types  map[string]*typ    // what an object without a type is used as
+	stores map[string][]value
+	types  map[string]*typ // what an object without a type is used as
 }
 type global struct {
 	name    string
@@ -90,14 +91,18 @@ type module struct {
 	alias   map[string]alias
 	lines   map[string]string
 	info    map[string]note
-	fields  map[string]string // the note of each field
-	odd     map[string]string // what has no rule, and where
+	fields  map[string][]string // the notes of each place in a struct
+	structs map[string][]string // the notes of each struct
+	odd     map[string]string   // what has no rule, and where
 	named   map[string][]*typ
 	makes   map[string]bool // attributes of a function that gives a new object
 	bare    map[string]string
 	said    map[string]string
 	asm     bool
 	version string
+	cpp     bool
+	failed  string          // why there is nothing in it
+	words   map[string]bool // of its source, if it failed
 	dir     string
 }
 
@@ -450,7 +455,7 @@ func parse(name string, r io.Reader) (m *module, err error) {
 			panic(x)
 		}
 	}()
-	m = &module{name: name, types: map[string]*typ{}, funcs: map[string]*fun{}, globals: map[string]*global{}, alias: map[string]alias{}, lines: map[string]string{}, info: map[string]note{}, odd: map[string]string{}, makes: map[string]bool{}}
+	m = newModule(name)
 	in := bufio.NewReaderSize(r, 1<<20)
 	var f *fun
 	for {
@@ -790,4 +795,8 @@ func (f *fun) local_(name, note string) {
 		f.slots = map[string]string{}
 	}
 	f.slots[name] = note
+}
+
+func newModule(name string) *module {
+	return &module{name: name, types: map[string]*typ{}, funcs: map[string]*fun{}, globals: map[string]*global{}, alias: map[string]alias{}, lines: map[string]string{}, info: map[string]note{}, odd: map[string]string{}, makes: map[string]bool{}}
 }

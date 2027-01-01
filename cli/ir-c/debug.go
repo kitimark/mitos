@@ -78,6 +78,8 @@ func (m *module) line(s string) {
 		fields(rest, func(f, v string) {
 			if f == "producer" {
 				m.version = v
+			} else if f == "language" {
+				m.cpp = m.cpp || strings.Contains(v, "C_plus_plus")
 			}
 		})
 		return
@@ -180,7 +182,13 @@ func (m *module) canon(id string, deep int) string {
 	id, n := m.strip(id)
 	switch n.kind {
 	case "function":
-		return "fn"
+		s := "fn("
+		for _, t := range m.info[n.base].list {
+			if deep < 4 {
+				s += m.canon(t, deep+2) + " "
+			}
+		}
+		return s + ")"
 	case "pointer_type":
 		if deep > 5 {
 			return "?"
@@ -210,16 +218,26 @@ func (m *module) leads(id string) string {
 	for n.kind == "array_type" {
 		_, n = m.strip(n.base)
 	}
-	if n.kind != "pointer_type" {
-		return blank
+	switch n.kind {
+	case "pointer_type":
+		return "*" + m.canon(n.base, 0)
+	case "number", "ptr_to_member_type":
+		if n.size >= 8 || n.kind != "number" {
+			return "*long"
+		} else if n.size == 1 {
+			return "*byte"
+		}
+		return "*small"
+	case "enumeration_type", "base_type":
+		return "*small"
 	}
-	return "*" + m.canon(n.base, 0)
+	return blank
 }
 
 // behind gives the key of what an address of this type leads to.
 func (m *module) behind(id string) string {
 	if _, n := m.strip(id); n.kind == "pointer_type" {
-		if k := m.leads(n.base); k != blank {
+		if k := m.leads(n.base); k != blank && k != "*byte" { // bytes can be those of anything
 			return k
 		}
 	}
@@ -271,7 +289,7 @@ func (m *module) index() {
 	if m.named != nil {
 		return
 	}
-	m.named, m.bare, m.said, m.fields = map[string][]*typ{}, map[string]string{}, map[string]string{}, map[string]string{}
+	m.named, m.bare, m.said, m.fields, m.structs = map[string][]*typ{}, map[string]string{}, map[string]string{}, map[string][]string{}, map[string][]string{}
 	for _, n := range sorted(m.types) {
 		t := m.types[n]
 		k := strings.ReplaceAll(t.key(), "> >", ">>")
@@ -297,23 +315,84 @@ func (m *module) index() {
 		if n.id != "" && (m.said[s] == "" || n.id < m.said[s]) {
 			m.said[s] = n.id
 		}
-		for _, f := range m.info[n.base].list {
-			if m.info[f].kind != "member" {
-				continue
-			}
-			k := fmt.Sprintf("%s@%d", s, m.info[f].off)
-			if o, ok := m.fields[k]; ok && m.leads(o) != m.leads(f) {
-				f = "" // two instances of a template have another type there
-			}
-			m.fields[k] = f
-		}
+		m.structs[s] = append(m.structs[s], id)
 	}
 }
 
-// member gives the note of a field.
-func (m *module) member(key string) string {
+// at gives the notes of what is at this place in a type: a field, or an element of a list in one. A union has more than one.
+func (m *module) at(id string, off, deep int, out []string) []string {
+	id, n := m.strip(id)
+	if deep > 20 {
+		return out
+	}
+	switch n.kind {
+	case "structure_type", "union_type":
+		for _, f := range m.info[n.base].list {
+			b := m.info[f]
+			if _, t := m.strip(f); b.kind == "inheritance" {
+				b.size = t.size
+			}
+			if b.kind != "member" && b.kind != "inheritance" || off < b.off || off > b.off && off >= b.off+b.size {
+				continue
+			}
+			_, t := m.strip(f)
+			if t.kind == "structure_type" || t.kind == "union_type" || t.kind == "array_type" {
+				out = m.at(f, off-b.off, deep+1, out)
+			} else if off == b.off {
+				out = append(out, f)
+			}
+		}
+	case "array_type":
+		if _, e := m.strip(n.base); e.size > 0 {
+			return m.at(n.base, off%e.size, deep+1, out)
+		}
+	default:
+		if off == 0 && id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// members gives the notes of a place in a struct. If nobody knows them, it gives one that is empty.
+func (m *module) members(key string) []string {
 	m.index()
-	return m.fields[strings.ReplaceAll(key, "> >", ">>")]
+	key = strings.ReplaceAll(key, "> >", ">>")
+	if f, ok := m.fields[key]; ok {
+		return f
+	}
+	i := strings.LastIndexByte(key, '@')
+	if i < 0 {
+		return []string{""}
+	}
+	off, _ := strconv.Atoi(key[i+1:])
+	var out []string
+	said, small := map[string]bool{}, ""
+	for _, id := range m.structs[key[:i]] { // each instance of a template
+		for _, f := range m.at(id, off, 0, nil) {
+			if _, t := m.strip(f); t.kind == "number" && t.size < 8 {
+				small = f // the bytes of what is there, if something else is
+				continue
+			}
+			if k := m.leads(f); !said[k] {
+				said[k] = true
+				out = append(out, f)
+			}
+		}
+	}
+	if out == nil {
+		out = []string{small}
+	}
+	m.fields[key] = out
+	return out
+}
+
+// member gives the note of a place in a struct, if there is only one.
+func (m *module) member(key string) string {
+	if f := m.members(key); len(f) == 1 {
+		return f[0]
+	}
+	return ""
 }
 
 // structOf gives the type of LLVM for a struct of the source.
@@ -345,6 +424,16 @@ func (m *module) object(id string) *typ {
 		return nil
 	}
 	return m.structOf(n.base)
+}
+
+// plain says that the type of this place leaves nothing open: a pointer to a struct that has a name, or to numbers.
+func (m *module) plain(id string) bool {
+	_, n := m.strip(id)
+	if n.kind != "pointer_type" {
+		return false
+	}
+	_, b := m.strip(n.base)
+	return b.kind == "number" || b.kind == "enumeration_type" || m.structOf(n.base) != nil
 }
 
 // vague says that a pointer of this type can lead to anything: `void *`, `char *`, and a number that holds one.

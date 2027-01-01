@@ -160,21 +160,22 @@ def serves (V : Vals) (c : Call) : List (Option Op) :=
 
 /-- The name of a part that an object surely has. A reader writes it for each part of an object that is written out. -/
 def has : String := " has"
+/-- The methods of a request. Without one it is GET. An object of options that only perhaps has one gives both. -/
+def methods (V : Vals) (method options : Name) : List (Option String) :=
+  let lacks := (V options).any fun | .obj o _ => !(V (o.sub has)).contains (.text "method") | .any => true | _ => false
+  let ms := (texts (V method)).map fun k => (k.bind whole).map String.toUpper
+  if ms.isEmpty || lacks then some "GET" :: ms else ms
+/-- An address behind each base. -/
+def based (V : Vals) (base : Name) (k : Known) : List (Option Known) :=
+  let bases := texts (V base)
+  if bases.isEmpty || (afterHost k).isSome || k.head? == some none then [some k] else bases.map fun b => b.map fun b => glued (b ++ some glue :: k)
 /-- What one call of `sends HTTP` asks for. -/
 def sends (V : Vals) (c : Call) : List (Option Op) :=
   match c.args with
   | [method, url, base, options] =>
-    -- Without a method it is GET. An object of options that only perhaps has one gives both.
-    let lacks := (V options).any fun | .obj o _ => !(V (o.sub has)).contains (.text "method") | .any => true | _ => false
-    let ms := (texts (V method)).map fun k => (k.bind whole).map String.toUpper
-    let ms := if ms.isEmpty || lacks then some "GET" :: ms else ms
-    let bases := (texts (V base))
-    let full (k : Known) : List (Option Known) :=
-      let alone := (afterHost k).isSome || k.head? == some none
-      if bases.isEmpty || alone then [some k] else bases.map fun b => b.map fun b => glued (b ++ some glue :: k)
     let urls := texts (V url)
-    (ms.flatMap fun m => (if urls.isEmpty then [none] else urls).flatMap fun k => match m, k with
-      | some m, some k => (full k).map fun k => (k.bind resolved).bind (client m)
+    ((methods V method options).flatMap fun m => (if urls.isEmpty then [none] else urls).flatMap fun k => match m, k with
+      | some m, some k => (based V base k).map fun k => (k.bind resolved).bind (client m)
       | _, _ => [none]).eraseDups
   | _ => [none]
 

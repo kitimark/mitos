@@ -67,6 +67,7 @@ def netServer : List Row :=
   -- A router in a router of this kind sees the whole path, so it stands at the same place.
   [row "net/http.NewServeMux" (router out), adds mux "Handle" "go" (some "") 0 1 2 wrapped (below (a 2) (a 0) none), adds mux "HandleFunc" "go" (some "") 0 1 2 wrapped, top "Handle", top "HandleFunc",
    row "net/http.StripPrefix" [.put out (a 1), to (a 1) " at" (a 0), .give out "strip"],
+   row "net/http.NotFoundHandler" [.make out "handler"], row "net/http.TimeoutHandler" [.put out (a 0), .give out "strip"], row "net/http.MaxBytesHandler" [.put out (a 0), .give out "strip"], row "net/http.AllowQuerySemicolons" [.put out (a 0), .give out "strip"],
    row "(net/http.HandlerFunc).ServeHTTP" [run (a 0) [a 1, a 2]], row "(*net/http.ServeMux).ServeHTTP" (asked (a 0)),
    { row "(net/http.Handler).ServeHTTP" (asked (a 0) ++ [run (a 0) [a 1, a 2]]) with more := true },
    { row "net/http.ListenAndServe" (atRoot (a 1)) with more := true }, { row "net/http.ListenAndServeTLS" (atRoot (a 3)) with more := true }, { row "net/http.Serve" (atRoot (a 1)) with more := true },
@@ -74,7 +75,9 @@ def netServer : List Row :=
    { row "(*net/http.Server).ListenAndServe" ([at' (l "h") (a 0) ".net/http.Server.Handler"] ++ atRoot (v "h")) with more := true },
    { row "(*net/http.Server).Serve" ([at' (l "h") (a 0) ".net/http.Server.Handler"] ++ atRoot (v "h")) with more := true },
    { callee := "set net/http.Server", word := "", body := atRoot (a 0), more := true }].map fun r =>
-    if r.callee == "net/http.StripPrefix" then { r with made := [{ name := "strip", params := 2, outs := 0, body := .foreign (l "w") :: handle (a 1) request }] } else r
+    match ["net/http.TimeoutHandler", "net/http.StripPrefix", "net/http.MaxBytesHandler", "net/http.AllowQuerySemicolons"].find? (· == r.callee) with
+    | some n => { r with made := [{ name := "strip", params := 2, outs := 0, body := .foreign (l "w") :: handle (a (if n == "net/http.StripPrefix" then 1 else 0)) request }] }
+    | none => r
 
 def netClient : List Row :=
   let send (name : String) (method : Option String) (m url : Nat) : List Row :=
@@ -186,6 +189,8 @@ def grpc : List Row :=
   ["WithTransportCredentials", "WithInsecure", "WithPerRPCCredentials", "WithDefaultCallOptions", "WithKeepaliveParams", "WithResolvers", "WithDefaultServiceConfig", "WithBlock", "WithUserAgent", "WithAuthority", "WithMaxMsgSize", "WithInitialWindowSize",
    "WithInitialConnWindowSize", "WithReturnConnectionError", "Creds", "MaxRecvMsgSize", "MaxSendMsgSize", "MaxConcurrentStreams", "KeepaliveParams", "KeepaliveEnforcementPolicy", "ConnectionTimeout", "NumStreamWorkers", "ReadBufferSize", "WriteBufferSize",
    "InitialWindowSize", "InitialConnWindowSize", "SharedWriteBuffer", "WaitForHandlers"].map (fun f => row (G ++ f) [.make out "option"]) ++
+  -- It runs this function to get a connection.
+  ["WithContextDialer", "WithDialer"].map (fun f => row (G ++ f) [.foreign (l "lib"), run (a 0) [v "lib", v "lib"], .make out "option"]) ++
   [send s!"({G}ClientConnInterface).Invoke" 2 "client unary" true, send s!"(*{G}ClientConn).Invoke" 2 "client unary" false, send s!"({G}ClientConnInterface).NewStream" 3 "client stream" true, send s!"(*{G}ClientConn).NewStream" 3 "client stream" false] ++
   -- What generated code writes into these is only read there, and the rows above say what the server does with it.
   ["ServiceDesc", "MethodDesc", "StreamDesc", "UnaryServerInfo", "StreamServerInfo"].map (fun t => { callee := s!"set {G}{t}", word := "", body := [] }) ++

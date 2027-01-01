@@ -45,6 +45,9 @@ async function sendFetchPost() { await fetch(`${base}/ex/sub/b`, { method: "POST
 async function sendRequest() { await fetch(new Request(new URL("/ex/c", base), { method: "PUT" })) }
 async function sendAxios() { await axios.create({ baseURL: base }).get("/ex/e") }
 async function sendAxiosConfig() { await axios({ url: base + "/ex/sub/b", method: "post" }) }
+async function sendHref() { const u = new URL(base); u.href = base + "/ex/a/7"; u.search = "?a"; await fetch(u.href) }
+// Which path that is, nobody follows. So this one is open.
+async function sendPathname() { const u = new URL(base); u.pathname = "/ex/e"; await fetch(u) }
 
 const at = (s: Server) => `http://127.0.0.1:${(s.address() as AddressInfo).port}`
 async function ask(base: string, all: string) {
@@ -60,7 +63,7 @@ async function main() {
   await new Promise((done) => s.once("listening", done))
   await ask(at(s), "GET /ex/a/7,POST /ex/sub/b,PUT /ex/c,PATCH /ex/d,GET /ex/e")
   base = at(s)
-  for (const [n, f] of Object.entries({ sendFetch, sendFetchPost, sendRequest, sendAxios, sendAxiosConfig })) { ran = []; await f(); console.log(`${n}\t${ran.join(" ")}`) }
+  for (const [n, f] of Object.entries({ sendFetch, sendFetchPost, sendRequest, sendAxios, sendAxiosConfig, sendHref, sendPathname })) { ran = []; await f(); console.log(`${n}\t${ran.join(" ")}`) }
   s.close(); s.closeAllConnections()
   const f = fast()
   await f.listen({ port: 0 })
