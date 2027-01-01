@@ -213,7 +213,11 @@ export function run() { return show(() => Story({ tshd: { getApp: () => 3 } })) 
         ("reg.ts", "export function secret() { return 1 }\nexport const start = secret()\n"),
         ("a.spec.ts", "import { run } from \"./a\";\nimport { start } from \"./reg\";\nrun({ less: () => true })\nif (start) run({ less() { return false } })\n")]
       (← q.run ["ask", "a.run", "--to", "reg.secret"]).says ["? no"]
-      let j ← q.answer 0 ["ask", "a.run"]; reaches j "code:a.spec.func@3:13"; reaches j "code:a.spec.less@4:18"; noReach j "reg.start"
+      -- A walk from code that is no test leaves tests out, as in Go, and says so. One that starts in a test has them.
+      let j ← q.answer 0 ["ask", "a.run"]; noReach j "a.spec"; noReach j "reg.start"
+      let given ← texts j "given"; expect "it says that tests are left out" (given == ["TypeScript's type checker (without tests)"]) s!"{given}"
+      let j ← q.answer 0 ["ask", "a.spec"]; reaches j "code:a.run"; reaches j "code:a.spec.func@3:13"; reaches j "code:a.spec.less@4:18"
+      let given ← texts j "given"; expect "and that they are there" (given == ["TypeScript's type checker (with tests)"]) s!"{given}"
     -- A list calls it, so nobody can say what it gets.
     p.case "a function that calls its parameter and is a value itself" do
       let q ← c.project "taken" [("mitos.toml", "use = [\"grpc\"]\n"),
@@ -442,8 +446,11 @@ export function given(x: any) { return x.get(\"a\")(); }\n")]
         ("web/a.ts", "import \"gone-package\";\nimport { inspect } from \"util\";\ninspect(1);\nexport function f(x: any, k: string): void { x[k](); }\n")]
       let back (n : String) := q.run ["ask", n, "--back"]
       let r ← back "util.G"; r.whole "Go"; r.says ["util.F"]
-      for n in ["util/b.g", "web/top.t", "web/src/low.l", "util.inspect"] do
+      for n in ["util/b.g", "util.inspect"] do
         let r ← back n; r.opens n; r.says ["web/a.ts:4"]
+      -- Nothing but code outside can have these, so the answer says what it rests on.
+      for n in ["web/top.t", "web/src/low.l"] do
+        let r ← back n; r.code? 0 n; r.says ["unless code outside of the project gives a function something else than what is given here, as at web/a.ts:4"]
 
     -- Each of these keys is one word, also next to a key with two of them.
     p.case "a key that is no identifier" do
