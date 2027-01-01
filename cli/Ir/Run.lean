@@ -294,6 +294,15 @@ def callsFor (wanted : List String) (shown : String → String) (vals : Name →
         if on.contains .any then wanted.map (Cli.Fact.lostCall · s!"{c.site.text} calls something that is not known") else []
       | _ => []
 
+/-- Without the links to names that only a row has, such as `serves HTTP`, or the word of a method that a library calls. Nobody can ask for them, and nothing is behind them: what
+runs there has links of its own. -/
+def forPeople (us : List Unit) (facts : List Cli.Fact) : List Cli.Fact :=
+  let inner := HashSet.ofList (us.flatMap fun u => (if u.name == Rows.factUnit then u.fns.map (·.name.text) else []) ++ u.steps.filterMap fun
+    | .call c => (match c.callee with | .method _ m => if m.unit == "" && m.word == m.text then some m.text else none | _ => none)
+    | _ => none)
+  let leads := HashSet.ofList (facts.filterMap fun | .link _ l => if inner.contains l.src then some l.src else none | _ => none)
+  facts.filter fun | .link _ l => !inner.contains l.dst || leads.contains l.dst | _ => true
+
 structure Solved where
   facts : List Cli.Fact
   /-- What can be at a place. -/
@@ -324,7 +333,7 @@ def solved (shown : String → String) (rels : List String) (who : String) (refs
   let (cause, place) ← timed "places" (fun _ => "") fun _ => told us S
   let (rep, few) ← timed "boxes" (fun (_, few) => s!"{few.length} ways") fun _ => fewer S
   let P : Program := { rules := L, units := us, ans := S, rep, few, shown, place, cause, wild := Rows.Rules.wild, rels, who, refs }
-  let facts ← timed "facts" (fun fs => s!"{fs.length}") fun _ => P.facts
+  let facts ← timed "facts" (fun fs => s!"{fs.length}") fun _ => forPeople us P.facts
   let ops ← timed "operations" (fun fs => s!"{fs.length}") fun _ => operations shown S grown
   let vals (p : Name) := ((S.place[p]?).map fun i => (Only.at' S.vals i).list.filterMap (S.val[·]?)).getD []
   let more ← timed "empty" (fun fs => s!"{fs.length}") fun _ => empty shown S vals us
