@@ -97,6 +97,8 @@ export const keyOf = (o: Option): string =>
 
 /** More than this many texts of one expression are as good as none. */
 const most = 64;
+/** How deep expressions are looked into. */
+const deepest = 60;
 
 const within = (n: ts.Node, root: ts.Node): boolean => n.getSourceFile() === root.getSourceFile() && n.pos >= root.pos && n.end <= root.end;
 export function functionOf(n: ts.Node): ts.Node {
@@ -122,6 +124,9 @@ const looks = /^((React\.)?use(Effect|LayoutEffect|InsertionEffect|Memo|Callback
 const gives = /^(Object\.(values|entries|freeze)|Array\.from)$/;
 const mutates = /^(push|pop|shift|unshift|splice|sort|reverse|fill|copyWithin|set|add|delete|clear|append)$/;
 
+/** A result, what it asked, and how many levels below its own it went. */
+interface Known { all: Option[]; asked: ReadonlyMap<ts.Node, Call | undefined>; ran: ReadonlyMap<ts.Node, boolean>; deep: number }
+
 export class Texts {
   private readonly checker: ts.TypeChecker;
   private readonly names: Names;
@@ -131,6 +136,10 @@ export class Texts {
   /** The call for which the code of a function is read. */
   private readonly calls = new Map<ts.SignatureDeclaration, Call>();
   private depth = 0;
+  /** What was worked out before. A result holds again where each thing that it asked of `calls` and `running` has the same answer, and where it does not go too deep. */
+  private readonly known = new Map<ts.Node, Map<string, Known[]>>();
+  /** What the result that is worked out now has asked so far, each with the first answer. Who changes one of these for a while has asked it before, so the first answer is the one from outside. */
+  private now: { asked: Map<ts.Node, Call | undefined>; ran: Map<ts.Node, boolean>; deep: number } | undefined;
 
   /** `special` knows the forms of a client, such as `axios.create`. `isClient` says that a call only sends what it gets. */
   constructor(private readonly p: Program, private readonly special: (e: ts.Expression, path: readonly string[], texts: Texts) => Option[] | undefined,
@@ -142,9 +151,47 @@ export class Texts {
   /** What this expression can be, or the member below it that `path` names. */
   of(value: ts.Expression, path: readonly string[] = []): Option[] {
     const e = bare(value);
-    if (this.depth > 60) return lost();
+    if (this.now) this.now.deep = Math.max(this.now.deep, this.depth);
+    if (this.depth > deepest) return lost();
+    let by = this.known.get(e);
+    if (!by) this.known.set(e, (by = new Map()));
+    const key = JSON.stringify(path);
+    const before = by.get(key) ?? [];
+    const old = before.find((k) => this.depth + k.deep <= deepest && [...k.asked].every(([f, c]) => this.calls.get(f as ts.SignatureDeclaration) === c) && [...k.ran].every(([f, is]) => this.running.has(f) === is));
+    if (old) { this.asks(old, this.depth + old.deep); return old.all; }
+    const outer = this.now;
+    const mine = this.now = { asked: new Map<ts.Node, Call | undefined>(), ran: new Map<ts.Node, boolean>(), deep: this.depth };
     this.depth++;
-    try { return this.limit(this.special(e, path, this) ?? this.find(e, path)); } finally { this.depth--; }
+    try {
+      const all = this.limit(this.special(e, path, this) ?? this.find(e, path));
+      // One that went too deep holds only for this depth.
+      if (mine.deep <= deepest) by.set(key, [...before, { all, asked: mine.asked, ran: mine.ran, deep: mine.deep - this.depth + 1 }]);
+      return all;
+    } finally {
+      this.depth--;
+      this.now = outer;
+      this.asks(mine, mine.deep);
+    }
+  }
+
+  /** What a part asked, its whole asked too. */
+  private asks({ asked, ran }: Pick<Known, "asked" | "ran">, deep: number): void {
+    const { now } = this;
+    if (!now) return;
+    now.deep = Math.max(now.deep, deep);
+    for (const [f, c] of asked) if (!now.asked.has(f)) now.asked.set(f, c);
+    for (const [f, is] of ran) if (!now.ran.has(f)) now.ran.set(f, is);
+  }
+
+  private callOf(f: ts.SignatureDeclaration): Call | undefined {
+    const c = this.calls.get(f);
+    if (this.now && !this.now.asked.has(f)) this.now.asked.set(f, c);
+    return c;
+  }
+  private isRunning(f: ts.Node): boolean {
+    const is = this.running.has(f);
+    if (this.now && !this.now.ran.has(f)) this.now.ran.set(f, is);
+    return is;
   }
 
   private limit(all: Option[]): Option[] {
@@ -358,7 +405,7 @@ export class Texts {
     const s = ts.isIdentifier(root) ? this.p.meaning(root).symbol : undefined;
     const d = s?.valueDeclaration;
     const f = d && ts.isParameter(d) ? d.parent as ts.SignatureDeclaration : undefined;
-    const call = f && this.calls.get(f);
+    const call = f && this.callOf(f);
     if (!s || !d || !f || !call || ts.isJsxOpeningLikeElement(call) || this.eventsOf(s, d, (root as ts.Identifier).text).length) return undefined;
     let at: ts.Expression | undefined = call.arguments?.some(ts.isSpreadElement) ? undefined : call.arguments?.[this.p.parametersOf(f).indexOf(d as ts.ParameterDeclaration)];
     for (const name of way) {
@@ -558,7 +605,7 @@ export class Texts {
   private field(d: ts.PropertyDeclaration, e: ts.Expression, path: readonly string[]): Option[] {
     const name = memberName(d.name);
     const c = d.parent;
-    if (name === undefined || !ts.isClassLike(c) || this.running.has(d) || this.isReplaced(d) || this.isFilled(this.checker.getTypeAtLocation(c))) return this.opaque(e, path);
+    if (name === undefined || !ts.isClassLike(c) || this.isRunning(d) || this.isReplaced(d) || this.isFilled(this.checker.getTypeAtLocation(c))) return this.opaque(e, path);
     this.running.add(d);
     try {
       const sets: ts.Expression[] = [];
@@ -672,7 +719,7 @@ export class Texts {
     const code = this.oneFunction(f);
     // Without `await` it is a promise.
     if (!code || (!awaited && ts.canHaveModifiers(code) && ts.getModifiers(code)?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword))) return this.opaque(e, path);
-    if (this.calls.has(code)) return lost();
+    if (this.callOf(code)) return lost();
     // With what this call gives most conditions have one answer.
     this.calls.set(code, e);
     try {
@@ -810,7 +857,7 @@ export class Texts {
 
   /** What this function returns. Its parameters are pieces of it. Only `return` and `if` are understood, and no loop, `switch` or `try` around a `return`. */
   returned(f: ts.SignatureDeclaration, path: readonly string[]): Option[] {
-    if (this.running.has(f) || !("body" in f) || !f.body || ("asteriskToken" in f && f.asteriskToken)) return lost();
+    if (this.isRunning(f) || !("body" in f) || !f.body || ("asteriskToken" in f && f.asteriskToken)) return lost();
     const body = f.body as ts.ConciseBody;
     this.running.add(f);
     try {
@@ -983,7 +1030,7 @@ export class Texts {
   /** A parameter: what the call that is looked at gives, or a piece that waits for a caller. */
   private parameter(s: Slot): Option[] {
     const f = s.param.parent as ts.SignatureDeclaration;
-    const call = this.calls.get(f);
+    const call = this.callOf(f);
     if (!call) return [one({ bits: [s] })];
     // What the call gives stands in the code around it.
     this.calls.delete(f);
@@ -1277,14 +1324,18 @@ export class Texts {
 
   /** Other names of what is exported: `b` for `import { a as b }`, each name of a default import, and `default` itself, as in `(await import("./a")).default`. */
   otherNames(d: ts.Node, name: string): string[] {
-    const all: string[] = [];
-    for (const [word, ids] of this.imported()) if (word !== name && ids.some((id) => this.p.meaning(id).symbol?.declarations?.includes(d as ts.Declaration))) all.push(word);
+    if (!this.others) {
+      this.others = new Map();
+      for (const [word, ids] of this.imported()) for (const x of new Set(ids.flatMap((id) => this.p.meaning(id).symbol?.declarations ?? []))) this.others.set(x, [...(this.others.get(x) ?? []), word]);
+    }
+    const all = (this.others.get(d) ?? []).filter((word) => word !== name);
     const isDefault = (ts.getCombinedModifierFlags(d as ts.Declaration) & ts.ModifierFlags.Default) !== 0 ||
       d.getSourceFile().statements.some((x) => ts.isExportAssignment(x) && ts.isIdentifier(bare(x.expression)) && this.p.meaning(bare(x.expression) as ts.Identifier).symbol?.declarations?.includes(d as ts.Declaration));
     if (isDefault && name !== "default" && !all.includes("default")) all.push("default");
     return all;
   }
 
+  private others: Map<ts.Node, string[]> | undefined;
   private renamed: Map<string, ts.Identifier[]> | undefined;
   /** What an import or an export gives another name than it has. */
   private imported(): Map<string, ts.Identifier[]> {

@@ -275,7 +275,13 @@ export class Clients {
     return this.rowOfType(t);
   }
 
+  private readonly rows = new Map<ts.Type, Row | undefined>();
   private rowOfType(t: ts.Type): Row | undefined {
+    if (!this.rows.has(t)) this.rows.set(t, this.findRow(t));
+    return this.rows.get(t);
+  }
+
+  private findRow(t: ts.Type): Row | undefined {
     return clients.find((r) => {
       const s = r.has === undefined || this.p.isAny(t) ? undefined : this.p.checker.getPropertyOfType(this.p.checker.getNonNullableType(t), r.has);
       const d = s && (s.declarations?.[0] ?? this.p.checker.getTypeOfSymbol(s).getCallSignatures()[0]?.declaration);
