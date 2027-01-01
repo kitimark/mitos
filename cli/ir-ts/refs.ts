@@ -3,7 +3,6 @@ import { isBuiltin } from "node:module"
 import ts from "typescript"
 import { bare } from "./facts.ts"
 import { type Named, type Names, isTest, memberName } from "./names.ts"
-import { isPage } from "./files.ts"
 import type { Decl, Gap, Name, Ref, Unit } from "./pen.ts"
 import type { Project } from "./project.ts"
 
@@ -12,29 +11,28 @@ const F = ts.SymbolFlags
 export function declare(p: Project, u: string, f: ts.SourceFile, unit: Unit): void {
   const names = p.namesOf(f)!, test = isTest(u, p.said.of(u).specs)
   const at = (n: ts.Node) => f.getLineAndCharacterOfPosition(n.getStart(f)).line + 1
-  for (const d of names.all) unit.decls.push({ name: d.name, shown: d.shown, file: u, first: at(d.lines), last: f.getLineAndCharacterOfPosition(d.lines.end).line + 1, kind: d.kind, test, registered: false, note: "" } satisfies Decl)
+  // What a file has is no part of it for who asks, so the file itself has no lines.
+  for (const d of names.all) unit.decls.push({ name: d.name, shown: d.shown, file: u, first: d.node === f ? 0 : at(d.lines), last: d.node === f ? 0 : f.getLineAndCharacterOfPosition(d.lines.end).line + 1, kind: d.kind, test, registered: false, note: "" } satisfies Decl)
   const refs = new Refs(p, u, f, unit, names)
   refs.go(f, names.all[0]!, false)
-  refs.markup(p.said.of(u).rest)
+  refs.markup(p.files.code(u)?.rest ?? p.files.read(u))
 }
 
 const asset = /\.(css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|json|html|md|txt|wasm|graphql|gql|sql|ya?ml|toml|csv)(\?.*)?$/i
 
-/** What is missing in this file, and can use anything. */
+/** What is missing in this file. A file of the project can use anything, and a package only what it gets. */
 export function gaps(p: Project, u: string, f: ts.SourceFile): Gap[] {
   const out: Gap[] = [], src: Name = { unit: "", word: "", text: "" }
-  const put = (why: string, at: number) => { out.push({ src, dst: [], why, at: `${u}:${f.getLineAndCharacterOfPosition(at).line + 1}` }) }
+  const put = (why: string, at: number, dst: Name[] = []) => { out.push({ src, dst, why, at: `${u}:${f.getLineAndCharacterOfPosition(at).line + 1}` }) }
   const conf = p.files.confOf(u)
   if (conf.error) put(`its settings are not understood: ${conf.error}`, 0)
-  if (!p.files.code(u)) put("a tool wrote this file, and it is not read", 0)
-  if (isPage(u)) put("its markup is not read", 0)
   const [bad] = (f as unknown as { parseDiagnostics: readonly ts.DiagnosticWithLocation[] }).parseDiagnostics
   if (bad) put(`an error: ${ts.flattenDiagnosticMessageText(bad.messageText, " ")}`, bad.start)
   const go = (n: ts.Node): void => {
     const call = ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || ts.isIdentifier(n.expression) && n.expression.text === "require")
     const s = call ? n.arguments[0] : ts.isImportDeclaration(n) || ts.isExportDeclaration(n) ? n.moduleSpecifier : ts.isExternalModuleReference(n) ? n.expression : undefined
     if (s && ts.isStringLiteralLike(s)) {
-      if (!asset.test(s.text) && !isBuiltin(s.text) && !p.files.resolve(s.text, u) && !p.checker.getSymbolAtLocation(s)) put(`imports ${s.text}, which is not found${/^[./]/.test(s.text) || p.files.installed() ? "" : ". There is no node_modules, so install the packages first"}`, n.getStart(f))
+      if (!asset.test(s.text) && !isBuiltin(s.text) && !p.files.resolve(s.text, u) && !p.checker.getSymbolAtLocation(s)) put(`imports ${s.text}, which is not found${/^[./]/.test(s.text) || p.files.installed() ? "" : ". There is no node_modules, so install the packages first"}`, n.getStart(f), /^[./#~]/.test(s.text) || p.files.isOwnPackage(s.text) ? [] : [{ unit: "library", word: "", text: `library ${s.text}` }])
     } else if (call && s) put("loads a module by a name that is not known", n.getStart(f))
     if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "eval") put("runs a text with eval", n.getStart(f))
     ts.forEachChild(n, go)
@@ -55,17 +53,18 @@ class Refs {
     this.unit.refs.push({ src: src.name, dst, how, at } satisfies Ref)
   }
   /** Each declaration that a symbol has in the project. It is false if nothing is known of it. */
-  private to(src: Named, s: ts.Symbol | undefined, how: string, n: ts.Node): boolean {
+  private to(src: Named, s: ts.Symbol | undefined, n: ts.Node): boolean {
     const m = s && this.p.meant(s)
-    for (const d of m?.declarations ?? []) { const x = this.named(d); if (x && x.node !== n.parent) this.put(src, x.name, how, n) }
+    for (const d of m?.declarations ?? []) { const x = this.named(d); if (x && x.node !== n.parent) this.put(src, x.name, "uses", n) }
     return !!m?.declarations?.length || !!m && !(m.flags & F.Transient && m.escapedName === "unknown") && !(m.flags & F.Alias)
   }
   private named(d: ts.Node): Named | undefined { return this.p.namesOf(d.getSourceFile())?.at(d) }
-  private written(src: Named, w: string, n: ts.Node, how = "written") { if (/^[\p{ID_Start}$_#][\p{ID_Continue}$-]*$/u.test(w)) this.put(src, { unit: "", word: w, text: "" }, how, n) }
+  /** A place with this text, and the checker does not say what it means. It matters if something of the project has this name. */
+  private written(src: Named, w: string, n: ts.Node) { if (/^[\p{ID_Start}$_#][\p{ID_Continue}$-]*$/u.test(w) && (this.p.any("names", w) || this.p.any("makes", w))) this.put(src, { unit: "", word: w, text: "" }, "uses", n) }
   private part(t: ts.Type, w: string) { return t.isUnion() ? t.types.map(x => this.p.checker.getPropertyOfType(x, w)).filter(x => !!x) : [this.p.checker.getPropertyOfType(t, w)].filter(x => !!x) }
 
-  /** Each word of the markup can mean something. */
-  markup(rest: string) { for (const w of new Set(rest.match(/[\p{ID_Start}$_][\p{ID_Continue}$-]*/gu) ?? [])) for (const x of new Set([w, w.replace(/-(\w)/g, (_, c: string) => c.toUpperCase()), w.replace(/(?:^|-)(\w)/g, (_, c: string) => c.toUpperCase())])) this.written(this.names.all[0]!, x, this.f, "markup") }
+  /** Each word of what is not read can mean something. */
+  markup(rest: string) { for (const w of new Set(rest.match(/[\p{ID_Start}$_][\p{ID_Continue}$-]*/gu) ?? [])) for (const x of new Set([w, w.replace(/-(\w)/g, (_, c: string) => c.toUpperCase()), w.replace(/(?:^|-)(\w)/g, (_, c: string) => c.toUpperCase())])) this.written(this.names.all[0]!, x, this.f) }
 
   go(n: ts.Node, src: Named, type: boolean): void {
     const c = this.p.checker
@@ -75,12 +74,12 @@ class Refs {
     if (ts.isIdentifier(n) || ts.isPrivateIdentifier(n)) { this.name(n, src, type); return }
     if (ts.isElementAccessExpression(n)) {
       const k = bare(n.argumentExpression)
-      if (ts.isStringLiteralLike(k)) { const ss = this.part(c.getTypeAtLocation(n.expression), k.text); if (!ss.length) this.written(src, k.text, k); for (const s of ss) this.to(src, s, "uses", k) }
-    } else if (ts.isStringLiteralLike(n) && !ts.isLiteralTypeNode(n.parent) && !ts.isElementAccessExpression(n.parent) && !((n.parent as ts.NamedDeclaration).name === n)) this.written(src, n.text, n, "text")
+      if (ts.isStringLiteralLike(k)) { const ss = this.part(c.getTypeAtLocation(n.expression), k.text); if (!ss.length && !this.p.ofPackage(n.expression)) this.written(src, k.text, k); for (const s of ss) this.to(src, s, k) }
+    } else if (ts.isStringLiteralLike(n) && !ts.isLiteralTypeNode(n.parent) && !ts.isElementAccessExpression(n.parent) && !((n.parent as ts.NamedDeclaration).name === n)) this.written(src, n.text, n)
     else if (ts.isObjectLiteralExpression(n)) this.gives(n, src)
     else if (ts.isImportDeclaration(n) || ts.isExportDeclaration(n) || ts.isExternalModuleReference(n) || ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || ts.isIdentifier(n.expression) && n.expression.text === "require")) {
       const s = ts.isCallExpression(n) ? n.arguments[0] : ts.isExternalModuleReference(n) ? n.expression : n.moduleSpecifier, m = s && this.p.moduleOf(s, this.f)
-      if (m) this.put(src, this.p.fn(m), "imports", n)
+      if (m) this.put(src, this.p.fn(m), "uses", n)
     }
     else if (ts.isClassLike(n) || ts.isInterfaceDeclaration(n)) this.above(n)
     // `const { a, b } = f()`: each of the names needs what `f` is.
@@ -94,17 +93,18 @@ class Refs {
     if (ts.isBindingElement(q) && ts.isObjectBindingPattern(q.parent)) {
       if (q.dotDotDotToken || (q.propertyName ?? q.name) !== n) return
       const ss = this.part(c.getTypeAtLocation(q.parent), n.text)
-      if (!ss.length) this.written(src, n.text, n)
-      for (const s of ss) this.to(src, s, "uses", n)
+      if (!ss.length && !(ts.isVariableDeclaration(q.parent.parent) && q.parent.parent.initializer && this.p.ofPackage(q.parent.parent.initializer))) this.written(src, n.text, n)
+      for (const s of ss) this.to(src, s, n)
       return
     }
-    if (ts.isShorthandPropertyAssignment(q) && q.name === n) { this.to(src, c.getShorthandAssignmentValueSymbol(q), "uses", n); return }
+    if (ts.isShorthandPropertyAssignment(q) && q.name === n) { this.to(src, c.getShorthandAssignmentValueSymbol(q), n); return }
     if ((q as ts.NamedDeclaration).name === n && !ts.isPropertyAccessExpression(q) && !ts.isImportSpecifier(q) && !ts.isExportSpecifier(q) && !ts.isImportClause(q) && !ts.isJsxAttribute(q) && !ts.isMetaProperty(q)) return
     if (ts.isLabeledStatement(q) || ts.isBreakOrContinueStatement(q)) return
-    const how = ts.isImportSpecifier(q) || ts.isImportClause(q) || ts.isExportSpecifier(q) ? "imports" : type || ts.isExpressionWithTypeArguments(q) && ts.isHeritageClause(q.parent) && !ts.isClassLike(q.parent.parent) ? "type" : "uses"
+    const runs = !(ts.isImportSpecifier(q) || ts.isImportClause(q) || ts.isExportSpecifier(q) || type)
     const s = ts.isExportSpecifier(q) ? c.getExportSpecifierLocalTargetSymbol(q) : c.getSymbolAtLocation(n)
-    if (this.to(src, s, how, n)) { if (!type && how === "uses") this.library(src, s, n); return }
-    if (n.text !== "undefined" && n.text !== "arguments") this.written(src, n.text, n)
+    if (this.to(src, s, n)) { if (runs) this.library(src, s, n); return }
+    if (n.text === "undefined" || n.text === "arguments" || (ts.isPropertyAccessExpression(q) && q.name === n ? this.p.ofPackage(q.expression) : this.p.ofPackage(n))) return
+    this.written(src, n.text, n)
   }
   /** Something of a package, by the name that a call of it has. What a value of a library has, such as `map` of a list, is left out. */
   private library(src: Named, s: ts.Symbol | undefined, n: ts.Node) {
@@ -122,7 +122,7 @@ class Refs {
       for (const s of w === undefined ? [] : this.part(t, w)) for (const d of s.declarations ?? []) {
         const x = d === m ? undefined : this.named(d)
         if (!x) continue
-        this.put(own ?? src, x.name, "gives", m)
+        this.put(own ?? src, x.name, "uses", m)
         if (own) this.put(x, own.name, "can-be", m)
       }
     }

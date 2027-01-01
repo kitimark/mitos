@@ -1,9 +1,10 @@
 // The steps of a source file. Each expression gives a step, or `any`.
 import ts from "typescript"
-import { bare, isAssign, ways } from "./facts.ts"
+import { bare, isAssign, required, ways } from "./facts.ts"
 import type { Callee, Fn, Name, Step, Unit, Val } from "./pen.ts"
 import { declare, gaps } from "./refs.ts"
-import { isTest, memberName } from "./names.ts"
+import { less } from "./less.ts"
+import { isTest } from "./names.ts"
 import { type FnNode, type Key, type Project, isFn } from "./project.ts"
 
 const K = ts.SyntaxKind, F = ts.SymbolFlags, T = ts.TypeFlags
@@ -21,6 +22,8 @@ export function write(p: Project, unit: string): Unit {
   p.rests = new Set()
   const w = new Writer(p, unit, f)
   if (!f.isDeclarationFile) w.file()
+const given = new Set(w.unit.fns.flatMap(f => [...f.params, ...f.outs]).map(n => n.text)) // these belong to who calls the function
+  w.unit.steps = less(w.unit.steps, n => n.unit === unit && !n.word && /^ ~\d+$/.test(n.text.slice(unit.length)) && !given.has(n.text))
   declare(p, unit, f, w.unit)
   w.unit.gaps = gaps(p, unit, f)
   const specs = p.said.of(unit).specs
@@ -259,25 +262,12 @@ class Writer {
     const q = this.p.meant(this.c.getPropertyOfType(this.c.getApparentType(this.c.getNonNullableType(t)), k.name))
     return q && this.isLibrary(q) ? q : undefined
   }
-  /** Something of a module that has no types, and no code in the project. */
+  /** Something of a package without types, or one that is not here. */
   unknownLibrary(e: ts.Node): Name | undefined {
-    e = bare(e)
-    if (ts.isPropertyAccessExpression(e)) { const r = this.unknownLibrary(e.expression); return r && { ...r, word: e.name.text, text: `${r.text}.${e.name.text}` } }
-    if (!ts.isIdentifier(e)) return
-    const s = this.c.getSymbolAtLocation(e)
-    if (s && this.isLibrary(this.p.meant(s)) && s.flags & F.Alias) return this.outer(this.p.meant(s)!, e.text)
-    const v = s?.valueDeclaration, from = v && ts.findAncestor(v, ts.isVariableDeclaration)
-    const spec = from?.initializer && required(bare(from.initializer)) // const { join } = require("path")
-    if (v && spec && (v === from || ts.isBindingElement(v) && v.parent.parent === from) && !/^[./]/.test(spec.text) && !this.p.moduleOf(spec, this.f)) {
-      const w = v === from ? "default" : memberName((v as ts.BindingElement).propertyName ?? (v as ts.BindingElement).name) ?? "default"
-      return { unit: "library", word: e.text, text: `library ${spec.text.replace(/^node:/, "")}.${w}` }
-    }
-    const d = s && s.flags & F.Alias ? s.declarations?.[0] : undefined
-    const i = d && ts.findAncestor(d, ts.isImportDeclaration)
-    if (!i || !ts.isStringLiteral(i.moduleSpecifier) || this.p.moduleOf(i.moduleSpecifier, this.f) || i.moduleSpecifier.text.startsWith(".")) return
-    const m = this.p.meant(s)
-    if (m?.declarations?.some(x => !this.p.outside(x))) return
-    return { unit: "library", word: e.text, text: `library ${i.moduleSpecifier.text.replace(/^node:/, "")}.${d && ts.isImportSpecifier(d) ? (d.propertyName ?? d.name).text : "default"}` }
+    const b = bare(e), s = ts.isIdentifier(b) ? this.c.getSymbolAtLocation(b) : undefined
+    if (s && s.flags & F.Alias && this.isLibrary(this.p.meant(s))) return this.outer(this.p.meant(s)!, (b as ts.Identifier).text)
+    const t = this.p.ofPackage(b)
+    return t === undefined ? undefined : { unit: "library", word: ts.isPropertyAccessExpression(b) ? b.name.text : ts.isIdentifier(b) ? b.text : "", text: `library ${t}` }
   }
 
   // ---- this
@@ -683,16 +673,17 @@ class Writer {
         return [{ is: "known", f: s && this.isLibrary(s) ? this.outer(s, s.name) : { unit: "library", word: "", text: `super ${word}` } }, [none, ...args]]
       }
       if (inProject(g) && !ts.isClassLike(g.parent) && !ts.isObjectLiteralExpression(g.parent) && !this.p.writes(word) && !ts.isBinaryExpression(g.parent)) { this.expr(b.expression); return known(g, none) } // of a namespace
-      const u = this.unknownLibrary(b)
-      if (u) return [{ is: "known", f: u }, [none, ...args]]
       const x = this.expr(b.expression)
       if (ts.isElementAccessExpression(b)) this.text(b.argumentExpression)
-      const l = s && this.isLibrary(s) ? this.outer(s, s.name) : undefined
+      const l = s ? this.isLibrary(s) ? this.outer(s, s.name) : undefined : this.unknownLibrary(b)
       if (l) {
         if (!this.ofLibrary(b.expression) && x.text && this.p.makes(word)) this.own(b, x, word, args)
         return [{ is: "known", f: l }, [x, ...args]]
       }
-      return [{ is: "value", p: this.read(b, x, k) }, [x, ...args]]
+      const f = this.read(b, x, k)
+      // A value without a type can be a list or a map, also if something of the project has a method with this name.
+      if (x.text && "name" in k && this.type(b.expression).flags & (T.Any | T.Unknown) && this.p.ofLanguage(k.name)) return [{ is: "value", p: this.both(f, this.any("a method of a value without a type")) }, [x, ...args]]
+      return [{ is: "value", p: f }, [x, ...args]]
     }
     return [{ is: "value", p: this.expr(e) }, [none, ...args]]
   }
@@ -1123,8 +1114,6 @@ const isExports = (e: ts.Node) => ts.isIdentifier(e) && e.text === "exports" || 
 const globalThis_: Name = { unit: "library", word: "globalThis", text: "library js.globalThis" }
 /** A file without `import` and `export` can be one of CommonJS, whatever the settings say. */
 const isCommon = (f: ts.SourceFile) => !f.statements.some(s => ts.isImportDeclaration(s) || ts.isExportDeclaration(s) || ts.isExportAssignment(s) && !s.isExportEquals || ts.canHaveModifiers(s) && ts.getModifiers(s)?.some(m => m.kind === K.ExportKeyword))
-/** What `require("x")` loads. */
-const required = (e: ts.Node): ts.StringLiteralLike | undefined => ts.isCallExpression(e) && ts.isIdentifier(e.expression) && e.expression.text === "require" && e.arguments.length === 1 && ts.isStringLiteralLike(e.arguments[0]!) ? e.arguments[0] : undefined
 
 /** `this` among the parameters only has a type. */
 const real = (n: { parameters: ts.NodeArray<ts.ParameterDeclaration> }) => n.parameters.filter(p => !(ts.isIdentifier(p.name) && p.name.text === "this"))

@@ -148,18 +148,19 @@ func (r *reader) tests(ps []*packages.Package, out map[string]Unit) {
 }
 
 type writer struct {
-	r      *reader
-	prog   *ssa.Program
-	pkg    *ssa.Package
-	src    *packages.Package
-	info   *types.Info
-	unit   Unit
-	fn     *ssa.Function
-	name   Name
-	n      int
-	unsafe bool // it imports unsafe, so a variable can be used as a list
-	said   map[said]bool
-	impls  map[string]bool
+	r        *reader
+	prog     *ssa.Program
+	pkg      *ssa.Package
+	src      *packages.Package
+	info     *types.Info
+	unit     Unit
+	fn       *ssa.Function
+	name     Name
+	n        int
+	unsafe   bool // it imports unsafe, so a variable can be used as a list
+	unsafely []types.Type
+	said     map[said]bool
+	impls    map[string]bool
 	// the place with the types that a type parameter can be
 	params   map[*types.TypeParam]Name
 	insides  typeutil.Map // what reflection finds in a type

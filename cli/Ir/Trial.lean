@@ -1,5 +1,6 @@
 module
 
+public import Ir.Rows.Rules
 public import Ir.Facts
 public import Ir.Only
 
@@ -44,21 +45,10 @@ def withDecls (mods : List (String × String)) (u : Unit) : Unit :=
       let (file, line) := match F.line.splitOn ":" with | [f, n] => (f, n.toNat?.getD 0) | _ => ("", 0)
       { name := F.name, shown := goName mods F.name.text, file, first := line, last := line, kind := "inner", test := false, registered := false, note := "" } }
 
-def goRules : Only.Rules where
-  typed := true
-  forgets f := ["sort.", "slices.", "maps.", "fmt.", "log.Print", "log.Fatal", "log.Panic", "strings.", "bytes.", "strconv.", "errors.", "os.", "time.", "runtime", "io.", "encoding/binary."].any (f.startsWith ·)
-  dark f := ["reflect.New", "reflect.NewAt", "reflect.Zero", "reflect.MakeFunc", "reflect.Copy"].contains f
-  opens f :=
-    let t := if f.startsWith "(" then ((f.splitOn ").").head!.replace "(*" "").replace "(" "" else ""
-    let p := if t == "" then f else t
-    let dirs := p.splitOn "/"
-    let pkg := String.intercalate "/" (dirs.dropLast ++ [((dirs.getLast!).splitOn ".").head!])
-    s!"set {pkg}." :: if t == "" then [] else [s!"set {t}"]
-
 /-- What each language promises. If more than one is here, only what all of them promise. -/
-def rulesOf (readers : List String) : Only.Rules := { goRules with typed := readers.all (· == "go") }
+def rulesOf (readers : List String) : Only.Rules := { Rows.Rules.go with typed := readers.all (· == "go") }
 
-def goWild (f : String) : Bool := ["(reflect.Value).Set", "(reflect.Value).SetPointer", "(reflect.Value).SetMapIndex", "(reflect.Value).Call"].contains f
+def goWild : String → Bool := Rows.Rules.wild
 
 /-- Whether this reader says which declaration names which. -/
 def hasRefs (reader : String) : Bool := ["go", "ts"].contains reader

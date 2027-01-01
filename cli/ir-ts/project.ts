@@ -1,7 +1,7 @@
 // The files that are asked for, with TypeScript's checker. It is made for what is asked, and let go when it has grown.
 import { dirname, join } from "node:path"
 import ts from "typescript"
-import { Said, bare } from "./facts.ts"
+import { Said, bare, loads } from "./facts.ts"
 import { type Conf, Files } from "./files.ts"
 import { Names, stem } from "./names.ts"
 import type { Name } from "./pen.ts"
@@ -99,7 +99,7 @@ export class Project {
   private named = new WeakMap<ts.SourceFile, Names>()
 
   // ---- what the other files say
-  any(kind: "makes" | "hooks" | "writes" | "apart" | "free" | "shared" | "way", w: string): boolean { this.rests.add(kind === "way" ? w : `${kind} ${w}`); return this.said.any(kind, w) }
+  any(kind: "makes" | "hooks" | "writes" | "apart" | "free" | "shared" | "names" | "way", w: string): boolean { this.rests.add(kind === "way" ? w : `${kind} ${w}`); return this.said.any(kind, w) }
   makes(w: string) { return this.any("makes", w) }
   hooks(w: string) { return this.any("hooks", w) }
   writes(w: string) { return this.any("writes", w) }
@@ -169,6 +169,16 @@ export class Project {
     }
     return s
   }
+  private language?: Set<string>
+  /** Has an object that each program has, such as a list, a method with this name? */
+  ofLanguage(name: string): boolean {
+    if (!this.language) {
+      this.language = new Set()
+      for (const f of this.program.getSourceFiles()) if (/\/lib\.es[^/]*\.d\.ts$/.test(f.fileName) && this.program.isSourceFileDefaultLibrary(f)) for (const d of f.statements)
+        if (ts.isInterfaceDeclaration(d)) for (const m of d.members) if (ts.isMethodSignature(m) && (ts.isIdentifier(m.name) || ts.isStringLiteral(m.name))) this.language.add(m.name.text)
+    }
+    return this.language.has(name)
+  }
   /** The name of something of a library: the package and the symbol, `react.useState`. What each program has is in `js`, as `js.ObjectConstructor.assign`. */
   outer(s: ts.Symbol, word: string): Name {
     const q = this.checker.getFullyQualifiedName(s), file = s.declarations?.[0]?.getSourceFile().fileName ?? "", i = file.lastIndexOf("/node_modules/")
@@ -183,6 +193,31 @@ export class Project {
     const u = this.unitOf(from), t = u !== undefined && ts.isStringLiteralLike(s) ? this.said.target(u, s.text) : undefined
     const f = t === undefined ? undefined : this.sourceOf(t)
     return f?.isDeclarationFile ? this.code(f) : f
+  }
+
+  /** `express.default().get`, if this comes out of a package that has no types or is not here. Then it is code of that package, as it is with types. */
+  ofPackage(e: ts.Node, deep = 8): string | undefined {
+    e = bare(e)
+    if (!deep) return
+    const on = (x: ts.Node, more = "") => { const t = this.ofPackage(x, deep - 1); return t === undefined ? undefined : t + more }
+    const load = loads(e)
+    if (load) return this.packageAt(load, e.getSourceFile(), "default")
+    if (ts.isPropertyAccessExpression(e)) return this.checker.getSymbolAtLocation(e.name) ? undefined : on(e.expression, `.${e.name.text}`)
+    if (ts.isElementAccessExpression(e)) return on(e.expression, "[]")
+    if (ts.isCallExpression(e)) return on(e.expression, "()")
+    if (ts.isNewExpression(e) || ts.isAwaitExpression(e)) return on(e.expression)
+    if (ts.isQualifiedName(e)) return on(e.left, `.${e.right.text}`)
+    if (!ts.isIdentifier(e)) return
+    const d = this.checker.getSymbolAtLocation(e)?.declarations?.[0]
+    if (!d) return
+    if ((ts.isVariableDeclaration(d) || ts.isParameter(d) || ts.isPropertyDeclaration(d)) && d.type) return ts.isTypeReferenceNode(d.type) ? on(d.type.typeName) : undefined
+    if (ts.isVariableDeclaration(d)) return d.initializer && ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const ? on(d.initializer) : undefined
+    if (ts.isBindingElement(d)) { const v = d.parent.parent, k = d.propertyName ?? d.name; return ts.isVariableDeclaration(v) && v.initializer && ts.isIdentifier(k) ? on(v.initializer, `.${k.text}`)?.replace(/\.default(?=\.[^.]+$)/, "") : undefined }
+    const i = ts.findAncestor(d, ts.isImportDeclaration)
+    return i && !this.meant(this.checker.getSymbolAtLocation(e))?.declarations ? this.packageAt(i.moduleSpecifier, d.getSourceFile(), ts.isImportSpecifier(d) ? (d.propertyName ?? d.name).text : "default") : undefined
+  }
+  private packageAt(s: ts.Node, f: ts.SourceFile, part: string): string | undefined {
+    return ts.isStringLiteralLike(s) && !/^[./#~]/.test(s.text) && !this.files.isOwnPackage(s.text) && !this.moduleOf(s, f) ? `${s.text.replace(/^node:/, "")}.${part}` : undefined
   }
 
   pragma(f: ts.SourceFile, n: string) { return new RegExp(`@${n}\\s+(\\S+)`).exec(f.text.slice(0, f.statements[0]?.getStart(f) ?? 0))?.[1] }

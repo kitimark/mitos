@@ -119,7 +119,7 @@ structure Here where
 /-- No reader begins a name with this sign. -/
 def sign : String := "‹"
 @[expose] def marked (n : Name) : Bool := n.text.toList.head? == some '‹'
-@[expose] def Here.its (h : Here) (s : String) : Name := ⟨h.unit, "", "‹" ++ (toString h.nr ++ ("› " ++ s))⟩
+@[expose] def Here.its (h : Here) (s : String) : Name := ⟨h.unit, "", "‹" ++ (h.unit ++ (" " ++ (toString h.nr ++ ("› " ++ s))))⟩
 
 @[expose] def Here.own (h : Here) : Own → Name
   | .out i => h.outs[i]?.getD ⟨h.unit, "", ""⟩
@@ -232,7 +232,8 @@ structure Env where
       ((if r.more then leave E c else unsaid E r c) ++ x.1, x.2)
     | none => (leave E c, [])
   | .is d (.func f) => match E.find f with
-    | some r => -- a function of a library as a value: it gets a body here
+    | some r => -- a function of a library as a value: it gets a body here, if the row says all
+      if r.more then ([s], []) else
       let h : Here := ⟨u, nr, "", [], [], E.text⟩
       let ps := (List.range r.arity).map fun i => h.own (.par "it" i)
       let os := (List.range r.results).map fun i => h.own (.res "it" i)
@@ -268,6 +269,9 @@ def typedIn (u : Unit) : Once Name Bool :=
   { units := W.units.map (·.withRows find), words := fun u w => W.words u w ∨ ∃ r ∈ rs, w ∈ r.adds ∧ W.words u r.word }
 @[expose] def _root_.Ir.Read.withRows (find : Name → Option Row) (rs : List Row) (R : Read) : Read :=
   { R with units := R.units.map (·.withRows find), having := fun w => R.having w ++ (rs.filter (·.adds.contains w)).flatMap fun r => R.having r.word }
+
+/-- A method with this word of a type of the project only. A row asks for it if it says itself what the types of the library do (`methods` in `All.lean`). -/
+def ofProject (word : String) : String := word ++ " of the project"
 
 /-- The rows by their names, each name asked once. A function that the project itself has is never one of a library. -/
 def table (rs : List Row) (canon : Name → String) (own : String → Bool) : Once Name (Option Row) :=
@@ -474,6 +478,8 @@ theorem from_of {E : Env} {u : Unit} {s} (hs : s ∈ (grownWith E u).steps) : Fr
   · rename_i d f
     split at hs
     · rename_i r e
+      split at hs
+      · simp at hs; exact .old (hs ▸ ht)
       rcases List.mem_cons.1 hs with rfl | hs
       · exact .value d f _ ht rfl rfl
       · refine .row _ r f rfl e (Row.fine_at hs) (.inr (.inr ?_)) (.inr ⟨d, ht⟩)
@@ -493,7 +499,9 @@ theorem fn_of {E : Env} {u : Unit} {F} (hF : F ∈ (grownWith E u).fns) : F ∈ 
     · exact Row.fineFn_at (who := c.site.word) hF
     · simp at hF
   · split at hF
-    · rcases List.mem_cons.1 hF with rfl | hF
+    · split at hF
+      · simp at hF
+      rcases List.mem_cons.1 hF with rfl | hF
       · refine ⟨rfl, marked_its _, fun q hq => ?_⟩
         simp only [List.mem_map] at hq; obtain ⟨k, -, rfl⟩ := hq; exact ⟨rfl, rfl⟩
       · exact Row.fineFn_at (who := _) hF

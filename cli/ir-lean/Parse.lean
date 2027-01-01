@@ -73,7 +73,9 @@ private partial def descriptionOf (e : Lean.Expr) : Option ParserDescr := do
 their places. -/
 private def withLocal (env : Environment) (opts : Options) (c : Cmd) (own : Array (ConstantInfo × Position)) : IO Environment := do
   let mine := own.filter fun (_, p) => c.holds p
-  if mine.isEmpty then return env
+  let isLocal := (c.stx.find? (·.isOfKind ``Term.local)).isSome
+  -- A parser that is written by hand counts only with its attribute. Any other one is a part of a syntax.
+  if mine.isEmpty || (Cmd.inner c.stx).isOfKind ``Command.declaration && !isLocal then return env
   let state := parserExtension.getState env
   let mut category := `term
   let mut before := false
@@ -86,7 +88,7 @@ private def withLocal (env : Environment) (opts : Options) (c : Cmd) (own : Arra
     | _ => pure ()
   let mut env := env
   for (d, _) in mine do
-    if state.kinds.contains d.name && (c.stx.find? (·.isOfKind ``Term.local)).isNone then continue
+    if state.kinds.contains d.name && !isLocal then continue
     let known ← ((mkParserOfConstant state.categories d.name).run { env, opts }).toBaseIO
     let .ok (leading, parser) ← (match known, (d.value? (allowOpaque := true)).bind descriptionOf with
       | .error _, some x => ((fun p => (d.type.isConstOf ``ParserDescr, p)) <$> (compileParserDescr state.categories x).run { env, opts } : IO _).toBaseIO
