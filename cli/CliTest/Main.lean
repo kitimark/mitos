@@ -36,6 +36,7 @@ import CliTest.Suite.Library
 import CliTest.Suite.Lines
 import CliTest.Suite.Meets
 import CliTest.Suite.Names
+import CliTest.Suite.Outline
 import CliTest.Suite.Pages
 import CliTest.Suite.Programs
 import CliTest.Suite.Projects
@@ -80,7 +81,7 @@ namespace CliTest
 def suites : List Suite := [
   Suite.coverage, Suite.acme, Suite.before, Suite.callers, Suite.madeUpCase, Suite.cheats, Suite.checks, Suite.config, Suite.connect, Suite.contract, Suite.direct, Suite.ends, Suite.first, Suite.forms, Suite.get,
   Suite.goBroken, Suite.grpc, Suite.hidden, Suite.holes, Suite.imports, Suite.kit, Suite.lean, Suite.leanActs, Suite.leanRan, Suite.leanUnfolds, Suite.library,
-  Suite.lines, Suite.names, Suite.pages, Suite.programs, Suite.testsAlone, Suite.projects, Suite.reader, Suite.reads_, Suite.routes, Suite.runs, Suite.scripts, Suite.sends, Suite.show_, Suite.skills, Suite.standsIn, Suite.swaps, Suite.targets, Suite.still, Suite.redChecks, Suite.leanRuns, Suite.random, Suite.spelled, Suite.ran, Suite.requests_, Suite.meets_,
+  Suite.lines, Suite.names, Suite.outline_, Suite.pages, Suite.programs, Suite.testsAlone, Suite.projects, Suite.reader, Suite.reads_, Suite.routes, Suite.runs, Suite.scripts, Suite.sends, Suite.show_, Suite.skills, Suite.standsIn, Suite.swaps, Suite.targets, Suite.still, Suite.redChecks, Suite.leanRuns, Suite.random, Suite.spelled, Suite.ran, Suite.requests_, Suite.meets_,
   Suite.typescript, Suite.keptUnits, Suite.uses, Suite.values, Suite.written, Suite.yaml_]
 
 structure Options where
