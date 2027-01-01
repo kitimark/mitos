@@ -31,6 +31,8 @@ const given = new Set(w.unit.fns.flatMap(f => [...f.params, ...f.outs]).map(n =>
   w.unit.rests = [...p.rests].sort()
   w.unit.imports = [...new Set([...specs].flatMap(s => { const t = p.said.target(unit, s), c = t && p.files.beside(t); return [t, c].filter(x => !!x && x !== unit) as string[] }))]
   w.unit.test = isTest(unit, specs)
+  const alone = p.runners.alone(unit)
+  w.unit.alone = alone.yes; w.unit.asked.push(...alone.asked); for (const r of alone.rests) if (!w.unit.rests.includes(r)) w.unit.rests.push(r)
   return w.unit
 }
 
@@ -47,7 +49,7 @@ class Writer {
   seen = new Set<string>()
   constructor(p: Project, u: string, f: ts.SourceFile) {
     this.p = p; this.u = u; this.f = f; this.c = p.checker
-    this.unit = { name: u, fns: [], impls: [], steps: [], decls: [], refs: [], gaps: [], asked: [], symbols: [], needs: [], rests: [], imports: [], test: false }
+    this.unit = { name: u, fns: [], impls: [], steps: [], decls: [], refs: [], gaps: [], asked: [], symbols: [], needs: [], rests: [], imports: [], test: false, alone: false }
     this.library = this.local(" a value of a library")
     for (const x of ["{*}", "{?}", "[*]", "[?]", "<await>"]) this.is(this.sub(this.library, x), any)
   }
