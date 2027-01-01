@@ -6,9 +6,10 @@ set_option autoImplicit false
 
 open Lean Registered
 
-/-- Whether something other than Lean's own code can run for this syntax. -/
+/-- Whether something other than Lean's own code can run for this syntax, and not only write other syntax. -/
 def Project.isForeign (p : Project) (r : Registry) (m : Source) (k : Name) : Bool :=
-  r.taken.contains k || p.own k || (r.byKind.getD k #[]).any (fun e => (p.below.getD m.i {}).contains e.file) ||
+  if p.own k then r.computing.contains k else
+  r.taken.contains k || (r.byKind.getD k #[]).any (fun e => (p.below.getD m.i {}).contains e.file && e.ext != Elab.macroAttribute.ext.ext.name) ||
     !(`Lean).isPrefixOf k && (m.env.getModuleIdxFor? k).any fun i => !isOfLean (m.env.header.moduleNames.getD i .anonymous)
 
 structure Saying where
@@ -82,7 +83,7 @@ def saySyntax : Say Unit := do
 
 /-- Whether a tactic can have run for it. A definition can have a proof inside, and an argument can have a tactic as its default. -/
 def canProve (w : Wrote) (terms : Std.HashSet Name) (foreign : Bool) : Bool :=
-  foreign || w.kinds.contains ``Parser.Term.byTactic || w.kinds.contains ``Parser.Term.byTactic' || terms.any fun t =>
+  foreign || w.kinds.any r.proving.contains || w.kinds.contains ``Parser.Term.byTactic || w.kinds.contains ``Parser.Term.byTactic' || terms.any fun t =>
     t == ``GetElem.getElem || t == ``WellFounded.fix || (lastOf t).startsWith "_proof_" || (h.m.find? t).any fun c => (c.type.find? (·.isConstOf ``autoParam)).isSome
 
 /-- What is left of a coercion in a term: the constants in the function that it is, or nothing if that is not known. The types of its arguments are gone, as `Foo` in
@@ -124,7 +125,7 @@ def sayHidden (around : Around) : Say Unit := do
     let src := p.name i d
     let terms := h.terms.getD d {}
     let foreign := w.kinds.any (p.isForeign r h.m)
-    let prove := canProve h w terms foreign
+    let prove := canProve r h w terms foreign
     -- An option that is set for it, or for all below.
     for c in (h.within[d]?).toList do
       let isOption (o : Name) : Bool := p.own o && (h.m.find? o).any (·.type.getAppFn.isConstOf ``Lean.Option)
@@ -143,36 +144,29 @@ def sayHidden (around : Around) : Say Unit := do
     if quiet.isEmpty && instances.isEmpty then continue
     let start := terms.toList.filter p.own |>.map p.owner |>.filter (· != d)
     let written := (h.uses.inside.toList.filter fun ((a, _), _) => a == d).map fun ((_, n), _) => p.owner n
-    let known := r.acts.after (p.can i) (p.can i) around.before.get (start ++ written) []
+    let also := r.also (start ++ written) []
+    let acts (n : Name) : Bool := r.before.get.known.contains (.act n) || also.contains (.act n)
     let outer := ((h.within[d]?).map fun c => if isCopy then wroteIn h.map (p.isForeign r h.m) c.stx else w).getD w
     for e in quiet do
-      let acts := known.contains (.act e.name) || e.words.any outer.words.contains
-      if acts then
+      if acts e.name || e.words.any outer.words.contains then
         let t := p.shown i e.name
         gap p h src [e.name] <|
           if e.ext == derivesBy then s!"{p.shown i d} can be made by a deriving handler of the project, and Lean does not say by which"
-          else if e.byTactic then s!"{t} is {if (h.m.find? e.name).any (· matches .thmInfo _) then "a simp theorem that holds by rfl" else "a simproc"}, and simp leaves no trace of it"
+          else if e.byTactic then s!"{t} is {if e.isProof then "a simp theorem that holds by rfl" else "a simproc"}, and simp leaves no trace of it"
           else s!"{t} is registered in {plain e.ext}, and Lean does not say for which declaration something took it from there"
     -- What a coercion leaves can only get lost in a proof, or in a type that is written for a term, as in `(x : t)`.
     let keeps := ![``Parser.Term.byTactic, ``Parser.Term.show, ``Parser.Term.typeAscription, `Lean.calc].any w.kinds.contains
     let isGone (n : Name) : Bool := keeps && !isCopy && (let left := leftOf h.m n; !left.isEmpty && !left.any terms.contains)
-    let names := instances.filter fun n => !isGone n && (known.contains (.act n) || locals.any (·.1 == n))
+    let names := instances.filter fun n => !isGone n && (acts n || locals.any (·.1 == n))
     unless names.isEmpty do
       -- What an instance asks for can be unfolded with it.
-      let asked := around.copied.filter fun n => n != d && !names.contains n && known.contains (.act n) && names.any fun c => (asksFor c).contains ((classOf n).getD .anonymous)
+      let mut asks := Std.HashSet.ofList (names.flatMap fun n => r.spare.getD n [])
+      let mut more := !asks.isEmpty
+      while more do
+        let next := around.copied.foldl (init := asks) fun s n => if s.contains (r.classOf.getD n .anonymous) then s.insertMany (r.spare.getD n []) else s
+        (asks, more) := (next, next.size > asks.size)
+      let asked := if asks.isEmpty then [] else around.copied.filter fun n => n != d && !names.contains n && asks.contains (r.classOf.getD n .anonymous) && acts n
       gap p h src (names ++ asked) s!"{p.shown i d} can have an instance that Lean unfolds, and then nothing says so"
-where
-  classOf (n : Name) : Option Name := ((h.m.find? n).bind fun c => goalOf h.m.env c.type).map (·.1)
-  asksFor (n : Name) : List Name := Id.run do
-    let some c := h.m.find? n | return []
-    let mut (t, out) := (c.type, [])
-    while t.isForall do
-      if t.bindingInfo!.isInstImplicit then
-        let mut b := t.bindingDomain!
-        while b.isForall do b := b.bindingBody!
-        out := b.getAppFn.constName?.toList ++ out
-      t := t.bindingBody!
-    return out
 
 /-- Code that Lean checked and forgot. -/
 def sayForgotten : Say Unit := do
