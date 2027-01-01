@@ -28,8 +28,8 @@ unsafe def main (args : List String) : IO Unit := do
     last.set now
   -- Lean without a module: its own signs are there.
   let bare ← mkEmptyEnvironment
-  let l ← load root
-  step "load"
+  let l ← load root step
+  step "sources"
   let p ← Project.of bare root l
   step "project"
   let mut always := false

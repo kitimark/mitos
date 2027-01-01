@@ -72,6 +72,8 @@ structure Entry where
 structure Registry where
   acts : Acts := {}
   entries : Array Entry := #[]
+  /-- Those that leave no trace and that no syntax asks for, so each declaration has to look at them. -/
+  quiet : Array Entry := #[]
   /-- By the file that has the entry. -/
   byFile : Std.HashMap Nat (Array Entry) := {}
   byKind : Std.HashMap Name (Array Entry) := {}
@@ -214,76 +216,93 @@ def Project.taken (p : Project) : NameSet := Id.run do
         for n in (Peek.seen e).names do if (`Lean).isPrefixOf n then out := out.insert n
   return out
 
+/-- What one file adds to the registry. -/
+structure Share where
+  entries : Array Entry := #[]
+  runs : List Name := []
+  has : List (Name × List Name) := []
+  quotes : List (Name × List Name) := []
+  texts : List (Name × List Name) := []
+  /-- The class of each instance. -/
+  classes : List (Name × Name) := []
+  searches : List Name := []
+
+def Project.share (p : Project) (m : Source) (rfls weak : NameSet) (useWeak : Bool) : Share := Id.run do
+  let mut s : Share := { entries := p.entriesOf m rfls weak useWeak }
+  for c in m.data.constants do
+    let n := p.owner c.name
+    let program := isProgram m.env c.type
+    if program then s := { s with runs := n :: s.runs }
+    let isProof := c matches .thmInfo _
+    let uses := if isProof then c.type.getUsedConstants.toList else constantsOf c
+    let ours := ((uses.filter p.own).map p.owner).eraseDups.filter (· != n)
+    unless ours.isEmpty do s := { s with has := (n, ours) :: s.has }
+    -- `toExpr` of a value gives a term with its type, and `quote` a syntax.
+    if (headsOf m.env c.type 0).any fun h => h == ``ToExpr || h == ``Quote then
+      s := { s with quotes := (n, (c.type.getUsedConstants.toList.filter p.own).map p.owner) :: s.quotes }
+    if isProof then continue
+    if uses.any goesThrough then s := { s with searches := n :: s.searches }
+    let some value := c.value? (allowOpaque := true) | continue
+    unless hasNames value do continue
+    let (data, texts) := dataIn value
+    -- The tactic of a default has its names as they are written.
+    let loose := if isDefault c.name then data.flatMap fun x => (p.byLast.getD (lastOf x) []).filter (p.can m.i) else []
+    let ns := (((data.filter fun x => p.own x || m.isKind x).map fun x => if p.own x then p.owner x else x) ++ loose).eraseDups.filter (· != n)
+    unless ns.isEmpty do s := { s with quotes := (n, ns) :: s.quotes }
+    if program then
+      let named := (texts.map (·.toName)).filter fun x => p.own x && !x.isAnonymous && x != n
+      unless named.isEmpty do s := { s with texts := (n, named) :: s.texts }
+    if uses.contains derivesBy then
+      -- It acts for each type that derives one of the classes that it names.
+      s := { s with entries := s.entries.push { name := n, file := m.i, needs := ((data.filter p.own).map fun x => [p.owner x]), kinds := [], silent := true, ext := derivesBy
+                                                words := (data.filter fun x => !p.own x).map lastOf } }
+  for e in s.entries do
+    -- Those that Lean makes for each type are a part of the type.
+    if e.ext == Meta.instanceExtension.ext.name && !e.isPart then
+      s := { s with classes := (e.name, (((m.find? e.name).bind fun i => goalOf m.env i.type).map (·.1)).getD .anonymous) :: s.classes }
+  return s
+
 /-- Everything that is registered in the files of a project. `useWeak` says for each file whether it sets the option that lets `simp` take more theorems silently. -/
 def Project.registry (p : Project) (useWeak : Nat → Bool) : Registry := Id.run do
   let sets := p.mods.map fun m => byRfl m.data
   let rfls := sets.foldl (fun s (a, _) => a.foldl (·.insert ·) s) ({} : NameSet)
   let weak := sets.foldl (fun s (_, b) => b.foldl (·.insert ·) s) ({} : NameSet)
   let anyWeak := p.mods.any fun m => useWeak m.i
-  let parts := (p.mods.map fun m => Task.spawn fun _ => p.entriesOf m rfls weak anyWeak).map (·.get)
-  let mut r : Registry := {}
-  let mut a : Acts := {}
-  for m in p.mods do
-    let mut mine := parts[m.i]!
-    for c in m.data.constants do
-      let n := p.owner c.name
-      let program := isProgram m.env c.type
-      if program then a := { a with runs := a.runs.insert n }
-      let uses := if c matches .thmInfo _ then c.type.getUsedConstants.toList else constantsOf c
-      let ours := ((uses.filter p.own).map p.owner).eraseDups.filter (· != n)
-      a := { a with has := a.has.alter n fun l => some (ours.foldl (fun l x => if l.contains x then l else x :: l) (l.getD [])) }
-      if c matches .thmInfo _ then continue
-      let some value := c.value? (allowOpaque := true) | continue
-      let uses := Std.HashSet.ofList uses
-      if hasNames value then
-        let (data, texts) := dataIn value
-        -- The tactic of a default has its names as they are written.
-        let loose := if isDefault c.name then data.flatMap fun x => (p.byLast.getD (lastOf x) []).filter (p.can m.i) else []
-        let ns := (((data.filter fun x => p.own x || m.isKind x).map fun x => if p.own x then p.owner x else x) ++ loose).eraseDups.filter (· != n)
-        unless ns.isEmpty do r := { r with quotes := r.quotes.insert n (ns ++ r.quotes.getD n []) }
-        if program then
-          let named := (texts.map (·.toName)).filter fun x => p.own x && !x.isAnonymous && x != n
-          unless named.isEmpty do r := { r with texts := r.texts.insert n (named ++ r.texts.getD n []) }
-        if uses.contains derivesBy then
-          -- It acts for each type that derives one of the classes that it names.
-          mine := mine.push { name := n, file := m.i, needs := ((data.filter p.own).map fun x => [p.owner x]), kinds := [], silent := true, ext := derivesBy
-                              words := (data.filter fun x => !p.own x).map lastOf }
-      -- `toExpr` of a value gives a term with its type, and `quote` a syntax.
-      if (headsOf m.env c.type 0).any fun h => h == ``ToExpr || h == ``Quote then
-        r := { r with quotes := r.quotes.insert n (((c.type.getUsedConstants.toList.filter p.own).map p.owner) ++ r.quotes.getD n []) }
-    for e in mine do
-      -- Those that Lean makes for each type are a part of the type.
-      if e.ext == Meta.instanceExtension.ext.name && !e.isPart then
-        let cls := ((m.find? e.name).bind fun i => goalOf m.env i.type).map (·.1)
-        r := { r with instances := r.instances.insert e.name (cls.all fun c => coercions.contains c) }
-    r := { r with entries := r.entries ++ mine, byFile := r.byFile.insert m.i mine }
+  let shares := (p.mods.map fun m => Task.spawn fun _ => p.share m rfls weak anyWeak).map (·.get)
+  let gather (f : Share → List (Name × List Name)) : Std.HashMap Name (List Name) :=
+    shares.foldl (init := ∅) fun h s => (f s).foldl (fun h (n, ns) => h.alter n fun l => some (match l with | none => ns | some l => (ns ++ l).eraseDups)) h
+  let has := gather (·.has)
+  let mut r : Registry := { quotes := gather (·.quotes), texts := gather (·.texts), taken := p.taken }
+  let mut needs : Std.HashMap Name (List (List Name)) := ∅
+  for (s, i) in shares.zipIdx do
+    r := { r with entries := r.entries ++ s.entries, byFile := r.byFile.insert i s.entries }
+    for e in s.entries do
+      unless e.needs.isEmpty do needs := needs.alter e.name fun l => some (e.needs ++ l.getD [])
+      for k in e.kinds do r := { r with byKind := r.byKind.alter k fun l => some ((l.getD #[]).push e) }
+      for w in e.words do r := { r with byWord := r.byWord.alter w fun l => some ((l.getD #[]).push e) }
+      if e.silent && e.kinds.isEmpty then r := { r with quiet := r.quiet.push e }
   -- `class A extends Coe B C` has the coercion in its instances.
-  let classOf := Std.HashMap.ofList (r.entries.toList.filterMap fun e => if r.instances.contains e.name then
-    some (e.name, (((p.mods[e.file]!.find? e.name).bind fun i => goalOf p.mods[e.file]!.env i.type).map (·.1)).getD .anonymous) else none)
-  let mut classes : Std.HashSet Name := {}
+  let classes := shares.toList.flatMap (·.classes)
+  let used := Std.HashSet.ofList (classes.map (·.2))
+  let mut coes : Std.HashSet Name := .ofList coercions
   let mut more := true
   while more do
     more := false
-    for (n, c) in classOf do
-      if (coercions.contains c || classes.contains c) && !classes.contains n.getPrefix && !n.getPrefix.isAnonymous && classOf.any fun _ d => d == n.getPrefix then
-        (classes, more) := (classes.insert n.getPrefix, true)
-  for (n, c) in classOf do if classes.contains c then r := { r with instances := r.instances.insert n true }
-  for e in r.entries do
-    unless e.needs.isEmpty do a := { a with needs := a.needs.insert e.name (e.needs ++ a.needs.getD e.name []) }
-    for k in e.kinds do r := { r with byKind := r.byKind.insert k ((r.byKind.getD k #[]).push e) }
-    for w in e.words do r := { r with byWord := r.byWord.insert w ((r.byWord.getD w #[]).push e) }
+    for (n, c) in classes do
+      if coes.contains c && !coes.contains n.getPrefix && used.contains n.getPrefix then (coes, more) := (coes.insert n.getPrefix, true)
+  r := { r with instances := .ofList (classes.map fun (n, c) => (n, c.isAnonymous || coes.contains c)) }
   -- What a syntax of the project runs, for a source that gets to the syntax.
   let handlers := r.byKind.fold (init := (∅ : Std.HashMap Name (List Name))) fun h k es => if p.own k then h.insert k (es.toList.map (·.name)) else h
-  let quotes := handlers.fold (init := r.quotes) fun q k ns => q.insert k (ns ++ q.getD k [])
-  let searches := Std.HashSet.ofList (p.mods.toList.flatMap fun m => m.data.constants.toList.filterMap fun c =>
-    if !(c matches .thmInfo _) && (constantsOf c).any goesThrough then some (p.owner c.name) else none)
+  let quotes := handlers.fold (init := r.quotes) fun q k ns => q.alter k fun l => some (ns ++ l.getD [])
+  let searches := Std.HashSet.ofList (shares.toList.flatMap (·.searches))
   let reaches (n : Name) : Bool := Id.run do
     let mut (seen, todo) := ((∅ : Std.HashSet Name).insert n, [n])
     while !todo.isEmpty do
       let x :: rest := todo | break
       if searches.contains x then return true
       todo := rest
-      for y in a.has.getD x [] do unless seen.contains y do (seen, todo) := (seen.insert y, y :: todo)
+      for y in has.getD x [] do unless seen.contains y do (seen, todo) := (seen.insert y, y :: todo)
     return false
   let searching := if searches.isEmpty then ∅ else handlers.fold (init := (∅ : Std.HashSet Name)) fun s k ns => if ns.any reaches then s.insert k else s
-  return { r with acts := { a with quotes := quotes.map fun _ (ns : List Name) => ns.filter p.own }.index, taken := p.taken, searching }
+  let acts : Acts := { needs, has, runs := .ofList (shares.toList.flatMap (·.runs)), quotes := quotes.map fun _ (ns : List Name) => ns.filter p.own }
+  return { r with acts := acts.index, searching }
