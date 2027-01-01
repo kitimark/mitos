@@ -26,3 +26,8 @@ to = "declaration"
 from = "declaration"
 follow = "runs"        # no term names it, and the compiled program runs it: by a C name, for `initialize`, or in place of the other
 to = "declaration"
+
+[[wire]]
+from = "declaration"
+follow = "uses"        # its compiled code calls another, where the project has something with a C name
+to = "declaration"

@@ -1,84 +1,130 @@
-import Copies
-import Unfolded
-import Ran
-import Outside
-import Quiet
-import Settings
-import Runs
+import Steps
+import Lines
 
 /-!
 # What the compiled files of a Lean project say about who uses what
 
-The compiled files (`.olean`) have every name in every type, value and proof, also those that a tactic put there. The
-index (`.ilean`) has the names that the source writes, also those that the compiled files do not keep. A file without a
-fresh build of either is a hole.
-
-`mitos` builds this with the Lean of the project, because another Lean cannot read its compiled files.
-
-This prints one line of JSON for each link, hole and name, as every reader does.
+The compiled files have each name in each type, value and proof, also those that a tactic put there. The index has the names that the source writes. Lean parses each source
+again, so the syntax of a declaration is known. A file without a fresh build is a gap. `mitos` builds this with the Lean of the project, because another Lean cannot read its files.
 -/
 
 set_option autoImplicit false
 
 open Lean
 
-def main (args : List String) : IO Unit := do
-  let root := args.headD "."
-  let p ← Project.load root
-  for rel in rels do say [("rel", rel), ("read", true)]
-  let groups ← IO.mkRef ∅
-  -- These do not need each other, and each looks at the whole project.
-  let acts := Task.spawn fun _ => p.acts
-  let unfolds := Task.spawn fun _ => p.unfolds
-  let settings := Task.spawn fun _ => p.settings
-  let ran := Task.spawn fun _ => let parsers := p.parsers; let runners := p.runners parsers; (parsers, runners, p.running runners)
-  let files := (p.ordered.map fun (r, i) => Task.spawn fun _ => let u := p.file r i; (u, p.usages u)).map (·.get)
-  let inLakefile ← gitFinds root #["grep", "--untracked", "-qF", useBackward, "--", "*lakefile.toml", "*lakefile.lean"]
-  let silents := Task.spawn fun _ => p.silents files inLakefile
-  let runs ← apart (p.sayRuns root (files.map (·.1)))
-  -- The known words of each file that is not built.
-  let written := p.texts.map fun _ code => (Std.HashSet.ofList (wordsIn code)).toList.filter p.byLast.contains
-  let acts := acts.get
-  -- The groups of files are said first and once, and after this nobody adds one.
-  for i in [p.reads.size:p.nodes.size] do discard <| p.among groups i
-  for (u, w) in files do if w.hidden then discard <| p.among groups u.i
-  let broken ← (p.bad.zipIdx p.reads.size).mapM fun ((f, e), i) => apart do
-    -- It can use the names that its text has, and those that act there. A file without a text can use every name.
-    let near ← match p.texts[f]? with
-      | some code =>
-        let words := written.getD f []
-        -- It also gets to what the other files write that are not built, and it can import some of them.
-        let others := (reachOf p.imports i).toList.filterMap fun j => (p.nodes[j]?).bind fun n => written[n.1]?
-        let start := (Std.HashSet.ofList (words ++ others.flatten)).toList.flatMap fun w => p.byLast.getD w []
-        p.acted acts groups i start ((commandsOf (code.splitOn "\n").toArray).toList.map (·.2)) words
-      | none => p.among groups i
-    for rel in rels do say ([("rel", (rel : Json)), ("from", (f : Json)), ("hole", s!"{f} {e}")] ++ near)
-  for t in broken do tell t
-  tell runs
-  let registered := acts.registered
-  let (parsers, runners, running) := ran.get
-  let signs := byStart (parsers.toList.flatMap (·.2) ++ tokensOfLeanText.splitOn "\n").eraseDups
-  let (unfolds, settings, silents) := (unfolds.get, settings.get, silents.get)
-  let given := p.given parsers signs (files.map (·.1))
-  let (outside, takes) := (p.outside, p.takesOutside)
-  let said ← files.mapM fun (u, w) => apart do
-    let r := u.r
-    p.sayNames u registered acts.noted
-    p.sayQuiet silents u
-    if w.hidden then
-      let commands := u.commands.map (·.2)
-      let near ← p.acted acts groups u.i (w.loose.toList.map (fun (n, _) => p.known.owner n.toName) ++ p.untold u w (commands.flatMap wordsOf)) commands
-      for rel in rels do
-        say ([("rel", (rel : Json)), ("from", (r.path : Json)),
-          ("hole", s!"{r.path} has an example or a command, and it can use this without a name")] ++ near)
-      for n in p.untold u w (wordsIn r.code checksOnly) do
-        say [("rel", "names"), ("from", r.path), ("to", p.shown u n), ("hole", s!"{r.path} has the word {(n.components.getLast?.map toString).getD ""} in an example or a command, and Lean does not say what it is")]
-    p.sayUnfolded acts unfolds u w
-    p.saySettings settings u w
-    p.sayRan acts runners running u
-    p.sayOutside outside takes u
-    let seen ← p.sayLinks u w
-    p.sayGiven given u
-    p.sayWritten parsers runners running signs u seen
-    p.sayCopies u w seen
-  for t in said do tell t
+/-- The signs of each syntax of the project, to find it in a source that is not built. -/
+partial def signsIn (e : Expr) : List String := match e with
+  | .app f a =>
+    if e.getAppFn.constName?.any fun n => ["symbol", "nonReservedSymbol", "unicodeSymbol"].contains (lastOf n) then
+      (e.getAppArgs.toList.filterMap fun x => match x.cleanupAnnotations with | .lit (.strVal s) => some s.trimAscii.copy | _ => none).filter (· != "")
+    else signsIn f ++ signsIn a
+  | .lam _ _ b _ | .mdata _ b => signsIn b
+  | _ => []
+
+def signsOf (p : Project) : List (Name × List String) := p.mods.toList.flatMap fun m => m.data.constants.toList.filterMap fun c =>
+  if !isParserType c.type then none else (c.value? (allowOpaque := true)).map fun v => (c.name, signsIn v)
+
+def useBackward : String := "useBackward"
+
+/-- All that the answers need. It stays for as long as the reader runs. What is said of one file goes as soon as it is written. -/
+structure Ready where
+  p : Project
+  r : Registry
+  registered : Std.HashSet Name
+  runs : Array (Array Ir.Ref × Array Ir.Gap)
+  signs : List (Name × List String)
+  /-- What is said of one file rests on all others: another file can have the same name, or register something. So each unit asks for the text of its file, and this. -/
+  all : Ir.Question
+  /-- Something of the project has a C name. Only then a value can go to code in another language, and the steps say which. -/
+  meets : Bool
+
+/-- One number for the text of each source and for what Lake says of each build. -/
+def allOf (l : Loaded) (known : List String) : Ir.Question :=
+  let quoted (s : String) : String := "'" ++ s.replace "'" "'\\''" ++ "'"
+  let builds := l.packages.map fun p => quoted (if p == "" then ".lake/build/lib/lean" else s!"{p}/.lake/build/lib/lean")
+  -- Git does not list a source that it ignores and that another one imports.
+  let more := (l.files.filter (!(Std.HashSet.ofList known).contains ·)).map quoted
+  let sources := " ".intercalate (["*.lean", "*lakefile.toml", "*lake-manifest.json"] ++ native.map ("*." ++ ·) |>.map quoted)
+  .command ["sh", "-c", s!"\{ git ls-files -z --cached --others --exclude-standard -- {sources}; find {" ".intercalate builds} -name '*.trace' -print0; } 2>/dev/null | xargs -0 cat {" ".intercalate more} 2>/dev/null | cksum"]
+
+unsafe def Ready.of (root : String) : IO Ready := do
+  let timed := (← IO.getEnv "IR_TIME").isSome
+  let last ← IO.mkRef (← IO.monoMsNow)
+  let step (what : String) : IO Unit := do
+    let now ← IO.monoMsNow
+    if timed then IO.eprintln s!"{what}: {now - (← last.get)} ms"
+    last.set now
+  -- Lean without a module: its own signs are there.
+  let bare ← mkEmptyEnvironment
+  let l ← load root step
+  step "sources"
+  let p ← Project.of bare root l
+  step "project"
+  let mut always := false
+  for f in l.files do if f.endsWith "lakefile.toml" || f.endsWith "lakefile.lean" then always := always || ((← textOf root f).getD "" |>.splitOn useBackward).length > 1
+  let weak := p.mods.map fun m => always || (m.text.splitOn useBackward).length > 1
+  -- Each core looks at the same things. Lean counts who has them, and the cores would wait for each other, so it stops to count.
+  let p ← Runtime.markPersistent p
+  let r := p.registry fun i => weak.getD i false
+  let out : Ready := {
+    p, r, all := allOf l (← listed root #["*.lean", "lakefile.toml", "*/lakefile.toml"]), registered := .ofArray (r.entries.map (·.name)), runs := p.runs (← nativeWords root), signs := if p.bad.isEmpty then [] else signsOf p
+    meets := p.mods.any fun m => let t := tiedIn m; !t.externs.isEmpty || !t.exports.isEmpty }
+  let out ← Runtime.markPersistent out
+  step s!"registry, {r.entries.size} entries, and what runs"
+  return out
+
+def Ready.names (x : Ready) : Array String := x.p.mods.map (·.path) ++ x.p.bad.map (·.1)
+
+def Ready.unit (x : Ready) (i : Nat) : IO Ir.Unit := do
+  let some m := x.p.mods[i]? | return x.p.saidBad x.r x.signs (i - x.p.mods.size)
+  let u ← x.p.said x.r x.registered m (x.runs.getD i default)
+  return if x.meets then x.p.ran m u else u
+
+/-- Each of these on a core, a few at a time. -/
+def inParts {α β : Type} [Inhabited α] (xs : Array α) (f : α → IO β) (act : β → IO Unit) : IO Unit := do
+  for k in [0:xs.size:64] do
+    let tasks ← (xs.extract k (k + 64)).mapM fun x => IO.asTask (f x)
+    for t in tasks do act (← IO.ofExcept t.get)
+
+/-- A word that a unit has: the last part of each name that it writes or uses. -/
+def Ready.words (x : Ready) (i : Nat) : IO (Std.HashSet String) := do
+  let u ← x.unit i
+  return .ofArray (u.decls.map (·.name.word) ++ u.refs.map (·.dst.word))
+
+unsafe def main (args : List String) : IO Unit := do
+  let root := (← IO.FS.realPath (args.headD ".")).toString
+  let (input, output) := (← IO.getStdin, ← IO.getStdout)
+  let say (x : Ir.Say) : IO Unit := do output.write (Ir.message x); output.flush
+  let ready ← IO.mkRef (none : Option Ready)
+  let get : IO Ready := do
+    if let some x ← ready.get then return x
+    let x ← Ready.of root
+    ready.set (some x)
+    return x
+  if (← IO.getEnv "IR_LINES").isSome then
+    let x ← get
+    output.putStr (Lines.start (Std.HashSet.ofList (← asked.get)).toList)
+    inParts (Array.range x.names.size) (fun i => Lines.unit <$> x.unit i) output.putStr
+  else
+    repeat
+      let some ask ← Ir.receive input | break
+      if ask matches .stop then break
+      try
+        let x ← get
+        let place := Std.HashMap.ofList x.names.toList.zipIdx
+        match ask with
+        | .index => say (.units x.names.toList (Std.HashSet.ofList (← asked.get)).toList)
+        | .having words =>
+          let mut rows := #[]
+          for i in Array.range x.names.size do rows := rows.push (x.names[i]!, ← IO.asTask (x.words i))
+          let found ← rows.mapM fun (n, t) => return (n, ← IO.ofExcept t.get)
+          say (.having (found.toList.map fun (n, all) => (n, words.filter all.contains)))
+        | .read units =>
+          let out ← IO.mkRef #[]
+          inParts ((units.filterMap (place[·]?)).toArray) (fun i => x.unit i) fun u => out.modify (·.push (u, [.file u.name, x.all]))
+          say (.read (← out.get).toList)
+        | .stop => pure ()
+      catch e => say (.failed (toString e))
+  output.flush
+  -- The environments are never freed, so there is nothing to wait for.
+  IO.Process.exit 0
