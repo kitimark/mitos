@@ -42,6 +42,13 @@ def sends : Suite where
       discard <| p.answer 0 users
       p.write "list.vue" "<script>import { get } from './api'; export default { mounted() { get('/items') } }</script>\n"
       openFor (← p.answer 3 users) "list.vue is not read, and its text can call api.get, which sends an HTTP request"
+    p.case "a server that is not read" do
+      p.append "mitos.toml" "[[link]]\nrel = \"serves\"\nfrom = \"api.own\"\nto = \"k.Keys/Get\"\n"
+      p.write "server.ts" "import express from \"express\";\nexport const app = express();\n"
+      openFor (← p.answer 3 ["ask", "DELETE /api/users"]) "server.ts:1 has express, and what it serves is not read"
+      discard <| p.answer 0 ["ask", "k.Keys/Get", "--back"]
+      p.write "server.ts" "import http from \"node:http\";\nexport const agent = new http.Agent();\n"
+      discard <| p.answer 0 ["ask", "DELETE /api/users"]
     p.case "a hole of HTTP opens no answer about gRPC" do
       p.append "mitos.toml" "[[link]]\nrel = \"sends\"\nfrom = \"api.drop\"\nto = \"k.Keys/Get\"\n"
       expectEq "only the one that sends it" ((← texts (← p.answer 0 ["ask", "k.Keys/Get", "--back"]) "open_because")) []
