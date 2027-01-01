@@ -1,0 +1,11 @@
+== a.go
+package main
+type T struct{ f func() }
+func set(p *func()) { *p = target }
+func fill(t *T) { set(&t.f) }
+func start() { var t T; fill(&t); t.f() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: field address unknown
+true: yes

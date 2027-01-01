@@ -1,0 +1,10 @@
+== a.go
+package main
+type T string
+func (T) M() { target() }
+func start() { var i interface{ M() } = min(T("a"), T("b")); i.M() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: min string
+true: yes

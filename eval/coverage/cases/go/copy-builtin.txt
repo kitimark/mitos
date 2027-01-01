@@ -1,0 +1,8 @@
+== a.go
+package main
+func start() { xs := make([]func(), 1); copy(xs, []func(){target}); xs[0]() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: copy builtin
+true: yes

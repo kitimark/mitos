@@ -1,0 +1,9 @@
+== a.go
+package main
+const debug = true
+func start() { if debug { target() } }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: dead not
+true: yes

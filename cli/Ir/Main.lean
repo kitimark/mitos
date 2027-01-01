@@ -139,8 +139,8 @@ def end' {R} (B : Tables R) (S : Sol) (cs : List (Ir.Unit × Call)) : Nat → Li
                        else end' B S cs n (targets B S c)
       | none => [f]).eraseDups
 
-/-- All places that can be reached from what is in `x`, through lists, through the objects of a reader that puts each part also at `{*}`, and through what a function there gives back. -/
-def deep (S : Sol) (outs : Name → List Name) (x : Name) : List Name := Id.run do
+/-- All places that can be reached from what is in `x`, through lists, through the objects of a reader that puts each part also at `{*}`, and through what a function or a method there gives back. -/
+def deep (S : Sol) (outs : Name → List Name) (x : Name) (methods : String → List Name := fun _ => []) : List Name := Id.run do
   let mut seen : HashSet Name := {x}
   let mut out := [x]
   let mut new := [x]
@@ -150,6 +150,7 @@ def deep (S : Sol) (outs : Name → List Name) (x : Name) : List Name := Id.run 
       let to := match v with
         | .obj o n => if o == outside then [] else ("{*}" :: parts "[*]" n).map (o.sub ·)
         | .func f => outs f
+        | .inst t => (methods t).flatMap outs
         | _ => []
       for q in to do unless seen.contains q do seen := seen.insert q; out := q :: out; next := q :: next
     new := next
@@ -245,6 +246,8 @@ def reach (prog root a b : String) : IO UInt32 := do
     if f.startsWith "set " then [] else
     let gets := match keepRows.find? (·.1 == k) with | some (_, g, _) => g | none => if k.endsWith "." then [k, "*" ++ k] else [s!"(*{k}).", s!"({k})."]
     if gets.any (f.startsWith ·) then as else []
+  let byType := group (·.type) impls
+  let mut got : HashMap UInt64 (List String × Bool) := ∅
   if exact then
     for (a, b, w) in X.goes do
       if b == "?" then holes := holes.insert a (w :: holes.getD a []) else next := next.insert a ((b, w) :: next.getD a [])

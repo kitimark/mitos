@@ -1,0 +1,11 @@
+== a.go
+package main
+type I interface{ M() }
+type T struct{}
+func (T) M() { target() }
+func start() { m := map[I]int{T{}: 1}; for k := range m { k.M() } }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: map key function value
+true: yes
