@@ -183,7 +183,7 @@ func (w *writer) content(t types.Type) Name {
 // parts: at says where the value is, if that is known.
 func (w *writer) parts(all Name, t types.Type, at cell) {
 	part := func(t types.Type, hidden bool) {
-		if !hidden && !types.IsInterface(t) && types.NewMethodSet(types.NewPointer(t)).Len() > 0 {
+		if !hidden && !types.IsInterface(t) && w.ownMethod(t) {
 			w.typeTo(all, t)
 			w.typeTo(all, types.NewPointer(t))
 		} else if p, ok := types.Unalias(t).(*types.TypeParam); ok {
@@ -229,6 +229,17 @@ func (w *writer) parts(all Name, t types.Type, at cell) {
 	}
 }
 
+// ownMethod says if a value of this type has a method of the project, or one of an interface that is embedded. All others are code of a library.
+func (w *writer) ownMethod(t types.Type) bool {
+	ms := types.NewMethodSet(types.NewPointer(t))
+	for i := range ms.Len() {
+		if f := ms.At(i).Obj().(*types.Func); w.own(f.Pkg()) || types.IsInterface(f.Signature().Recv().Type()) {
+			return true
+		}
+	}
+	return false
+}
+
 // rich says if reflection can find anything in a value of this type.
 func (w *writer) rich(t types.Type) bool {
 	if b, ok := w.richly.At(t).(bool); ok {
@@ -241,7 +252,7 @@ func (w *writer) rich(t types.Type) bool {
 			return ok && !top
 		}
 		seen[t] = true
-		if !top && (types.IsInterface(t) || types.NewMethodSet(types.NewPointer(t)).Len() > 0) {
+		if !top && (types.IsInterface(t) || w.ownMethod(t)) {
 			return true
 		}
 		switch u := t.Underlying().(type) {
