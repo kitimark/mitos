@@ -90,16 +90,22 @@ private def forgetOld (dir : System.FilePath) (who : String) : IO Unit := do
       if e.fileName != who && e.fileName.startsWith front && now - (← e.path.metadata).modified.sec > 86400 then IO.FS.removeDirAll e.path
   catch _ => pure ()
 
-/-- All units of a project, by this reader. `who` names the reader with its version, and `start` runs it. -/
+/-- All units of a project, by this reader. `who` names the reader with its version, and `start` runs it. What is damaged is read again. -/
 partial def unitsOf (root who : String) (start : IO Ir.Pipe) : IO KeptUnits := do
   let dir ← try pure (some ((← shelves root) / who)) catch e => do
-    IO.eprintln s!"mitos: what the reader found could not be kept: {e}"
+    IO.eprintln s!"mitos: what the reader found could not be kept, so the next question reads it again: {e}"
     pure none
   let some dir := dir | do
     let p ← start
     let us ← try p.all finally p.stop
     return { keys := us.2.map fun u => (u.name, hash (Codec.encode Ir.unitc u)), load := pure us.2 }
   unless ← dir.pathExists do forgetOld dir who
+  -- The facts are kept under these keys, so units with others must not answer for them.
+  let again (r : Row) (keys : List (String × UInt64)) : IO (List Ir.Unit) := do
+    try IO.FS.removeFile (dir / "shelf") catch _ => pure ()
+    let k ← unitsOf root who start
+    unless HashSet.ofList k.keys == HashSet.ofList keys do throw (.userError s!"what is kept of {r.name} is damaged, and the project changed since. Ask again")
+    k.load
   alone dir "units" do
     let old := ((← try some <$> IO.FS.readBinFile (dir / "shelf") catch _ => pure none).bind Shelf.load).getD {}
     let qs := unique ((old.asked ++ old.rows.flatMap (·.asked)).map (·.1))
@@ -140,15 +146,13 @@ partial def unitsOf (root who : String) (start : IO Ir.Pipe) : IO KeptUnits := d
       let has := HashSet.ofList (good.map (·.name))
       let todo := names.filter (!has.contains ·)
       if todo.isEmpty && index then
+        let keys := good.map fun r => (r.name, r.key)
         let load := do
           let us ← good.mapM fun r => return (r, ← unitOf dir r)
           match us.find? (·.2.isNone) with
           | none => return us.filterMap (·.2)
-          | some _ =>
-            -- What is kept of one of them is damaged, so all of it is read again.
-            try IO.FS.removeFile (dir / "shelf") catch _ => pure ()
-            (← unitsOf root who start).load
-        return { keys := good.map fun r => (r.name, r.key), load }
+          | some (r, _) => again r keys
+        return { keys, load }
       let new ← if todo.isEmpty then pure [] else do
         let p ← run
         if index then discard p.index
@@ -172,9 +176,11 @@ partial def unitsOf (root who : String) (start : IO Ir.Pipe) : IO KeptUnits := d
           for e in ← dir.readDir do
             if e.fileName.all Char.isDigit && !live.contains e.fileName then IO.FS.removeFile e.path
         catch e => IO.eprintln s!"mitos: what the reader found could not be kept: {e}"
-      return { keys, load := do return (← good.mapM fun r => do
-                  let some u ← unitOf dir r | throw (.userError s!"what is kept of {r.name} is damaged")
-                  return u) ++ new }
+      return { keys, load := do
+                let us ← good.mapM fun r => return (r, ← unitOf dir r)
+                match us.find? (·.2.isNone) with
+                | none => return us.filterMap (·.2) ++ new
+                | some (r, _) => again r keys }
     finally if let some p := ← pipe.get then p.stop
 
 /-- Keep the facts of these units. -/

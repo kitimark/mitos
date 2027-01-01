@@ -25,19 +25,29 @@ structure Pipe where
   send : Ask → IO Say
   stop : IO _root_.Unit
 
+/-- What is said of a reader whose output ends too early. -/
+private def stopped : String := "the reader stopped"
+
+/-- The same with its exit code. Of a process that a signal ended, the code is 128 and the number of the signal. -/
+def stoppedBy (code : UInt32) : String :=
+  if code > 128 && code < 160 then s!"{stopped}: it was stopped by signal {code - 128}{if code == 137 then ". The system does that when memory runs out" else ""}"
+  else s!"{stopped} in the middle of its answer, with exit code {code}"
+
+#guard stoppedBy 137 == "the reader stopped: it was stopped by signal 9. The system does that when memory runs out" && stoppedBy 2 == "the reader stopped in the middle of its answer, with exit code 2"
+
 private def recv (h : IO.FS.Stream) : IO Say := do
   let rec size (n k : Nat) : Nat → IO Nat
     | 0 => throw (.userError "the reader sent no size")
     | f + 1 => do
       let b ← h.read 1
-      if b.size == 0 then throw (.userError "the reader stopped")
+      if b.size == 0 then throw (.userError stopped)
       let x := b[0]!.toNat
       if x < 128 then return n + x * k else size (n + (x - 128) * k) (k * 128) f
   let n ← size 0 1 10
   let mut b := ByteArray.emptyWithCapacity n
   while b.size < n do
     let c ← h.read (n - b.size).toUSize
-    if c.size == 0 then throw (.userError "the reader stopped")
+    if c.size == 0 then throw (.userError stopped)
     b := b ++ c
   match decode say b with
   | some (.failed why) => throw (.userError why)
@@ -48,23 +58,30 @@ private def recv (h : IO.FS.Stream) : IO Say := do
 def start (prog : String) (args : List String) (root : String) : IO Pipe := do
   let c ← IO.Process.spawn { cmd := prog, args := args.toArray, cwd := some root, stdin := .piped, stdout := .piped, stderr := .inherit, setsid := true }
   let good ← IO.mkRef true
+  -- A process is waited for once.
+  let ended ← IO.mkRef (none : Option UInt32)
+  let wait : IO UInt32 := do
+    if let some code := ← ended.get then return code
+    let code ← c.wait
+    ended.set (some code)
+    return code
+  -- One that is gone says nothing of itself, so its exit code has to.
+  let gone (e : IO.Error) : IO Say := do
+    let t := toString e
+    unless t == stopped || (t.splitOn "pipe").length > 1 do throw e
+    throw (.userError (stoppedBy (← wait)))
   let put (a : Ask) : IO _root_.Unit := do
     let b := encode ask a
     c.stdin.write (writeNat b.size .empty ++ b); c.stdin.flush
   return {
     send := fun a => do
       good.set false
-      let x ← try put a; recv (.ofHandle c.stdout) catch e => do
-        IO.sleep 50
-        -- If it ended by itself, its code can say why.
-        match ← c.tryWait with
-        | some code => throw (.userError ((Cli.endedBy code).map ("it " ++ ·) |>.getD (toString e)))
-        | none => throw e
+      let x ← try put a; recv (.ofHandle c.stdout) catch e => gone e
       good.set true
       return x
     stop := do
       if ← good.get then try put .stop catch _ => pure () else c.kill
-      discard <| c.wait }
+      discard wait }
 
 /-- Code outside that imports one of these was generated for a protocol, so it is read too. -/
 def through : List String := Rows.grpcFacts.packages ++ Rows.httpFacts.packages
