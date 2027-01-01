@@ -293,7 +293,7 @@ export function plain() { for (const x of [1, 2]) void `${x}` }\n")]
       for n in ["plain", "data"] do (← q.run ["ask", s!"v.{n}"]).says ["missing: none", "what does it reach: nothing"]
       -- Of `unknown` nobody knows it.
       q.append "v.ts" "export function any(x: unknown) { return `${x}` }\n"
-      openFor (← q.answer 0 ["ask", "v.any"]) "v.ts:3 calls a function that the library gives"
+      openFor (← q.answer 0 ["ask", "v.any"]) "v.ts:3 calls a function that code outside of the project gives"
     p.case "a function that gets somewhere in another way" do
       let tsconfig := "{ \"compilerOptions\": { \"strict\": true, \"noImplicitAny\": false, \"skipLibCheck\": true, \"types\": [], \"target\": \"es2022\", \"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"jsx\": \"preserve\" } }\n"
       let q ← c.project "jsx" [("mitos.toml", "use = [\"grpc\"]\n"), ("tsconfig.json", tsconfig),
@@ -316,10 +316,10 @@ export function read(o: Named, k: string) { return o[k] }
 export function cast(o: { [k: string]: unknown }) { return (o.f as () => void)() }
 export function each(all: Set<unknown>) { all.forEach((x) => (x as () => void)()) }
 export function to() {}\nexport const kept = [to];\n")]
-      openFor (← q.answer 3 ["ask", "v.key"]) "v.ts:2 calls a function that the library gives"
-      openFor (← q.answer 3 ["ask", "v.cast"]) "v.ts:4 calls something that is not known"
-      openFor (← q.answer 3 ["ask", "v.each"]) "v.ts:5 calls a function that the library gives"
-      openFor (← q.answer 3 ["ask", "v.to", "--back"]) "v.ts:2 calls a function that the library gives"
+      openFor (← q.answer 0 ["ask", "v.key"]) "v.ts:2 calls a function that code outside of the project gives"
+      openFor (← q.answer 0 ["ask", "v.cast"]) "v.ts:4 calls a function that code outside of the project gives"
+      openFor (← q.answer 0 ["ask", "v.each"]) "v.ts:5 calls a function that code outside of the project gives"
+      openFor (← q.answer 0 ["ask", "v.to", "--back"]) "v.ts:2 calls a function that code outside of the project gives"
       discard <| q.answer 0 ["ask", "v.read"]
       -- A value of which nobody knows the type, and that nobody calls here, is no hole.
       q.append "v.ts" "export function pass(x: unknown) { return [x] }\n"
@@ -333,10 +333,10 @@ export function kept() {}
 export function set(x: any, all: (() => void)[]) { all.push(kept); s.i = { m: () => x.kept(), n: () => { for (const f of all) f(); } }; }
 export function callM() { s.i.m(); }
 export function callN() { s.i.n(); }\n")]
-      openFor (← q.answer 0 ["ask", "v.callM"]) "v.ts:4 calls a function that the library gives"
+      openFor (← q.answer 0 ["ask", "v.callM"]) "v.ts:4 calls a function that code outside of the project gives"
       -- A list says what it has.
       reaches (← q.answer 0 ["ask", "v.callN"]) "code:v.kept"
-      reaches (← q.answer 3 ["ask", "v.kept", "--back"]) "code:v.callN"
+      reaches (← q.answer 0 ["ask", "v.kept", "--back"]) "code:v.callN"
 
     -- `testdata/protobuf-ts` has what protobuf-ts 2.11.1 makes of one `.proto` file, as source (k.v1) and as declarations (k.v2), and what
     -- 1.0.13 makes of it (k.v0). The packages are small copies with the names only, so nothing is downloaded.

@@ -148,7 +148,7 @@ def coverage : Suite where
       for (name, text) in [("good", text), ("no-mark", direct), ("other-line", text.replace "func main() { start() }" "func main() { start() } // target"),
           ("no-start", text.replace "func start()" "func (T) start()"), ("broken", text.replace "start() }" "stat() }"), ("not-so", text.replace "true: yes" "true: no")] do
         IO.FS.writeFile (uses / s!"{name}.txt") text
-      let r ← call ["run", "uses/", "--mitos", mitos]; r.code? 1
+      let r ← call ["run", "go-uses/", "--mitos", mitos]; r.code? 1
       let line (name why : String) := s!"{name.pushn ' ' (34 - name.length)} {why}"
       r.says [line "go-uses/good" "reached   reached", line "go-uses/no-mark" "BAD CASE: it needs `// target`", line "go-uses/other-line" "BAD CASE: it needs `// target`",
         line "go-uses/no-start" "BAD CASE: start is not declared", line "go-uses/broken" "BAD CASE: it does not compile: exit 1: ", "undefined: stat",

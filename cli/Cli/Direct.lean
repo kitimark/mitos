@@ -88,15 +88,18 @@ def twoLanguages (a b : String) : Bool :=
 
 /-! ### The question -/
 
+/-- Whether it is a type with fields. Who uses what is put into a field does not use the type. -/
+def Wired.holds (w : Wired) (start : State) : Bool := w.spans.any fun s => s.name.startsWith (start.name ++ ".")
+
 /-- The things that count as one with the start, because they have the same signature. A type of a library cannot change with this
 one, so what else fits it does not matter. -/
 def Wired.same (w : Wired) (homes : Homes) (start : State) (back : Bool) : Query :=
   let alike := w.config.wires.filter (·.rel == oneSignature)
-  if !back || homes.unknown start.name then { wires := [] } else { wires := alike ++ alike.map (·.flip), skip := fun s => homes.unknown s.name }
+  if !back || homes.unknown start.name || w.holds start then { wires := [] } else { wires := alike ++ alike.map (·.flip), skip := fun s => homes.unknown s.name }
 
 /-- What the start can be when the code runs: a method behind this interface, or a function that is put here. -/
 def Wired.below (w : Wired) (homes : Homes) (start : State) (back : Bool) : Query :=
-  if !back || homes.unknown start.name then { wires := [] } else { wires := w.config.wires.filter (·.rel == oneSignature), skip := fun s => homes.unknown s.name }
+  if !back || homes.unknown start.name || w.holds start then { wires := [] } else { wires := w.config.wires.filter (·.rel == oneSignature), skip := fun s => homes.unknown s.name }
 
 /-- What can be one of these. -/
 def Wired.above (w : Wired) (homes : Homes) (start : State) (back : Bool) : Query := (w.below homes start back).flip
@@ -127,7 +130,7 @@ def Wired.starts (w : Wired) (start : State) (back : Bool) : List State :=
 
 /-- Go lets only the same folder use a name that starts with a small letter. -/
 private def usable (homes : Homes) (n f text : String) : Bool := !f.endsWith ".go" || !((word n).startsWith "_" || ((word n).toList.head?.any Char.isLower)) ||
-  (homes.of n).isEmpty || (homes.of n).any (fun | .folder d => d == folderOf f | _ => true) || (text.splitOn "go:linkname").length > 1
+  (homes.of n).isEmpty || (homes.of n).any (fun | .folder d => d == folderOf f | .file g => folderOf g == folderOf f) || (text.splitOn "go:linkname").length > 1
 
 /-- Whether a file has a word where it can be a use. -/
 def writes (f text x : String) : Bool := (text.splitOn x).length > 1 && ((codeText f text).splitOn "\n").any (mentions f [x])
@@ -210,6 +213,7 @@ def Wired.directOf (w : Wired) (homes : Homes) (texts : List (String × Option S
   let group ← ask w.graph (w.same homes start back) starts
   let next (q : Query) (s : State) := w.graph.next { q with skip := fun _ => false } s
   let places := group.states.foldl (init := (∅ : Std.HashMap String Place)) fun m s => (next (w.same homes start back) s).foldl (fun m (l, _) => m.insert l.dst l.place) m
+  let lines := Std.HashMap.ofList (w.spans.map fun s => (s.name, (⟨s.file, s.first⟩ : Place)))
   let near := unique ((first.states.flatMap (next below) ++ a.states.flatMap (next above)).map (·.2) |>.filter (homes.unknown ·.name))
   let missing := first.holes ++ a.directHoles q region
   let links := group.states.flatMap fun s => ((w.graph.next (w.same homes start back) s) ++ w.graph.next q s).map (·.1)
@@ -227,7 +231,7 @@ def Wired.directOf (w : Wired) (homes : Homes) (texts : List (String × Option S
   let isType := steps.any fun (s, l, t) => shownState t == start && l.rel == "states" && isPart s
   let itself := steps.filter fun (s, _, t) => shownState s == start && (shownState t == start || !isType && isPart t)
   return { start, back, signature, scope, hops, anywhere, itself := unique (itself.flatMap fun (_, l, _) => Place.all l.at_), inTest := fun s => w.inTest s.name
-           same := ((group.states.filter fun s => !starts.contains s).map fun s => (s, places.getD s.name ⟨"", 0⟩)).mergeSort fun a b => a.1.name ≤ b.1.name
+           same := ((group.states.filter fun s => !starts.contains s).map fun s => (s, match places[s.name]?, lines[s.name]? with | some p, l => if p.path == "" then l.getD p else p | none, l => l.getD ⟨"", 0⟩)).mergeSort fun a b => a.1.name ≤ b.1.name
            through := (a.states.filter fun s => !starts.contains s).mergeSort fun a b => a.name ≤ b.name
            siblings := others all (w.listed back start starts (group.steps q region))
            beyond := (near.map fun s => (s, (unique (((w.graph.next q s).map (·.2)).filter (region <| .name ·.name))).length)).mergeSort fun a b => a.2 ≥ b.2

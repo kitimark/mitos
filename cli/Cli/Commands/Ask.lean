@@ -72,6 +72,10 @@ def nothing (w : Wired) (root name : String) (missed : List (String × String)) 
     | some why => s!"  ? {f} {why}, and has the word {word asked}"
     | none => s!"  ? {f} has the word {word asked}, and was not read: {why}") ++
     if missed.length > 5 then [s!"  … and {missed.length - 5} more files"] else []
+  -- A route that nobody could read has no name, and its file need not have the path as one word.
+  let routes := if (requestOf name).isNone then [] else unique ((w.openWire.map (·.why)).filter fun why => [" serves ", " serves,", "serves is not read"].any fun p => (why.splitOn p).length > 1)
+  doubts := doubts.filter (!routes.contains ·)
+  let dark := dark ++ (routes.take 5).map (s!"  ? {·}") ++ if routes.length > 5 then [s!"  … and {routes.length - 5} more places that serve something"] else []
   let head := if dark.isEmpty then s!"nothing is named {name}" else s!"it is not known if anything is named {name}"
   -- What a hole says of a file is said already.
   let said := doubts.filter fun d => !missed.any fun (f, _) => d.startsWith (f ++ " ")
