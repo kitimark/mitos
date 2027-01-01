@@ -22,6 +22,7 @@ type span struct {
 	text        bool // Clang made no code of it
 	begin, end  int
 	shown       string
+	symbol      bool // the linker knows it
 }
 
 // texts reads each file of the project once, and puts what the compiler knows and what the text has together.
@@ -145,6 +146,7 @@ func (r *reader) texts() {
 		found
 	}
 	var protos []promise
+	taken := map[string]bool{}
 	for _, f := range files {
 		decls, _ := shape(r.text[f])
 		for _, x := range decls {
@@ -166,6 +168,13 @@ func (r *reader) texts() {
 			n := Name{r.owner["file "+f], "text " + w, "text " + strings.Join(x.path, ".") + "@" + place(f, x.first)}
 			s := span{first: x.first, last: x.last, name: n, kind: x.kind, word: w, member: x.kind == "func" && len(x.path) > 1, text: x.kind == "func", begin: x.begin, end: x.end}
 			if s.text {
+				static := slices.ContainsFunc(r.text[f][x.begin:min(x.end, len(r.text[f]))], func(t token) bool { return t.line <= x.first && t.text == "static" })
+				if m := r.mods[n.Unit]; m != nil && m.failed != "" && !m.cpp && !static { // for the linker it is there
+					s.symbol = true
+					if t := (Name{n.Unit, w, w}); len(r.defs[w]) == 0 && !taken[w] {
+						taken[w], n, s.name = true, t, t
+					}
+				}
 				paths[strings.Join(x.path, ".")] = true
 			}
 			kind := x.kind
@@ -359,6 +368,10 @@ func (w *writer) words() {
 			if !s.text {
 				continue
 			}
+			broken := w.m.failed != ""
+			if s.symbol {
+				w.unit.Symbols = append(w.unit.Symbols, Symbol{s.word, s.name})
+			}
 			w.unit.Fns = append(w.unit.Fns, Fn{Name: s.name, Line: place(f, s.first)})
 			d := &read{s.name, map[Name]string{}, map[Name]bool{}}
 			for i := s.begin; i <= s.end && i < len(ts); i++ {
@@ -373,18 +386,29 @@ func (w *writer) words() {
 			for _, n := range sortedNames(d.calls) {
 				w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: Call{Site: Name{w.m.name, s.name.Text, d.calls[n]}, Callee: Callee{Known: n}}})
 			}
-			g := Gap{Src: s.name, Why: "has code that Clang leaves out, since nobody uses it or an #if says so. Only its words were read", At: place(f, s.first), Dst: sortedNames(d.maybe)}
+			why := "has code that Clang leaves out, since nobody uses it or an #if says so. Only its words were read"
+			if broken {
+				why = "is in a file that does not compile. Only its words were read"
+			}
+			g := Gap{Src: s.name, Why: why, At: place(f, s.first), Dst: sortedNames(d.maybe)}
 			if w.m.cpp {
 				g.Dst = append(g.Dst, Name{"", "operator", ""})
 			}
-			if len(g.Dst) > 0 {
+			if len(g.Dst) > 0 || broken {
 				// The gap is in the code and not in the name: what can stand for the function is known. So the code is a function in it.
 				in := Name{s.name.Unit, "", s.name.Text + " code"}
 				w.unit.Fns = append(w.unit.Fns, Fn{Name: in, Line: place(f, s.first)})
 				w.unit.Decls = append(w.unit.Decls, Decl{Name: in, Shown: fmt.Sprintf("%s.func@%d", s.shown, s.first), File: f, First: s.first, Last: s.last, Kind: "inner"})
 				w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: Call{Site: Name{w.m.name, s.name.Text, place(f, s.first)}, Callee: Callee{Known: in}}})
 				g.Src = in
-				w.unit.Gaps = append(w.unit.Gaps, g)
+				if broken { // what it calls through a value is not known either
+					v := Name{s.name.Unit, "", in.Text + " value"}
+					w.step(Step{IsStep: StepDark, Dark: Dark{v, "it is in a file that does not compile"}})
+					w.call(Call{Site: Name{w.m.name, in.Text, place(f, s.first)}, Callee: Callee{IsCallee: CalleeValue, Value: v}})
+				}
+				if len(g.Dst) > 0 {
+					w.unit.Gaps = append(w.unit.Gaps, g)
+				}
 			}
 		}
 	}

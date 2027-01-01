@@ -160,7 +160,7 @@ def Direct.report (d : Direct) (conf : Config) (c : Code) (all : Bool) : Report 
   let callers := if d.standsIn.isEmpty then [] else [s!"Through generated code: {", ".intercalate ((d.standsIn.take 5).map fun s => at_ s ⟨"", 0⟩)}{if d.standsIn.length > 5 then s!" and {d.standsIn.length - 5} more" else ""}"]
   let n := rows.length
   let countOf (what : String) := Book.counts rowsShown written.length (fits.length + wide.length) (many own.length what) (many written.length what) (many (fits.length + wide.length) what)
-  let weak : Book.Weak := { by_ := Book.sureBy conf.readers, of_ := n, fits := count .fits, wide := count .wide, routes := d.hops.any fun h => h.link.rel == meets && grade h == .fits }
+  let weak : Book.Weak := { by_ := Book.sureBy conf.readers, of_ := n, fits := count .fits, wide := count .wide, library := d.hops.any (ofLibrary ·.link), routes := d.hops.any fun h => h.link.rel == meets && grade h == .fits }
   { asks := d.asks, head := s!"{d.start.name}{place}, {d.asks.text}{here}: {if n == 0 then (if d.back then "nobody" else "nothing") else if !d.back && tests.isEmpty then countOf "name" else if !d.back then many n "name" else if tests.isEmpty then countOf "user" else if own.isEmpty then s!"nobody but {many n "test"}" else s!"{countOf "user"}, and {tests.length} in tests"}"
     lacks := some ((lacks d.ruleOf d.holes (if d.note.isSome then [Book.noTrace] else []) d.resolves).sorted (c.far d.words)), weak := if n == 0 then none else some (weak, weak.text)
     groups := group .written written (room (roomOf fits.length wide.length)) ++ group .fits fits (room (roomLeft written.length wide.length)) ++ wideGroup ++ testGroup

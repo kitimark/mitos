@@ -70,8 +70,10 @@ def outline_ : Suite where
       p.write "app/dead.go" "package app\n\ntype kind struct{}\n\nfunc dead(k kind) { deader() }\n\nfunc deader() {}\n\ntype held struct{}\n\nfunc Keep(h held) {}\n"
       let r ← p.run ["unused", "app"]; r.code? 0
       r.says ["3 of ", "  app.kind  app/dead.go:3", "  app.dead  app/dead.go:5", "  app.deader  app/dead.go:7", "Not seen: a use by a name that only a run knows"]
-      p.write "app/sort.go" "package app\n\nimport \"sort\"\n\ntype list []int\n\nfunc (l list) Len() int { return 0 }\n\nfunc (l list) Less(i, j int) bool { return false }\n\nfunc (l list) Swap(i, j int) {}\n\nfunc Sorted() { sort.Sort(list{}) }\n\ntype alone int\n\nfunc (alone) Size() {}\n"
-      let s ← p.run ["unused", "app"]; s.code? 0 "methods"; s.says ["4 of ", "  app.alone  app/sort.go:15", "3 more names that only an interface or a value can come to", "  app.list.Len  app/sort.go:7"]; s.silent "app.alone.Size"
+      p.write "app/sort.go" "package app\n\nimport \"sort\"\n\ntype list []int\n\nfunc (l list) Len() int { return 0 }\n\nfunc (l list) Less(i, j int) bool { return false }\n\nfunc (l list) Swap(i, j int) {}\n\nfunc Sorted() { sort.Sort(list{}) }\n\ntype alone int\n\nfunc (alone) Size() {}\n\ntype shower interface{ show() }\n\ntype row struct{}\n\nfunc (row) show() {}\n\nfunc Row() shower { return row{} }\n"
+      let s ← p.run ["unused", "app"]; s.code? 0 "methods"; s.says ["4 of ", "  app.alone  app/sort.go:15", "1 more name that only an interface or a value can come to", "  app.row.show  app/sort.go:23"]; s.silent "app.alone.Size"
+      -- `sort` calls them, so who gives it the list uses them.
+      for n in ["Len", "Less", "Swap"] do s.silent s!"app.list.{n}"
       p.remove "app/sort.go"; p.write "many/m.go" ("package many\n\n" ++ String.join ((List.range 45).map fun i => s!"func f{i}() \{}\n"))
       let s ← p.run ["unused", "."]; s.says ["  45 in many: f0 m.go:3, f1 m.go:4, f2 m.go:5, …", "Each name: --all, or ask about one folder."]; p.remove "many/m.go"
       for n in ["app.held", "app.load", "app.Keep", "helper"] do r.silent s!"  {n}"
@@ -109,6 +111,17 @@ def outline_ : Suite where
       if (← exec q.dir "sh" #["-c", "command -v clang"]).code == 0 then
         let r ← q.run ["uses", "twice", "--lang", "c"]; r.code? 0 "of C"; r.says ["missing: can be", "main.go:10  func twice() int { return int(C.twice(2)) }"]
         let r ← q.run ["uses", "once", "--lang", "c"]; r.code? 0 "nobody"; r.says ["nobody", "missing: none"]
+    -- As in a fresh clone: the build makes a header, and nobody has run it. Two such files in one folder are a case of its own.
+    let b ← c.project "unbuilt" [("lib.c", "#include \"made.h\"\nstatic int secret(int x) { return x; }\nint step(int x) { return secret(x); }\n"), ("other.c", "#include \"made.h\"\nint two(void) { return 2; }\n"),
+      ("main.c", "#include <unistd.h>\n#include <sys/syscall.h>\nint step(int);\nstruct h { void (*cb)(void); };\nstatic void timer(void) {}\nstatic struct h t = { timer };\nvoid info(void) { syscall(SYS_sysinfo, &t); }\n" ++
+        "long shut(int fd) { return syscall(SYS_close, fd); }\nint main(void) { info(); shut(3); return step(1); }\n")]
+    if (← exec b.dir "sh" #["-c", "command -v clang"]).code == 0 then b.case "C before its build" do
+      let r ← b.run ["ask", "main", "--to", "secret"]; r.code? 0; r.says ["yes, in 2 steps", "lib.c:3"]
+      let r ← b.run ["uses", "step"]; r.code? 0; r.says ["main.c:9", "lib.c:1 it does not compile: 1:10: fatal error: 'made.h' file not found. If the build of the project makes this file, build it once"]
+      let r ← b.run ["ask", "two", "--to", "secret"]; r.says ["not known"]
+      -- Each system call is a function of its own.
+      let r ← b.run ["ask", "shut", "--to", "timer"]; r.says ["no, unless"]
+      let r ← b.run ["ask", "info", "--to", "timer"]; r.says ["yes, in 1 step"]
     let lean := [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"), ("lakefile.toml", "name = \"toy\"\ndefaultTargets = [\"T\"]\n[[lean_lib]]\nname = \"T\"\n"),
       ("T.lean", "import T.A\nimport T.B\nimport T.C\nimport T.D\n"), ("T/A.lean", "def two : Nat := 2\n"), ("T/B.lean", "import T.A\ntheorem is : two = 2 := rfl\n"), ("T/C.lean", "def A.said := 1\nnamespace A\ndef near := said\nend A\ndef far (said : Nat) :=\n  said +\n  A.said + said\n"), ("T/D.lean", "def third := 1\n")]
     let l ← c.project "stale" lean

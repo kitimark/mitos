@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/version"
+	"hash/fnv"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,10 +26,12 @@ type unit struct {
 	files   []string  // what is compiled: for cgo also what it makes
 	source  []string  // what a person writes
 	imports []string  // units
+	libs    []string  // what it imports that is no unit
 	speaks  *speaking // what is known of the libraries that its module can import
 	module  []string  // files that say what the module is
 	absent  []string  // the folder of each package of the module that an import names and that is not there
 	unread  bool      // code that imports this cannot be read
+	twice   []string  // a file of each other folder that has a package with this name, for another module. That one is not read
 	failed  string    // why the module could not be loaded. Then this is no package
 }
 
@@ -148,15 +151,21 @@ func (r *reader) modules() (dirs []string, work bool) {
 	}
 	_, err = os.Stat(filepath.Join(r.root, "go.work"))
 	work = err == nil
+	var gone []Question
 	for m := range strings.SplitSeq(string(out), "\x00") {
-		if _, err := os.Stat(filepath.Join(r.root, m)); m != "" && err == nil && !strings.Contains("/"+m, "/testdata/") && !strings.Contains("/"+m, "/vendor/") {
+		if m == "" || strings.Contains("/"+m, "/testdata/") || strings.Contains("/"+m, "/vendor/") {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(r.root, m)); err == nil {
 			dirs = append(dirs, filepath.Join(r.root, filepath.Dir(m)))
+		} else {
+			gone = append(gone, Question{IsQuestion: QuestionFile, File: m}) // Git knows it, and it can come back
 		}
 	}
 	if len(dirs) == 0 {
 		dirs = []string{r.root}
 	}
-	r.list = []Question{goEnv, driver, {IsQuestion: QuestionCommand, Command: Command{Run: gitModules}}}
+	r.list = append([]Question{goEnv, driver, {IsQuestion: QuestionCommand, Command: Command{Run: gitModules}}}, gone...)
 	for _, f := range []string{"go.work", "go.work.sum"} {
 		r.list = append(r.list, Question{IsQuestion: QuestionFile, File: f})
 	}
@@ -235,9 +244,11 @@ func (r *reader) index(through []string) ([]string, error) {
 		m := r.module(d, false, nil)
 		err := load(m, "./...")
 		if err != nil {
-			if again, e := m.repaired(); e == nil && load(again, "./...") == nil {
+			if again, e := m.repaired(); e == nil {
 				r.temporary = append(r.temporary, again)
-				continue
+				if load(again, "./...") == nil {
+					continue
+				}
 			}
 			mod := r.rel(filepath.Join(d, "go.mod"))
 			why, _, _ := strings.Cut(err.Error(), "; to add:\n") // what Go says next is a command, and often not the right one
@@ -248,6 +259,12 @@ func (r *reader) index(through []string) ([]string, error) {
 		return nil, fmt.Errorf("no package is in %s", r.root) // to read nothing is no answer
 	}
 	for _, u := range r.units {
+		slices.Sort(u.imports)
+		for _, p := range slices.Compact(u.imports) {
+			if r.units[p] == nil {
+				u.libs = append(u.libs, p)
+			}
+		}
 		u.imports = slices.DeleteFunc(u.imports, func(p string) bool { return r.units[p] == nil })
 		slices.Sort(u.imports)
 		u.imports = slices.Compact(u.imports)
@@ -330,12 +347,17 @@ func (r *reader) packages(m *module, ps []*packages.Package, through, dirs []str
 		if u == nil {
 			u = &unit{mod: m, speaks: speaks}
 			r.units[name] = u
-		} else if u.mod != m {
-			return // two modules read it
 		}
-		u.files = append(u.files, files...)
 		u.source = append(append(u.source, p.GoFiles...), p.OtherFiles...)
 		u.source = append(u.source, p.IgnoredFiles...) // `leftOut` reads them
+		if u.mod != m {
+			// Two modules read it, and it can be in another folder for each. Two versions of a library count as one.
+			if f := files[0]; filepath.Dir(f) != filepath.Dir(u.files[0]) && !slices.Contains(u.twice, f) && !strings.Contains(f+u.files[0], "/pkg/mod/") {
+				u.twice = append(u.twice, f)
+			}
+			return
+		}
+		u.files = append(u.files, files...)
 		for path, i := range p.Imports {
 			u.imports = append(u.imports, i.PkgPath)
 			speaks.speaks(i)
@@ -353,6 +375,9 @@ func (r *reader) packages(m *module, ps []*packages.Package, through, dirs []str
 		}
 		if p.Module != nil {
 			u.module = []string{p.Module.GoMod}
+			if p.Module.Main && m.flags != nil { // its go.mod is the copy, which goes with this reader
+				u.module = []string{filepath.Join(m.dir, "go.mod")}
+			}
 		}
 	})
 	return
@@ -431,6 +456,41 @@ func (r *reader) asked(name string) []Question {
 	return out
 }
 
+// fromWord stands for the folders that this unit and all that it imports are in now, and for what the libraries there have that somebody can edit: their types are in its
+// steps. No file of it has to change if one of them comes from another folder.
+func (r *reader) fromWord(name string) string {
+	h, seen := fnv.New64a(), map[string]bool{}
+	var add func(name string)
+	add = func(name string) {
+		if seen[name] {
+			return
+		}
+		seen[name] = true
+		u := r.units[name]
+		if l := r.libraries[name]; u == nil && l != nil {
+			if len(l.edits) > 0 {
+				fmt.Fprintln(h, name, l.edits, l.hash())
+			}
+			for _, p := range sorted(l.imports) {
+				add(l.imports[p].PkgPath)
+			}
+		}
+		if u == nil {
+			return
+		}
+		folders := map[string]bool{}
+		for _, f := range u.source {
+			folders[filepath.Dir(f)] = true
+		}
+		fmt.Fprintln(h, name, sorted(folders))
+		for _, i := range slices.Concat(u.imports, u.libs) {
+			add(i)
+		}
+	}
+	add(name)
+	return fmt.Sprintf("from %x", h.Sum64())
+}
+
 func (r *reader) wordsOf(u string) map[string]bool {
 	if w := r.words[u]; w != nil {
 		return w
@@ -438,6 +498,8 @@ func (r *reader) wordsOf(u string) map[string]bool {
 	w := map[string]bool{}
 	if u == libsUnit {
 		w[r.libWord()] = true
+	} else {
+		w[r.fromWord(u)] = true
 	}
 	for _, name := range r.units[u].files {
 		f, _ := parser.ParseFile(token.NewFileSet(), name, nil, parser.SkipObjectResolution|parser.ParseComments)

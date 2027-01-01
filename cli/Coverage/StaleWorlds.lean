@@ -90,6 +90,37 @@ def ts : World where
     ("../node_modules/up/package.json", [is "up" "{ \"name\": \"up\", \"types\": \"index.d.ts\" }\n", gone]),
     ("../node_modules/up/index.d.ts", [is "f" "export function f(): void;\n", is "f with a parameter" "export function f(n: number): void;\n", gone])]
 
+/-- A workspace with packages that import each other. `install` is the real one, and needs no network, since each package is here. -/
+private def workspace (name : String) (install : List String) (dependsOn : String) (more : List (String × Texts)) : World where
+  language := "ts"
+  name := name
+  acts := [("an install", install)]
+  questions := [["uses", "lib/src/index.f"], ["ask", "lib/src/index.f", "--back"], ["ask", "app/src/use.use"]]
+  places := more ++ [
+    (".gitignore", [is "packages" "node_modules/\ndist/\n", is "not dist" "node_modules/\n"]),
+    ("packages/lib/package.json", [is "its source" "{ \"name\": \"@t/lib\", \"version\": \"1.0.0\", \"type\": \"module\", \"exports\": { \".\": \"./src/index.ts\", \"./sub\": \"./src/other.ts\" } }\n",
+      is "another file" "{ \"name\": \"@t/lib\", \"version\": \"1.0.0\", \"type\": \"module\", \"exports\": { \".\": \"./src/other.ts\", \"./sub\": \"./src/index.ts\" } }\n",
+      is "what is built" "{ \"name\": \"@t/lib\", \"version\": \"1.0.0\", \"type\": \"module\", \"exports\": { \".\": { \"types\": \"./dist/index.d.ts\", \"default\": \"./dist/index.js\" } } }\n",
+      is "another name" "{ \"name\": \"@t/other\", \"version\": \"1.0.0\", \"type\": \"module\", \"exports\": \"./src/index.ts\" }\n"]),
+    ("packages/lib/src/index.ts", [is "f" "export function f() {}\n", is "f from other" "export { f } from \"./other\";\n"]),
+    ("packages/lib/src/other.ts", [is "its own" "export function f() {}\n", is "f from index" "export { f } from \"./index\";\n", gone]),
+    ("packages/lib/dist/index.d.ts", [gone, is "f" "export declare function f(): void;\n"]),
+    ("packages/lib/dist/index.js", [gone, is "f" "export function f() {}\n"]),
+    ("packages/app/package.json", [is "needs lib" (s!"\{ \"name\": \"@t/app\", \"version\": \"1.0.0\", \"dependencies\": \{ \"@t/lib\": \"{dependsOn}\" } }\n"), is "needs nothing" "{ \"name\": \"@t/app\", \"version\": \"1.0.0\" }\n"]),
+    ("packages/app/src/use.ts", [is "over lib" (tsCall "@t/lib" "use"), is "over sub" (tsCall "@t/lib/sub" "use"), is "over other" (tsCall "@t/other" "use"), is "over mid" (tsCall "@t/mid" "use")]),
+    ("packages/app/tsconfig.json", [gone, is "a project" "{ \"compilerOptions\": { \"strict\": true, \"module\": \"esnext\", \"moduleResolution\": \"bundler\" }, \"include\": [\"src\"] }\n",
+      is "with a path" "{ \"compilerOptions\": { \"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"paths\": { \"@t/lib\": [\"../lib/src/other.ts\"] } }, \"include\": [\"src\"] }\n"]),
+    ("packages/mid/package.json", [gone, is "needs lib" (s!"\{ \"name\": \"@t/mid\", \"version\": \"1.0.0\", \"type\": \"module\", \"exports\": \"./index.ts\", \"dependencies\": \{ \"@t/lib\": \"{dependsOn}\" } }\n")]),
+    ("packages/mid/index.ts", [is "f of lib" "export { f } from \"@t/lib\";\n", is "its own" "export function f() {}\n"])]
+
+def pnpm : World := workspace "pnpm" ["pnpm", "install", "--offline", "--no-frozen-lockfile"] "workspace:*" [
+  ("package.json", [is "private" "{ \"name\": \"root\", \"private\": true }\n"]),
+  ("pnpm-workspace.yaml", [is "all" "packages:\n  - packages/*\n", is "without lib" "packages:\n  - packages/app\n  - packages/mid\n", gone]),
+  (".npmrc", [gone, is "hoisted" "node-linker=hoisted\n"])]
+
+def yarn : World := workspace "yarn" ["yarn", "install", "--offline", "--non-interactive"] "1.0.0" [
+  ("package.json", [is "all" "{ \"name\": \"root\", \"private\": true, \"workspaces\": [\"packages/*\"] }\n", is "without lib" "{ \"name\": \"root\", \"private\": true, \"workspaces\": [\"packages/app\", \"packages/mid\"] }\n"])]
+
 private def cCall (first name : String) : String := s!"{first}void {name}(void) \{ f(); }\n"
 private def database (flags : String) (files : List String) : String :=
   s!"[{", ".intercalate (files.map fun f => s!"\{\"directory\": \".\", \"file\": \"{f}\", \"command\": \"clang {flags} -c {f}\"}")}]\n"
@@ -145,6 +176,6 @@ def lean (toolchain : String) : World where
     ("../dep/Dep.lean", [is "one" "def Dep.one := 1\n", is "one over zero" "def Dep.zero := 0\ndef Dep.one := Dep.zero + 1\n"])]
 
 /-- `cli` is the folder with the toolchain that the reader for Lean was built with. -/
-def worlds (cli : System.FilePath) : IO (List World) := return [go, ts, c, lean (← IO.FS.readFile (cli / "lean-toolchain"))]
+def worlds (cli : System.FilePath) : IO (List World) := return [go, ts, pnpm, yarn, c, lean (← IO.FS.readFile (cli / "lean-toolchain"))]
 
 end Coverage.Stale
