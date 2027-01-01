@@ -191,38 +191,76 @@ def described (o : At) (k : At) (d : At) : List Do := [.store o (.key " desc" k)
 def trap (x : At) (name : String) (args : List At) (outs : List Own) : List Do :=
   [at' (l "handler") x " handler", at' (l "of") x " target", at' (l s!"trap {name}") (v "handler") s!".{name}", .call (v s!"trap {name}") (v "handler" :: v "of" :: args) outs]
 
+/-- What the code of this program keeps beside an object, and which names it uses. A row leaves out what nothing can come of. -/
+structure Kept where
+  /-- A prototype, or another object whose parts it has. -/
+  parts : Bool := true
+  /-- A description with this key, as of `Object.defineProperty`. -/
+  descriptions : String → Bool := fun _ => true
+  proxies : Bool := true
+  /-- Somebody makes a part with this name, or has it as a text. -/
+  makes : String → Bool := fun _ => true
+  /-- Somebody has an accessor for this read or write: `get size`. -/
+  hooked : String → Bool := fun _ => true
+
 /-- What can be there if `x.name` is read or written, beside the object itself. `how`: get, set, has, delete. `*` is a name that is not known. `pre` keeps the places of two of
 these in one row apart. -/
-def besides (how name : String) (x : At) (args : List At) (outs : List Own) (pre := "") : List Do :=
+def besides (K : Kept) (how name : String) (x : At) (args : List At) (outs : List Own) (pre := "") : List Do :=
   let L (s : String) : Own := l (pre ++ s)
   let V (s : String) : At := .own (L s)
   let near (d : Own) (o : At) (kept : String) : List Do := if name == "*" then [at' d o (kept ++ "*")] else [.load d o (.named kept name)]
   let here (d : Own) (o : At) : List Do := if name == "*" then [at' d o "{*}", at' d o "[*]"] else if isIndex name then [at' d o s!"[{name}]", at' d o "[?]"] else [at' d o s!".{name}", at' d o "{?}"]
-  let all := [at' (L "q") x " parts", at' (L "q") (V "q") " parts"]
-  let desc := near (L "e") x " desc" ++ near (L "e") (V "q") " desc" ++ [at' (L "ds") x " descs", at' (L "ds") (V "q") " descs", at' (L "from") (V "ds") " of"] ++ here (L "e") (V "ds")
-  let trap (t : String) (args : List At) (outs : List Own) : List Do :=
+  let some' := name == "*" || K.makes name
+  let hook (o : At) (w : String) (as : List At) (os : List Own) : List Do := if K.hooked w then [.method o w as os] else []
+  let all : List Do := if K.parts && some' then [at' (L "q") x " parts", at' (L "q") (V "q") " parts"] else []
+  let desc : List Do := if K.descriptions name && some' then near (L "e") x " desc" ++ (if K.parts then near (L "e") (V "q") " desc" else []) ++
+    [at' (L "ds") x " descs", at' (L "ds") (V "q") " descs", at' (L "from") (V "ds") " of"] ++ here (L "e") (V "ds") else []
+  let trap (t : String) (args : List At) (outs : List Own) : List Do := if !K.proxies then [] else
     [at' (L "handler") x " handler", at' (L "of") x " target", at' (L "trap") (V "handler") s!".{t}", .call (V "trap") (V "handler" :: V "of" :: args) outs]
+  let fromParts (b : List Do) : List Do := if all.isEmpty then [] else b
+  let fromDesc (b : List Do) : List Do := if desc.isEmpty then [] else b
   match how with
-  | "get" => all ++ desc ++ outs.flatMap (fun o => here o (V "q") ++ here o (V "from") ++ [at' o (V "e") ".value"]) ++ [.method (V "q") s!"get {name}" [x] outs, .method (V "from") s!"get {name}" [x] outs,
-      .method (V "e") "get value" [V "e"] outs, .method (V "e") "get get" [V "e"] [L "g"], at' (L "g") (V "e") ".get", .call (V "g") [x] outs] ++ trap "get" [no, x] outs
-  | "set" => all ++ desc ++ [.method (V "q") s!"set {name}" (x :: args) [], .method (V "from") s!"set {name}" (x :: args) [], at' (L "g") (V "e") ".set", .call (V "g") (x :: args) []] ++ trap "set" (no :: args ++ [x]) []
+  | "get" => all ++ desc ++ fromParts (outs.flatMap (here · (V "q")) ++ hook (V "q") s!"get {name}" [x] outs) ++
+      fromDesc (outs.flatMap (fun o => here o (V "from") ++ [at' o (V "e") ".value"]) ++ hook (V "from") s!"get {name}" [x] outs ++
+        hook (V "e") "get value" [V "e"] outs ++ hook (V "e") "get get" [V "e"] [L "g"] ++ [at' (L "g") (V "e") ".get", .call (V "g") [x] outs]) ++ trap "get" [no, x] outs
+  | "set" => all ++ desc ++ fromParts (hook (V "q") s!"set {name}" (x :: args) []) ++
+      fromDesc (hook (V "from") s!"set {name}" (x :: args) [] ++ [at' (L "g") (V "e") ".set", .call (V "g") (x :: args) []]) ++ trap "set" (no :: args ++ [x]) []
   | "has" => trap "has" [no] []
   | _ => trap "deleteProperty" [no] []
 
-/-- The row of such a read or write in the code of the project. The object itself can have the part, too. -/
-def part (how name : String) : Row := { callee := "", word := "", more := true, body := besides how name (a 0) [a 1] [out] }
+/-- The row of such a read or write in the code of the project, if it does anything. The object itself can have an accessor too, if somebody has one with this name. Else the call
+says nothing more: to read a part of what a library gave runs nothing, and gives what the library has there. -/
+def part (K : Kept) (how name : String) : Option Row :=
+  let body := besides K how name (a 0) [a 1] [out]
+  if body.isEmpty then none else some { callee := "", word := "", more := K.hooked s!"{how} {name}", body }
 
-/-- A row reads parts too, as `Array.from` does with the iterator. Each of these reads gets what is kept beside the object. -/
-def deep (r : Row) : Row :=
-  let go (pre : String) (b : List Do) : List Do := b ++ b.zipIdx.flatMap fun
-    | (.method x w (_ :: args) outs, i) => if isPart w && !(w.startsWith "get " && !args.isEmpty) then match w.splitOn " " with | how :: rest => besides how (" ".intercalate rest) x args outs s!"{pre}{i} " | [] => [] else []
+/-- Without the steps that read from a place of this row where nothing is ever put, or that read a part that nobody makes. What is left of them can have no source either, so it goes on until
+nothing changes. A step that gives a text or an object stays. -/
+def live (K : Kept) (r : Row) : Row :=
+  let part (p : String) : Bool := !(p.startsWith "." && p.length > 1) || K.makes (p.drop 1).copy
+  let once (b : List Do) (has : Std.HashSet String) : List Do :=
+    let at_ : At → Bool := fun | .own (.its s) => has.contains s | _ => true
+    b.filter fun d => d.dest.any (· matches .out _) || match d with -- a row that no longer names a result would say that it is not known
+      | .load _ p (.fix f) => at_ p && part f
+      | .load _ p _ | .method p _ _ _ | .call p _ _ => at_ p
+      | .put _ s | .without _ _ s | .given _ _ s => at_ s
+      | .store p _ s => at_ p && at_ s
+      | _ => true
+  let places (r : Row) : Std.HashSet String := .ofList (r.dos.flatMap fun d => d.dest.filterMap fun | .its s => some s | _ => none)
+  let rec go : Nat → Row → Row
+    | 0, r => r
+    | n + 1, r =>
+      let has := places r
+      let r' := { r with body := once r.body has, made := r.made.map fun m => { m with body := once m.body has } }
+      if r'.dos.length == r.dos.length then r else go n r'
+  go 20 r
+
+/-- A row reads parts too, as `Array.from` does with the iterator. Each of these reads gets what is kept beside the object, and one that can run nothing is left out. -/
+def fitted (K : Kept) (r : Row) : Row :=
+  let go (pre : String) (b : List Do) : List Do := (b.filter fun | .method _ w _ _ => !isPart w || K.hooked w | _ => true) ++ b.zipIdx.flatMap fun
+    | (.method x w (_ :: args) outs, i) => if isPart w && !(w.startsWith "get " && !args.isEmpty) then match w.splitOn " " with | how :: rest => besides K how (" ".intercalate rest) x args outs s!"{pre}{i} " | [] => [] else []
     | _ => []
-  { r with body := go "beside " r.body, made := r.made.map fun m => { m with body := go s!"beside {m.name} " m.body } }
-
-/-- Without reads that can run nothing, since no unit has such an accessor and nobody keeps something beside an object. -/
-def shallow (hooked : String → Bool) (r : Row) : Row :=
-  let go := List.filter fun | .method _ w _ _ => !isPart w || hooked w | _ => true
-  { r with body := go r.body, made := r.made.map fun m => { m with body := go m.body } }
+  live K { r with body := go "beside " r.body, made := r.made.map fun m => { m with body := go s!"beside {m.name} " m.body } }
 
 /-- What runs if a proxy is called, or made with `new`. -/
 def proxied : Made :=
@@ -364,11 +402,24 @@ def console : List Row :=
 
 /-- What the language keeps by itself about a value. To read it runs nothing and gives nothing that leads anywhere. -/
 def plain : List Row :=
-  [("Map", ["size"]), ("Set", ["size"]), ("Array", ["length"]), ("String", ["length"]), ("Function", ["length", "name", "prototype"]), ("Symbol", ["description"]), ("ArrayBuffer", ["byteLength"]),
+  [("Map", ["size"]), ("Set", ["size"]), ("Array", ["length"]), ("String", ["length"]), ("Function", ["length", "name", "prototype"]), ("Symbol", ["description"]),
    ("RegExp", ["source", "flags", "global", "ignoreCase", "multiline", "sticky", "unicode", "lastIndex"]), ("Error", ["message", "name"])].flatMap fun (T, ps) =>
     ps.map fun p => { row s!"{T}.{p}" (if T == "Error" then [at' out (a 0) s!".{p}"] else []) with callee := s!"js get {T}.{p}" }
 
-def all : List Row := array ++ iterator ++ tables ++ promises ++ objects ++ old ++ functions ++ emitter ++ (emitter.drop 2).map called ++ targets ++ stacks ++ timers ++ errors ++ texts ++ console ++ plain
+/-- Numbers, dates and bytes. Each asks what it gets for its number or text, and gives one, so nothing that it got comes out again. -/
+def numbers : List Row :=
+  let N (names : List String) := texting 1 (names.map fun n => row n [])
+  let T (type : String) (names : List String) := texting 1 (nothing type names)
+  N ["Number", "BigInt", "parseInt", "parseFloat", "isNaN", "isFinite"] ++ [row "Boolean" []] ++ T "NumberConstructor" ["parseInt", "parseFloat"] ++ nothing "NumberConstructor" ["isInteger", "isSafeInteger", "isFinite", "isNaN"] ++
+  T "SymbolConstructor" ["for"] ++ T "StringConstructor" ["fromCharCode", "fromCodePoint"] ++
+  T "Math" ["abs", "acos", "asin", "atan", "atan2", "cbrt", "ceil", "clz32", "cos", "cosh", "exp", "expm1", "floor", "fround", "hypot", "imul", "log", "log10", "log1p", "log2", "max", "min", "pow", "random", "round", "sign", "sin", "sinh", "sqrt", "tan", "tanh", "trunc"] ++
+  T "Number" ["toFixed", "toPrecision", "toExponential", "toString", "valueOf"] ++ T "Date" ["getTime", "getFullYear", "getMonth", "getDate", "getDay", "getHours", "getMinutes", "getSeconds", "getMilliseconds", "getTimezoneOffset", "toISOString", "toString", "valueOf"] ++
+  T "DateConstructor" ["now", "parse", "UTC"] ++ T "String" ["toWellFormed", "isWellFormed"] ++
+  (["Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "Float32Array", "Float64Array", "BigInt64Array", "BigUint64Array"].flatMap fun A =>
+    (["length", "byteLength", "byteOffset"].map fun p => { row s!"{A}.{p}" [] with callee := s!"js get {A}.{p}" })) ++
+  ["ArrayBuffer", "DataView"].map fun A => { row s!"{A}.byteLength" [] with callee := s!"js get {A}.byteLength" }
+
+def all : List Row := array ++ iterator ++ tables ++ promises ++ objects ++ old ++ functions ++ emitter ++ (emitter.drop 2).map called ++ targets ++ stacks ++ timers ++ errors ++ texts ++ console ++ plain ++ numbers
 
 /-- One name for what has more than one. A reader writes `library <package>.<symbol>`, and `js` for what each program has. So `js Array.push` is a row for the
 language, and `js axios.Axios.get` one for a package. A list that is only read is a list. -/

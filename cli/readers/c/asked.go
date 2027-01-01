@@ -17,6 +17,26 @@ func file(f string) Question { return Question{IsQuestion: QuestionFile, File: f
 // rests is the word of all units while the program around them is the same.
 const rests = "the program around it is "
 
+// objects is a word of one unit: to which objects its pointers lead. That depends on who calls its functions, also from other files.
+func objects(u string) string { return "the pointers in " + u + " lead to " }
+
+// leads gives this word with its digest.
+func (r *reader) leads(u string) string {
+	if r.objects[u] == "" {
+		r.unit(u)
+	}
+	return r.objects[u]
+}
+
+func (w *writer) objects() string {
+	h := sha256.Sum256([]byte(strings.Join(w.trails, "\n")))
+	if w.r.objects == nil {
+		w.r.objects = map[string]string{}
+	}
+	w.r.objects[w.m.name] = objects(w.m.name) + hex.EncodeToString(h[:])
+	return w.r.objects[w.m.name]
+}
+
 func (r *reader) asked(u string) []Question {
 	self, _, _ := strings.Cut(u, " (")
 	out := append(slices.Clone(r.looked), file(self))

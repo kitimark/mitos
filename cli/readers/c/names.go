@@ -160,7 +160,7 @@ func (r *reader) field(t Name, path string) Name { return Name{"", t.Word, t.Tex
 func (w *writer) declare() {
 	r, m := w.r, w.m
 	m.index()
-	w.unit.Asked, w.unit.Rests = r.asked(m.name), []string{r.around()}
+	w.unit.Asked, w.unit.Rests = r.asked(m.name), []string{r.around(), w.objects()}
 	for _, id := range sorted(m.info) {
 		n := m.info[id]
 		switch {

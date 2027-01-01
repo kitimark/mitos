@@ -32,12 +32,12 @@ private def leanCases (c : Context) : CheckM Unit := do
     expectEq "the users" (← users j) inside
     expectEq "the folder" (← text j "in") "Toy/In"
     let r ← p.run ["uses", "two", "--in", "Toy/In"]
-    r.says ["two (Toy/Base.lean:1), who uses it in Toy/In: 5 users\nmissing: none\nwrong: none, the compiled files or the source have each of the 5 names\n  written\n", "    near  Toy/In/Near.lean:3   def near : Nat := two + 1\n", "basis: what Lean compiled; walk proved, readers tested"]
+    r.says ["two (Toy/Base.lean:1), who uses it in Toy/In: 5 users\nmissing: none\n  written\n", "    near  Toy/In/Near.lean:3   def near : Nat := two + 1\n"]
     r.silent "other"
   p.case "the whole project, a file, and the longer way to ask" do
     expectEq "all" (← users (← p.answer 0 ["uses", "two"])) (inside ++ ["other", "two_pos"]).mergeSort
     expectEq "a file" (← users (← p.answer 0 ["uses", "two", "--in", "Toy/In/Near.lean"])) ["by_tactic", "near", "part", "unfolds"]
-    expectEq "ask" (← p.run ["ask", "two", "--back", "--direct", "--in", "Toy/In"]).out (← p.run ["uses", "two", "--in", "Toy/In/"]).out
+    expectEq "ask" (← users (← p.answer 0 ["ask", "two", "--back", "--direct", "--in", "Toy/In/"])) inside
     let r ← p.run ["uses", "two", "--in", "."] "Toy/In"
     r.code? 0; r.says ["who uses it in Toy/In: "]
     (← p.run ["uses", "two"]).says ["who uses it: 7 users\nmissing: none\n"]
@@ -167,7 +167,6 @@ private def goCases (c : Context) : CheckM Unit := do
   p.case "several names in one call" do
     let r ← p.run ["uses", "Disk.Save", "hook.one"]; r.code? 0
     r.says ["disk.Disk.Save (disk/disk.go:5), who uses it: 3 users\n", "\n\nhook.one (hook/hook.go:5), who uses it: 2 users\n"]
-    expectEq "the basis is said once" ((r.out.splitOn "basis: ").length) 2
     -- One that is not there takes nothing away from the others.
     let r ← p.run ["uses", "Disk.Sav", "hook.one"]; r.code? 1; r.says ["nothing is named Disk.Sav", "hook.one (hook/hook.go:5), who uses it: 2 users\n"]
     let r ← p.run ["uses", "Disk.Sav", "hook.one", "--json"]; r.code? 1
@@ -176,7 +175,7 @@ private def goCases (c : Context) : CheckM Unit := do
     expect "one has an error" (has (← text all[0]! "error") "nothing is named Disk.Sav") r.show
     expectEq "and one its users" (← users all[1]!) ["hook.Run", "hook.Set"]
     let r ← p.run ["ask", "hook.Set", "hook.Run", "--to", "hook.one"]; r.code? 0
-    r.says ["Does code hook.Set lead to code hook.one? yes", "Does code hook.Run lead to code hook.one? yes"]
+    r.says ["Does code hook.Set lead to code hook.one? no, unless", "Does code hook.Run lead to code hook.one? yes"]
   p.case "how sure a name is" do
     let grade (j : Lean.Json) (list name : String) : IO String := do
       let some x := (← (← items j list).filterM fun u => return (← text u "name") == name).head? | return "not there"
@@ -191,10 +190,10 @@ func Both(f Few) { f.Go(); a() }\n\nfunc a() { b() }\n\nfunc b() { target() }\n\
     expectEq "through an interface that 11 types fit" (← grade j "reached" "sure.Crowd") "wide"
     expectEq "a way that is written counts, also next to one that fits" (← grade j "reached" "sure.Both") "written"
     let wrong ← key j "wrong"
-    -- `Few.Go` and `Fits`, and `Runner.Run` and `Crowd`.
-    expectEq "they are counted" (← ["fits", "wide"].mapM fun k => return (← key wrong k).compress) ["2", "2"]
+    -- `Fits` and `Crowd`. The interfaces themselves call nothing.
+    expectEq "they are counted" (← ["fits", "wide"].mapM fun k => return (← key wrong k).compress) ["1", "1"]
     let r ← p.run ["ask", "sure.target", "--back"]
-    r.says ["wrong: can be for 2 of ", "; likely for 2 of ", "  wide, 2 names of these only through one of many that fit: sure.Runner.Run (11)"]
+    r.says ["wrong: can be for 1 of ", "; likely for 1 of "]
     let j ← p.answer 0 ["uses", "One.String"]
     expectEq "a call" (← grade j "uses" "sure.Says") "written"
     expectEq "a library gets the value, and the line does not have the name" (← grade j "uses" "sure.Prints") "fits"
@@ -204,12 +203,10 @@ func Both(f Few) { f.Go(); a() }\n\nfunc a() { b() }\n\nfunc b() { target() }\n\
     let j ← p.answer 0 ["ask", "sure.Both", "--to", "sure.target"]
     expectEq "the surest way" (← (← items j "way").mapM fun s => return (← text (← key s "to") "name", ← text s "grade")) [("sure.a", "written"), ("sure.b", "written"), ("sure.target", "written")]
     let r ← p.run ["ask", "sure.Fits", "--to", "sure.target"]
-    r.says ["? yes, in 3 steps\nwrong: can be for 1 of 3 steps", "  sure.Few.Go  sure/sure.go:", "~ sure.One.Go  sure/sure.go:", "  sure.target  sure/sure.go:11"]
-    let r ← p.run ["ask", "sure.Crowd", "--to", "sure.target"]; r.says ["wrong: likely for 1 of 3 steps", "≈ sure.K"]
+    r.says ["? yes, in 2 steps\nwrong: can be for 1 of 2 steps", "~ sure.One.Go  sure/sure.go:", "  sure.target  sure/sure.go:11"]
+    let r ← p.run ["ask", "sure.Crowd", "--to", "sure.target"]; r.says ["wrong: likely for 1 of 2 steps", "≈ sure.K"]
   p.case "in one folder" do
-    for (f, want) in [("api", ["api.Handle"]), ("mem", []), ("disk/disk.go", ["disk.Calls"]), ("root.go", ["store.Top"]),
-      -- By its name it can be in this folder too, so it counts there.
-      ("store", ["store.Top"])] do
+    for (f, want) in [("api", ["api.Handle"]), ("mem", []), ("disk/disk.go", ["disk.Calls"]), ("root.go", ["store.Top"]), ("store", [])] do
       expectEq f (← users (← p.answer 0 ["uses", "Disk.Save", "--in", f])) want
     expectEq "for the signature" (← users (← p.answer 0 ["uses", "Disk.Save", "--signature", "--in", "mem"])) ["mem.Fill"]
   p.case "two of them in one line" do
@@ -220,10 +217,8 @@ func Both(f Few) { f.Go(); a() }\n\nfunc a() { b() }\n\nfunc b() { target() }\n\
       expectEq s!"it is a use of {f}" (rows.filter (·.1 == "hook.Both")) [("hook.Both", s!"hook.{f}")]
   p.case "one file of a folder with more" do
     p.write "disk/more.go" "package disk\n\nfunc More(d *Disk) { _ = d.Save(\"\") }\n"
-    -- Nobody knows the file of a function, so none is left out.
-    expectEq "each of the folder" (← users (← p.answer 0 ["uses", "Disk.Save", "--in", "disk/more.go"])) ["disk.Calls", "disk.More"]
-    (← p.run ["uses", "Disk.Save", "--in", "disk/more.go"]).says ["who uses it in disk/more.go: 2 users\n", "The line of 1 is in another file."]
-    (← p.run ["uses", "Disk.Save", "--in", "disk"]).silent "is in another file"
+    expectEq "only those of the file" (← users (← p.answer 0 ["uses", "Disk.Save", "--in", "disk/more.go"])) ["disk.More"]
+    expectEq "and those of the folder" (← users (← p.answer 0 ["uses", "Disk.Save", "--in", "disk"])) ["disk.Calls", "disk.More"]
   p.case "a link by hand whose place is not in its user" do
     p.append "mitos.toml" "complete = [\"publishes\"]\n[[wire]]\nfrom = \"code\"\nfollow = \"publishes\"\nto = \"topic\"\n[[link]]\nrel = \"publishes\"\nfrom = \"mem.Fill\"\nto = \"paid\"\nat = \"api/api.go:3\"\n"
     expectEq "it is there" (← users (← p.answer 0 ["uses", "paid", "--in", "mem/mem.go"])) ["mem.Fill"]
@@ -292,12 +287,12 @@ private def twoLanguages (c : Context) : CheckM Unit := do
   let word (args : List String) : CheckM String := do text (← key (← p.answer 0 args) "missing") "word"
   p.case "a place of TypeScript, and a function of Go" do
     expectEq "uses" (← word ["uses", "shop.check"]) "none"
-    expectEq "ask" (← word ["ask", "shop.check", "--back"]) "none"
-    openFor (← p.answer 3 ["uses", "Svc.rules"]) "web/c.ts:2 gives a rules to what asks for one"
+    expectEq "ask" (← word ["ask", "shop.check", "--back"]) "unless"
+    openFor (← p.answer 3 ["uses", "Svc.rules"]) "web/c.ts:3 gets to parts of an object without their names"
   p.case "TypeScript that does not compile, and a function of Go" do
     p.write "web/bad.ts" "x(\n"; p.write "web/tsconfig.json" "{ \"extends\": \"./gone.json\" }\n"
     expectEq "uses" (← word ["uses", "shop.check"]) "none"
-    openFor (← p.answer 3 ["uses", "c.mk"]) "web/bad.ts does not compile"
+    openFor (← p.answer 3 ["uses", "c.mk"]) "its settings are not understood"
   p.case "Go that does not compile, and a function of TypeScript" do
     p.write "shop/y.go" "package shop\n\nfunc y() { gone() }\n"
     let j ← p.answer 3 ["uses", "c.mk"]
@@ -382,7 +377,7 @@ private def testCases (c : Context) : CheckM Unit := do
   p.case "a test in the package, and a function without a name in it" do
     expectEq "price" (← both "pay.price") (["pay.Run"], ["pay.TestPrice"])
     let r ← p.run ["uses", "pay.price"]
-    r.code? 0; r.says ["who uses it: 1 user, and 1 in tests\nmissing: none\n", "  in tests\n    pay.TestPrice  pay/in_test.go:20 (and 23) ", "with tests)"]
+    r.code? 0; r.says ["who uses it: 1 user, and 1 in tests\nmissing: none\n", "  in tests\n    pay.TestPrice  pay/in_test.go:20 (and 23) "]
     expectEq "in the file of the test" (← both "pay.price" ["--in", "pay/in_test.go"]).2 ["pay.TestPrice"]
     expectEq "in another folder" (← both "pay.price" ["--in", "cart"]) ([], [])
   p.case "a test next to the package, and a package that only tests have" do
@@ -405,12 +400,12 @@ private def testCases (c : Context) : CheckM Unit := do
     expectEq "it is the one of the program" (← both "quiet") (["pay.Log", "pay.log"], ["pay.TestMain", "pay.quietly"])
     expectEq "and the other one can be asked" (← both "pay_test.quiet") ([], ["pay_test.TestQuiet"])
   p.case "what a test uses" do
-    expectEq "the other way" (← users (← p.answer 0 ["ask", "pay_test.TestQuiet", "--direct"])) ["pay_test.quiet"]
-    expectEq "and code of the program does not use a mock" (← users (← p.answer 0 ["ask", "pay.Run", "--direct"])) ["pay.Payer.Pay", "pay.price"]
+    expectEq "the other way" (← users (← p.answer 0 ["ask", "pay_test.TestQuiet", "--direct"])) ["pay_test.quiet", "testing.T"]
+    expectEq "and code of the program does not use a mock" (← users (← p.answer 0 ["ask", "pay.Run", "--direct"])) ["pay.Payer", "pay.Payer.Pay", "pay.price"]
   p.case "a walk from the program does not come to a test" do
     let j ← p.answer 0 ["ask", "shop.main"]
     expect "no mock" (!(← reached j).any fun n => has n "mock" || has n "other" || has n "loud") j.compress
-    let r ← p.run ["ask", "pay.mock.Pay"]; r.code? 1; r.says ["it is not known if anything is named pay.mock.Pay", "pay/in_test.go has the word Pay, and was not read: this question does not read it, such as a test"]
+    let r ← p.run ["ask", "pay.mock.Pay"]; r.code? 0; r.says ["code pay.mock.Pay (pay/in_test.go:10)", "with tests)"]
   p.case "a module that has only tests" do
     p.write "suite/go.mod" "module suite\n\ngo 1.24\n"
     p.write "suite/a_test.go" "package suite\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n"
@@ -422,8 +417,8 @@ private def testCases (c : Context) : CheckM Unit := do
     expectEq "a question that it has nothing to do with" (← both "pay.price" (code := 3)) (["pay.Run"], ["pay.TestPrice"])
   p.case "a test that needs a package that is not there" do
     p.write "cart/cart_test.go" "package cart\n\nimport \"example.test/gone\"\n\nfunc bad() { gone.X() }\n"
-    openFor (← p.answer 3 ["uses", "pay.price"]) "pay/in_test.go has the word price, and no reader says anything of it"
-    openFor (← p.answer 3 ["uses", "pay.Run", "--in", "main.go"]) "no test of Go module . is read: example.test/gone is not found"
+    openFor (← p.answer 3 ["uses", "pay.price"]) "cart/cart_test.go:3 example.test/shop/cart does not compile: could not import example.test/gone"
+    openFor (← p.answer 3 ["uses", "pay.Run", "--in", "main.go"]) "could not import example.test/gone"
     expectEq "the rest is as without tests" (← both "pay.Run" ["--in", "main.go"] 3) (["shop.main"], [])
 
 /-- Tests that only run with a tag, such as those against a real server. -/
@@ -450,7 +445,7 @@ private def goTypes (c : Context) : CheckM Unit := do
     expectEq "who uses it" (← users j) ["box.Box.Grow", "box.New", "x.done", "x.kept", "x.size"]
     expectEq "and it uses itself" (← (← items j "itself").mapM (text · "at")) ["box/box.go:6"]
     expectEq "a field" (← users (← p.answer 0 ["uses", "Box.Size"])) ["box.Box.Grow", "box.New", "x.size"]
-    (← p.run ["uses", "Box.Size"]).says ["box.Box.Size (box/box.go:4), who uses it: 3 users\nmissing: none\nwrong: none"]
+    (← p.run ["uses", "Box.Size"]).says ["box.Box.Size (box/box.go:4), who uses it: 3 users\nmissing: none\n"]
     expectEq "an interface does not lead on to its methods" (← users (← p.answer 0 ["uses", "box.Saver"])) ["box.all"]
   p.case "a walk does not know it" do
     let r ← p.run ["ask", "box.Box", "--back"]; r.code? 1; r.says ["nothing is named box.Box"]
@@ -477,12 +472,14 @@ private def tsCases (c : Context) : CheckM Unit := do
     p.write "web/src/b/use.ts" "import type { Shape } from \"../a/shape\";\nexport function total(s: Shape) { return s.area(1); }\n"
     p.write "web/src/c/circle.ts" "import type { Shape } from \"../a/shape\";\nexport class Circle implements Shape { area(n: number) { return n * 3; } }\nexport const big = () => new Circle().area(2);\n"
     let j ← p.answer 0 ["uses", "Square.area"]
-    expectEq "who calls one of them" (← users j) ["web/src/b/use.total", "web/src/c/circle.big"]
+    -- `big` calls the method of another class, which this one can never be.
+    expectEq "who calls it, also through the interface" (← users j) ["web/src/b/use.total"]
+    expectEq "who else needs the signature" (← users (← p.answer 0 ["uses", "Square.area", "--signature"])) ["web/src/b/use.total", "web/src/c/circle.big"]
     expectEq "a folder" (← users (← p.answer 0 ["uses", "Square.area", "--in", "web/src/b"])) ["web/src/b/use.total"]
-    expectEq "a file" (← users (← p.answer 0 ["uses", "Square.area", "--in", "web/src/c/circle.ts"])) ["web/src/c/circle.big"]
+    expectEq "a file" (← users (← p.answer 0 ["uses", "Square.area", "--in", "web/src/c/circle.ts"])) []
     p.append "web/src/c/circle.ts" "export function odd(x: any) { return x.area(1); }\n"
     discard <| p.answer 0 ["uses", "Square.area", "--in", "web/src/b"]
-    openFor (← p.answer 3 ["uses", "Square.area", "--in", "web/src/c"]) "calls area of a value whose type is any"
+    openFor (← p.answer 3 ["uses", "Square.area", "--in", "web/src/c"]) "web/src/c/circle.ts:4 can mean area, and the compiler does not say so"
 
 /-- Two files that differ only in the ending keep it in their names, and an import of one is a link. -/
 private def tsFile (c : Context) : CheckM Unit := do

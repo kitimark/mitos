@@ -1,6 +1,7 @@
 module
 
 public import Cli.RuleBook
+public import Cli.Repo
 public import Ir.Fits
 public import Ir.Facts
 public import Ir.Handed
@@ -24,19 +25,29 @@ structure Pipe where
   send : Ask → IO Say
   stop : IO _root_.Unit
 
+/-- What is said of a reader whose output ends too early. -/
+private def stopped : String := "the reader stopped"
+
+/-- The same with its exit code. Of a process that a signal ended, the code is 128 and the number of the signal. -/
+def stoppedBy (code : UInt32) : String :=
+  if code > 128 && code < 160 then s!"{stopped}: it was stopped by signal {code - 128}{if code == 137 then ". The system does that when memory runs out" else ""}"
+  else s!"{stopped} in the middle of its answer, with exit code {code}"
+
+#guard stoppedBy 137 == "the reader stopped: it was stopped by signal 9. The system does that when memory runs out" && stoppedBy 2 == "the reader stopped in the middle of its answer, with exit code 2"
+
 private def recv (h : IO.FS.Stream) : IO Say := do
   let rec size (n k : Nat) : Nat → IO Nat
     | 0 => throw (.userError "the reader sent no size")
     | f + 1 => do
       let b ← h.read 1
-      if b.size == 0 then throw (.userError "the reader stopped")
+      if b.size == 0 then throw (.userError stopped)
       let x := b[0]!.toNat
       if x < 128 then return n + x * k else size (n + (x - 128) * k) (k * 128) f
   let n ← size 0 1 10
   let mut b := ByteArray.emptyWithCapacity n
   while b.size < n do
     let c ← h.read (n - b.size).toUSize
-    if c.size == 0 then throw (.userError "the reader stopped")
+    if c.size == 0 then throw (.userError stopped)
     b := b ++ c
   match decode say b with
   | some (.failed why) => throw (.userError why)
@@ -47,19 +58,30 @@ private def recv (h : IO.FS.Stream) : IO Say := do
 def start (prog : String) (args : List String) (root : String) : IO Pipe := do
   let c ← IO.Process.spawn { cmd := prog, args := args.toArray, cwd := some root, stdin := .piped, stdout := .piped, stderr := .inherit, setsid := true }
   let good ← IO.mkRef true
+  -- A process is waited for once.
+  let ended ← IO.mkRef (none : Option UInt32)
+  let wait : IO UInt32 := do
+    if let some code := ← ended.get then return code
+    let code ← c.wait
+    ended.set (some code)
+    return code
+  -- One that is gone says nothing of itself, so its exit code has to.
+  let gone (e : IO.Error) : IO Say := do
+    let t := toString e
+    unless t == stopped || (t.splitOn "pipe").length > 1 do throw e
+    throw (.userError (stoppedBy (← wait)))
   let put (a : Ask) : IO _root_.Unit := do
     let b := encode ask a
     c.stdin.write (writeNat b.size .empty ++ b); c.stdin.flush
   return {
     send := fun a => do
       good.set false
-      put a
-      let x ← recv (.ofHandle c.stdout)
+      let x ← try put a; recv (.ofHandle c.stdout) catch e => gone e
       good.set true
       return x
     stop := do
       if ← good.get then try put .stop catch _ => pure () else c.kill
-      discard <| c.wait }
+      discard wait }
 
 /-- Code outside that imports one of these was generated for a protocol, so it is read too. -/
 def through : List String := Rows.grpcFacts.packages ++ Rows.httpFacts.packages
@@ -199,13 +221,16 @@ partial def beyond (next : HashMap String (List String)) (todo : List String) (s
   | t :: todo => if seen.contains t then beyond next todo seen out else
     if Program.isBox t then beyond next (next.getD t [] ++ todo) (seen.insert t) out else beyond next todo (seen.insert t) (t :: out)
 
+/-- A handler that nobody here makes. -/
+def givenOutside : String := "what code outside of the project gives"
+
 /-- What the reader for Go says of such a file, before the tag. -/
 def leftOut : String := " is left out by the build tag "
 /-- The end of what `Ir/Only.lean` says of a call of something that came from a library. -/
 def libraryGives : String := " calls a function that the library gives"
 
 /-- Each operation that somebody sends or serves, as the rows say it, and the functions that one leads to. A function that a row made stands for those that it runs, and for those that lead to it. -/
-def operations (shown : String → String) (S : Only.Ans) (less : Fewer) (us : List Unit) : List Cli.Fact × List String :=
+def operations (out : HashSet String) (shown : String → String) (S : Only.Ans) (less : Fewer) (us : List Unit) : List Cli.Fact × List String :=
   let P := Rows.Project.of us S
   let D := P.ways
   let (sent, served) := (P.sent D, P.served D)
@@ -227,7 +252,10 @@ def operations (shown : String → String) (S : Only.Ans) (less : Fewer) (us : L
   let (who, runs) := (all to sent, all on served)
   let bound := group (·.1) (S.goes.fold (init := []) fun m (a, b, _) => if a.endsWith " bound" && b != Program.dark then (a, b) :: m else m)
   -- A method that is a value stands for the methods that it runs.
-  let run (t : Rows.Told) := ((runs.getD t.who []).filter fun f => !f.endsWith (Rows.ofProject "") && !t.not.contains f).flatMap fun f =>
+  let run (t : Rows.Told) (handler : Bool := true) :=
+    -- A handler that a library made, as in `gin.WrapF(h)`, stands for those that it runs.
+    let hs := t.handlers.flatMap fun h => if Program.isBox h then beyond on [less.rep h] ∅ [] else [h]
+    ((runs.getD t.who []).filter fun f => !f.endsWith (Rows.ofProject "") && !Program.isBox f && !t.not.contains f && (hs.isEmpty || hs.contains f) == handler).flatMap fun f =>
     if f.endsWith " bound" then (bound.getD f []).map (·.2) else [f]
   -- What a helper sends for its callers is at its parameter, `get(…)`. A question about `get` has it, and one about a caller only what this one asks for.
   let between (t : Rows.Told) : List Cli.Fact := (t.through.filter fun f => !Program.isBox f).flatMap fun f =>
@@ -235,26 +263,50 @@ def operations (shown : String → String) (S : Only.Ans) (less : Fewer) (us : L
     Told.link (home.getD f top) "takes" (shown f) at' t.at' :: match t.op with
       | some op => [Told.link (home.getD f top) "sends" at' op t.at']
       | none => (ends t).map (Told.hole (home.getD f top) "sends" (.name at') · (t.reason true))
-  -- `protoc` makes a function that registers any server, and if nobody calls it, only code outside could. Then the method of the server is known by its name alone, also if
-  -- the project has one that fits. So nobody here serves the operation.
+  -- `protoc` makes a function that registers any server. If nobody calls it, nobody here serves the operation, also if the project has a type that fits.
   let words := HashMap.ofList (us.flatMap fun u => u.fns.map fun F => (F.name.text, F.name.word))
-  let idle := S.goes.fold (init := (∅ : HashMap String Bool)) fun m (a, b, w) =>
-    let only := w == Program.lent || b == Program.dark && w.endsWith libraryGives
-    if a.contains "_Handler" && (b == Program.dark || (words.getD b "") != "" && (shown a).contains s!"_{words.getD b ""}_Handler") then
-      let k := (a.splitOn "_Handler").headD "" ++ "_Handler"; m.insert k (m.getD k true && only) else m
+  let made := group (·.1) (us.flatMap fun u => u.fns.filterMap fun F => match F.line.splitOn ":" with
+    | [f, n] => if (f.endsWith ".pb.go" || f.endsWith ".connect.go") && !Program.isBox F.name.text && (F.name.text.splitOn ".func").length == 1 then some (f, n.toNat?.getD 0, F.name.text) else none
+    | _ => none)
+  let nobody (at' : String) : Bool := match at'.splitOn ":" with
+    | [f, n] => let n := n.toNat?.getD 0
+      match (made.getD f []).foldl (init := (none : Option (Nat × String))) fun m (_, k, g) => if k ≤ n && m.all (·.1 ≤ k) then some (k, g) else m with
+      | some (_, g) => out.contains g
+      | none => false
+    | _ => false
+  -- A handler that only comes from outside has no name here, and then the line has to say so.
+  let dark := S.goes.fold (init := (∅ : HashMap String String)) fun m (a, b, w) => if b == Program.dark then m.insert a w else m
+  let unseen (t : Rows.Told) (who : List String) : List Cli.Fact := match t.op, dark[t.who]? with
+    | some op, some w => if who.isEmpty then [Told.hole top "serves" .any (.name op) s!"{t.at'} serves it with {if w.endsWith libraryGives then givenOutside else "something that is not known"}"] else []
+    | _, _ => []
   let asked := us.foldl (init := (∅ : HashSet String)) fun m u => u.steps.foldl (init := m) fun m s => match s with
     | .call { callee := .method _ f, site, .. } => if site.word.contains "_Handler" && (shown site.word).contains s!"_{f.word}_Handler" then m.insert ((site.word.splitOn "_Handler").headD "" ++ "_Handler") else m
     | _ => m
-  let nobody (f : String) : Bool := asked.contains f && idle.getD f true
+  -- People know the method that somebody wrote, and not the function that `protoc` made in front of it. So the operation leads to that one too.
+  let lines := HashMap.ofList (us.flatMap fun u => u.fns.map fun F => (F.name.text, F.line))
+  let real := S.goes.fold (init := (∅ : HashMap String (List String))) fun m (a, b, w) =>
+    if w != Program.lent && a.contains "_Handler" && (words.getD b "") != "" && (lines.getD b "").contains ':' && (shown a).contains s!"_{words.getD b ""}_Handler" then
+      m.alter ((a.splitOn "_Handler").headD "" ++ "_Handler") fun o => some (b :: o.getD []) else m
+  let wrote (t : Rows.Told) (who : List String) : List Cli.Fact := match t.op with
+    | some op => if t.http then [] else (Told.once (who.flatMap fun h => if asked.contains h then real.getD h [] else [])).map fun f => Told.link (home.getD f top) "serves" (shown f) op (lines.getD f "")
+    | none => []
   -- One operation can be said many times, such as once for each way to it.
   let one (ts : List Rows.Told) : List Rows.Told := (ts.foldl (init := (([] : List Rows.Told), (∅ : HashSet (String × Option String × String × Bool × List String)))) fun (out, seen) t =>
-    let k := (t.who, t.op, t.at', t.http, t.through ++ "" :: t.not ++ "" :: t.makers ++ "" :: t.methods); if seen.contains k then (out, seen) else (t :: out, seen.insert k)).1.reverse
+    let k := (t.who, t.op, t.at', t.http, t.through ++ "" :: t.not ++ "" :: t.makers ++ "" :: t.methods ++ "" :: t.handlers); if seen.contains k then (out, seen) else (t :: out, seen.insert k)).1.reverse
   let group : Cli.Fact := .group { name := httpGroup, under := some ["GET ", "HEAD ", "POST ", "PUT ", "PATCH ", "DELETE ", "OPTIONS ", "CONNECT ", "TRACE ", "QUERY ", "* "] }
   (group :: methods.map (fun m => .group { name := ofMethod m, under := some [m ++ " ", "* "] }) ++ ((one sent).flatMap (fun t => fact "sends" (who.getD t.who []) t ++ between t) ++ (one served).flatMap fun t =>
-    if t.who == "" then [Told.hole top "serves" .any (if t.http then .group httpGroup else .any) s!"{t.at'} serves operations that are not known"] else
+    if t.who == "" then match t.op with
+      -- Somebody serves this one, and it is not known who.
+      | some op => [Told.hole top "serves" .any (.name op) t.why]
+      | none => [Told.hole top "serves" .any (if t.http then .group httpGroup else .any) s!"{t.at'} serves operations that are not known"]
+    else
       -- The code at the route calls `newHandler(s)`, and that is the name that people ask about.
       let who := run t
-      if !t.http && !who.isEmpty && who.all nobody then [] else fact "serves" (Told.once (who ++ t.makers.filter (home.contains ·))) t),
+      -- The handler inside its middleware is not run by the route itself.
+      let who := who ++ t.handlers.flatMap fun f => if f.endsWith " bound" then (bound.getD f []).map (·.2) else if home.contains f && !Program.isBox f then [f] else []
+      if !t.http && nobody t.at' then [] else unseen t who ++ wrote t who ++ fact "serves" (Told.once (who ++ t.makers.filter (home.contains ·))) t ++
+        -- Middleware runs before the handler. It is a step on the way, and serves nothing.
+        (t.op.elim [] fun op => (Told.once (run t false)).filterMap fun f => if home.contains f then some (Told.link (home.getD f top) "runs first" op (shown f) t.at') else none)),
     served.flatMap run)
 
 /-- What can be at a place. -/
@@ -344,8 +396,8 @@ def outer (mine : String → Bool) (S : Only.Ans) (us : List Unit) : HashSet Str
   return out
 
 /-- **The names that only tests have**: those of a test, and those of a unit that a test imports and nothing else does but more such units. No answer rests on it: a program
-elsewhere can import such a unit too. -/
-def forTests (shown : String → String) (us : List Unit) : List Cli.Fact := Id.run do
+elsewhere can import such a unit too. `others` are what the files import that nobody read, such as those for another system. -/
+def forTests (shown : String → String) (others : HashSet String) (us : List Unit) : List Cli.Fact := Id.run do
   let (tests, code) := us.partition (·.test)
   let by' := code.foldl (init := (∅ : HashMap String (List String))) fun m u => u.imports.foldl (init := m) fun m w => if w == u.name then m else m.alter w fun o => some (u.name :: o.getD [])
   let mains := code.filter fun u => u.fns.any (·.name.text == s!"{u.name}.main")
@@ -359,7 +411,9 @@ def forTests (shown : String → String) (us : List Unit) : List Cli.Fact := Id.
       live := live.insert x
       todo := imports.getD x [] ++ todo
   -- Without a program here all of it is a library.
-  let mut only : HashSet String := if mains.isEmpty then ∅ else .ofList ((tests.flatMap fun u => u.imports.filter fun w => !u.name.startsWith w).filter fun w => imports.contains w && !live.contains w)
+  -- So it is for a package that no program here has, and for what its tests import.
+  let tested (t : String) : Bool := live.toList.any fun w => match t.dropPrefix? w with | some r => !(r.any fun c => c == '/' || c.isAlphanum) || r.startsWith "_test" || r.startsWith " " | none => false
+  let mut only : HashSet String := if mains.isEmpty then ∅ else .ofList (((tests.filter (tested ·.name)).flatMap fun u => u.imports.filter fun w => !u.name.startsWith w).filter fun w => imports.contains w && !live.contains w && !others.contains w)
   repeat
     let out := only.toList.filter fun w => (by'.getD w []).any (!only.contains ·)
     if out.isEmpty then break
@@ -445,6 +499,9 @@ structure Solved where
   fits : String → List Name
   ok : Bool
 
+/-- The functions in files of a script. -/
+def anyScript : String := "functions of JavaScript and TypeScript"
+
 /-- With `MITOS_TIMES` each part says how long it took. -/
 def timed {α : Type} (what : String) (say : α → String) (act : _root_.Unit → α) : IO α := do
   let t ← IO.monoMsNow
@@ -486,6 +543,7 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   let reads := us.flatMap fun u => u.refs.filterMap fun r =>
     if r.how != "uses" then none else if held.contains r.src.text then some (Told.link u.name "takes" (shown r.src.text) (shown r.dst.text) r.at')
     else if held.contains r.dst.text && defined.contains r.src.text then some (Told.link u.name "uses" (shown r.src.text) (shown r.dst.text) r.at') else none
+  let source := us
   let own := HashSet.ofList (us.map (·.name))
   let sym := bySymbol us
   let asked := us.flatMap fun u => u.asked.filter (· matches .file _)
@@ -511,8 +569,13 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   let lent := Told.once (has S (fun _ => false) Only.outside)
   let out ← timed "outer" (fun o => s!"{o.size}") fun _ => outer mine S (us.filter (own.contains ·.name))
   -- The first answer has no calls from outside yet, so what is outside there was given away by the project.
-  let gave := HashSet.ofList ((valsOf S Only.outside).filterMap fun | .func f => some f.text | _ => none)
+  -- And what stands somewhere as a value: a function that nobody calls yet can give it to who calls it from outside, as `With` gives an option.
+  let gave := HashSet.ofList (((valsOf S Only.outside).filterMap fun | .func f => some f.text | _ => none) ++
+    us.flatMap fun u => u.steps.filterMap fun | .is d (.func f) => if d == Only.outside then none else some f.text | _ => none)
   let L := { L with api := fun F => L.api F || out.contains F.name.text }
+  -- Functions that the project uses as a value, such as one that `Update` gives back. Outside can have these without a name.
+  let types := HashSet.ofList (us.flatMap fun u => u.decls.filterMap fun d => if d.kind == "type" then some d.name.text else none)
+  let taken := HashSet.ofList (us.flatMap fun u => u.steps.filterMap fun | .is p (.func f) => if p.text == "left out of the build" || types.contains f.text then none else some f.text | _ => none)
   -- Who calls it from outside can give it each of these functions, and an object of each type of the project. The reader for Go says itself which types it can make.
   let named : Name := ⟨"", "", "what code outside of the project names"⟩
   -- A library can find each function by its name.
@@ -531,14 +594,14 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   if let some f := ← IO.getEnv "IR_GOES" then IO.FS.writeFile f ("\n".intercalate (S.goes.toList.map fun (a, b, w) => a ++ "\t" ++ b ++ "\t" ++ w))
   let (cause, place) ← timed "places" (fun _ => "") fun _ => told us S
   let less ← timed "boxes" (fun f => s!"{f.few.length} ways") fun _ => fewer S
-  let (ops, starts) ← timed "operations" (fun (fs, _) => s!"{fs.length}") fun _ => operations shown S less grown
+  let (ops, starts) ← timed "operations" (fun (fs, _) => s!"{fs.length}") fun _ => operations out shown S less grown
+  -- Not every language sends and serves here. A fact of a relation that nobody asked this reader for would refuse the whole answer.
+  let ops := ops.filter fun | .link _ l => rels.contains l.rel | .hole _ h => rels.contains h.rel | _ => true
   let vals := valsOf S
   let hands ← timed "handed" (fun h => s!"{h.only.size} ways, and {h.own.size} of callers") fun _ => Handed.of S vals starts us
   -- A variable that others can read has a place with its own name only in Go. Where it has none, nobody knows what is in it.
-  -- A file of a script that is no library can be imported all the same, such as by a test, and its reader does not say what it exports.
-  let scripts := us.flatMap fun u => if own.contains u.name && u.decls.any (script ·.file) then u.fns.map (·.name.text) else []
   let given := if all || shared.any (fun d => !(S.place.contains d.name || d.file.endsWith ".go")) then none else
-    some (open'.toList ++ scripts ++ (Only.outside :: shared.map (·.name)).flatMap (has S fun f => out.contains f && !gave.contains f))
+    some (Told.once (open'.toList.filter defined.contains ++ (Only.outside :: shared.map (·.name)).flatMap (has S fun f => out.contains f && !gave.contains f && !taken.contains f)))
   -- Nobody calls those of `out`, and nobody gave away those that are not in `gave`. So each is there as one that can be called, and not as one that somebody gave away.
   let P : Program := { rules := L, units := us, ans := S, only := hands.only, own := hands.own, giver := hands.giver, starts := hands.starts, rep := less.rep, few := less.few, via := less.via, rank := less.rank, shown, place, cause, wild := Rows.Rules.wild, rels, who, refs, given }
   let facts ← timed "facts" (fun fs => s!"{fs.length}") fun _ => P.facts
@@ -608,7 +671,40 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
         let g := match ask with | .run n => if counts.contains n then Program.away n else Told.byHand | .method m => Told.byName m
         [Told.hole u.name "takes" (.name (shown F.name.text)) (.group g) s!"{F.line} {Cli.Book.given}"]
     else []
-  let calls := (if calls.isEmpty then [] else [Cli.Fact.unless Cli.Book.strangers (calls.map fun (F, _) => why F) false false]) ++ (match Told.once (theirs.toList.map (·.2.1) ++ more.filterMap fun | .hole _ h => some h.why | _ => none) with | [] => [] | whys => [Cli.Fact.unless Cli.Book.gives whys false false]) ++ more ++ calls.map (·.2)
+  -- **Where the project puts nothing, only code outside can put something**, such as into a field that others can name. Else the call would go nowhere without a word.
+  -- What a library gives back is its own, and a row does not always say that it gives something.
+  let given' := us.foldl (init := (∅ : HashSet String)) fun m u => u.steps.foldl (init := m) fun m s => match s with | .call c => c.outs.foldl (fun m o => m.insert o.text) m | _ => m
+  let comes := us.foldl (init := (∅ : HashMap String (List String))) fun m u => u.steps.foldl (init := m) fun m s => match s with
+    | .copy d s => m.alter d.text fun o => some (s.text :: o.getD []) | .load d p _ => m.alter d.text fun o => some (p.text :: o.getD []) | _ => m
+  let byCall (p : Name) : Bool :=
+    let rec go (todo seen : List String) : Nat → Bool
+      | 0 => true
+      | n + 1 => match todo with
+        | [] => false
+        | x :: todo => if seen.contains x then go todo seen n else given'.contains x || go (comes.getD x [] ++ todo) (x :: seen) n
+    go [p.text] [] 200
+  let wordOf := HashMap.ofList (us.flatMap fun u => u.fns.map fun F => (F.name.text, F.name.word))
+  let fitting := S.goes.fold (init := (∅ : HashSet (String × String))) fun m (a, b, w) => if w == Program.lent then m.insert (a, wordOf.getD b "") else m
+  let empty := source.flatMap fun u => u.steps.filterMap fun
+    | .call c => if made.contains c.site.word || Program.isBox c.site.word || !c.site.text.contains ':' then none else
+      let (p, dst) := match c.callee with
+        | .value p => (some p, if given.isSome && counts.contains c.args.length then Program.away c.args.length else Told.byHand)
+        | .method p m => (if own.contains m.unit then some p else none, Told.byName m.word)
+        | .known _ => (none, "")
+      -- Nor does a type of the project fit, if all that is there comes from outside.
+      let alien (p : Name) : Bool := match c.callee with
+        | .method _ m => (valsOf S p).all (fun | .obj o _ => o == Only.outside | _ => false) && !fitting.contains (c.site.word, m.word)
+        | _ => false
+      if p.any fun p => p.text != "" && ((valsOf S p).isEmpty && !byCall p || !(valsOf S p).isEmpty && alien p) then some (Told.hole u.name "uses" (.name (shown c.site.word)) (.group dst) s!"{c.site.text} calls what only code outside of the project can put there") else none
+    | _ => none
+  -- A file of a script that is no library can be imported all the same, such as by a test, and its reader does not say what it exports. So each function there can come back from
+  -- outside. The ones that the project itself gave away are links, and the others stand behind the line.
+  let scripted := us.filter fun u => own.contains u.name && u.decls.any (script ·.file)
+  let homes := HashMap.ofList (scripted.flatMap fun u => u.fns.map fun F => (F.name.text, u.name))
+  let back := S.goes.toList.filterMap fun (a, b, w) => if b != Program.dark || !w.endsWith libraryGives then none else
+    homes[a]?.map fun u => Told.hole u "uses" (.name (shown a)) (.group anyScript) ((w.dropEnd libraryGives.length).copy ++ " calls a function that code outside of the project gives")
+  let more := more ++ empty ++ (if back.isEmpty then [] else Told.set anyScript (homes.toList.map (shown ·.1)) :: back)
+  let calls := (if calls.isEmpty then [] else [Cli.Fact.unless Cli.Book.strangers (calls.map fun (F, _) => why F) false false]) ++ (match Told.once (theirs.toList.map (·.2.1) ++ (more.filterMap fun | .hole _ h => some h.why | _ => none) ++ ops.filterMap fun | .hole _ h => if h.why.endsWith givenOutside then some h.why else none | _ => none) with | [] => [] | whys => [Cli.Fact.unless Cli.Book.gives whys false false]) ++ more ++ calls.map (·.2)
   -- A question can start at a method of an interface that nobody here calls. What can stand behind it is what the types say.
   -- A reader says that of a parameter too, and that is no name to ask for.
   let asking := HashSet.ofList (us.flatMap fun u => u.decls.map (·.name.text))
@@ -630,7 +726,21 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
     return out.eraseDups
   -- The name of a function that no line has is no place.
   let facts := if made.isEmpty then facts else facts.map fun | .link u l => if l.at_ == "" || l.at_.contains ':' then .link u l else .link u { l with at_ := "" } | f => f
+  -- Boxes that have each other have one name, so one link can be there for each of them.
+  let (facts, _) := facts.foldl (init := (([] : List Cli.Fact), (∅ : HashSet (String × String × String)))) fun (out, seen) f => match f with
+    | .link _ l => if l.src.startsWith Program.boxHead || l.dst.startsWith Program.boxHead then
+        if seen.contains (l.src, l.rel, l.dst) then (out, seen) else (f :: out, seen.insert (l.src, l.rel, l.dst)) else (f :: out, seen)
+    | _ => (f :: out, seen)
   return { facts := facts ++ ops ++ calls ++ behind ++ reads ++ unknown, vals, lent, fits := (maybe.getD · []), ok }
+
+/-- The names of a unit are in its files, so a gap of it says nothing of another folder. -/
+def placed (us : List Unit) (facts : List Cli.Fact) : List Cli.Fact :=
+  let files := HashMap.ofList (us.filterMap fun u =>
+    let fs := Told.once ((u.decls.map (·.file)).filter (· != "") ++ (if u.decls.isEmpty then [] else u.gaps.filterMap fun g => match g.at'.splitOn ":" with | [f, _] => if f == "" then none else some f | _ => none))
+    if fs.isEmpty then none else some (Told.inUnit u.name, fs))
+  facts.map fun
+    | .group g => .group { g with files := files[g.name]?.or g.files }
+    | f => f
 
 /-- The facts for a question about who names a thing. Nothing runs in it, so nothing is solved. `by_` resolved the names, if nobody can know more than that. -/
 def named (shown : String → String) (rels : List String) (who : String → String) (refs : String → Option String) (by_ : Option String) (us : List Unit) : List Cli.Fact :=

@@ -4,6 +4,7 @@ public import Ir.Rows.All
 public import Ir.Rows.Protocol
 public import Ir.Rows.Texts
 public import Ir.Rows.Ways
+public import Ir.Rows.Inside
 
 public section
 
@@ -80,6 +81,8 @@ structure Told where
   not : List String := []
   /-- The functions that gave the handler, as in `HandleFunc("/a", newHandler(s))`. -/
   makers : List String := []
+  /-- What stands at the route as its handler, if that is known. What else runs there is middleware: it runs before the handler, and serves nothing. -/
+  handlers : List String := []
   /-- The methods that an operation without a name can have. Empty: each one. -/
   methods : List String := []
   /-- Why the operation has no name, if that is not because of a part that nobody knows. -/
@@ -178,6 +181,12 @@ def Project.byShape (P : Project) (c : Call) : Option Name :=
     if vs.isEmpty || vs.any (fun v => v == .any || v == Only.lib) then (at'.bind (c.args[·]?)).filter fun a => (P.words.texts a).any fun | .text s => s.startsWith "/" && (grpcName s).isSome | _ => false else none
   | _ => none
 
+/-- A call of a client of Connect by an interface that the project wrote, with an object that nobody here makes. The client knows its operation, and the call does not say it. -/
+def Project.blind (P : Project) (c : Call) : Bool := match c.callee with
+  | .method v f => ["CallUnary", "CallServerStream", "CallClientStream", "CallBidiStream"].any (fun w => f.text.endsWith (")." ++ w)) &&
+    (let vs := P.words.others v; vs.isEmpty || vs.any fun v => v == .any || v == Only.lib)
+  | _ => false
+
 def Project.sentAll (P : Project) (D : Ways) : List Told :=
   let urls := addresses D
   -- The address in `app.get("/a", f)` is one that it serves.
@@ -191,6 +200,7 @@ def Project.sentAll (P : Project) (D : Ways) : List Told :=
       (if vs.isEmpty then [none] else vs.map fun | .text s => grpcName s | .mix ps => ps.getLast?.bind grpcName | _ => none).eraseDups
     sentBy D { c with args := if told c "sends gRPC" then c.args.drop 1 else [op] } ops false
   else
+    if P.blind c then [{ op := none, who := c.site.word, at' := D.line c {}, http := false }] else
     -- A package of somebody else that gets an address can ask for it, and so can what nobody knows.
     let other := match c.callee with
       | .known f => foreign f
@@ -231,10 +241,26 @@ def leadsTo (to' : HashMap String (List (String × String × String))) (fs : Lis
       todo := next f ++ todo
   return seen
 
+/-- Does this function of a row run only what code outside gives? -/
+def Project.givenOutside (P : Project) (f : String) : Bool :=
+  let runs := P.calls.filterMap fun c => if c.site.word != f then none else match c.callee with | .value q | .method q _ => some (P.words.others q) | _ => none
+  !runs.isEmpty && runs.all fun vs => !vs.isEmpty && vs.all fun v => v == Only.lib || v == .any
+
+/-- `NewBankHandler(svc)` and `RegisterBankHandler(server, svc)` of generated code of Connect serve what somebody gives them. If nobody here names one, nobody here serves by it. -/
+def Project.unusedServers (P : Project) : HashSet String :=
+  let named : HashSet String := .ofList (P.units.flatMap fun u => u.steps.flatMap fun
+    | .call c => (Callee.name c.callee).toList.map (·.text)
+    | .is _ (.func f) => [f.text]
+    | _ => [])
+  .ofList (P.units.flatMap fun u => u.fns.filterMap fun F =>
+    let w := ((F.name.text.splitOn ".").getLast?).getD ""
+    if u.name.endsWith "connect" && w.endsWith "Handler" && (w.startsWith "New" || w.startsWith "Register") && !named.contains F.name.text then some F.name.text else none)
+
 /-- The handler of a server gets each path. One that only hands on to a router serves nothing by itself, unless it looks at the path. A function that looks at the path, and
 that no known route or server leads to, can serve each operation, so it is a hole. -/
 def Project.servedWhole (P : Project) (D : Ways) (routes : List String) : List Told :=
-  let looks := P.looks
+  let unused := P.unusedServers
+  let looks := P.looks.filter fun f => !unused.contains ((f.splitOn "$").headD "")
   let paths := P.compares
   let to' := group (·.1) P.ans.goes.toList
   let own : HashSet String := .ofList (P.units.flatMap fun u => u.fns.map (·.name.text))
@@ -266,6 +292,8 @@ def Project.served (P : Project) (D : Ways) : List Told :=
   let routes := servedRoutes P D
   routes ++ P.servedWhole D (routes.map (·.who)) ++ P.servedUnread ++ P.spoken D true
 where servedRoutes (P : Project) (D : Ways) : List Told :=
+  let inside := Inside.of D P.units fun t => P.units.flatMap fun u => u.impls.filterMap fun i => if i.type == t && i.word == "ServeHTTP" && !i.fn.text.startsWith "‹" then some i.fn.text else none
+  let unused := P.unusedServers
   let S : Sol := { vals := made P.words.vals, need := fun _ => true, loose := false }
   P.calls.flatMap fun c =>
   let at' := D.line c {}
@@ -275,19 +303,25 @@ where servedRoutes (P : Project) (D : Ways) : List Told :=
     let given := (c.args.drop 5)
     let all := handlersOf P (given.flatMap P.words.vals)
     ((D.split c (c.args.drop 1 |>.eraseIdx 2)).flatMap fun (w, V) =>
-      let hs := handlersOf P (given.flatMap V)
+      let here := handlersOf P (given.flatMap V)
       -- What gives a router gives no handler: the routes of that one have theirs.
       let vs := given.flatMap (made V)
       let router := vs.any (fun | .obj .. => true | _ => false) && vs.all fun | .obj o _ => o.text.endsWith "› router" | .inst _ | .text _ | .mix _ => true | _ => false
-      let makers := if router then [] else (given.flatMap fun g => (D.rests w c.site.word 24 [] 0 g {}).makers).eraseDups
-      (Web.serves (made V) { c with args := c.args.take 5 }).flatMap fun o => fs.map fun f => { op := o.map Web.name, who := f, at' := D.line c w, http := true, not := all.filter (!hs.contains ·), makers }).eraseDups
-  else if told c "serves one gRPC" then
+      -- Behind its middleware, if each call on the way is known.
+      let scope := ((w.fn c.site.word 0) :: (w.frames.map (·.site.word))).zip w.frames |>.foldr (fun (f, k) outer => [Frame.call f k.args outer]) []
+      let behind := if router then none else inside.handlers scope given
+      let (hs, more) : List String × List String := match behind with | some ms => ((ms.map Served.fn).eraseDups, (ms.flatMap Served.makers).eraseDups) | none => (here, [])
+      let makers := if router then [] else if behind.isSome then more else (given.flatMap fun g => (D.rests w c.site.word 24 [] 0 g {}).makers).eraseDups
+      (Web.serves (made V) { c with args := c.args.take 5 }).flatMap fun o => fs.map fun f => { op := o.map Web.name, who := f, at' := D.line c w, http := true, not := all.filter (!here.contains ·), makers, handlers := hs }).eraseDups
+  else if told c "serves one gRPC" then if unused.contains c.site.word then [] else
     let hs := (c.args[1]?.map P.words.vals).getD []
     let fs := hs.filterMap fun | .func f => some f.text | _ => none
     let vs := (c.args[0]?.map P.words.vals).getD []
     -- A place in a list that nobody fills has neither. With one of them something is served.
     let ops : List (Option String) := if vs.isEmpty then if hs.isEmpty then [] else [none] else (vs.map fun | .text s => grpcName s | _ => none).eraseDups
-    ops.flatMap fun o => if o.isNone then [{ op := none, who := "", at', http := false }] else fs.map fun f => { op := o, who := f, at', http := false }
+    ops.flatMap fun o => if o.isNone then [{ op := none, who := "", at', http := false }] else fs.map (fun f => { op := o, who := f, at', http := false }) ++
+      -- `Serve(f)` serves it with what code outside gives.
+      if fs.any P.givenOutside then [{ op := o, who := "", at', http := false, why := s!"{at'} does not show which function serves" }] else []
   else if told c "serves gRPC by" then
     let given := (c.args[0]?.map P.words.others).getD []
     if given.isEmpty || strange given then [{ op := none, who := "", at', http := false }] else []

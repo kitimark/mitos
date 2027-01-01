@@ -72,7 +72,7 @@ variable (P : Program)
 @[expose] def how (rels : List String) (a b w : String) : String := if w = lent && rels.contains "can-be" && !isBox a && !isBox b then "can-be" else rel a b
 
 /-- The relations of `rel`. -/
-@[expose] def libraryRels : List String := ["gives", "keeps", "runs it"]
+@[expose] def libraryRels : List String := ["gives", "keeps", "runs it", "runs first"]
 
 /-- How the name of a box begins. -/
 @[expose] def boxHead : String := "what a library got: "
@@ -189,7 +189,7 @@ method with this word. -/
 @[expose] def gap (names : List String) (u : Unit) (g : Gap) : List Cli.Fact :=
   let src := side names u g.src (P.src' u g.src)
   let dst := if g.dst = [] then [Mitos.Region.any] else g.dst.map fun n => side names u n (P.end' n)
-  P.rels.flatMap fun rel => dst.map fun dst => hole u.name rel src dst s!"{g.at'} {g.why}"
+  P.rels.flatMap fun rel => dst.map fun dst => hole u.name rel src dst (if g.at' = "" then g.why else s!"{g.at'} {g.why}")
 
 /-- A name that the compiler does not resolve is a hole to all that have this word, and to anything without a word, in a question that is about names. -/
 @[expose] def ref (u : Unit) (r : Ref) : List Cli.Fact :=

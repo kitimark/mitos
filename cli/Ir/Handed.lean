@@ -56,7 +56,7 @@ structure World where
 
 def World.follow (W : World) (vs : List Val) : List String → List Val
   | [] => vs
-  | x :: p => W.follow (vs.flatMap fun
+  | x :: p => W.follow ((fun (xs : List Val) => (HashSet.ofList xs).toList) <| vs.flatMap fun -- many objects share their parts, and without this each step would multiply them
       | .obj o n => if o == Only.outside || Only.Name.isBox o then [] else (parts x n).flatMap fun y => W.vals (o.sub y)
       | _ => []) p
 
@@ -70,7 +70,7 @@ def World.of (vals : Name → List Val) (us : List Unit) : World := Id.run do
   let fns := group (·.name.text) (us.flatMap (·.fns))
   let impls := (group (fun i : Impl => (i.type, i.word)) (us.flatMap (·.impls))).map fun _ is => (is.map (·.fn.text)).filter fns.contains
   -- Other languages can keep a variable of a function for the next call.
-  let known (u : Unit) : Bool := u.fns.all fun F => let e := (((F.line.splitOn ":").headD "").splitOn ".").getLastD ""; ["", "go", "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"].contains e
+  let known (u : Unit) : Bool := u.fns.all fun F => let e := (((F.line.splitOn ":").headD "").splitOn ".").getLastD ""; ["", "go", "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "c", "h", "cc", "cpp", "cxx", "hpp", "hh", "hxx"].contains e
   let mut strange : HashSet String := ∅
   let mut vars : HashSet String := ∅
   let mut params : HashMap Name (String × Nat) := ∅
@@ -80,7 +80,7 @@ def World.of (vals : Name → List Val) (us : List Unit) : World := Id.run do
     for d in u.decls do if ["const", "var", "field"].contains d.kind then vars := vars.insert s!"{d.name.unit} {d.name.word}"
     for F in u.fns do
       -- The one that a method is called on is no value that its caller hands over.
-      for (p, i) in F.params.zipIdx do if p.text != "" && !(i == 0 && (F.method || !F.line.contains ".go:")) then params := params.insert p (F.name.text, i)
+      for (p, i) in F.params.zipIdx do if p.text != "" && !(i == 0 && (F.method || !([".go:", ".c:", ".h:", ".cc:", ".cpp:", ".cxx:", ".hpp:", ".hh:", ".hxx:"].any fun e => F.line.contains e))) then params := params.insert p (F.name.text, i)
   let add (m : HashMap Name (List Def)) (d : Name) (x : Def) := m.alter d fun o => some (x :: o.getD [])
   for u in us do for s in u.steps do
     match s with

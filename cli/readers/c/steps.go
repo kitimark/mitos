@@ -12,20 +12,22 @@ import (
 //   - a field of some object of a type, when nobody knows which object: `any T@8` is what is read, and `far T@8` what is written so;
 //   - a value behind an address of which nothing is known: `any *` and `far *`.
 type writer struct {
-	r     *reader
-	m     *module
-	unit  *Unit
-	f     *fun
-	name  Name
-	regs  map[string]*instr
-	vals  map[string]Name
-	n     int
-	from  string // the file of the function
-	list  bool   // the function reads arguments that have no name
-	did   map[string]bool
-	made  map[string]*root
-	names *namer
-	busy  map[string]bool // registers that are being followed
+	followed map[string]bool
+	trails   []string // what came of it
+	r        *reader
+	m        *module
+	unit     *Unit
+	f        *fun
+	name     Name
+	regs     map[string]*instr
+	vals     map[string]Name
+	n        int
+	from     string // the file of the function
+	list     bool   // the function reads arguments that have no name
+	did      map[string]bool
+	made     map[string]*root
+	names    *namer
+	busy     map[string]bool // registers that are being followed
 }
 
 // root is a variable.
@@ -49,6 +51,7 @@ type part struct {
 type addr struct {
 	root  *root
 	off   int
+	step  int    // the size of these, if there is one
 	some  bool   // a part that the code does not name: each element
 	whole bool   // any part
 	key   string // of an object that is not known: the type and the place in it
@@ -151,8 +154,8 @@ func (w *writer) symbol(n string) []Name {
 	if f := w.m.funcs[n]; f != nil && f.local && f.body {
 		return []Name{{w.m.name, "", w.m.name + "/" + n}}
 	}
-	if g := w.m.globals[n]; g != nil && g.local {
-		return []Name{{w.m.name, "", w.m.name + "/" + n}}
+	if g := w.m.globals[n]; g != nil && g.local { // the word says that it outlives a call
+		return []Name{{w.m.name, n, w.m.name + "/" + n}}
 	}
 	ds := w.r.defs[n]
 	if len(ds) == 0 {
@@ -804,6 +807,11 @@ func (w *writer) gep(a addr, t *typ, idx []value) addr {
 		if v.kind == 'c' {
 			a.off += v.num * size
 		} else if size > 0 {
+			if !a.some {
+				a.step = size
+			} else if a.step != size {
+				a.step = 0
+			}
 			a.some = true
 			if a.root != nil && !a.root.strides(size) {
 				a.whole = true
@@ -916,7 +924,11 @@ func (w *writer) at(a addr) (in, out Name) {
 	case a.root != nil:
 		e := w.exact(a.root, a.off)
 		return e, e
-	case a.key != "":
+	}
+	if in, out, ok := w.through(a); ok {
+		return in, out
+	}
+	if a.key != "" {
 		w.tie(a.key)
 		return field("any ", a.key), field("far ", a.key)
 	}
@@ -1626,6 +1638,12 @@ func (w *writer) move(to, from addr, size int) {
 				in, _ := w.each(from.root, 0, true)
 				w.copy(e, in)
 			default:
+				a := from
+				a.off += p.off - to.off
+				if in, _, ok := w.through(a); ok {
+					w.copy(e, in)
+					continue
+				}
 				w.tie(p.key)
 				w.copy(e, field("any ", p.key))
 			}
@@ -1637,6 +1655,12 @@ func (w *writer) move(to, from addr, size int) {
 				_, out := w.each(to.root, 0, true)
 				w.copy(out, w.exact(from.root, p.off))
 			} else {
+				a := to
+				a.off += p.off - from.off
+				if _, out, ok := w.through(a); ok && !from.some && !from.whole && p.off >= from.off && (size < 0 || p.off < from.off+size) {
+					w.copy(out, w.exact(from.root, p.off))
+					continue
+				}
 				w.copy(field("far ", p.key), w.exact(from.root, p.off))
 			}
 		}

@@ -1,0 +1,30 @@
+== go.mod
+module a
+
+go 1.23
+== lib/a.go
+package lib
+type Opt func(*int)
+type C struct{ n int }
+type Closer interface{ Close() }
+func (c *C) Close() {}
+func (c *C) Update(opts ...Opt) { for _, o := range opts { o(&c.n) } }
+func New() *C { return &C{} }
+func With() Opt { return func(*int) { target() } }
+func Use(c Closer) { c.Close() }
+func target() { println("HIT") }
+== lib/a_test.go
+package lib
+import "testing"
+func TestUpdate(*testing.T) { New().Update(With()) }
+== main.go
+package main
+import "a/lib"
+func main() { c := lib.New(); lib.Use(c); println(c) }
+== case
+form: a method of a type behind an interface that only a test calls, with a function from here
+true: yes
+truth: hand
+note: go test ./lib prints HIT
+start: lib.C.Update
+target: lib.target

@@ -728,9 +728,9 @@ class Writer {
 
   // ---- calls that the language makes
   /** Calls the part `m` of a value, if anything in the project can be there. */
-  own(at: ts.Node, x: Name, m: string, args: Name[] = []): Name {
+  own(at: ts.Node, x: Name, m: string, args: Name[] = [], dropped = false): Name {
     if (!x.text || !this.p.makes(m)) return none
-    const f = this.fresh(), d = this.fresh()
+    const f = this.fresh(), d = dropped ? none : this.fresh()
     this.part(f, x, { name: m }, true)
     if (this.p.hooks(m)) this.accessor(at, "get", x, { name: m }, [], f)
     return this.call(at, { is: "value", p: f }, [x, ...args], d)
@@ -762,9 +762,11 @@ class Writer {
   /** What stands for a text, a number or a key here. An object is asked for it. */
   text(e: ts.Expression): Name { return this.asText(e, this.expr(e)) }
   asText(at: ts.Node, v: Name): Name {
+    // By its type it is a text or a number already. A cast can say so of an object, and then that is asked. But what comes of it is no object.
+    const plain = ts.isExpression(at) && this.plain(this.type(at))
     if (!v.text) return v
     const d = this.both(v)
-    for (const m of ["@@toPrimitive", "toString", "valueOf", "join"]) this.copy(d, this.own(at, v, m)) // a list is asked for `join`
+    for (const m of ["@@toPrimitive", "toString", "valueOf", "join"]) { const r = this.own(at, v, m, [], plain); if (!plain) this.copy(d, r) } // a list is asked for `join`
     for (const name of ["@@toStringTag", "name", "message"]) if (this.p.hooks(name)) this.accessor(at, "get", v, { name }, [], none) // the last two of an error
     if (this.p.makes("toString")) { const each = this.fresh(); this.load(each, v, "[*]"); this.own(at, each, "toString") } // the text of a list
     return d
