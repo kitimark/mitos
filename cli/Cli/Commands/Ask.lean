@@ -90,13 +90,13 @@ private structure Asking where
   /-- Whether the tests of Go were read. -/
   tests : Bool
 
-/-- The files that nobody read and that have the word of this name, each with the reason. -/
-private def Asking.missed (a : Asking) (name : String) : IO (List (String × String)) := do
+/-- The files that nobody read and that have the word of this name, each with the reason. To look into a file costs time, so `only` says which ones are asked for. -/
+private def Asking.missed (a : Asking) (name : String) (only : String → Bool := fun _ => true) : IO (List (String × String)) := do
   let x := word (a.w.part (withDots (tidy name))).2
   -- If Git could not look, each of them can have it.
   let found ← match a.found.lookup x with | some t => IO.ofExcept (← IO.wait t) | none => having a.root x []
   let has := found.map Std.HashSet.ofList
-  (a.w.files.filterMap fun f => if has.all (·.contains f) then (a.reading.why f).map (f, ·) else none).filterM fun (f, _) => do
+  (a.w.files.filterMap fun f => if has.all (·.contains f) && only f then (a.reading.why f).map (f, ·) else none).filterM fun (f, _) => do
     -- In these languages it is known what a comment is.
     if !spoken.any (codeFor ·.1 f) then return true
     match ← textOf s!"{a.root}/{f}" with | some text => return !isXml f text && writes f text x | none => return true
@@ -117,13 +117,13 @@ private def Asking.find (a : Asking) (n : String) (several : Bool) : IO (String 
   | [s] => return (n, [s])
   | many =>
     if several && n.contains '*' then return (n, many)
-    let more := (← a.missed n).filter fun (f, _) => a.reading.skipped.get.contains f
+    let more ← a.missed n (a.reading.skipped.get.contains ·)
     throw (.userError ("\n".intercalate (which n many a.o.all :: more.map fun (f, why) => s!"  ? {f} has the word too, and was not read: {why}")))
 
 /-- What of the project is not in an answer about these names, for people and for programs. A reader that was asked for and failed is always said, and so is a file
 of another language that could not be read and has the word. -/
 private def Asking.lacking (a : Asking) (names : List (String × String)) (r : Report) (j : Lean.Json) : IO (Report × Lean.Json) := do
-  let missed := unique (← names.mapM fun (_, n) => a.missed n).flatten
+  let missed := unique (← names.mapM fun (_, n) => a.missed n fun f => a.o.json || a.reading.skipped.get.contains f).flatten
   let strange := missed.filter fun (f, _) => a.reading.skipped.get.contains f && a.o.within.isEmpty && !names.any fun (point, _) => sameKind point f
   let failed := if a.w.lost.isEmpty then [] else [s!"Not read, and not in this answer: {reasons (a.w.lost.map (·.2))}"]
   let notes := if strange.isEmpty then [] else [s!"The word is in files that were not read, and not in this answer: {"; ".intercalate ((strange.take 3).map fun (f, why) => s!"{f}, {why}")}{if strange.length > 3 then s!"; and {strange.length - 3} more" else ""}"]
