@@ -1,9 +1,8 @@
-// This program tests how mitos reads routes. `shapes write <seed> <count>` prints a program, and `shapes check <folder> <reader>` runs one, and compares what it answers
-// with what the reader says of it.
+// This program tests how mitos reads routes. `shapes write <seed> <count>` prints a program, and `shapes check <folder> <mitos-rows>` runs one, and compares what it answers
+// with what `mitos-rows facts` says of it.
 //
-//	go build -o /tmp/reader . # in readers/go
 //	go run shapes.go write 7 50 > /tmp/shop/main.go # with the go.mod and the go.sum of ../routers beside it, in a repository
-//	go run shapes.go check /tmp/shop /tmp/reader
+//	go run shapes.go check /tmp/shop <cli>/.lake/build/bin/mitos-rows
 //
 // A program is made out of the ways in which programs register routes. The same seed gives the same one.
 //
@@ -489,7 +488,7 @@ func check(dir, reader string, requests []string) bool {
 		})
 	}
 	groups, links, holes := map[string]found{}, map[[2]string]bool{}, []found{}
-	for text := range strings.Lines(run(reader, "", ".")) {
+	for text := range strings.Lines(run(reader, "", "facts", "go", ".")) {
 		var l found
 		if json.Unmarshal([]byte(text), &l) != nil {
 			continue
