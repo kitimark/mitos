@@ -134,7 +134,7 @@ def reach (prog root a b : String) : IO UInt32 := do
     let mut top : Array (Nat × Nat × Nat × String) := #[]
     let inv := X.place.fold (fun (m : HashMap Nat Name) p i => m.insert i p) ∅
     let tag : Only.Act → String
-      | .load .. => "load" | .store .. => "store" | .blind .. => "blind" | .call .. => "call" | .away .. => "away" | .lent .. => "lent" | .out => "out" | .ran .. => "ran"
+      | .load .. => "load" | .store .. => "store" | .call .. => "call" | .away .. => "away" | .lent .. => "lent" | .out => "out" | .ran .. => "ran"
       | .fill .. => "fill" | .first => "first" | .look .. => "look" | .gain .. => "gain"
     for i in [0:X.vals.size] do
       let n := X.vals[i]!.size; let w := X.acts[i]!.list; let e := X.to[i]!.size

@@ -52,8 +52,10 @@ def outside : Name := ⟨"", "", "outside"⟩
 @[expose] def gone (o : Name) : Name := o.sub " got outside"
 /-- What is in some box. What it leads to is said here once, and not for each box. -/
 @[expose] def given : Name := ⟨"", "", "given"⟩
-/-- Each object that the project makes. -/
-@[expose] def each : Name := ⟨"", "", "each object"⟩
+/-- What is stored at this part of an object that nobody knows. Each object of the project can be that one, so who reads this part of an object gets it too. -/
+@[expose] def somewhere (path : String) : Name := ⟨"", "", s!"somewhere {path}"⟩
+/-- And all of it, at any part. -/
+@[expose] def someBox : Name := ⟨"", boxWord, "stored somewhere box"⟩
 
 /-- A box with nothing in it that can run. A value of it is a library's own. -/
 @[expose] def own : Name := ⟨"", boxWord, "its own box"⟩
@@ -64,7 +66,6 @@ def outside : Name := ⟨"", "", "outside"⟩
 inductive Act where
   | load (d : Name) (path : String)
   | store (s : Name) (path : String)
-  | blind (path : String)                -- a store through something that is not known
   | call (c : Call)
   | away (c : Call)                      -- the call can go to code that nobody gave. 
   | lent (c : Call)                      -- a method that is called on a value of a library: it can be one that got outside
@@ -206,16 +207,14 @@ variable (L : Rules) (K : Code)
 @[expose] def react (w : Act) (v : Val) : List Clause :=
   match w, v with
   | .load d _, .any => [.put d .any]
-  | .load d f, .obj o n => if o = outside ∨ Name.isBox o = true then [.put d v] else ((parts f n).filter (K.live o)).flatMap fun x => .link (o.sub x) d :: if K.paths.contains x then [.on (gone o) (.look d x)] else []
+  | .load d f, .obj o n => if o = outside ∨ Name.isBox o = true then [.put d v] else ((parts f n).filter (K.live o)).flatMap fun x => .link (o.sub x) d :: if K.paths.contains x then [.link (somewhere x) d, .on (gone o) (.look d x)] else []
   | .load .., _ => []
-  | .store s f, .any => [.link s outside, .on each (.blind f)]
+  | .store s f, .any => [.link s outside, .link s (somewhere f), .link s (all someBox)] ++ asBox someBox
   | .store s f, .obj o _ =>
     if o = own then [.link s outside] else if o = outside ∨ Name.isBox o = true then
       (if o = outside then [] else [.link s (all o)]) ++ [.link s outside, .link s (far f), .link s (all farBox)] ++ asBox farBox
     else [.link s (o.sub f)]
   | .store .., _ => []
-  | .blind f, .obj o _ => [.put (o.sub f) .any]
-  | .blind _, _ => []
   | .call c, .any => .goes c.site.word "?" s!"{c.site.text} calls something that is not known" :: .on (all own) (.away c) :: c.outs.map (.put · .any)
   | .call c, .obj o _ => if (L.typed = true ∨ ofPart c = true) ∧ o ≠ outside ∧ Name.isBox o = false then [] else .on (all own) (.away c) :: -- an object of the project is called by its type
       if o = outside then c.outs.map (.put · v) ++ match c.callee with
@@ -243,7 +242,7 @@ variable (L : Rules) (K : Code)
   | .first, .func f => runs K (ref f) [f]
   | .first, .inst t => runs K (methodsBox t) ((seen L K t).map (·.fn))
   | .first, .obj o n => let b := ref o -- each object is a box once, so a box that leads to it does not copy what is in it
-      asBox b ++ .on (gone o) (.gain b) :: (("" :: "{*}" :: parts "[*]" n).filter (K.live o)).map fun x => .link (o.sub x) (all b)
+      asBox b ++ .link (full someBox) (all b) :: .on (gone o) (.gain b) :: (("" :: "{*}" :: parts "[*]" n).filter (K.live o)).map fun x => .link (o.sub x) (all b)
   | .first, _ => []
   | .look d f, .obj _ _ => [.link (far f) d]
   | .look .., _ => []
@@ -254,7 +253,7 @@ variable (L : Rules) (K : Code)
 
 /-- What a step says. -/
 @[expose] def ofStep : Step → List Clause
-  | .is d v => if v.words then [] else .put d v :: match v with | .obj .. => [.put each v] | _ => []
+  | .is d v => if v.words then [] else [.put d v]
   | .copy d s => [.link s d]
   | .load d p f => [.on p (.load d f)]
   | .store p f s => [.on p (.store s f)]
@@ -266,7 +265,7 @@ variable (L : Rules) (K : Code)
     | .method p m => [.goes c.site.word m.text "", .on p (.call c)]
 
 @[expose] def start (us : List Unit) : List Clause :=
-  .on outside .out :: .put outside lib :: .put (all own) lib :: .on given .first :: K.parts.flatMap (fun (o, f) => [.on (gone o) (.look (o.sub f) f)]) ++ us.flatMap fun u => (u.fns.filter L.api).map (fun F => .put outside (.func F.name)) ++ u.steps.flatMap (ofStep L K)
+  .on outside .out :: .put outside lib :: .put (all own) lib :: .on given .first :: K.parts.flatMap (fun (o, f) => [.link (somewhere f) (o.sub f), .on (gone o) (.look (o.sub f) f)]) ++ us.flatMap fun u => (u.fns.filter L.api).map (fun F => .put outside (.func F.name)) ++ u.steps.flatMap (ofStep L K)
 
 /-- **What can happen**, if only what gets outside can be called from there. -/
 inductive Only (us : List Unit) : Clause → Prop
