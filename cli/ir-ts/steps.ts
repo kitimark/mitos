@@ -595,7 +595,6 @@ class Writer {
         if (!ts.isPropertyDeclaration(m) || isStatic(m)) continue
         const v = m.initializer ? this.expr(m.initializer) : none
         this.set(O, this.p.keyOfName(m.name), v)
-        if (m.modifiers?.some(x => x.kind === K.DeclareKeyword) || !m.initializer && !this.p.accessors.size) continue
       }
       if (!c) return
       c.parameters.forEach((p, i) => {

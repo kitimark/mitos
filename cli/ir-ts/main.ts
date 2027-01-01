@@ -1,6 +1,5 @@
 // The TypeScript reader of the trial. It answers what mitos asks, and knows no protocol and no library.
-import { readFileSync } from "node:fs"
-import { dirname, join, relative, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import ts from "typescript"
 import { type Ask, type Say, decode, encode, natAt } from "./pen.ts"
