@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+async function f() { throw { m: target } }
+export async function start() { const [r] = await Promise.allSettled([f()]); (r as any).reason.m() }
+start()
+== case
+form: the reason in `Promise.allSettled` is what an async function throws
+true: yes
