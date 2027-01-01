@@ -413,7 +413,9 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   let words := us.flatMap fun u => (if own.contains u.name then [] else (u.fns.map (·.name.text)).filter bare) ++ u.steps.filterMap fun
     | .call { callee := .method _ f, .. } => if f.unit == "" && bare f.text then some f.text else none
     | _ => none
-  let ends := us.foldl (init := HashSet.ofList words) fun m u => if own.contains u.name then u.fns.foldl (fun m F => m.erase F.name.text) m else m
+  -- A symbol that somebody gives is the way from one language to another one.
+  let ends := us.foldl (init := us.foldl (fun m u => u.symbols.foldl (fun m (s, _) => m.erase s) m) (HashSet.ofList words)) fun m u =>
+    if own.contains u.name then u.fns.foldl (fun m F => m.erase F.name.text) m else m
   let asks := Rows.textAsks us
   let facts := facts.filter fun | .link _ l => !ends.contains l.dst && !ends.contains l.src | .hole _ h => !asks.contains h.why | _ => true
   -- What is not known here is no name that only another language has. An operation can be one, so those stay as they are.
