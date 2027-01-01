@@ -20,24 +20,29 @@ structure Saying where
 
 abbrev Say := StateM Saying
 
-section
-variable (p : Project) (r : Registry) (h : Here)
-
-def place (n : Name) (line : Option Nat := none) : String :=
-  match line, h.m.spans[n]?, p.known[n]? with
-  | some l, _, _ => s!"{h.m.path}:{l}"
-  | none, some d, _ => s!"{h.m.path}:{d.range.pos.line}"
+def place (p : Project) (m : Source) (n : Name) (line : Option Nat := none) : String :=
+  match line, m.spans[n]?, p.known[n]? with
+  | some l, _, _ => s!"{m.path}:{l}"
+  | none, some d, _ => s!"{m.path}:{d.range.pos.line}"
   | none, none, some (f, l) => s!"{f}:{l}"
-  | none, none, none => h.m.path
+  | none, none, none => m.path
 
-def link (how : String) (a b : Name) (line : Option Nat := none) (again : Bool := false) : Say Unit := do
+def link (p : Project) (m : Source) (how : String) (a b : Name) (line : Option Nat := none) (again : Bool := false) : Say Unit := do
   let (a, b) := (p.owner a, p.owner b)
   if a == b || !p.own b || !again && (← get).seen.contains (a, b) then return
-  modify fun s => { s with seen := s.seen.insert (a, b), refs := s.refs.push ⟨p.name h.m.i a, p.name h.m.i b, how, place p h a line⟩ }
+  modify fun s => { s with seen := s.seen.insert (a, b), refs := s.refs.push ⟨p.name m.i a, p.name m.i b, how, place p m a line⟩ }
 
 /-- With no name in `to` nothing is missing. -/
-def gap (src : Ir.Name) (to : List Name) (why : String) : Say Unit := do
-  unless to.isEmpty do modify fun s => { s with gaps := s.gaps.push { src, dst := (Std.HashSet.ofList to).toList.map (p.name h.m.i), why } }
+def gap (p : Project) (m : Source) (src : Ir.Name) (to : List Name) (why : String) : Say Unit := do
+  unless to.isEmpty do modify fun s => { s with gaps := s.gaps.push { src, dst := (Std.HashSet.ofList to).toList.map (p.name m.i), why } }
+
+/-- Whether `a` stands above `b`. Nothing uses what stands below it in its file. -/
+def isAbove (m : Source) (a b : Name) : Bool := match m.spans[a]?, m.spans[b]? with
+  | some x, some y => x.range.pos.lt y.range.pos
+  | _, _ => true
+
+section
+variable (p : Project) (r : Registry) (h : Here)
 
 def sayUses : Say Unit := do
   let mut linked : Std.HashSet (Name × Name × String) := {}
@@ -48,15 +53,15 @@ def sayUses : Say Unit := do
         let dst := p.owner d
         if dst != src && !linked.contains (src, dst, rel) then
           linked := linked.insert (src, dst, rel)
-          link p h rel src dst ((h.uses.inside[(src, d)]?).orElse fun _ => h.uses.inside[(src, dst)]?) true
+          link p h.m rel src dst ((h.uses.inside[(src, d)]?).orElse fun _ => h.uses.inside[(src, dst)]?) true
   -- What the source names and the compiled files do not keep.
-  for ((src, d), l) in h.uses.inside do link p h "names" src d (some l)
+  for ((src, d), l) in h.uses.inside do link p h.m "names" src d (some l)
   let mut once : Std.HashSet Name := {}
   let spans := h.m.spans.toList.filter fun (n, _) => p.known.contains n
   for (d, at_) in h.uses.loose do
     let dst := p.owner d
     -- What stands in a declaration is its own, as a name in a comment of Verso.
-    for (n, s) in spans do if !at_.lt s.range.pos && at_.lt s.range.endPos && !(plain n).isPrefixOf (plain dst) then link p h "names" n dst (some at_.line)
+    for (n, s) in spans do if !at_.lt s.range.pos && at_.lt s.range.endPos && !(plain n).isPrefixOf (plain dst) then link p h.m "names" n dst (some at_.line)
     if p.own d && !once.contains dst then
       once := once.insert dst
       modify fun s => { s with refs := s.refs.push ⟨fileName h.m.path, p.name h.m.i dst, "names", s!"{h.m.path}:{at_.line}"⟩ }
@@ -66,20 +71,20 @@ def saySyntax : Say Unit := do
   let i := h.m.i
   for n in h.named do
     for k in ((h.wrote[n]?.map (·.kinds)).getD {}) do
-      if p.own k && !(h.within[n]?.any fun c => (h.m.spans[p.owner k]?).any fun s => p.home i k == i && c.holds s.range.pos) then link p h "names" n k
+      if p.own k && !(h.within[n]?.any fun c => (h.m.spans[p.owner k]?).any fun s => p.home i k == i && c.holds s.range.pos) then link p h.m "names" n k
   -- A command that declares nothing belongs to the file.
   let mine := Std.HashSet.ofList (h.within.toList.map fun (_, c) => (c.first.line, c.first.column))
   let mut once : NameSet := {}
-  for c in h.m.cmds do unless mine.contains (c.first.line, c.first.column) do
+  for c in h.cmds do unless mine.contains (c.first.line, c.first.column) do
     for k in (wroteIn h.map (p.isForeign r h.m) c.stx).kinds do if p.own k && !once.contains k then
       once := once.insert k
       modify fun s => { s with refs := s.refs.push ⟨fileName h.m.path, p.name i (p.owner k), "names", s!"{h.m.path}:{c.first.line}"⟩ }
-  for e in r.byFile.getD i #[] do for k in e.kinds do if p.own k then link p h "runs" k e.name
+  for e in r.byFile.getD i #[] do for k in e.kinds do if p.own k then link p h.m "runs" k e.name
   for c in h.m.data.constants do
     let n := p.owner c.name
     if n == c.name then
-      for q in r.quotes.getD n [] do if p.own q then link p h "names" n q
-      gap p h (p.name i n) ((r.texts.getD n []).filter (· != n)) s!"{p.shown i n} can look up a name that it has as a text"
+      for q in r.quotes.getD n [] do if p.own q then link p h.m "names" n q
+      gap p h.m (p.name i n) ((r.texts.getD n []).filter (· != n)) s!"{p.shown i n} can look up a name that it has as a text"
 
 /-- Whether a tactic can have run for it. A definition can have a proof inside, and an argument can have a tactic as its default. -/
 def canProve (w : Wrote) (terms : Std.HashSet Name) (foreign : Bool) : Bool :=
@@ -102,17 +107,11 @@ def leftOf (m : Source) (n : Name) : List Name := Id.run do
 def localInstances : List (Name × Bool) := Id.run do
   let isCoercion (n : Name) : Bool := r.instances.getD n false || ((h.m.find? n).bind fun c => goalOf h.m.env c.type).any fun (c, _) => coercions.contains c
   let mut out := []
-  for c in h.m.cmds do
+  for c in h.cmds do
     unless (c.stx.find? (·.isOfKind ``Parser.Term.local)).isSome && (c.stx.find? fun x => x.isOfKind ``Parser.Command.instance || x.isOfKind ``Parser.Attr.instance).isSome do continue
     for (n, at_) in h.uses.loose do if c.holds at_ then out := (p.owner n, isCoercion n) :: out
     for (n, s) in h.m.spans do if c.holds s.range.pos && p.known.contains n then out := (n, isCoercion n) :: out
   return out.eraseDups
-
-/-- A place where the file has a name, if it is its own. -/
-def startOf (n : Name) : Option Position := (h.m.spans[n]?).map (·.range.pos)
-def isAbove (a b : Name) : Bool := match startOf h a, startOf h b with
-  | some x, some y => x.lt y
-  | _, _ => true
 
 def sayHidden (around : Around) : Say Unit := do
   let i := h.m.i
@@ -129,18 +128,18 @@ def sayHidden (around : Around) : Say Unit := do
     -- An option that is set for it, or for all below.
     for c in (h.within[d]?).toList do
       let isOption (o : Name) : Bool := p.own o && (h.m.find? o).any (·.type.getAppFn.isConstOf ``Lean.Option)
-      for (o, _) in c.options do if isOption o then gap p h src [o] s!"{h.m.path} sets the option {p.shown i o} above it, and Lean does not say if that changes something"
-      for x in c.stx.topDown do if (lastOf x.getKind) == "set_option" && isOption x[1].getId then link p h "names" d x[1].getId
+      for (o, _) in c.options do if isOption o then gap p h.m src [o] s!"{h.m.path} sets the option {p.shown i o} above it, and Lean does not say if that changes something"
+      for x in c.stx.topDown do if (lastOf x.getKind) == "set_option" && isOption x[1].getId then link p h.m "names" d x[1].getId
     if foreign then
-      gap p h src ((p.untold h w).filter (· != d)) s!"{p.shown i d} can run an elaborator or a macro of the project, and Lean does not say which name that looked up"
-      if w.kinds.any r.searching.contains then gap p h src ((p.near i).filter (· != d)) s!"{p.shown i d} can run an elaborator or a macro of the project, and Lean does not say which declarations that looked through"
+      gap p h.m src ((p.untold h w).filter (· != d)) s!"{p.shown i d} can run an elaborator or a macro of the project, and Lean does not say which name that looked up"
+      if w.kinds.any r.searching.contains then gap p h.m src ((p.near i).filter (· != d)) s!"{p.shown i d} can run an elaborator or a macro of the project, and Lean does not say which declarations that looked through"
     let isCopy := r.instances.contains d && (h.within[d]?).any (fun c => c.stx.find? (fun x => x.isToken "deriving") |>.isSome) || w.words.contains "inferInstanceAs"
     -- A syntax of Lean for which the project has a program too. One of its own leads there by itself.
     let called := r.called p i (w.kinds.toList.filter fun k => !p.own k) []
-    for e in called do if e.silent && e.name != d then gap p h src [e.name] s!"{p.shown i e.name} is registered in {plain e.ext}, and Lean does not say for which declaration something took it from there"
-    let quiet := around.quiet.filter fun e => e.name != d && isAbove h e.name d && (!e.byTactic || prove) && (!e.foreign || foreign || prove && around.library) &&
+    for e in called do if e.silent && e.name != d then gap p h.m src [e.name] s!"{p.shown i e.name} is registered in {plain e.ext}, and Lean does not say for which declaration something took it from there"
+    let quiet := around.quiet.filter fun e => e.name != d && isAbove h.m e.name d && (!e.byTactic || prove) && (!e.foreign || foreign || prove && around.library) &&
       (e.ext != derivesBy || isCopy)
-    let instances := ((if isCopy then around.copied ++ locals.map (·.1) else []) ++ coercions).filter fun n => n != d && isAbove h n d
+    let instances := ((if isCopy then around.copied ++ locals.map (·.1) else []) ++ coercions).filter fun n => n != d && isAbove h.m n d
     if quiet.isEmpty && instances.isEmpty then continue
     let start := terms.toList.filter p.own |>.map p.owner |>.filter (· != d)
     let written := (h.uses.inside.toList.filter fun ((a, _), _) => a == d).map fun ((_, n), _) => p.owner n
@@ -150,7 +149,7 @@ def sayHidden (around : Around) : Say Unit := do
     for e in quiet do
       if acts e.name || e.words.any outer.words.contains then
         let t := p.shown i e.name
-        gap p h src [e.name] <|
+        gap p h.m src [e.name] <|
           if e.ext == derivesBy then s!"{p.shown i d} can be made by a deriving handler of the project, and Lean does not say by which"
           else if e.byTactic then s!"{t} is {if e.isProof then "a simp theorem that holds by rfl" else "a simproc"}, and simp leaves no trace of it"
           else s!"{t} is registered in {plain e.ext}, and Lean does not say for which declaration something took it from there"
@@ -166,7 +165,7 @@ def sayHidden (around : Around) : Say Unit := do
         let next := around.copied.foldl (init := asks) fun s n => if s.contains (r.classOf.getD n .anonymous) then s.insertMany (r.spare.getD n []) else s
         (asks, more) := (next, next.size > asks.size)
       let asked := if asks.isEmpty then [] else around.copied.filter fun n => n != d && !names.contains n && asks.contains (r.classOf.getD n .anonymous) && acts n
-      gap p h src (names ++ asked) s!"{p.shown i d} can have an instance that Lean unfolds, and then nothing says so"
+      gap p h.m src (names ++ asked) s!"{p.shown i d} can have an instance that Lean unfolds, and then nothing says so"
 
 /-- Code that Lean checked and forgot. -/
 def sayForgotten : Say Unit := do
@@ -178,8 +177,8 @@ def sayForgotten : Say Unit := do
   let told := (h.uses.loose.toList.filter fun (n, at_) => inside at_ && p.own n).map fun (n, _) => p.owner n
   let untold := p.untold h w
   let src := fileName h.m.path
-  gap p h src (p.acting r i (told ++ untold) w.kinds.toList w.words.toList) s!"{h.m.path} has an example or a command, and it can use this without a name"
-  for n in untold do gap p h src [n] s!"{h.m.path} has the word {lastOf n} in an example or a command, and Lean does not say what it is"
+  gap p h.m src (p.acting r i (told ++ untold) w.kinds.toList w.words.toList) s!"{h.m.path} has an example or a command, and it can use this without a name"
+  for n in untold do gap p h.m src [n] s!"{h.m.path} has the word {lastOf n} in an example or a command, and Lean does not say what it is"
 
 /-- An attribute such as `@[to_additive b]` on `a` makes `b` a copy of `a`, and nothing in `b` says so. But Lean gives `b` the place of the attribute. So a declaration that is
 written inside of another one depends on it, and one that is written in a command depends on what that command names. One that says nothing of its origin could come from each
@@ -196,13 +195,13 @@ def sayCopies : Say Unit := do
       let isPart := around.any fun (t, c, e) => t == n.getPrefix && t != m && !(c == a && e == b)
       -- A helper such as `m.go` is one too, but it stands behind the name of `m`, and an attribute stands before it.
       let isHelper := (plain m).isPrefixOf (plain n) && (h.m.spans[m]?.all fun s => s.selectionRange.pos.lt a)
-      unless (c == a && e == b) || isHelper || isPart do link p h "states" n m
+      unless (c == a && e == b) || isHelper || isPart do link p h.m "states" n m
     around := (n, a, b) :: around
-  for c in h.m.cmds do
+  for c in h.cmds do
     unless declaring.contains (Cmd.inner c.stx).getKind do
       for (n, a, _) in placed do if c.holds a then
         for (d, at_) in h.uses.loose do
-          if c.holds at_ && p.own d && !(plain n).isPrefixOf (plain (p.owner d)) then link p h "states" n d
+          if c.holds at_ && p.own d && !(plain n).isPrefixOf (plain (p.owner d)) then link p h.m "states" n d
   -- A public part of a private declaration has the name without the module.
   let users := Std.HashSet.ofList (h.m.spans.toList.map fun (n, _) => plain n)
   for c in h.m.data.constants do
@@ -211,7 +210,7 @@ def sayCopies : Say Unit := do
       (c.name :: prefixes c.name).any (·.isInternalDetail) then continue
     let uses := (p.usesOf c).map fun (_, d) => plain d
     unless (prefixes (plain c.name)).any fun n => uses.contains n || users.contains n do
-      gap p h (p.name h.m.i c.name) (placed.map (·.1)) s!"{p.shown h.m.i c.name} was made from something in {h.m.path}, and Lean does not say from what"
+      gap p h.m (p.name h.m.i c.name) (placed.map (·.1)) s!"{p.shown h.m.i c.name} was made from something in {h.m.path}, and Lean does not say from what"
 where
   prefixes : Name → List Name
     | .str p _ | .num p _ => p :: prefixes p
@@ -222,7 +221,7 @@ def sayExtensions : Say Unit := do
   for c in h.m.data.constants do
     if c.type.getAppFn.constName?.any fun n => ["Extension", "Attribute", "Ext"].any fun e => (lastOf n).endsWith e then
       let n := p.owner c.name
-      gap p h (p.name h.m.i n) ((r.entries.toList.filter fun e => e.foreign && e.name != n && (p.below.getD e.file {}).contains h.m.i).map (·.name))
+      gap p h.m (p.name h.m.i n) ((r.entries.toList.filter fun e => e.foreign && e.name != n && (p.below.getD e.file {}).contains h.m.i).map (·.name))
         s!"an attribute or a command can put a name into {p.shown h.m.i n}, and Lean does not say who takes it out"
 
 def sayOld : Say Unit := do
@@ -251,23 +250,15 @@ def Project.decls (p : Project) (r : Registry) (registered : Std.HashSet Name) (
       note := if mine.contains n && span.isSome then s!"Lean can use {p.shown h.m.i n} without a trace. The known ways are followed (README)." else "" }
   return out
 
-/-- What was said of one file. -/
-structure Said where
-  unit : Ir.Unit
-  here : Here
-  /-- The pairs that a term or a type has. -/
-  terms : Std.HashSet (Name × Name)
-  deriving Inhabited
-
-def Project.said (p : Project) (r : Registry) (registered : Std.HashSet Name) (m : Source) : Said :=
-  let h := p.here (p.isForeign r m) m
+/-- What one file says. Nothing of it is needed for another one. -/
+def Project.said (p : Project) (r : Registry) (registered : Std.HashSet Name) (m : Source) (runs : Array Ir.Ref × Array Ir.Gap) : IO Ir.Unit := do
+  let h := p.here (p.isForeign r m) m (← m.commands)
   let steps : Say Unit := do
     sayOld p h; sayUses p h; saySyntax p r h; sayForgotten p r h
     if m.fresh then sayHidden p r h (p.around r h)
     sayCopies p h; sayExtensions p r h
   let (_, s) := steps.run {}
-  let terms := .ofList (m.data.constants.toList.flatMap fun c => (p.usesOf c).map fun (_, d) => (p.owner c.name, p.owner d))
-  { unit := { name := m.path, decls := p.decls r registered h, refs := s.refs, gaps := s.gaps }, here := h, terms }
+  return { name := m.path, of := m.of, decls := p.decls r registered h, refs := s.refs ++ runs.1, gaps := s.gaps ++ runs.2 }
 
 /-- A file that Lean has not read. It can use the names that its text has, and those that act there. -/
 def Project.saidBad (p : Project) (r : Registry) (signs : List (Name × List String)) (k : Nat) : Ir.Unit := Id.run do

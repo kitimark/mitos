@@ -39,18 +39,19 @@ unsafe def main (args : List String) : IO Unit := do
   let r ← Runtime.markPersistent (p.registry fun i => weak.getD i false)
   step s!"registry, {r.entries.size} entries"
   let registered := Std.HashSet.ofArray (r.entries.map (·.name))
-  let said ← Runtime.markPersistent ((p.mods.map fun m => Task.spawn fun _ => p.said r registered m).map (·.get))
-  step "said"
-  let runs := p.runs (← nativeWords root) said
+  let runs ← Runtime.markPersistent (p.runs (← nativeWords root))
   step "runs"
-  let signs := if p.bad.isEmpty then [] else signsOf p
-  let units := (said.zip runs).map fun (s, (refs, gaps)) => { s.unit with refs := s.unit.refs ++ refs, gaps := s.unit.gaps ++ gaps }
-  let units := (units.zip p.mods).map fun (u, m) => { u with of := m.of }
-  let bad := ((Array.range p.bad.size).map fun k => Task.spawn fun _ => p.saidBad r signs k).map (·.get)
-  step "bad"
-  let asked := (← asked.get).toList
-  Lines.all (units ++ bad) asked
-  step "written"
-  (← IO.getStdout).flush
+  let signs ← Runtime.markPersistent (if p.bad.isEmpty then [] else signsOf p)
+  let out ← IO.getStdout
+  out.putStr (Lines.start (← asked.get).toList)
+  -- A few files at a time, so that what is said of one is gone when the next ones come.
+  let all := (Array.range p.mods.size).map (Sum.inl ·) ++ (Array.range p.bad.size).map (Sum.inr ·)
+  for k in [0:all.size:64] do
+    let tasks ← (all.extract k (k + 64)).mapM fun x => IO.asTask do match x with
+      | .inl i => return Lines.unit (← p.said r registered p.mods[i]! runs[i]!)
+      | .inr k => return Lines.unit (p.saidBad r signs k)
+    for t in tasks do out.putStr (← IO.ofExcept t.get)
+  step "said"
+  out.flush
   -- The environments are never freed, so there is nothing to wait for.
   IO.Process.exit 0
