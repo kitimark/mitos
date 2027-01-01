@@ -2,6 +2,7 @@ module
 
 public import Ir.Rows.ScriptNet
 public import Ir.Rows.GoNet
+public import Ir.Rows.C
 
 public section
 
@@ -9,7 +10,7 @@ public section
 
 namespace Ir.Rows
 
-def all : List Row := Script.all ++ Script.net ++ Go.all ++ Go.net
+def all : List Row := Script.all ++ Script.net ++ Go.all ++ Go.net ++ C.all
 
 /-- A method of a library that has no row can still be one that the project gave this object. Then it runs, next to what the library does. -/
 def ofObject (name : String) : Row :=
@@ -30,6 +31,7 @@ def scripts : Name → Option Row :=
 def find (own : String → Bool) (beside : Bool) : Name → Option Row :=
   let script := scripts
   let go := table (Go.all ++ Go.net) (fun n => Go.canon n.text) own
+  let c := table C.all (·.text) own
   fun n =>
     if own n.unit then none
     else if n.unit == "library" then match script n with
@@ -39,6 +41,7 @@ def find (own : String → Bool) (beside : Bool) : Name → Option Row :=
         | _ => none
     else if n.unit == "" && isPart n.text then
       if let some r := script n then some r else if beside then match n.text.splitOn " " with | how :: rest => some (Script.part how (" ".intercalate rest)) | [] => none else none
+    else if n.unit == "" then c n
     else go n
 
 /-- These words keep something beside an object. -/

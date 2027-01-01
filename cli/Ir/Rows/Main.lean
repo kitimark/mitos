@@ -198,9 +198,48 @@ def showPlaces (P : Project) (w : String) : IO _root_.Unit := do
     IO.println s!"{p.text} = {((P.words.vals p).map fun v => (repr v).pretty 1000000)}"
     IO.println s!"    from {((P.words.back.getD i []).map name).take 12}"
 
+/-! ### Rows that are missing -/
+
+/-- The name of a function of a library, as a row would have it. -/
+def rowName (f : Name) : String := if f.unit == "library" then Script.canon f.text else if f.unit == "" then f.text else Go.canon f.text
+
+/-- For each open place of the project, what it comes from. Goes back from what is not known to the calls of libraries that it came out of, and counts each function once for
+each open place. -/
+def missing (P : Project) : IO _root_.Unit := do
+  let own := HashSet.ofList (P.units.flatMap fun u => u.fns.map (·.name))
+  -- A box is what a library got at one call, and what it gives there. So each one stands for the function of that call.
+  let mut boxes : HashMap String Name := ∅
+  let mut gives : HashMap Nat (List Name) := ∅
+  for c in P.calls do if let some f := Callee.name c.callee then unless own.contains f do
+    boxes := boxes.insert (Only.box c).text f
+    for o in c.outs do if let some i := P.ans.place[o]? then gives := gives.insert i (f :: gives.getD i [])
+  let dark : HashMap Nat String := Id.run do
+    let mut m := ∅
+    for u in P.units do for s in u.steps do match s with
+      | .dark d w => if let some i := P.ans.place[d]? then m := m.insert i w
+      | .is d .any => if let some i := P.ans.place[d]? then m := m.insertIfNew i "something that the reader does not know"
+      | _ => pure ()
+    return m
+  let mut count : HashMap String Nat := ∅
+  let mut opens := 0
+  for c in P.calls do
+    let p := match c.callee with | .value p | .method p _ => p | .known _ => default
+    let vs := if p.text == "" then [] else P.words.others p
+    unless strange vs do continue
+    opens := opens + 1
+    let mut why : List String := []
+    for v in vs do if let .obj o _ := v then if let some f := boxes[o.text]? then why := rowName f :: why
+    for q in P.words.behind p do if let .nr i := q then
+      why := (gives.getD i []).map rowName ++ why
+      if let some w := dark[i]? then why := s!"({w})" :: why
+    for w in (if why.isEmpty then ["(no function: a value of a library gets there)"] else why).eraseDups do count := count.insert w (count.getD w 0 + 1)
+  IO.println s!"{opens} calls are open. What they come from, with the number of calls:"
+  for (w, n) in (count.toArray.qsort fun x y => x.2 > y.2 || x.2 == y.2 && x.1 < y.1).toList.take 40 do IO.println s!"{n}\t{w}"
+
 public def main (args : List String) : IO UInt32 := do
   match args with
   | ["ops", p, r] => ops (← project p r); return 0
+  | ["missing", p, r] => missing (← project p r); return 0
   | ["show", p, r, w] => showPlaces (← project p r) w; return 0
   | ["ask", p, r, a, b] | ["reach", p, r, a, b] => askOne (← project p r) a b
   | _ => IO.eprintln "mitos-rows ops|ask|missing <readers> <folders> ..."; return 2

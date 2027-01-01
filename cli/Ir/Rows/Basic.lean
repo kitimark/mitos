@@ -228,7 +228,8 @@ structure Env where
       ((if r.more then leave E c else unsaid E r c) ++ x.1, x.2)
     | none => (leave E c, [])
   | .is d (.func f) => match E.find f with
-    | some r => -- a function of a library as a value: it gets a body here
+    | some r => -- a function of a library as a value: it gets a body here, if the row says all
+      if r.more then ([s], []) else
       let h : Here := ⟨u, nr, "", [], [], E.text⟩
       let ps := (List.range r.arity).map fun i => h.own (.par "it" i)
       let os := (List.range r.results).map fun i => h.own (.res "it" i)
@@ -470,6 +471,8 @@ theorem from_of {E : Env} {u : Unit} {s} (hs : s ∈ (grownWith E u).steps) : Fr
   · rename_i d f
     split at hs
     · rename_i r e
+      split at hs
+      · simp at hs; exact .old (hs ▸ ht)
       rcases List.mem_cons.1 hs with rfl | hs
       · exact .value d f _ ht rfl rfl
       · refine .row _ r f rfl e (Row.fine_at hs) (.inr (.inr ?_)) (.inr ⟨d, ht⟩)
@@ -489,7 +492,9 @@ theorem fn_of {E : Env} {u : Unit} {F} (hF : F ∈ (grownWith E u).fns) : F ∈ 
     · exact Row.fineFn_at (who := c.site.word) hF
     · simp at hF
   · split at hF
-    · rcases List.mem_cons.1 hF with rfl | hF
+    · split at hF
+      · simp at hF
+      rcases List.mem_cons.1 hF with rfl | hF
       · refine ⟨rfl, marked_its _, fun q hq => ?_⟩
         simp only [List.mem_map] at hq; obtain ⟨k, -, rfl⟩ := hq; exact ⟨rfl, rfl⟩
       · exact Row.fineFn_at (who := _) hF
