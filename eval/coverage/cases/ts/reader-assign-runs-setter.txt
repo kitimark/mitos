@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+const o = { g: () => {}, set f(h: () => void) { this.g = h } }
+export function start() { Object.assign(o, { f: target }); o.g() }
+start()
+== case
+form: Object.assign runs a setter of its target
+true: yes

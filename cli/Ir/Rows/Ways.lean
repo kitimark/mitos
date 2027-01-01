@@ -44,7 +44,7 @@ structure Ways where
 
 /-- `shop.row` and `.p` of `any shop.row.p`, a field of each struct of this type. -/
 def fieldOf (p : Name) : Option (String × String) :=
-  if p.text.startsWith "any " || p.text.startsWith "far " then
+  if (p.text.startsWith "any " || p.text.startsWith "far ") && !p.text.contains '=' then
     match (((p.text.drop 4).copy.splitOn ".").reverse) with
     | f :: t => some (".".intercalate t.reverse, "." ++ f)
     | [] => none
@@ -143,6 +143,16 @@ def Ways.all (D : Ways) (p : Name) : StateM Trail (List Val) := do
   modify fun t => { t with all := p :: t.all }
   return D.words.vals p
 
+/-- What leads to this field of each struct and brings nothing of its own: a place where nothing is, as what code outside puts into a struct that it never gets, and
+`any a.row.h =func()`, the same field for who knows only its type. -/
+def Ways.idle (D : Ways) (p : Name) : List Name :=
+  let nothing (a : Name) : Bool := (D.words.ans.place[a]?).isNone || (D.words.others a).isEmpty && (D.words.table[spot D.words.ans a]?).all (·.isEmpty)
+  (D.defs.getD p []).flatMap fun
+    | .copy a => if nothing a then [a] else
+      if a.text.startsWith (p.text ++ " =") && (D.defs.getD a []).all fun | .copy b => b == p || nothing b | _ => false then
+        a :: (D.defs.getD a []).filterMap fun | .copy b => if b == p then none else some b | _ => none else []
+    | _ => []
+
 /-- What a place has on this way. `level`: in which of the calls it is. -/
 def Ways.eval (D : Ways) (w : Way) (site : String) : Nat → List Name → Nat → Name → StateM Trail (List Val)
   | 0, _, _, p => D.all p
@@ -161,7 +171,7 @@ def Ways.eval (D : Ways) (w : Way) (site : String) : Nat → List Name → Nat �
         -- All of them can have what somebody puts there by the address of one. Each struct has its own way, so that one says it, if this place has nothing of its own.
         let shared := (D.defs.getD name []).filterMap fun | .copy a => if (fieldOf a).isSome then some a else none | _ => none
         if shared.any fun a => (D.defs.getD a []).any fun | .copy _ => false | _ => true then D.all name else
-        modify fun t => { t with at' := name :: shared ++ t.at' }
+        modify fun t => { t with at' := name :: shared ++ D.idle p ++ t.at' }
         let own := (D.defs.getD name []).filter fun | .copy a => (fieldOf a).isNone | _ => true
         -- This struct got another field here, and this one from wherever the whole came from.
         if own.isEmpty then D.all name else return (← own.mapM fun
@@ -252,7 +262,8 @@ def Ways.to (D : Ways) (c : Call) (ps : List Name) : List Way := Id.run do
       let xs := D.rows.getD t []
       -- Each way into such a field comes from a field of a struct of this type.
       let sure := (D.fields.getD t []).all fun d =>
-        let from' := (D.defs.getD d []).map fun (x : Def) => match x with | .copy a => if (fieldOf a).isSome || (a.text.splitOn ("." ++ t ++ ".")).length > 1 then some a else none | _ => none
+        let idle := D.idle d
+        let from' := (D.defs.getD d []).map fun (x : Def) => match x with | .copy a => if idle.contains a || (fieldOf a).isSome || (a.text.splitOn ("." ++ t ++ ".")).length > 1 then some a else none | _ => none
         from'.all (·.isSome) && D.whole d (from'.filterMap id)
       if sure && !xs.isEmpty then
         todo := xs.map (fun x => { w with rows := (t, x) :: w.rows }) ++ todo

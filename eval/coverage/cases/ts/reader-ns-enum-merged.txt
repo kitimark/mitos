@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+enum E { A }
+namespace E { export const f = target }
+export function start() { E.f() }
+start()
+== case
+form: a namespace that is one with an enum
+true: yes
+compile: yes

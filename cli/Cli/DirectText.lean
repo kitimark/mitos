@@ -56,6 +56,19 @@ def restOf (ps : List Place) : String :=
 
 #guard restOf [⟨"a.go", 1⟩, ⟨"b.go", 2⟩, ⟨"a.go", 3⟩] == "a.go:1,3, b.go:2"
 
+/-- The functions of Lean after `where`, and other parts of a declaration with lines of their own, by file, for the files of these places. -/
+def partsIn (c : Code) (ps : List Place) : Std.HashMap String (List Span) :=
+  let files := Std.HashSet.ofList ((ps.map (·.path)).filter (·.endsWith ".lean"))
+  if files.isEmpty then ∅ else c.spans.fold (init := ∅) fun m n s => if files.contains s.file && c.whole n != n then m.alter s.file fun l => some (s :: l.getD []) else m
+
+/-- The smallest part of this user that has the line, by the end of its name: a user is a whole declaration, and who edits goes to the part. -/
+def partAt (parts : Std.HashMap String (List Span)) (user : String) (p : Place) : Option String :=
+  let fits := ((parts[p.path]?).getD []).filter fun s => s.name.startsWith (user ++ ".") && s.first ≤ p.line && p.line ≤ s.last
+  (fits.foldl (init := none) fun (best : Option Span) s => if best.any fun b => b.last - b.first ≤ s.last - s.first then best else some s).map fun s => (s.name.drop (user.length + 1)).copy
+
+#guard let parts := Std.HashMap.ofList [("a.lean", [(⟨"f.go", "a.lean", 3, 6, ""⟩ : Span), ⟨"f.go.in", "a.lean", 5, 5, ""⟩])]
+  partAt parts "f" ⟨"a.lean", 4⟩ == some "go" && partAt parts "f" ⟨"a.lean", 5⟩ == some "go.in" && partAt parts "f" ⟨"a.lean", 2⟩ == none && partAt parts "g" ⟨"a.lean", 4⟩ == none
+
 def Direct.report (d : Direct) (conf : Config) (c : Code) (all : Bool) : Report :=
   let grades := d.grades c.writes
   let grade := d.gradeOf grades
@@ -78,6 +91,7 @@ def Direct.report (d : Direct) (conf : Config) (c : Code) (all : Bool) : Report 
     m.insert (n, p.path) (match m[(n, p.path)]? with | some g => if (grade h).rank < g.rank then grade h else g | none => grade h)
   let rows := every.filter fun (_, n, p) => (lines.getD (n, p.path) []).head? == some p.line
   let rows := (unique (rows.map fun (_, n, p) => (n, p))).filterMap fun (n, p) => rows.find? fun (_, m, q) => m == n && q == p
+  let parts := if d.back then partsIn c (rows.map (·.2.2)) else ∅
   let line : Hop × String × Place → String := fun (h, n, p) =>
     let others := (lines.getD (n, p.path) []).drop 1
     let shown := if all then others else others.take 40
@@ -87,7 +101,8 @@ def Direct.report (d : Direct) (conf : Config) (c : Code) (all : Bool) : Report 
     let unwritten := p.path.endsWith ".lean" && c.spans.contains h.after.name && !(c.line p).any (hasWord (word h.before.name))
     let sure := sure.getD (n, p.path) .wide
     let mark := if d.inTest h.after && sure != .written then s!" [{sure.word}]" else ""
-    s!"  {n}  {p.text}{also}{mark}" ++ if unwritten then "" else (c.line p).elim "" ("   " ++ short · 100)
+    let part := (partAt parts h.after.name p).elim "" fun x => s!"  in its {x}"
+    s!"  {n}  {p.text}{also}{part}{mark}" ++ if unwritten then "" else (c.line p).elim "" ("   " ++ short · 100)
   -- A person edits the program first, so the tests come after it, and they are one group.
   let (tests, own) := rows.partition fun (h, _, _) => d.inTest h.after
   let of (g : Book.Grade) := own.filter fun (_, n, p) => sure.getD (n, p.path) .wide == g
@@ -139,7 +154,8 @@ def Direct.json (d : Direct) (c : Code) (r : Report) : Lean.Json :=
   let s (s : State) : List (String × Lean.Json) := [("kind", s.point), ("name", s.name)]
   let strs (xs : List String) : Lean.Json := .arr (xs.map Lean.Json.str).toArray
   -- One for each place.
-  let rows (more : Hop → List (String × Lean.Json)) (hs : List Hop) : List Lean.Json := hs.flatMap fun h => (Place.all h.link.at_).map fun p => .mkObj (s h.after ++ [("test", .bool (d.inTest h.after)), ("of", .str h.before.name), ("rel", .str h.link.rel), ("at", .str p.text)] ++ more h)
+  let parts := if d.back then partsIn c (d.hops.flatMap (Place.all ·.link.at_)) else ∅
+  let rows (more : Hop → List (String × Lean.Json)) (hs : List Hop) : List Lean.Json := hs.flatMap fun h => (Place.all h.link.at_).map fun p => .mkObj (s h.after ++ [("test", .bool (d.inTest h.after)), ("of", .str h.before.name), ("rel", .str h.link.rel), ("at", .str p.text)] ++ ((partAt parts h.after.name p).map fun x => ("part", Lean.Json.str x)).toList ++ more h)
   .mkObj (r.json ++ ([("complete", d.complete), ("open_because", strs d.doubts), ("given", strs d.given), ("not_followed", strs d.note.toList), ("start", .mkObj (s d.start)), ("back", d.back),
     ("direct", true), ("in", match d.scope.folders with | [f] => .str f.at_ | fs => strs (fs.map (·.at_))), ("itself", .arr (d.itself.map fun p => .mkObj (s d.start ++ [("at", .str p.text)])).toArray), ("same_signature", .arr (d.same.map fun (x, p) => .mkObj (s x ++ [("at", .str p.text)])).toArray),
     ("not_listed", .arr (d.beyond.map fun (x, n) => .mkObj (s x ++ [("uses", (n : Lean.Json))])).toArray),

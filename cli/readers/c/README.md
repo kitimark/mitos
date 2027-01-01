@@ -75,5 +75,8 @@ Four cases in `c` and four in `cpp` have a name too many. What each of them need
 | `cpp/template-other` | A name for each instance of a template. Memory has nothing to do with it |
 | `c/compared`, `c/unset-hook` | The order of what runs, and what an `if` says. No object helps |
 
-So objects alone would mend two of the eight, and with the caller five. A first version of the reader followed objects through `void *`: sqlite3 had 126 million facts, and now it has 0.3
+So objects alone would mend two of the eight, and with the caller five. Programs made by chance (`mitos-coverage random c`) say more for it: where `start` does not get to
+`target`, another function takes `target` through the same types, and the answer is too wide in 84% of them in C and in all of them in C++. There each pair has objects of its own.
+
+A first version of the reader followed objects through `void *`: sqlite3 had 126 million facts, and now it has 0.3
 million. That was before the solver of today, so it is an upper bound and no measurement of a good design.

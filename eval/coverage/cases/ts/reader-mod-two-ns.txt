@@ -1,0 +1,13 @@
+== a.ts
+import * as b from "./b.ts"
+import * as c from "./c.ts"
+export function start() { for (const m of [b, c]) m.f() }
+start()
+== b.ts
+export const f = () => {}
+== c.ts
+function target() { console.log("HIT") }
+export const f = target
+== case
+form: two modules with the same members in one list
+true: yes
