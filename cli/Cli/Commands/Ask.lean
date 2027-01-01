@@ -374,6 +374,16 @@ def named (root n : String) : IO String := do
   | some d => return if d.kind == .named then d.name else n
   | none => return n
 
+/-- Whether only a reader gives a name like this: `Run.func1`, `default`. -/
+def madeUp (x : String) : Bool := x == "" || ["default", "constructor", "init"].contains x || (x.dropPrefix? "func").any (·.all Char.isDigit) || !x.all fun c => c.isAlphanum || c == '_' || c == '$'
+
+/-- A name that stands in the code, if the code has it. A pattern, an operation, a route and a function without a name have another text there, or none. -/
+def spelled (n : String) : Bool :=
+  let x := word (withDots (tidy n))
+  !n.contains '*' && !n.contains ' ' && !n.startsWith "operation:" && (!n.contains '/' || (n.splitOn "/").getLast!.contains '.') && !madeUp x
+
+#guard ["func1", "default", ""].all madeUp && !["function", "Run"].any madeUp
+
 /-- `mitos uses` is `mitos ask --back --direct`. -/
 partial def askNamed (command : String) (args : List String) : IO UInt32 := do
   let uses := command == "uses"
@@ -387,6 +397,21 @@ partial def askNamed (command : String) (args : List String) : IO UInt32 := do
   let folders := (← o.within.mapM (fromRoot root)).eraseDups
   let found ← (unique ((o.names ++ o.to.toList).map fun n => word (withDots (tidy ((n.splitOn ":").getLastD ""))))).mapM fun x => return (x, ← IO.asTask (having root x []) .dedicated)
   let took ← tookAt root o.use fun f => folders.any fun d => (⟨d, false⟩ : Area).hasFile f
+  -- To read names costs little, and to solve the values costs the most. The names have the tests too.
+  let named ← IO.mkRef (none : Option Wired)
+  let declared (n : String) : IO Bool := do
+    let w ← match ← named.get with
+      | some w => pure w
+      | none => do let w ← wired root ((took.map (·.all)).elim o.use (·.uses)) (direct := true) (names := true); named.set (some w); pure w
+    return !(w.look n).isEmpty || !(w.hidden n).isEmpty || !w.failed.isEmpty
+  if o.lang.isEmpty then for n in o.names ++ o.to.toList do
+    if !spelled n then continue
+    let some t := found.lookup (word (withDots (tidy ((n.splitOn ":").getLastD "")))) | continue
+    if (← IO.ofExcept (← IO.wait t)) != some [] then continue
+    if ← declared n then continue
+    let some w ← named.get | continue
+    if w.files.any fun f => (f.splitOn (word n)).length > 1 then continue
+    throw (.userError (← nothing w root n [] (unique (w.files.filterMap w.reading.why)) []))
   let asked ← readersOf o.lang
   let names := o.names ++ o.to.toList
   -- Only the values say who sends an operation: no source names one.
@@ -425,7 +450,9 @@ partial def askNamed (command : String) (args : List String) : IO UInt32 := do
   let use := use ++ unread.map (·.2.2) |>.eraseDups
   let only := if unread.isEmpty then only else []
   let w ← if unread.isEmpty then pure w else wired root use (direct := o.direct && o.back) (names := calls)
-  let inTests := !(o.direct && o.back) && (o.names ++ o.to.toList).any fun n => !n.contains '*' && (w.look n).isEmpty
+  let inTests ← if o.direct && o.back then pure false else (o.names ++ o.to.toList).anyM fun n => do
+    if n.contains '*' || !(w.look n).isEmpty then return false
+    if spelled n then declared n else return true
   let w ← if inTests then wired root use (direct := true) (names := calls) (only := only) else pure w
   if let some t := took then IO.eprintln s!"mitos: {t.said w (seen.getD [])}"
   else unless w.lost.isEmpty do IO.eprintln s!"mitos: Not read: {reasons (w.lost.map (·.2))}"
