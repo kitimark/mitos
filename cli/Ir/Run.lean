@@ -224,8 +224,6 @@ partial def beyond (next : HashMap String (List String)) (todo : List String) (s
 /-- A handler that nobody here makes. -/
 def givenOutside : String := "what code outside of the project gives"
 
-/-- What the reader for Go says of such a file, before the tag. -/
-def leftOut : String := " is left out by the build tag "
 /-- The end of what `Ir/Only.lean` says of a call of something that came from a library. -/
 def libraryGives : String := " calls a function that the library gives"
 
@@ -639,7 +637,7 @@ def solved (alone : Bool) (mine : String → Bool) (spells : String → String �
     | f => [f]
   -- A file that the build leaves out by a tag of the project can put only what it names into such a place, or a method. A person can say whether the build uses the tag.
   let tagged := (facts.foldl (init := (∅ : HashMap String String)) fun m f => match f with
-    | .hole _ h => if m.contains h.why then m else match h.why.splitOn leftOut with
+    | .hole _ h => if m.contains h.why then m else match h.why.splitOn Program.leftOut with
       | [a, b] => m.insert h.why s!"the build uses the tag {b}, for {(a.splitOn ": ").getLastD a}"
       | _ => m
     | _ => m)

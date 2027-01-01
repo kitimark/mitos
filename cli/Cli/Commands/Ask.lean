@@ -405,6 +405,7 @@ partial def askNamed (command : String) (args : List String) : IO UInt32 := do
   let folders := (← o.within.mapM (fromRoot root)).eraseDups
   let found ← (unique ((o.names ++ o.to.toList).map fun n => word (withDots (tidy ((n.splitOn ":").getLastD ""))))).mapM fun x => return (x, ← IO.asTask (having root x []) .dedicated)
   let took ← tookAt root o.use fun f => folders.any fun d => (⟨d, false⟩ : Area).hasFile f
+  let names := o.names ++ o.to.toList
   -- To read names costs little, and to solve the values costs the most. The names have the tests too.
   let named ← IO.mkRef (none : Option Wired)
   let declared (n : String) : IO Bool := do
@@ -412,7 +413,8 @@ partial def askNamed (command : String) (args : List String) : IO UInt32 := do
       | some w => pure w
       | none => do let w ← wired root ((took.map (·.all)).elim o.use (·.uses)) (direct := true) (names := true); named.set (some w); pure w
     return !(w.look n).isEmpty || !(w.hidden n).isEmpty || !w.failed.isEmpty
-  if o.lang.isEmpty then for n in o.names ++ o.to.toList do
+  -- With several names, one that is not there takes no answer away from the others.
+  if o.lang.isEmpty && names.length == 1 + o.to.toList.length then for n in names do
     if !spelled n then continue
     let some t := found.lookup (word (withDots (tidy ((n.splitOn ":").getLastD "")))) | continue
     if (← IO.ofExcept (← IO.wait t)) != some [] then continue
