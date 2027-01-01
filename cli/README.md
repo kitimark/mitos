@@ -313,6 +313,40 @@ The second name is never shown.
 A few links can be written by hand as `[[link]]` with `rel`, `from`, `to` and `at`. `complete = ["publishes"]` says that all of that
 relation are written there. A rule is `[holds]`, `[BROKEN]` with the way, or `[not known]` when the answer is open.
 
+## Ask what a web page reaches
+
+```bash
+mitos ask web/src/rules.load --to api.API.rules --use http   # whether this page comes to this handler, and how
+mitos ask api.API.rules --back --use http                    # which pages come to it
+mitos ask "GET /api/v1/rules" --back --use http              # who sends this. The name has a space, so put it in quotes
+mitos uses "GET /api/v1/rules/{}" --use http                 # only who sends it directly
+```
+
+An operation is the method and the path: `GET /api/v1/rules/{}`. `{}` is one part that only the run knows, `{**}` one or more parts, and `*` in place of the method each
+method. The reader of each language prints what its own side sends or serves, and [`Cli/Route.lean`](Cli/Route.lean) decides which of them meet:
+
+| The page sends | The server has | The answer |
+|---|---|---|
+| `GET /rules/5` | `GET /rules/{}` | `written`: the route takes each such request, and no narrower route is known |
+| `GET /rules/{}` | `GET /rules/new` | `fits`: some of these requests go there |
+| `GET /rules/new` | `GET /rules/new` and `GET /rules/{}` | `written` for the first one, `fits` for the wider one. Go takes the narrowest route, and other routers take the first |
+| `GET /{prefix}/rules` | `GET /rules` | `fits`: a prefix that only the run knows can stand in front |
+| `GET /rules` | `GET /rules/{**}` | `fits`: a name does not say if the request ends with a `/` |
+| `GET /rules` | `POST /rules` | no link |
+
+[It is proved](Cli/Proofs/Route.lean) that a route is left out exactly if it takes no request that the page can send. That takes for granted that a value in `{}` is not empty and has no `/`. If nobody here serves an operation, the answer says
+`DEAD END`. A gateway that makes a call of gRPC out of a request is one more step, `forwards`. Two servers with the same route are both in the answer, since no reader knows
+which address a page asks.
+
+A route that is computed keeps the answer about a page open, and a computed call keeps `--back` open. A client or a router that no reader knows is not seen, and `basis` says so. Not seen either is a host, a proxy that changes the path, or a condition on a header. A `[[link]]` with `sends`, `serves` or `forwards` adds one:
+
+```toml
+[[link]]
+rel = "serves"
+from = "api.API.rules"
+to = "GET /api/v1/rules"
+```
+
 ## Ask what uses a Lean declaration
 
 ```bash

@@ -65,7 +65,7 @@ def Wired.lead (w : Wired) (asked goal : String) (A₀ B₀ : List State) (back 
     | _ => name
   let r : Leads := match r with | .way t steps => .way (shownState t) (steps.map fun (s, l) => (shownState s, l)) | r => r
   return { asked := whole asked A₀, goal := whole goal B₀, result := r, start := shownState start, back, limits := w.config.notFollowed.toList ++ w.notes (if back then A₀ else B₀)
-           cites := (if w.config.notFollowed.isSome then [Book.data] else []) ++ if (w.notes (if back then A₀ else B₀)).isEmpty then [] else [Book.noTrace]
+           cites := (if w.config.notFollowed.isSome then [Book.data w.config.http] else []) ++ if (w.notes (if back then A₀ else B₀)).isEmpty then [] else [Book.noTrace]
            ruleOf := w.ruleOf
            through := match r with | .way _ steps => w.general (steps.map (·.1)) | _ => "" }
 
@@ -109,7 +109,7 @@ def Led.report (l : Led) (conf : Config) (c : Code) : Report :=
   match l.result with
   | .way t steps =>
     let of (g : Book.Grade) := steps.countP fun (_, k) => l.grade k == g
-    let weak : Book.Weak := { by_ := Book.sureBy conf.readers, of_ := steps.length, fits := of .fits, wide := of .wide }
+    let weak : Book.Weak := { by_ := Book.sureBy conf.readers, of_ := steps.length, fits := of .fits, wide := of .wide, routes := steps.any fun (_, k) => k.rel == meets && l.grade k == .fits }
     let line : State × Link → List String := fun (s, k) =>
       let mark := match l.grade k with | .written => "  " | .fits => "~ " | .wide => "≈ "
       s!"{mark}{s.name}  {k.place.text}" :: ((c.line k.place).map ("      " ++ ·)).toList

@@ -33,6 +33,8 @@ structure Wired where
   files : List String
   /-- Relations of which somebody else than a reader has links. Nobody knows which programs these are in. -/
   foreign : List String
+  /-- The operation of a client and the route that is meant (`clearRoutes`). -/
+  clear : Std.HashSet (String × String) := {}
 
 /-- The unit of the links that a person wrote. -/
 def byHand := "mitos.toml"
@@ -179,10 +181,20 @@ def vouched (K := G.known) : List Part :=
   let reads := (G.all K).foldl (init := (∅ : Known)) fun s f => f.parts.foldl (fun s p => s.insertMany (p.read.map (p.unit, ·))) s
   (G.units K).map fun u => { unit := u, who := ["mitos.toml"], read := G.config.complete.filter fun r => !reads.contains (u, r) }
 
+/-- All links and all holes that somebody gave. -/
+def told (K := G.known) : List Part := (G.all K).flatMap (·.parts) ++ G.mine K
+
+/-- The links from a client to its routes, for the unit `byRoute`. It has nothing else. No other unit has such a link, unless somebody says that it read them there. -/
+def routed (K := G.known) (told := G.told K) : List Part := if !G.config.http then [] else
+  let (ls, hs) := (operations told, told.flatMap fun p => p.holes.filter fun h => h.rel == "sends" || h.rel == "serves" || h.rel == "forwards")
+  let (sent, served) := (sent ls, served ls)
+  { unit := byRoute, read := G.rels, links := meetings sent served, holes := unmet ls hs sent served } ::
+    ((G.units K).filter fun u => u != byRoute && u != byHand && !(G.all K).any fun f => f.parts.any fun p => p.unit == u && p.read.contains meets).map fun u => { unit := u, read := [meets] }
+
 /-- What all sources say, as one ledger. -/
 def ledger (K := G.known) : Ledger where
-  units := G.units K ++ [byHand]
-  parts := (G.all K).flatMap (·.parts) ++ G.filled ++ G.apart ++ G.vouched K ++ G.mine K
+  units := G.units K ++ [byHand] ++ if G.config.http then [byRoute] else []
+  parts := let (all, mine) := ((G.all K).flatMap (·.parts), G.mine K); all ++ G.filled ++ G.apart ++ G.vouched K ++ mine ++ G.routed K (all ++ mine)
   inGroup g n := G.founds.all (·.inside g n)
 
 def assemble : Wired :=
@@ -191,7 +203,8 @@ def assemble : Wired :=
   let graph : Graph := { Graph.of L with keyOf := nameKeys, keysOf := groupKeys G.founds, keys_ok := fun _ _ _ => groupKeys_ok }
   { config := G.config, graph, spots := spotsOf K.2 G.config.wires L.links, spans := G.founds.flatMap (·.spans)
     failed := (G.all K).filterMap (·.failed), read := G.founds, files := G.files
-    foreign := G.config.links.map (·.rel) ++ G.wrote.flatMap (·.1.rels) }
+    foreign := G.config.links.map (·.rel) ++ G.wrote.flatMap (·.1.rels)
+    clear := if G.config.http then let ls := operations L.parts; clearRoutes (sent ls) (served ls) else ∅ }
 
 end Gathered
 

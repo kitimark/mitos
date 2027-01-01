@@ -26,7 +26,7 @@ def Keeps (p p' : Part) : Prop := p'.unit = p.unit ∧ p'.who = p.who ∧ p'.rea
 /-- **Each link and each hole of a reader or an extension is in the ledger**, in the unit and from the one that said it. -/
 theorem kept_part {p : Part} (hp : p ∈ G.sources) : ∃ p' ∈ G.all.flatMap (·.parts), p' ∈ G.ledger.parts ∧ Keeps p p' := by
   suffices ∃ p' ∈ G.all.flatMap (·.parts), Keeps p p' from
-    this.elim fun p' ⟨h, k⟩ => ⟨p', h, by simp only [ledger, List.mem_append]; exact .inl (.inl (.inl (.inl h))), k⟩
+    this.elim fun p' ⟨h, k⟩ => ⟨p', h, by simp only [ledger, List.mem_append]; exact .inl (.inl (.inl (.inl (.inl h)))), k⟩
   obtain ⟨f, hf, hp⟩ := List.mem_flatMap.1 hp
   rcases List.mem_append.1 hf with hf | hf
   · exact ⟨p, List.mem_flatMap.2 ⟨f, List.mem_append_left _ hf, hp⟩, rfl, rfl, rfl, rfl, fun _ h => h⟩
@@ -53,7 +53,7 @@ theorem Keeps.part_true {p p' : Part} {g W} (h : Keeps p p') (ht : p.True g W) :
 theorem kept_unit {p : Part} (hp : p ∈ G.sources) : p.unit ∈ G.ledger.units := by
   obtain ⟨p', h, -, hk, -⟩ := kept_part hp
   simp only [ledger, units, List.mem_append, List.mem_eraseDups, List.mem_map]
-  exact .inl (.inl ⟨p', h, hk⟩)
+  exact .inl (.inl (.inl ⟨p', h, hk⟩))
 
 /-- `r` is left out of the unit `u` by all that could have read it. -/
 structure LeftOut (G : Gathered) (u r : String) : Prop where
@@ -70,6 +70,8 @@ structure LeftOut (G : Gathered) (u r : String) : Prop where
   /-- and the unit is no file with links by hand, and no extension that never had it to report. -/
   code : u ≠ byHand
   own : ∀ w ∈ G.wrote, u = w.1.name → r ∈ w.1.rels
+  /-- With HTTP, `meets` is found here and read by nobody. -/
+  read : G.config.http = true → r ≠ meets ∧ u ≠ byRoute
 
 /-- **What was left out opens the answer.** `readers/README.md` says so. -/
 theorem left_out {u r} (h : LeftOut G u r) (hu : u ∈ G.ledger.units) :
@@ -80,7 +82,7 @@ theorem left_out {u r} (h : LeftOut G u r) (hu : u ∈ G.ledger.units) :
   simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at hc
   obtain ⟨hpu, hr⟩ := hc
   simp only [ledger, List.mem_append] at hp
-  rcases hp with (((hp | hp) | hp) | hp) | hp
+  rcases hp with ((((hp | hp) | hp) | hp) | hp) | hp
   · -- A source.
     obtain ⟨f, hf, hp⟩ := List.mem_flatMap.1 hp
     rcases List.mem_append.1 hf with hf | hf
@@ -107,6 +109,16 @@ theorem left_out {u r} (h : LeftOut G u r) (hu : u ∈ G.ledger.units) :
     exact h.owner (List.mem_filter.1 hr).1
   · simp only [mine, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl <;> exact h.code hpu.symm
+  · -- The routes.
+    unfold routed at hp
+    split at hp
+    · cases hp
+    · next hh =>
+      have ⟨h1, h2⟩ := h.read (by simpa using hh)
+      simp only [List.mem_cons, List.mem_map] at hp
+      rcases hp with rfl | ⟨_, _, rfl⟩
+      · exact h2 hpu.symm
+      · exact h1 (by simpa using hr)
 
 /-- info: 'Cli.Gathered.left_out' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms left_out

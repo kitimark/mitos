@@ -121,7 +121,7 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) : Report 
   let (apart, crowd) := match w.apart wide with
     | some (why, ss) => (some (why, ss), wide.filter (!(Std.HashSet.ofList ss).contains ·))
     | none => (none, wide)
-  let hubs := counted ((w.hops.filter fun h => w.grade h.link == .wide && h.link.rel == oneSignature).map (·.link.src))
+  let hubs := counted ((w.hops.filter fun h => w.grade h.link == .wide && [oneSignature, meets].contains h.link.rel).map (·.link.src))
   let few (names : List State) := if all then w.lines code w.answer (fun _ => true) names names.length true else
     cutTo 3 ((names.partition fun s => main.contains s.point) |> fun (a, b) => (a ++ b).map fun s => s!"  {s.point} {s.name}")
   let crowd := if crowd.isEmpty then [] else
@@ -141,11 +141,11 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) : Report 
   let ends := if w.back then [] else unique <| (w.hops.filter fun h => Book.sendsHttp h.after.name && !sent.contains (h.before, h.link.at_)).map fun h =>
     let p := h.link.place
     (h.before.name, p.text ++ (code.line p).elim "" ("   " ++ short · 100))
-  let weak : Book.Weak := { by_ := Book.sureBy c.readers, of_ := graded.length, fits := likely.length, wide := wide.length }
+  let weak : Book.Weak := { by_ := Book.sureBy c.readers, of_ := graded.length, fits := likely.length, wide := wide.length, routes := w.hops.any fun h => h.link.rel == meets && w.grade h.link == .fits }
   { asks, head, ends, lacks := some (lacks w.ruleOf w.answer.holes (if w.note.isSome then [Book.noTrace] else []))
     weak := if graded.isEmpty then none else some (weak, weak.text), about := (code.head start.name).drop 1
     groups := part .written w.written sure (roomOf likely.length wide.length) ++ part .fits w.fits likely (roomLeft sure.length wide.length) ++ apart ++ crowd
-    more := stuck ++ text, basis := Book.basis (said w.given (w.answer.nearest.map (·.1.point)) (w.hops.flatMap (Place.all ·.link.at_)) (w.doubts.map placeOf)) c.notFollowed.isSome }
+    more := stuck ++ text, basis := Book.basis (said w.given (w.answer.nearest.map (·.1.point)) (w.hops.flatMap (Place.all ·.link.at_)) (w.doubts.map placeOf)) c.notFollowed.isSome c.http }
 
 def Walked.json (w : Walked) (r : Report) : Lean.Json :=
   let s (s : State) (more : List (String × Lean.Json) := []) : Lean.Json := .mkObj ([("kind", (s.point : Lean.Json)), ("name", s.name)] ++ more)
