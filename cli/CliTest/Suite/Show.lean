@@ -533,6 +533,11 @@ private def lean (c : Context) : CheckM Unit := do
     p.write "B.lean" "def a := 1\n\n/- Why.\n\nMore. -/\n-- And this.\ndef b := 2\n\n/-\ndef old := 3\n-/\n\ndef c := 4\n"
     let r ← p.run ["show", "b", "c"]; r.code? 0; r.says ["b  B.lean:3-7", "c  B.lean:13\n13\t"]
     let r ← p.run ["show", "old"]; r.code? 1; r.says ["nothing is named old"]
+  p.case "a text in a text is no error" do
+    p.write "T.lean" "def one (x : String) := s!\"{if x == \"}\" then \"a\" else s!\"{x}{'\"'}\"} b\"\ndef two := \"module\ndef three := 1\ndef four := 2\"\ndef five := 1\n"
+    let r ← p.run ["show", "one", "two", "five"]; r.code? 0; r.says ["one  T.lean:1\n", "two  T.lean:2-4\n", "five  T.lean:5\n"]; r.silent "? "
+    p.write "T.lean" "def one := \"a\ndef two := \"b\"\ndef three := 1\n"
+    let r ← p.run ["show", "two"]; r.says ["? T.lean has a syntax error in line 1"]
   group "the ranges are those that Lean kept, for each module of this package" do
     let mods := (← (c.cli / "Cli").walkDir).toList.filterMap fun f => (f.toString.dropPrefix? (c.cli.toString ++ "/")).bind fun f => (f.copy.dropSuffix? ".lean").map (·.copy)
     -- Two proofs have a name that a module of the program has too, and one import cannot have both.

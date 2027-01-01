@@ -50,6 +50,9 @@ private def mask (b : ByteArray) (starts : Nat → Bool) (force : Bool) : Masked
   let mut lost := none
   let mut over := []
   let mut blocks := []
+  -- Texts whose last line starts a command. A test has such ones, and so has a text that somebody cut. They are wrong if something later is.
+  let mut unsure := []
+  let mut stray := false
   let forced (j : Nat) : Bool := force && at_ j == 10 && starts (j + 1)
   while i < b.size do
     let c := at_ i
@@ -78,16 +81,32 @@ private def mask (b : ByteArray) (starts : Nat → Bool) (force : Bool) : Masked
       let mut n := 0
       while n < i && at_ (i - 1 - n) == 35 do n := n + 1
       let raw := i > n && at_ (i - 1 - n) == 114 && !(i > n + 1 && idByte (at_ (i - 2 - n)))
+      -- `s!"{f "a"}"`: a `{` of such a text has code, and a text in that is none of its ends. Each of these is open: how many brackets it has, or that it is a text.
+      let filled := !raw && i > 0 && at_ (i - 1) == 33 && i > 1 && idByte (at_ (i - 2))
+      let mut inner : List (Option Nat) := []
       let mut on := true
       let mut (passed, inCommand) := (false, false)
       while j < b.size && on && !forced j do
         if at_ j == 10 then (passed, inCommand) := (passed || starts (j + 1), starts (j + 1))
-        if !raw && at_ j == 92 then j := j + 2
+        if !raw && at_ j == 92 && !(inner.head?.any (·.isSome)) then j := j + 2
+        else if filled && at_ j == 123 then (inner, j) := (match inner with | some k :: up => some (k + 1) :: up | up => some 0 :: up, j + 1)
+        else if let some k :: up := inner then
+          if at_ j == 125 then (inner, j) := (if k == 0 then up else some (k - 1) :: up, j + 1)
+          -- A letter such as `'"'` or `'}'`.
+          else if at_ j == 39 && !idByte (at_ (j - 1)) && at_ (j + 2) == 39 then j := j + 3
+          else if at_ j == 39 && !idByte (at_ (j - 1)) && at_ (j + 1) == 92 && at_ (j + 3) == 39 then j := j + 4
+          else if at_ j == 34 then (inner, j) := (none :: inner, j + 1)
+          else j := j + 1
+        else if at_ j == 34 && !inner.isEmpty then (inner, j) := (inner.drop 1, j + 1)
         else if at_ j == 34 && (!raw || (List.range n).all fun k => at_ (j + 1 + k) == 35) then (on, j) := (false, if raw then j + 1 + n else j + 1)
         else j := j + 1
       if on && lost.isNone then lost := some i
-      -- `"abc` in one line takes all up to the next `"`. That one starts a text, so it stands behind the start of a command, or before a word.
-      if passed && (inCommand || !(space (at_ j) || [41, 93, 125, 44, 46, 59, 58, 124, 0xE2].contains (at_ j))) then over := i :: over
+      -- `"abc` in one line takes all up to the next `"`. That one starts a text, so it stands behind the start of a command as a text does, or before a word.
+      let opens := [32, 40, 91, 123, 33].contains (at_ (j - 2))
+      if passed && (inCommand && opens || !(space (at_ j) || [41, 93, 125, 44, 46, 59, 58, 124, 0xE2].contains (at_ j))) then over := i :: over
+      else if passed && inCommand then unsure := i :: unsure
+      -- No code has a `\"`. So this was in a text, and that has ended too early.
+      if at_ (i - 1) == 92 && i > 0 then stray := true
       j := min j b.size
       out := fill out i j 34
     else if c == 39 && !(i > 0 && idByte (at_ (i - 1))) then -- a letter such as `'"'`
@@ -104,7 +123,7 @@ private def mask (b : ByteArray) (starts : Nat → Bool) (force : Bool) : Masked
       else out := out.push c
     else out := out.push c
     i := j
-  return ⟨out, lost, over, blocks⟩
+  return ⟨out, lost, if stray || lost.isSome then unsure ++ over else over, blocks⟩
 
 /-- Words before the word of a declaration. -/
 def modifiers : List String := ["private", "protected", "public", "meta", "noncomputable", "partial", "unsafe", "nonrec", "scoped", "local"]

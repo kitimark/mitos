@@ -58,6 +58,25 @@ def outline_ : Suite where
       p.write "app/two.go" "package app\n\nfunc a() string { return load() }; func b() string { return load() }\n"
       let r ← p.run ["uses", "app.load"]; r.code? 0
       expectEq "two names, one text" ((outs r).filter (has · "func a() string")).length 1; r.says ["app.a  app/two.go:3", "app.b  app/two.go:3"]
+    p.case "one answer has each place" do
+      p.write "app/many_test.go" ("package app\n\n" ++ String.join ((List.range 12).map fun i => s!"func t{i + 10}() \{ load() }\n"))
+      let r ← p.run ["uses", "app.load"]; r.code? 0; r.says ["… and 8 more in app/many_test.go:7,8,9,10,11,12,13,14"]
+      p.write "app/store.go" "package app\n\ntype Store interface{ Put() }\n\ntype Disk struct{}\n\nfunc (Disk) Put() {}\n\nfunc fill(s Store) { s.Put() }\n"
+      let r ← p.run ["uses", "Store.Put"]; r.code? 0; r.says ["app.fill", "The same signature: app.Disk.Put  app/store.go:7"]
+    p.case "what nobody was found to come to" do
+      p.write "app/dead.go" "package app\n\ntype kind struct{}\n\nfunc dead(k kind) { deader() }\n\nfunc deader() {}\n\ntype held struct{}\n\nfunc Keep(h held) {}\n"
+      let r ← p.run ["unused", "app"]; r.code? 0
+      r.says ["3 of ", "  app.kind  app/dead.go:3", "  app.dead  app/dead.go:5", "  app.deader  app/dead.go:7", "Not seen: a use by a name that only a run knows"]
+      for n in ["app.held", "app.load", "app.Keep", "helper"] do r.silent s!"  {n}"
+      let r ← p.run ["unused", "app", "--from", "app.load"]; r.code? 0 "from one name"; r.says ["  app.Keep  app/dead.go:11"]; r.silent "  app.load "
+      let r ← p.run ["unused", "web"]; r.code? 0 "TypeScript"; r.says ["4 of 4 names", "  web/page.both  web/page.ts:6", "  web/page.draw  web/page.ts:5"]
+      -- Who imports one of them uses it, and all that it uses.
+      p.write "web/main.ts" "import { both } from \"./page\";\nboth();\n"
+      let r ← p.run ["unused", "web"]; r.code? 0 "with a start"; r.says ["2 of ", "  web/page.Page  "]; r.silent "  web/page.draw "
+      let r ← p.run ["unused", "gone"]; r.code? 1
+    p.case "JSON has the place of each name, and the large parts only on request" do
+      let r ← p.run ["ask", "app.Server.Get", "--json"]; r.says ["\"at\": \"app/app.go:21\"", "\"left_out\"", "hops: "]; r.silent "\"hops\":"
+      let r ← p.run ["ask", "app.Server.Get", "--json", "--all"]; r.says ["\"hops\":"]; r.silent "left_out"
     -- Each side alone says "none", and the other one has a use.
     let q ← c.project "cgo" [("go.mod", "module x.test/app\n\ngo 1.25\n"), ("run.c", "extern void Save(void);\nint twice(int x) { return 2 * x; }\nint once(int x) { return x; }\nvoid run(void) { Save(); }\n"),
       ("main.go", "package main\n\n// void run(void);\n// int twice(int);\nimport \"C\"\n\n//export Save\nfunc Save() {}\n\nfunc twice() int { return int(C.twice(2)) }\n\nfunc main() { C.run(); twice() }\n")]
@@ -68,8 +87,12 @@ def outline_ : Suite where
         let r ← q.run ["uses", "twice", "--lang", "c"]; r.code? 0 "of C"; r.says ["missing: can be", "main.go:10  func twice() int { return int(C.twice(2)) }"]
         let r ← q.run ["uses", "once", "--lang", "c"]; r.code? 0 "nobody"; r.says ["nobody", "missing: none"]
     let lean := [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"), ("lakefile.toml", "name = \"toy\"\ndefaultTargets = [\"T\"]\n[[lean_lib]]\nname = \"T\"\n"),
-      ("T.lean", "import T.A\nimport T.B\nimport T.C\nimport T.D\n"), ("T/A.lean", "def two : Nat := 2\n"), ("T/B.lean", "import T.A\ntheorem is : two = 2 := rfl\n"), ("T/C.lean", "def other := 1\n"), ("T/D.lean", "def third := 1\n")]
+      ("T.lean", "import T.A\nimport T.B\nimport T.C\nimport T.D\n"), ("T/A.lean", "def two : Nat := 2\n"), ("T/B.lean", "import T.A\ntheorem is : two = 2 := rfl\n"), ("T/C.lean", "def A.said := 1\nnamespace A\ndef near := said\nend A\ndef far (said : Nat) :=\n  said +\n  A.said + said\n"), ("T/D.lean", "def third := 1\n")]
     let l ← c.project "stale" lean
+    l.case "a variable with the same word is no use" do
+      discard <| must l.dir "lake" #["build"]
+      let r ← l.run ["uses", "A.said"]; r.code? 0; r.says ["A.near  T/C.lean:3   def near := said", "far  T/C.lean:7   A.said + said"]; r.silent "and 6"; r.silent "T/C.lean:5"
+      let r ← l.run ["uses", "A.said", "-o", "line"]; expectEq "two lines" (outs r).length 2
     l.case "files that changed and do not have the word are one reason" do
       discard <| must l.dir "lake" #["build"]
       for f in ["C", "D"] do l.append s!"T/{f}.lean" "def more := 2\n"

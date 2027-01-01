@@ -19,6 +19,34 @@ structure Command where
   rows : List (String × String)
 
 def commands : List Command := [
+  { name := "show", rows := [("mitos show <name>... | <file>:<line>... | <file> | - [--max <lines>] [--in <folder>]... [--lang go|typescript|lean|c] [--all]",
+"      The whole code of a function, a type or a constant, with its comment and line numbers. It needs no build. Several names are one call.
+      The end of a name is enough, and a slip of the pen finds the nearest one. With a line: the declaration around it, and with 10-40 all that
+      has one of these lines. A short file is shown whole. `-` reads names or lines from standard input.
+      Of what does not fit in 400 lines, or in --max, the last line says how to get the rest.")] },
+  { name := "outline", rows := [("mitos outline <file or folder>... [-o name|line|json] [--max <lines>] [--lang go|typescript|lean|c] [--all]",
+"      What is in a file: each declaration with its lines, its signature and the first line of its comment, and no code. If you know the name, `show` is
+      one call less. What does not fit in 400 lines is named with its size. --all also has members, tests and what has no name.")] },
+  { name := "at", rows := [("mitos at [<file>:<line>...] [-o name|line|json] [--lang go|typescript|lean|c]",
+"      The declaration around each of these lines, once, with the lines. Without any it reads standard input: rg -n word | mitos at")] },
+  { name := "uses", rows := [("mitos uses <name>... [--signature] [--in <folder>]... [--lang go|typescript|lean|c] [-o name|line|json] [--use grpc] [--json] [--all]",
+"      All that use it directly, in the project or in the folders and files after each --in, with the line of each. Ask this before you change it.
+      With --signature: all that has to change with its signature, so also who uses the other functions and methods that need the same one.
+      --json has more, and with --all each step and each file too. `missing: none` means that no use is missing, so a search for the word adds nothing. A name can also be a place, a.go:12.
+      It reads only the language that declares the name. --lang says which one.
+      -o name and -o line (file:line:text) are for other programs: what can be missing is on standard error.")] },
+  { name := "ask", rows := [("mitos ask <name>... [--back] [--direct] [--in <folder>]... [--lang go|typescript|lean|c] [--use grpc] [--json] [--all]",
+"      What a function, an operation or another named thing reaches, step by step. With --back: what reaches it.
+      --direct stops after one step. --in shows only what is in a folder or file, and several show what is in any of them.
+      If neither mitos.toml nor --use says what to read, it takes the languages that are here and says which. For --use, `grpc`, `go`, `typescript` and
+      `javascript` are the same one, with or without gRPC. `lean` is for Lean."),
+    ("mitos ask <name>... --to <name> [--use grpc] [--json]",
+"      Whether the first leads to the second, with each step of the surest way. It says `no` only if no link can be missing, and what
+      that rests on, such as `no, unless …`. Else it says `not known`.
+      A name with a * stands for all that it fits, also in a file that cannot be read.")] },
+  { name := "unused", rows := [("mitos unused <folder or file>... [--from <name>]... [--lang go|typescript|lean|c] [--json] [--all]",
+"      The names that nobody was found to come to, from each main, test, theorem and exported name of Go, or from the names after --from. It is no proof:
+      it says what it cannot see. An experiment.")] },
   { name := "checks", rows := [("mitos checks [<file>...] [--base <branch>] [--json] [--all]",
 "      The checks that the given files can affect. Without files: all that changed since the main branch.")] },
   { name := "run", rows := [("mitos run ['<command>'...] [--base <branch>] [--wait <minutes>]",
@@ -30,38 +58,13 @@ def commands : List Command := [
 "      End the run."),
     ("mitos run --before '<command>' [--base <branch>] [--wait <minutes>]",
 "      Whether a check also fails without the change. It runs in a copy of the files from where the change began.")] },
+  { name := "rules", rows := [("mitos rules [--use grpc] [--all]",
+"      Whether the [[rule]] rows of mitos.toml hold.")] },
   { name := "setup", rows := [("mitos setup [--use go|typescript|javascript|lean] [--force]",
 "      Draft mitos.toml for the languages that are here, so --use is seldom needed. For Lean also with the checks of CI, and install the skills for
       agents. It never replaces a mitos.toml.")] },
   { name := "doctor", rows := [("mitos doctor",
 "      What the tool cannot read here, which programs it misses, and which Lean files no check builds.")] },
-  { name := "uses", rows := [("mitos uses <name>... [--signature] [--in <folder>]... [--lang go|typescript|lean] [-o name|line|json] [--use grpc] [--json] [--all]",
-"      All that use it directly, in the project or in the folders and files after each --in. Ask this before you change it. In Go and TypeScript
-      each line that uses it is there. With --signature: all that has to change with its signature, so also who uses the other
-      functions and methods that need the same one.
-      It is short for `mitos ask <name> --back --direct`. `missing: none` is then said of these uses and of these folders.
-      It starts only the reader of the language that declares the name. --lang says which one, and starts no other.
-      -o name and -o line (file:line:text) are for other programs: what can be missing is on standard error, and then it exits 3.")] },
-  { name := "ask", rows := [("mitos ask <name>... [--back] [--direct] [--in <folder>]... [--lang go|typescript|lean] [--use grpc] [--json] [--all]",
-"      What a function, an operation or another named thing reaches. With --back: what reaches it.
-      --direct stops after one step. --in shows only what is in a folder or file, and several show what is in any of them.
-      The end of a name is enough, such as Server.Get, and several names are answered one after the other. If neither mitos.toml nor
-      --use says what to read, it takes the languages that are here and says which. For --use, `grpc`, `go`, `typescript` and `javascript` are the same one, with or without gRPC. `lean` is for Lean."),
-    ("mitos ask <name>... --to <name> [--use grpc] [--json]",
-"      Whether the first leads to the second, with each step of the surest way. It says `no` only if no link can be missing, and what
-      that rests on, such as `no, unless …`. Else it says `not known`.
-      A name with a * stands for all that it fits, also in a file that cannot be read.")] },
-  { name := "show", rows := [("mitos show <name>... | <file>:<line>... | - [--max <lines>] [--in <folder>]... [--lang go|typescript|lean] [--all]",
-"      The whole code of a function, a type or a constant, with its comment and line numbers, also from a file that does not compile.
-      The end of a name is enough. With a line: the declaration around it, and with 10-40 each one in these lines. `-` reads names or lines
-      from standard input. Nothing is cut: what does not fit in 400 lines, or in --max, is named with its size.")] },
-  { name := "outline", rows := [("mitos outline <file or folder>... [-o name|line|json] [--max <lines>] [--lang go|typescript|lean] [--all]",
-"      What is in a file: each declaration with its lines, its signature and the first line of its comment, and no code. It needs no build.
-      What does not fit in 400 lines is named with its size. --all also has members, tests and what has no name.")] },
-  { name := "at", rows := [("mitos at [<file>:<line>...] [-o name|line|json] [--lang go|typescript|lean]",
-"      The declaration around each of these lines, once, with the lines. Without any it reads standard input: rg -n word | mitos at")] },
-  { name := "rules", rows := [("mitos rules [--use grpc] [--all]",
-"      Whether the [[rule]] rows of mitos.toml hold.")] },
   { name := "trial", rows := [("mitos trial [check <folder or file> [--run]]",
 "      How to report a wrong answer with a small made-up project, and not with your code. `check` refuses each word that is not
       public and shows the commands. With --run it runs them, and prints the text to share. It sends nothing.
@@ -87,7 +90,17 @@ private def text (cs : List Command) : String :=
   "\n\n".intercalate (rows ++ if ends.isEmpty then [] else ["\n".intercalate ends])
 
 /-- All commands. -/
-def usage : String := "mitos: follow the links of a project, and say when some may be missing\n\n" ++ text commands
+def usage : String := choice ++ "\n\n" ++ text commands
+
+where choice := "mitos: read code by its names, follow its links, and say when some may be missing
+
+Which command:
+  You know a name            mitos show <name>...          not `outline` first, and not a range of lines
+  You know only the file     mitos outline <file>
+  You have lines of rg       rg -n word | mitos at
+  You change a name          mitos uses <name>             and --signature if its type changes
+  What leads where           mitos ask <name> [--back]     or `ask A --to B`
+  You changed Lean           mitos checks, then mitos run"
 
 def Command.help (c : Command) : String := text [c]
 
