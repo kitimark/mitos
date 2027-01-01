@@ -1,0 +1,17 @@
+== a.go
+package main
+
+type from struct{ on func() }
+
+type to struct{ on func() }
+
+func target() { println("HIT") }
+
+func turn(f from) to { return to(f) }
+
+func start(f from) { turn(f).on() }
+
+func main() { start(from{target}) }
+== case
+form: a function in a field of a struct that gets another type
+true: yes

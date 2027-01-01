@@ -281,7 +281,9 @@ def outer (mine : String → Bool) (S : Only.Ans) (us : List Unit) : HashSet Str
   let (fns, others) := (us.flatMap (·.fns)).partition fun F => mine ((F.line.splitOn ":").headD "")
   let fns := fns.map (·.name)
   let others' := HashSet.ofList (others.map (·.name.text))
-  let starts (n : Name) : Bool := n.word == "main" || ((n.text.splitOn ".").getLastD "").startsWith "init"
+  -- To load a file runs it.
+  let files := HashSet.ofList (us.flatMap fun u => u.decls.filterMap fun d => if d.kind == "module" then some d.name.text else none)
+  let starts (n : Name) : Bool := files.contains n.text || n.word == "main" || ((n.text.splitOn ".").getLastD "").startsWith "init"
   let mut out : HashSet String := ∅
   let mut live : HashSet String := ∅
   for (n, first) in others.map (·.name, true) ++ (fns.filter fun n => !into.contains n.text).map (·, true) ++ fns.map (·, false) do
@@ -377,10 +379,18 @@ def timed {α : Type} (what : String) (say : α → String) (act : _root_.Unit �
 def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (rels : List String) (who : String → String) (refs : String → Option String) (us : List Unit) : IO Solved := do
   let defined := HashSet.ofList (us.flatMap fun u => u.fns.map (·.name.text))
   let shared := us.flatMap fun u => u.decls.filter fun d => d.outside && !["type", "field", "method"].contains d.kind && !defined.contains d.name.text
+  let script (f : String) : Bool := [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"].any (f.endsWith ·)
   -- In a script a class is an object with its methods in it, and who can name the class can make one.
-  let classes := HashMap.ofList (us.map fun u => (u.name, (u.decls.filter fun d => d.kind == "type" && [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"].any (d.file.endsWith ·)).map fun d => (⟨d.name.unit, d.name.word, d.name.text ++ " object"⟩ : Name)))
-  -- Nothing runs in a type, a field or a constant, so a walk has none. In Lean each declaration is one.
-  let us := us.map fun u => { u with decls := u.decls.filter fun d => !["type", "field", "const", "var"].contains d.kind || defined.contains d.name.text || d.file.endsWith ".lean" }
+  let classes := HashMap.ofList (us.map fun u => (u.name, (u.decls.filter fun d => d.kind == "type" && script d.file).map fun d => (⟨d.name.unit, d.name.word, d.name.text ++ " object"⟩ : Name)))
+  -- Nothing runs in a type, and in Go and C nothing runs in a field or a constant either, so a walk has none. In a script one often holds the functions that people ask about, and
+  -- in Lean each declaration is a step.
+  let us := us.map fun u => { u with
+    decls := u.decls.filter fun d => defined.contains d.name.text || d.file.endsWith ".lean" || d.kind != "type" && (script d.file || !["field", "const", "var"].contains d.kind) }
+  -- Who reads such a value leads to it, and what its own text names is only for a question that starts there.
+  let held := HashMap.ofList (us.flatMap fun u => (u.decls.filter fun d => script d.file && ["field", "const", "var"].contains d.kind && !defined.contains d.name.text).map fun d => (d.name.text, ()))
+  let reads := us.flatMap fun u => u.refs.filterMap fun r =>
+    if r.how != "uses" then none else if held.contains r.src.text then some (Told.link u.name "takes" (shown r.src.text) (shown r.dst.text) r.at')
+    else if held.contains r.dst.text && defined.contains r.src.text then some (Told.link u.name "uses" (shown r.src.text) (shown r.dst.text) r.at') else none
   let own := HashSet.ofList (us.map (·.name))
   let sym := bySymbol us
   let asked := us.flatMap fun u => u.asked.filter (· matches .file _)
@@ -432,6 +442,8 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
     | .call { callee := .method _ f, .. } => if f.unit == "" && bare f.text then some f.text else none
     | _ => none
   let ends := us.foldl (init := HashSet.ofList words) fun m u => if own.contains u.name then u.fns.foldl (fun m F => m.erase F.name.text) m else m
+  -- But what is not known behind a name stays, such as a symbol without code.
+  let ends := facts.foldl (init := ends) fun m f => match f with | .hole _ { src := .name n, .. } => m.erase n | _ => m
   let asks := Rows.textAsks us
   let facts := facts.filter fun | .link _ l => !ends.contains l.dst && !ends.contains l.src | .hole _ h => !asks.contains h.why | _ => true
   -- What is not known here is no name that only another language has. An operation can be one, so those stay as they are.
@@ -455,11 +467,15 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   -- A question can start at a method of an interface that nobody here calls. What can stand behind it is what the types say.
   let behind := (Fits.join us).flatMap fun u => u.refs.filterMap fun r =>
     if r.how == "can-be" && !defined.contains r.src.text && defined.contains r.dst.text then some (Told.link u.name "takes" (shown r.src.text) (shown r.dst.text) r.at') else none
-  return { facts := facts ++ ops ++ calls ++ behind, vals, ok }
+  return { facts := facts ++ ops ++ calls ++ behind ++ reads, vals, ok }
 
 /-- The facts for a question about who names a thing. Nothing runs in it, so nothing is solved. `by_` resolved the names, if nobody can know more than that. -/
 def named (shown : String → String) (rels : List String) (who : String → String) (refs : String → Option String) (by_ : Option String) (us : List Unit) : List Cli.Fact :=
   let P : Program := { rules := {}, units := Fits.join us, ans := default, shown, rels, who, refs }
-  P.facts ++ (by_.map Cli.Fact.resolves).toList
+  -- A place that can name anything can name only what has the language of its reader.
+  let facts := if by_.isNone then P.facts else .group { name := ours, own := true } :: P.facts.map fun
+    | .hole u h => if h.dst == .any then .hole u { h with dst := .group ours } else .hole u h
+    | f => f
+  facts ++ (by_.map Cli.Fact.resolves).toList
 
 end Ir
