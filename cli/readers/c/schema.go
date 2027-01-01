@@ -827,6 +827,58 @@ func (r *eye) Symbol() (x Symbol) {
 	return
 }
 
+type Want struct {
+	Word string
+	Form string
+}
+
+func (p *pen) Want(x Want) {
+	p.text(x.Word)
+	p.text(x.Form)
+}
+
+func (r *eye) Want() (x Want) {
+	x.Word = r.text()
+	x.Form = r.text()
+	return
+}
+
+type Lib struct {
+	Name    string
+	Imports []string
+	Asks    []Want
+	Finds   bool
+}
+
+func (p *pen) Lib(x Lib) {
+	p.text(x.Name)
+	p.nat(len(x.Imports))
+	for _, y := range x.Imports {
+		p.text(y)
+	}
+	p.nat(len(x.Asks))
+	for _, y := range x.Asks {
+		p.Want(y)
+	}
+	p.bool(x.Finds)
+}
+
+func (r *eye) Lib() (x Lib) {
+	x.Name = r.text()
+	for n := r.nat(); n > 0 && r.err == nil; n-- {
+		var y string
+		y = r.text()
+		x.Imports = append(x.Imports, y)
+	}
+	for n := r.nat(); n > 0 && r.err == nil; n-- {
+		var y Want
+		y = r.Want()
+		x.Asks = append(x.Asks, y)
+	}
+	x.Finds = r.bool()
+	return
+}
+
 type Unit struct {
 	Name    string
 	Fns     []Fn
@@ -841,6 +893,7 @@ type Unit struct {
 	Rests   []string
 	Imports []string
 	Test    bool
+	Libs    []Lib
 }
 
 func (p *pen) Unit(x Unit) {
@@ -890,6 +943,10 @@ func (p *pen) Unit(x Unit) {
 		p.text(y)
 	}
 	p.bool(x.Test)
+	p.nat(len(x.Libs))
+	for _, y := range x.Libs {
+		p.Lib(y)
+	}
 }
 
 func (r *eye) Unit() (x Unit) {
@@ -950,6 +1007,11 @@ func (r *eye) Unit() (x Unit) {
 		x.Imports = append(x.Imports, y)
 	}
 	x.Test = r.bool()
+	for n := r.nat(); n > 0 && r.err == nil; n-- {
+		var y Lib
+		y = r.Lib()
+		x.Libs = append(x.Libs, y)
+	}
 	return
 }
 

@@ -74,6 +74,7 @@ class Pen {
     this.texts_(u.rests)
     this.texts_(u.imports)
     this.bool(u.test)
+    this.nat(0) // what libraries ask for is only said of Go
   }
   questions(qs: Question[]) {
     this.list(qs, q => {
