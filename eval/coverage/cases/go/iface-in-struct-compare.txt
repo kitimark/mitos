@@ -1,0 +1,10 @@
+== a.go
+package main
+type E struct{ error }
+func (e E) Error() string { target(); return "" }
+func start() { var x error = E{}; _ = x.Error() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: iface in struct compare
+true: yes

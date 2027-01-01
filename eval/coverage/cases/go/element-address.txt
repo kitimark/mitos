@@ -1,0 +1,9 @@
+== a.go
+package main
+func set(p *func()) { *p = target }
+func start() { xs := make([]func(), 1); set(&xs[0]); xs[0]() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: element address
+true: yes

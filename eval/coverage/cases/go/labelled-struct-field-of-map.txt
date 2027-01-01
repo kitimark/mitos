@@ -1,0 +1,9 @@
+== a.go
+package main
+type T struct{ f func() }
+func start() { m := map[string]T{"a": {target}}; m["a"].f() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: labelled struct field of map
+true: yes
