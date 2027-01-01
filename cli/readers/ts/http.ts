@@ -70,13 +70,22 @@ export class Http {
     }
   }
 
+  /** For a function and a text that has a parameter of it: how far it was looked for an address, and whether one came. */
+  private readonly begins = new Map<string, { depth: number; is: boolean }>();
   /** Whether a text begins as an address does, `/` or `http`, also if a caller gives it. */
   private isAddress(at: ts.Node, all: readonly Option[], depth = deepest): boolean {
     return all.some((o) => {
       const first = o.all[0]!.bits?.[0];
       if (typeof first === "string") return /^(\/|http)/i.test(first);
       const f = first && isSlot(first) ? this.nextFunction({ at, option: o, way: [], depth: 0 }) : undefined;
-      return f !== undefined && depth > 0 && this.callersOf(f).calls.some((c) => this.isAddress(c, this.texts.through([o], f, c), depth - 1));
+      if (!f || depth === 0) return false;
+      // Many places lead to one function, and its callers say the same for each of them. What was found with fewer steps is there with more, and what was not found with more is not there with fewer.
+      const key = `${idOf(f)} ${keyOf(o)} ${[...o.when.values()].map((c) => `${idOf(c.in)}${c.instead ? "?" : ""}`).join()}`;
+      const known = this.begins.get(key);
+      if (known && (known.is ? known.depth <= depth : known.depth >= depth)) return known.is;
+      const is = this.callersOf(f).calls.some((c) => this.isAddress(c, this.texts.through([o], f, c), depth - 1));
+      this.begins.set(key, { depth, is });
+      return is;
     });
   }
 
@@ -304,8 +313,14 @@ export class Http {
     return isConst || ts.isPropertyDeclaration(up) || ts.isPropertyAssignment(up) || ts.isExportAssignment(up) ? up as ts.Declaration : undefined;
   }
 
+  private readonly owners = new Map<ts.Node, ts.Type | undefined>();
   /** The type of the object or the class that has this member. */
   private ownerOf(d: ts.Node): ts.Type | undefined {
+    if (!this.owners.has(d)) this.owners.set(d, this.findOwner(d));
+    return this.owners.get(d);
+  }
+
+  private findOwner(d: ts.Node): ts.Type | undefined {
     if (ts.isClassLike(d.parent)) {
       const s = d.parent.name && this.p.checker.getSymbolAtLocation(d.parent.name);
       return s && !(ts.getCombinedModifierFlags(d as ts.Declaration) & (ts.ModifierFlags.Static | ts.ModifierFlags.Private)) ? this.p.checker.getDeclaredTypeOfSymbol(s) : undefined;
@@ -322,8 +337,18 @@ export class Http {
 
   private isBelow(owner: ts.Type, t: ts.Type): boolean { return (owner.getBaseTypes() ?? []).some((b) => b.symbol === t.symbol || this.isBelow(b, t)); }
 
-  /** How many functions of the repository can stand there. */
+  private readonly counts = new Map<ts.Symbol, Map<ts.Type, number>>();
+  /** How many functions of the repository can stand there. It depends only on the member and on the type of `e`. */
   private implementers(word: string, e: ts.Expression, s: ts.Symbol): number {
+    const t = this.p.checker.getTypeAtLocation(e);
+    let by = this.counts.get(s);
+    if (!by) this.counts.set(s, (by = new Map()));
+    let n = by.get(t);
+    if (n === undefined) by.set(t, (n = this.countImplementers(word, e, s)));
+    return n;
+  }
+
+  private countImplementers(word: string, e: ts.Expression, s: ts.Symbol): number {
     const all = new Set<ts.Node>(s.declarations?.filter((d) => this.texts.codeOf(d)));
     for (const n of this.texts.mentions(word)) {
       const d = n.parent;
