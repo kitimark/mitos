@@ -42,7 +42,9 @@ Nothing has to be set up. The first question builds the reader and reads the pro
 | sqlite3 without `ext/wasm` | 34 s, and it did not know where `sqlite3_step` is | 40 s | 160 of 325 files: the build makes `parse.h` |
 
 - `outline` and `show` read only text and answer in less than 2 s. `uses` takes 3 to 45 s.
-- If a header is missing, the answer says so, and that the build of the project can make it. After one build the files are read.
+- If a header is missing, the answer says so, and that the build of the project can make it. After one build the files are read. sqlite3 then takes 72 s for the first `ask`.
+- **redis is too much after its build**: no `ask` in 5 minutes, also without its tests. `uses dictAdd` takes 10 s and finds 69 users. Its dictionaries hold `void *`, and one of them has the
+  1,000 functions of the API for modules. So 65,000 places have the same 2,000 values. A solver that joins places which go in a circle would have them once.
 - Who wants only a part, such as a library without its tests, gives a `compile_commands.json` with only these files.
 - With `ext/wasm` the first `ask` in sqlite3 gave no answer in 9 minutes. That is its JavaScript, and not this reader.
 
