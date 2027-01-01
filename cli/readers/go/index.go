@@ -22,13 +22,14 @@ import (
 // unit is a package, or the tests of one.
 type unit struct {
 	mod     *module
-	files   []string // what is compiled: for cgo also what it makes
-	source  []string // what a person writes
-	imports []string // units
-	module  []string // files that say what the module is
-	absent  []string // the folder of each package of the module that an import names and that is not there
-	unread  bool     // code that imports this cannot be read
-	failed  string   // why the module could not be loaded. Then this is no package
+	files   []string  // what is compiled: for cgo also what it makes
+	source  []string  // what a person writes
+	imports []string  // units
+	speaks  *speaking // what is known of the libraries that its module can import
+	module  []string  // files that say what the module is
+	absent  []string  // the folder of each package of the module that an import names and that is not there
+	unread  bool      // code that imports this cannot be read
+	failed  string    // why the module could not be loaded. Then this is no package
 }
 
 // module is a folder where Go is asked. A module that Go refuses is asked once more with a copy of its go.mod, which Go may change.
@@ -225,6 +226,7 @@ func generated(file string) bool {
 }
 
 func (r *reader) packages(m *module, ps []*packages.Package, through, dirs []string, done map[string]bool) (found bool) {
+	speaks := &speaking{through: through, libs: map[string]*speaker{}}
 	packages.Visit(ps, nil, func(p *packages.Package) {
 		if slices.Contains(through, p.PkgPath) {
 			return // the library itself is what the rules speak of
@@ -261,7 +263,7 @@ func (r *reader) packages(m *module, ps []*packages.Package, through, dirs []str
 		}
 		u := r.units[name]
 		if u == nil {
-			u = &unit{mod: m}
+			u = &unit{mod: m, speaks: speaks}
 			r.units[name] = u
 		} else if u.mod != m {
 			return // two modules read it
@@ -270,6 +272,7 @@ func (r *reader) packages(m *module, ps []*packages.Package, through, dirs []str
 		u.source = append(append(u.source, p.GoFiles...), p.OtherFiles...)
 		for path, i := range p.Imports {
 			u.imports = append(u.imports, i.PkgPath)
+			speaks.speaks(i)
 			if p.Module != nil && len(i.Errors) > 0 && len(i.GoFiles) == 0 && strings.HasPrefix(path, p.Module.Path+"/") {
 				u.absent = append(u.absent, filepath.Join(p.Module.Dir, strings.TrimPrefix(path, p.Module.Path)))
 			}
