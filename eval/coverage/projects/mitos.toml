@@ -1,0 +1,275 @@
+# Mitos on Mitos: 40 questions about `cli/`, picked by a seed. See mitos.md.
+# Check: `lake --dir cli exe mitos-coverage project mitos`, with the Lean of cli/lean-toolchain on PATH
+repo = "https://github.com/kitimark/mitos"
+commit = "9a628f8607c7c23e2cbc1c413c989cb0c081f0de"
+prepare = "lake --dir cli build Mitos Cli Coverage CliTest +Main"
+config = '''
+use = ["lean"]
+'''
+
+[[question]]
+ask = "Cli.Gathered.Calls --back --direct --use lean"
+why = "Who uses it directly?"
+truth = "compiler"
+has = ["Cli.uses_calls", "Cli.ask_no_calls", "Cli.ask_calls"]
+
+[[question]]
+ask = "Cli.parseToml --back --direct --use lean"
+why = "Who uses it directly?"
+truth = "compiler"
+has = ["Cli.readPackages", "Coverage.Folder.project", "Cli.parseConfig", "Cli.Table.parse"]
+lacks = ["Cli.Commands.askNamed", "Coverage.Folder.gaps"]
+
+[[question]]
+ask = "Cli.Truth.Good --back --direct --use lean"
+why = "Who uses it directly?"
+truth = "compiler"
+has = ["Cli.Truth.good", "Cli.Truth.passed_true"]
+
+[[question]]
+ask = "Cli.meant --back --direct --use lean"
+why = "Who uses it directly?"
+truth = "compiler"
+has = ["Cli.missedIn_back", "Cli.Commands.Asking.strays", "Cli.missedIn"]
+lacks = ["Cli.missed_"]
+
+[[question]]
+ask = "Cli.many --back --direct --use lean"
+why = "Who uses it directly?"
+truth = "compiler"
+has = ["Cli.Wired.judge", "Cli.Shower.decls", "Cli.doctorCode", "Cli.Commands.nothing", "Cli.Walked.overHttp", "Cli.Commands.called", "Cli.chainLines", "Cli.Led.report"]
+lacks = ["Cli.Commands.rules", "Cli.Commands.checks"]
+
+[[question]]
+ask = "Cli.Check.packages --back --direct --use lean"
+why = "Who uses it directly?"
+truth = "compiler"
+has = ["Cli.gather"]
+lacks = ["Cli.Commands.run", "Cli.Commands.checks"]
+
+[[question]]
+ask = "Cli.Case.Want.holds --back --direct --use lean"
+why = "Who uses it directly?"
+truth = "compiler"
+has = ["Cli.Commands.checkCase"]
+
+[[question]]
+ask = "Cli.parts_of --back --direct --use lean"
+why = "Who uses it directly?"
+truth = "compiler"
+has = ["Cli.Found.unit_kept", "Cli.Found.keeps", "Cli.Found.part_true"]
+lacks = ["Cli.ask_unless", "Cli.ask_parts"]
+
+[[question]]
+ask = "Cli.hasLean --back --direct --use lean"
+why = "Who uses it directly?"
+truth = "compiler"
+has = ["Cli.usesFor", "Cli.doctor"]
+lacks = ["Cli.setup"]
+
+[[question]]
+ask = "Cli.target --back --direct --use lean"
+why = "Who uses it directly?"
+truth = "compiler"
+has = ["Cli.buildOf", "Cli.buildOf_roots"]
+lacks = ["Cli.Commands.checks", "Cli.doctor"]
+
+[[question]]
+ask = "Cli.Strict.ofWords --back --direct --use lean"
+why = "Who uses it directly?"
+truth = "compiler"
+has = ["Cli.strictOf", "Cli.Strict.ofWords.level"]
+lacks = ["Cli.standIn_kept", "Cli.above"]
+
+[[question]]
+ask = "Cli.doctorCode --back --direct --use lean"
+why = "Who uses it directly?"
+truth = "compiler"
+has = ["Cli.doctor"]
+
+[[question]]
+ask = "Cli.Scope --back --direct --use lean"
+why = "Who uses it directly?"
+truth = "compiler"
+has = ["Cli.Scope.of", "Cli.Homes.inScope_iff", "Cli.instReprScope", "Cli.Commands.Asking", "Cli.uses_calls", "Cli.uses_behind", "Cli.Homes.region_wide", "Cli.Wired.apart_all"]
+
+[[question]]
+ask = "Mitos.ReachIn.mono --back --direct --use lean"
+why = "Who uses it directly?"
+truth = "compiler"
+has = ["Mitos.Answer.strong_iff"]
+
+[[question]]
+ask = "Cli.nameWords --back --use lean"
+why = "What rests on it?"
+truth = "compiler"
+has = ["Cli.runChecks", "Cli.Commands.run", "Cli.envName", "Cli.work", "Cli.Commands.answer", "Cli.runBefore", "Cli.Commands.checks", "Cli.work.steps"]
+lacks = ["Cli.Job.launch", "Cli.dropBefore"]
+
+[[question]]
+ask = "Mitos.Answer.fromTable_memo --back --use lean"
+why = "What rests on it?"
+truth = "compiler"
+has = ["Mitos.Answer.holes_eq_once", "Cli.lacks_unless", "Cli.settle_plain", "Coverage.Compiled.mem_beyond", "Mitos.Answer.stepHoles_eq_once", "Cli.plain_of", "Coverage.Ran.mem_lost"]
+
+[[question]]
+ask = "Mitos.Answer.Solid --back --use lean"
+why = "What rests on it?"
+truth = "compiler"
+has = ["Mitos.Answer.complete_iff", "Mitos.Answer.hole_matters"]
+lacks = ["Mitos.Answer.fresh"]
+
+[[question]]
+ask = "Cli.Wired.direct_all --back --use lean"
+why = "What rests on it?"
+truth = "compiler"
+has = ["Cli.uses_complete", "Cli.uses_calls"]
+lacks = ["Cli.Wired.apart_all", "Cli.round_keeps"]
+
+[[question]]
+ask = "Cli.Book.route --back --use lean"
+why = "What rests on it?"
+truth = "compiler"
+has = ["Cli.Wired.direct_or", "Cli.uses_apart", "Cli.uses_calls", "Cli.uses_complete", "Cli.uses_behind", "Cli.Walked.judged", "Cli.Wired.direct", "Cli.Commands.askNamed"]
+
+[[question]]
+ask = "Cli.Book.Grade.word --back --use lean"
+why = "What rests on it?"
+truth = "compiler"
+has = ["Cli.Commands.askNamed", "Cli.Direct.json", "Cli.Graded.word", "Cli.callersLine", "Cli.Report.body", "Cli.Walked.json", "Cli.chainLines", "Cli.Chain.json"]
+
+[[question]]
+ask = "Coverage.saidWithout --back --use lean"
+why = "What rests on it?"
+truth = "compiler"
+has = ["Coverage.saidTo", "Coverage.saidIn", "Coverage.judgeAnswer", "Coverage.Project.run", "Coverage.random", "Coverage.run", "Coverage.Folder.run", "Coverage.Random.tryAll"]
+
+[[question]]
+ask = "Cli.Route.Path.meets --back --use lean"
+why = "What rests on it?"
+truth = "compiler"
+has = ["Cli.Gathered.ledger", "Cli.Honest.parts", "Cli.Route.likely_narrowest", "Cli.Wired.direct", "Cli.Route.Op.meets", "Cli.Route.surely_of", "Cli.Honest", "Cli.Route.clear_narrowest"]
+lacks = ["Cli.overHttp", "Cli.Route.Op.within"]
+
+[[question]]
+ask = "Cli.Sealed.bytes --back --use lean"
+why = "What rests on it?"
+truth = "compiler"
+has = ["Cli.Sealed.head", "Cli.Snapshot.save", "Cli.Commands.run", "Cli.Sealed.size_head", "Cli.Snapshot.load_save", "Cli.Sealed.open?_changed", "Cli.Sealed.bytes_inj", "Cli.Commands.rules"]
+lacks = ["Cli.Kept.span", "Cli.Kept.place"]
+
+[[question]]
+ask = "Coverage.projectOf --back --use lean"
+why = "What rests on it?"
+truth = "compiler"
+has = ["Coverage.Folder.project", "Coverage.project", "Coverage.list", "Coverage.Folder.gaps"]
+
+[[question]]
+ask = "Cli.stampOf --back --use lean"
+why = "What rests on it?"
+truth = "compiler"
+has = ["Cli.Commands.answer", "Cli.work", "Cli.nameOf", "Cli.runBefore", "Cli.lookAt", "Cli.Commands.run", "Cli.runChecks", "Cli.outside"]
+lacks = ["Cli.kilobytes", "Cli.converted.go"]
+
+[[question]]
+ask = "Coverage.Compiled.reached --back --use lean"
+why = "What rests on it?"
+truth = "compiler"
+has = ["Coverage.Compiled.languages", "Coverage.Compiled.mem_beyond", "Coverage.Compiled.beyond", "Coverage.Compiled.leanJudge", "Coverage.Ran.mem_lost", "Coverage.Compiled.compare", "Coverage.Ran.lost", "Coverage.Ran.compare"]
+
+[[question]]
+ask = "Cli.Book.Grade.rank --back --use lean"
+why = "What rests on it?"
+truth = "compiler"
+has = ["Cli.Commands.Asking.answer", "Cli.Wired.chains", "Cli.Book.Grade.with", "Cli.Walked.overHttp", "Cli.Direct.report", "Cli.Walked.callers", "Cli.Commands.askNamed", "Cli.Walked.graded"]
+
+[[question]]
+ask = "Cli.sent --use lean"
+why = "What does it rest on?"
+truth = "compiler"
+has = ["Cli.Route.Path", "Cli.Route.braces", "Cli.Route.Path.texts", "Cli.Route.Seg", "Cli.Route.Op.of?", "Cli.unique", "Cli.Route.pathOf", "Cli.Route.Op"]
+lacks = ["Cli.overHttp", "Cli.Route.Path.lineUp"]
+
+[[question]]
+ask = "Cli.unwritable --use lean"
+why = "What does it rest on?"
+truth = "compiler"
+has = ["Cli.lastPart", "Cli.Route.isHttp", "Cli.unwritable.lastFile"]
+lacks = ["Cli.passed", "Mitos.Runs.mono"]
+
+[[question]]
+ask = "Cli.cutOff_own_mark --use lean"
+why = "What does it rest on?"
+truth = "compiler"
+has = ["Cli.cutOff", "Cli.mark", "Cli.own"]
+lacks = ["Registered.Acts.index", "Cli.splitHttp"]
+
+[[question]]
+ask = "Cli.instHashablePlace --use lean"
+why = "What does it rest on?"
+truth = "compiler"
+has = ["Cli.Place"]
+lacks = ["Cli.defaultBase", "Cli.Found.homesOf"]
+
+[[question]]
+ask = "Cli.Question.ofJson --use lean"
+why = "What does it rest on?"
+truth = "compiler"
+has = ["Cli.Line.only", "Cli.Line.keys", "Cli.fields", "Cli.Question"]
+lacks = ["Cli.pickBase", "Mitos.Ledger.given"]
+
+[[question]]
+ask = "Cli.Route.Op.parts_some --use lean"
+why = "What does it rest on?"
+truth = "compiler"
+has = ["Cli.Route.Seg.some", "Cli.Route.Path.takesEnd", "Cli.Route.Path.takes", "Cli.Route.Path.takesEnd_iff", "Cli.Route.Path", "Cli.Route.Path.some", "Cli.Route.Op", "Cli.Route.Op.parts"]
+lacks = ["Cli.Route.Path.lineUp", "Cli.Route.Op.of?"]
+
+[[question]]
+ask = "Cli.spotsOf --use lean"
+why = "What does it rest on?"
+truth = "compiler"
+has = ["Cli.onePoint", "Mitos.Link", "Cli.mark", "Cli.own", "Cli.cutOff", "Mitos.Name", "Mitos.Wire", "Cli.table"]
+lacks = ["Cli.passed", "Cli.Found.homesOf"]
+
+[[question]]
+ask = "Cli.Read.units --use lean"
+why = "What does it rest on?"
+truth = "compiler"
+has = ["Cli.unitOf", "Cli.Read", "Cli.noPackage", "Mitos.Region", "Mitos.Name", "Cli.Header", "Cli.Target", "Cli.Package"]
+lacks = ["Mitos.Query.flip", "Mitos.Hole.covers"]
+
+[[question]]
+ask = "Cli.Case.words_ne --use lean"
+why = "What does it rest on?"
+truth = "compiler"
+has = ["Cli.Case.wordChar", "Cli.Case.words"]
+lacks = ["Cli.globMatch", "Cli.pickBase_found"]
+
+[[question]]
+ask = "Coverage.Compiled.mem_beyond --use lean"
+why = "What does it rest on?"
+truth = "compiler"
+has = ["Registered.Derive.ended_run", "Registered.Derive.left", "Registered.Derive.has_taken", "Registered.Derive.mem_of_dropWhile", "Registered.Derive.Ended", "Registered.Derive.Sound.take", "Registered.Derive.Whole", "Registered.Derive.State.take"]
+lacks = ["Cli.Codec.fromUTF8?_toUTF8", "Cli.Case.refused"]
+
+[[question]]
+ask = "Mitos.instReprEnd --use lean"
+why = "What does it rest on?"
+truth = "compiler"
+has = ["Mitos.End"]
+lacks = ["Mitos.Hole.covers", "Mitos.End.other"]
+
+[[question]]
+ask = "Cli.Wired.staying --use lean"
+why = "What does it rest on?"
+truth = "compiler"
+has = ["Mitos.Groups", "Cli.Config", "Cli.Wired", "Cli.Found", "Mitos.instHashableEnd", "Cli.Written", "Cli.Wired.programs", "Cli.Place"]
+lacks = ["Cli.Found.homesOf", "Cli.lastPart"]
+
+[[question]]
+ask = "Cli.kindsOf --use lean"
+why = "What does it rest on?"
+truth = "compiler"
+has = ["Cli.Book.Rule", "Cli.Book.Effect", "Cli.Book.instDecidableEqEffect", "Cli.Book.Doubt", "Cli.Book.instHashableEffect", "Cli.Book.instDecidableEqRule", "Cli.Book.instDecidableEqGrade", "Cli.unique"]
+lacks = ["Cli.resolvedNothing", "Cli.passesOf"]
