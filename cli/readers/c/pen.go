@@ -35,6 +35,22 @@ func (p *pen) text(s string) {
 func encode(x Say) []byte {
 	p := &pen{ids: map[string]int{}}
 	p.Say(x)
+	return p.done()
+}
+
+// encodeUnits writes the answer to `read` one unit after the other. All of them together would need several times the memory of their bytes.
+func encodeUnits(names []string, unit func(string) *Unit) []byte {
+	p := &pen{ids: map[string]int{}}
+	p.Say(Say{IsSay: SayRead})
+	p.out = p.out[:len(p.out)-1] // the length of the empty list
+	p.nat(len(names))
+	for _, n := range names {
+		p.Unit(*unit(n))
+	}
+	return p.done()
+}
+
+func (p *pen) done() []byte {
 	head := binary.AppendUvarint(nil, uint64(len(p.texts)))
 	for _, t := range p.texts {
 		head = append(binary.AppendUvarint(head, uint64(len(t))), t...)

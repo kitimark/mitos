@@ -1,0 +1,11 @@
+== a.go
+package main
+import "fmt"
+type F func()
+func (f F) String() string { f(); return "" }
+func target() { println("HIT") }
+func start(s map[string]*F) { fmt.Println(s["a"]) }
+func main() { f := F(target); start(map[string]*F{"a": &f}) }
+== case
+form: a library gets the address of a function with a method
+true: yes

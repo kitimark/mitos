@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+const o = { get size() { return target() } }
+export function other() { return Object.assign({}, { a: 1 }) }
+function start() { return o.size }
+start()
+== case
+form: a getter, in a program that uses Object.assign somewhere else
+true: yes

@@ -32,12 +32,13 @@ def fetches : List Row :=
    row "WebSocket" [.make out "socket", .dark (l "url") "the address of a socket", send no (v "url") no no],
    row "XMLHttpRequest.open" (address (l "url") (a 2) ++ [send (a 1) (v "url") no no]), row "Navigator.sendBeacon" (address (l "url") (a 1) ++ [.text (l "method") "POST", send (v "method") (v "url") no no]),
    row "Request" ([.make out "request"] ++ address (l "url") (a 1) ++ [to out " url" (v "url")] ++ option (l "method") (a 2) "method" ++ [at' (l "method") (a 1) " method", to out " method" (v "method")]),
-   row "URL" ([.make out "url"] ++ address (l "url") (a 1) ++ address (l "base") (a 2) ++ [.without 2 (l "text") (v "url"), .text (l "on") onBase, .join (l "first") (v "base") (v "on"), .join (l "text") (v "first") (v "url"), to out " text" (v "text")]),
+   row "URL" ([.make out "url"] ++ address (l "url") (a 1) ++ address (l "base") (a 2) ++ [.without 2 (l "text") (v "url"), .text (l "on") onBase, .join (l "first") (v "base") (v "on"), .join (l "text") (v "first") (v "url"), to out " text" (v "text"), to out " bare" (v "text")]),
    { row "URL.href" [at' out (a 0) " text"] with callee := "js get URL.href" }, { row "URL.pathname" [at' out (a 0) " text"] with callee := "js get URL.pathname" }, row "URL.toString" [at' out (a 0) " text"], row "URL.toJSON" [at' out (a 0) " text"],
    -- Another path or another address. Which one that is, is not followed.
    { row "URL.pathname=" [.dark (l "text") "the new path of an address", to (a 0) " text" (v "text")] with callee := "js set URL.pathname" }, { row "URL.href=" [to (a 0) " text" (a 1)] with callee := "js set URL.href" },
    -- No name of an operation has a query.
-   { row "URL.searchParams" [.make out "query"] with callee := "js get URL.searchParams" }] ++
+   -- Who has these can put something behind the path, and what is added to the address later is a part of it.
+   { row "URL.searchParams" [.make out "query", at' (l "bare") (a 0) " bare", .words (l "query") ["?", ""], .join (l "text") (v "bare") (v "query"), to (a 0) " text" (v "text")] with callee := "js get URL.searchParams" }] ++
   ["host", "hostname", "hash", "search", "port", "protocol", "origin", "username", "password"].map (fun p => { row s!"URL.{p}" [unknownText out] with callee := s!"js get URL.{p}" }) ++
   ["hash", "search", "username", "password"].map (fun p => { row s!"URL.{p}" (texted (a 1)) with callee := s!"js set URL.{p}" }) ++
   rows "URLSearchParams" ["get", "toString"] [unknownText out] ++ nothing "URLSearchParams" ["has", "delete", "sort"] ++ rows "URLSearchParams" ["append", "set"] (texted (a 1) ++ texted (a 2))
@@ -50,20 +51,34 @@ def node : List Row := ["http.request", "https.request", "http.get", "https.get"
 /-- `axios.get(url, options)` and `axios({ url, method })`. An instance has the base address that `create` got. What changes the defaults changes all. -/
 def axios : List Row :=
   let A (n : String) := row s!"axios.*.{n}"
-  let base : List Do := [at' (l "base") (a 0) " base", .shared (l "all") "axios", at' (l "base") (v "all") " base"]
-  let before (config : At) : List Do := [at' (l "use") (v "all") " use", .call (v "use") [no, config] []]
-  let verb (n : String) (options : Nat) : Row :=
-    A n (base ++ [.text (l "method") ((n.replace "Form" "").toUpper)] ++ option (l "own") (a options) "baseURL" ++ [.put (l "base") (v "own"), .make (l "config") "config", to (v "config") ".url" (a 1), send (v "method") (a 1) (v "base") no] ++ before (v "config"))
-  let whole (config : At) : List Do := base ++ option (l "url") config "url" ++ option (l "method") config "method" ++ option (l "base") config "baseURL" ++ [send (v "method") (v "url") (v "base") config] ++ before config
-  ["get", "delete", "head", "options"].map (verb · 2) ++ ["post", "put", "patch", "postForm", "putForm", "patchForm"].map (verb · 3) ++
-  [A "request" (whole (a 1)), row "axios.axios" (whole (a 1)), row "axios.default" (whole (a 1)),
-   { A "create" ([.give out "call", .make (l "client") "client", ret (v "client")] ++ option (l "base") (a 1) "baseURL" ++ [to (v "client") " base" (v "base"), .shared (l "all") "axios"]) with
-     made := [{ name := "call", params := 3, body := let c : At := .own (.par "call" 1); option (l "url") c "url" ++ option (l "method") c "method" ++ [send (v "method") (v "url") (v "base") c] }] },
+  let verbs : List (String × Nat) := (["get", "delete", "head", "options"].map (·, 2)) ++ ["post", "put", "patch", "postForm", "putForm", "patchForm"].map (·, 3)
+  -- `f`: each function of a client has places of its own.
+  let base (f : String) (self : At) : List Do :=
+    [at' (l (f ++ "base")) self " base", .shared (l "all") "axios", at' (l (f ++ "base")) (v "all") " base"] ++ [at' (l (f ++ "base")) self ".baseURL"] ++ option (l (f ++ "base")) (v "all") "baseURL"
+  -- An interceptor gets the options and gives the ones that count.
+  let final (f : String) (config : At) : List Do :=
+    [.put (l (f ++ "final")) config, at' (l "use") (v "all") " use", .call (v "use") [no, config] [l (f ++ "given")]] ++ awaited (l (f ++ "final")) (v (f ++ "given")) ++ [.put (l (f ++ "final")) (v (f ++ "given"))] ++
+    option (l (f ++ "url")) (v (f ++ "given")) "url" ++ option (l (f ++ "method")) (v (f ++ "given")) "method" ++ option (l (f ++ "base")) (v (f ++ "given")) "baseURL" ++
+    option (l (f ++ "url")) (v (f ++ "final")) "url" ++ option (l (f ++ "method")) (v (f ++ "final")) "method" ++ option (l (f ++ "base")) (v (f ++ "final")) "baseURL"
+  let verb (f : String) (self : At) (arg : Nat → At) (n : String) (options : Nat) : List Do :=
+    base f self ++ [.text (l (f ++ "method")) ((n.replace "Form" "").toUpper), .put (l (f ++ "url")) (arg 1)] ++ option (l (f ++ "base")) (arg options) "baseURL" ++
+      [.make (l (f ++ "config")) "config", to (v (f ++ "config")) ".url" (arg 1)] ++ final f (v (f ++ "config")) ++ [send (v (f ++ "method")) (v (f ++ "url")) (v (f ++ "base")) no]
+  -- `axios(url, options)` and `axios(options)`. The first argument can be either.
+  let whole (f : String) (self config more : At) : List Do :=
+    base f self ++ [.put (l (f ++ "url")) config, at' (l (f ++ "method")) self " method"] ++ option (l (f ++ "method")) more "method" ++ option (l (f ++ "base")) more "baseURL" ++ final f config ++ [send (v (f ++ "method")) (v (f ++ "url")) (v (f ++ "base")) config]
+  let par (n : String) (i : Nat) : At := .own (.par n i)
+  verbs.map (fun (n, i) => A n (verb "" (a 0) a n i)) ++
+  [A "request" (whole "" (a 0) (a 1) (a 2)), row "axios.axios" (whole "" (a 0) (a 1) (a 2)), row "axios.default" (whole "" (a 0) (a 1) (a 2)),
+   -- The new client has its methods, for code that takes one of them, or that has another type for the client.
+   { A "create" ([.give out "call", .make (l "client") "client", ret (v "client")] ++ option (l "base") (a 1) "baseURL" ++ option (l "method") (a 1) "method" ++ [to (v "client") " base" (v "base"), to (v "client") " method" (v "method"), to (v "client") ".defaults" (v "client"), .shared (l "all") "axios"] ++
+       (("request", 0) :: verbs).flatMap fun (n, _) => [.give (l n) n, to (v "client") s!".{n}" (v n), to (v "client") "{*}" (v n)]) with
+     made := [{ name := "call", params := 3, body := whole "call " (v "client") (par "call" 1) (par "call" 2) }, { name := "request", params := 3, body := whole "request " (v "client") (par "request" 1) (par "request" 2) }] ++
+       verbs.map fun (n, i) => { name := n, params := 4, body := verb (n ++ " ") (v "client") (par n) n i } },
    A "use" [.shared (l "all") "axios", to (v "all") " use" (a 1)], { A "baseURL" [.shared (l "all") "axios", to (v "all") " base" (a 1)] with callee := "js set axios.*.baseURL" }]
 
 def superagent : List Row :=
   ["get", "head", "options", "post", "put", "patch", "delete", "del"].map (fun n => row s!"superagent.*.{n}" [.text (l "method") (if n == "del" then "DELETE" else n.toUpper), send (v "method") (a 1) no no]) ++
-  ["superagent.default", "superagent.agent"].map fun n => row n [send (a 1) (a 2) no no]
+  ["superagent.default", "superagent.agent", "superagent.request"].map fun n => row n [send (a 1) (a 2) no no]
 
 /-- They call a function with the key, and nothing if it is empty. -/
 def keyed : List Row :=

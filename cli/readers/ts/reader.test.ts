@@ -1,5 +1,6 @@
 // What a reader promises, on small projects: node --test reader.test.ts
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -77,6 +78,17 @@ test("uses through other names", () => {
   for (const x of ["c.f uses a.one", "c.f uses a.two", "c.f uses a.C.go", "c.f uses ?go", "b uses a.one", "c uses a.two", "c uses b"]) assert(us.includes(x), `${x}\n${us.join("\n")}`)
 })
 
+test("a text that is a key names the member", () => {
+  const us = uses(read({ ...settings, "a.ts": `export interface Api { go(): void; no: string }
+function one<T extends keyof Api>(k: T) { return k }
+function two<O, K extends keyof O>(o: O, k: K) { return o[k] }
+export function f(a: Api) { one("go") }
+export function g(a: Api) { two(a, "go") }
+export function h(a: Api, k: string) { h(a, "go") }` }))
+  for (const x of ["a.f uses a.Api.go", "a.g uses a.Api.go", "a.h uses ?go"]) assert(us.includes(x), `${x}\n${us.join("\n")}`)
+  for (const x of ["a.f uses ?go", "a.g uses ?go", "a.h uses a.Api.go"]) assert(!us.includes(x), x)
+})
+
 test("a member stands for the one of its interface", () => {
   const us = uses(read({ ...settings, "a.ts": "export interface I { f(): void }\nexport class S implements I { f() {} }\nexport const o: I = { f() {} }" }))
   for (const x of ["a.I.f can-be a.S.f", "a.I.f can-be a.o.f", "a.o.f uses a.I.f"]) assert(us.includes(x), `${x}\n${us.join("\n")}`)
@@ -109,6 +121,21 @@ test("the script of a page is read, and its markup names what it has a word of",
   }
 })
 
+test("a tag with a name of a member that only a type describes", () => {
+  const u = read({ ...settings, "gen.ts": `type Client<T> = { [K in keyof T]: () => void }
+export declare const service: { client: Client<{
+  /**
+   * @generated from rpc shop.v1.Orders.Get
+   */
+  get: { kind: "unary" }
+  /** @deprecated since long ago */
+  old: { kind: "unary" }
+}> }`, "a.ts": "import { service } from './gen'\nexport function f() { service.client.get(); service.client.old() }\nexport function g() { const { get } = service.client; get() }\nexport const server: typeof service.client = { get() {}, old() {} }" })
+  const docs = u.get("a.ts")!.steps.flatMap(s => s.is === "call" && s.c.callee.is === "known" && s.c.callee.f.text.startsWith("library doc") ? [[s.c.callee.f.text, s.c.site.text]] : [])
+  assert.deepEqual(docs.sort(), [["library doc @generated from rpc", "a.ts:2"], ["library doc @generated from rpc", "a.ts:3"], ["library doc given @generated from rpc", "a.ts:4"]])
+  assert(u.get("a.ts")!.steps.some(s => s.is === "is" && s.v.is === "text" && s.v.text === "shop.v1.Orders.Get"))
+})
+
 test("what is missing", () => {
   const u = read({ ...settings, "a.ts": "import { x } from './gone'\nimport y from 'far-away'\nimport './a.css'\nexport const z = [x, y]\neval('1')\nexport const l = (n: string) => import(n)", "b.ts": "export function f( {" })
   const why = (f: string) => u.get(f)!.gaps.map(g => `${g.at} ${g.why.split(".  ")[0]} -> ${g.dst.map(d => d.text)}`)
@@ -133,6 +160,20 @@ test("what was asked", () => {
   assert.deepEqual(index.asked.flatMap(q => q.is === "file" ? [q.path] : []).sort(), ["base.json", "tsconfig.json"])
   assert(index.asked.some(q => q.is === "folder" && q.path === "."))
   assert.deepEqual([a.test, u.get("a.test.ts")!.test], [false, true])
+})
+
+test("a file that Git knows and that is gone changes an answer", () => {
+  const root = mkdtempSync(join(tmpdir(), "mitos-ts-")), git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8" })
+  try {
+    writeFileSync(join(root, "a.ts"), ""); writeFileSync(join(root, "b.ts"), "")
+    git("init", "-q"); git("add", "-A")
+    const ask = () => { const x = reader(root)({ is: "index", list: [] }); assert(x.is === "units"); return { units: x.units, said: x.asked.flatMap(q => q.is === "command" ? [git(...q.run.slice(1))] : []) } }
+    const before = ask()
+    rmSync(join(root, "b.ts"))
+    const after = ask()
+    assert.deepEqual([before.units, after.units], [["a.ts", "b.ts"], ["a.ts"]])
+    assert.notDeepEqual(before.said, after.said)
+  } finally { rmSync(root, { recursive: true }) }
 })
 
 test("a library has one name in each project", () => {

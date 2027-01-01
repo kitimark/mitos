@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -166,6 +167,11 @@ func (w *writer) built(v value) bool {
 			}
 		}
 	}
+	for _, s := range numbers(slots) { // for a library that gets such an object: it can call each of them
+		if s >= a.off && s < end {
+			row(fmt.Sprintf("slot %d", s-a.off), s)
+		}
+	}
 	for _, f := range fits {
 		if strings.HasSuffix(f.class, ".virtual") {
 			if f.at >= a.off && f.at < end && w.r.slots[f.class] != nil {
@@ -178,7 +184,7 @@ func (w *writer) built(v value) bool {
 			continue
 		}
 		w.is(vptr(f.class), Val{IsVal: ValInst, Inst: t})
-		for s := range w.r.slots[f.class] {
+		for _, s := range numbers(w.r.slots[f.class]) {
 			row(fmt.Sprintf("%s+%d", f.class, s), a.off+s)
 		}
 		if !w.r.local[f.class] { // a library can call each of them, and a row says when
@@ -192,6 +198,15 @@ func (w *writer) built(v value) bool {
 	return true
 }
 
+func numbers[V any](m map[int]V) []int {
+	out := make([]int, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}
+
 // foreign is an object of a class of a library. Its methods are there, and nobody here has their code.
 func (w *writer) foreign(t, name string) {
 	f := Name{"", name, "a virtual method of " + name}
@@ -200,7 +215,7 @@ func (w *writer) foreign(t, name string) {
 			continue // all classes that it can be are here
 		}
 		w.is(vptr(c), Val{IsVal: ValInst, Inst: t})
-		for s := range w.r.slots[c] {
+		for _, s := range numbers(w.r.slots[c]) {
 			word := c
 			if s >= 0 {
 				word = fmt.Sprintf("%s+%d", c, s)

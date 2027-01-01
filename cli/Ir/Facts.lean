@@ -32,6 +32,13 @@ structure Program where
   refs : String → Option String := some
   /-- After a call of it a function that it got can be anywhere, as with reflection. -/
   wild : String → Bool := fun _ => false
+  /-- Boxes that have each other are one. It can be any function: to take two for one only adds ways. -/
+  rep : String → String := id
+  /-- Ways between boxes that stand for all of them. Nobody trusts them: `thin` looks. -/
+  few : List (String × String) := []
+  /-- For a way that is not one of the few, the box that one of the few leads to on the way there, and an order in which each of the few leads down. -/
+  via : HashMap (String × String) String := ∅
+  rank : String → Nat := fun _ => 0
   /-- The relations that the readers of these units can report. -/
   rels : List String
   who : String
@@ -44,17 +51,36 @@ variable (P : Program)
 /-- Something that is not known. -/
 @[expose] def dark : String := "?"
 /-- What only the core has a name for: what a library got, and a function that a row of a library makes. -/
-@[expose] def isBox (t : String) : Bool := t.endsWith " box" || t.startsWith "‹"
+@[expose] def isBox (t : String) : Bool := t != dark && (t.endsWith " box" || t.startsWith "‹")
 
 /-- A box is a thing of its own kind for a walk, so the relation says which ends are one. `Cli.libraryWires` follows these. -/
 @[expose] def rel (a b : String) : String := match isBox a, isBox b with
   | false, false => "uses" | false, true => "gives" | true, true => "keeps" | true, false => "runs it"
 
+/-- The call says only which method, and the object can be this one, since code outside of the project has it. -/
+@[expose] def lent : String := "a value of a library has it"
+/-- The relation for a way. What nobody in the project puts there only fits. -/
+@[expose] def how (rels : List String) (a b w : String) : String := if w = lent && rels.contains "can-be" && !isBox a && !isBox b then "can-be" else rel a b
+
 /-- The relations of `rel`. -/
 @[expose] def libraryRels : List String := ["gives", "keeps", "runs it"]
 
+@[expose] def boxName (t : String) : String := "what a library got: " ++ (if t.endsWith " box" then (t.dropEnd 4).copy else t)
 /-- The name of an end. -/
-@[expose] def name (t : String) : String := if isBox t then "what a library got: " ++ (if t.endsWith " box" then (t.dropEnd 4).copy else t) else P.shown t
+@[expose] def name (t : String) : String := if isBox t then boxName (P.rep t) else P.shown t
+
+/-! A library keeps what it gets, and one box has the others in it, so nearly each box leads to each other one. A few ways say the same. -/
+
+/-- The ways between two boxes. -/
+@[expose] def boxed : List (String × String) := P.ans.goes.toList.filterMap fun x => if isBox x.1 && isBox x.2.1 then some (P.rep x.1, P.rep x.2.1) else none
+
+/-- Each way between two boxes is one of the few, or one of them and then a way from further down. -/
+@[expose] def thin : Bool :=
+  let few := HashSet.ofList P.few
+  let all := HashSet.ofList P.boxed
+  P.boxed.all fun (a, c) => a == c || few.contains (a, c) || match P.via[(a, c)]? with
+    | some b => few.contains (a, b) && all.contains (b, c) && decide (P.rank b < P.rank a)
+    | none => false
 
 /-! ### Groups of names -/
 
@@ -99,7 +125,7 @@ structure Sites where
 /-- Two functions with one name are one thing for a person. That is no link, unless a function really calls itself. -/
 @[expose] def ofWay (T : Sites) (unit a b w : String) : List Cli.Fact :=
   if b = dark then (ends T a w).map fun r => hole unit (rel a b) (.name (P.name a)) r (w ++ match P.cause a w with | some w => ": " ++ w | none => "")
-  else if P.name a = P.name b ∧ a ≠ b then [] else [link unit (rel a b) (P.name a) (P.name b) (P.place a b)]
+  else if P.name a = P.name b ∧ a ≠ b then [] else [link unit (how P.rels a b w) (P.name a) (P.name b) (P.place a b)]
 
 /-- A question can start at a method of an interface. What it can be is known from the calls. -/
 @[expose] def ofAsk (T : Sites) (wordOf : String → Option String) (unit a b : String) : List Cli.Fact :=
@@ -146,12 +172,17 @@ structure Sites where
 @[expose] def ofUnit (u : Unit) : List Cli.Fact :=
   P.rels.map (.read u.name · P.who) ++ u.asked.map (.asked (some u.name) ·) ++ u.decls.map (let holds := inside u; P.decl u holds) ++ u.refs.flatMap (P.ref u) ++ u.gaps.flatMap (P.gap u) ++ u.steps.flatMap (P.loose u)
 
+/-- The unit of each function, and its word. -/
+@[expose] def homes : HashMap String (String × String) := .ofList (P.units.flatMap fun u => u.fns.map fun F => (F.name.text, (u.name, F.name.word)))
+@[expose] def home : String := (P.units.map (·.name)).headD ""
+@[expose] def unitOf (H : HashMap String (String × String)) (a : String) : String := ((H[a]?).map (·.1)).getD P.home
+
 @[expose] def facts : List Cli.Fact :=
   let T := sites P.units
-  let homes : HashMap String (String × String) := .ofList (P.units.flatMap fun u => u.fns.map fun F => (F.name.text, (u.name, F.name.word)))
-  let home := (P.units.map (·.name)).headD ""
-  let of (a : String) := ((homes[a]?).map (·.1)).getD home
-  P.groups ++ P.units.flatMap P.ofUnit ++ P.ans.goes.toList.flatMap fun (a, b, w) => P.ofWay T (of a) a b w ++ P.ofAsk T (fun b => (homes[b]?).map (·.2)) (of a) a b
+  let H := P.homes
+  let less := P.thin
+  P.groups ++ P.units.flatMap P.ofUnit ++ ((if less then P.few.map fun (a, b) => link P.home "keeps" (boxName a) (boxName b) "" else []) ++ P.ans.goes.toList.flatMap fun (a, b, w) =>
+    if less && isBox a && isBox b then [] else P.ofWay T (P.unitOf H a) a b w ++ P.ofAsk T (fun b => (H[b]?).map (·.2)) (P.unitOf H a) a b)
 
 end Program
 

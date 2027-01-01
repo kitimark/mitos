@@ -40,7 +40,7 @@ private def compare (found : Found) (seen : List (String × String)) : List Stri
   let holes := found.holes.filter fun h => h.rel == "sends"
   let known (k : String) := unique ((sends.filter fun l => pageOf l.src == some k).map (·.dst))
   let covers (k op : String) := holes.any fun h => h.src.name?.any (pageOf · == some k) && match h.dst with
-    | .group g => g == "ts: HTTP operations" || g == s!"ts: HTTP operations with {(op.splitOn " ").headD ""}"
+    | .group g => g == "operations of HTTP"
     | .any => true
     | .name n => fits n op
   let pages := unique (seen.map (·.1) ++ sends.filterMap (pageOf ·.src))
@@ -64,7 +64,7 @@ def pages : Suite where
       expectEq "no page lacks a name" ((ran.err.splitOn "\n").filter (·.contains "is not defined")) []
       let seen := (ran.out.splitOn "\n").filterMap fun l => match l.splitOn " " with | k :: rest@(_ :: _) => some (k, " ".intercalate rest) | _ => none
       let onDisk := ((← p.git #["ls-files", "-co", "--exclude-standard"]).splitOn "\n").filter (· != "")
-      let found ← ts.read p.dir.toString onDisk []
+      let [(_, found)] ← readCore [ts] p.dir.toString onDisk [] false false | throw (.userError "the reader says more than one thing")
       expectEq "it is read" found.failed none
       let (bad, known) := compare found seen
       expectEq "nothing wrong and nothing silent" bad []

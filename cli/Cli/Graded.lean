@@ -22,8 +22,6 @@ open Mitos
 the parameter that it is put into. Nothing in the code says that the one is the other at this place. -/
 def oneSignature := "can-be"
 
-/-- Why the reader for Go tells apart code that a test has, or that only tests import. -/
-def onlyTests := "code that nothing but a test of this repository imports"
 
 /-- Whether only a test runs this. -/
 def Wired.inTest (w : Wired) (n : Name) : Bool := w.read.findSome? (·.apart[n]?) == some onlyTests

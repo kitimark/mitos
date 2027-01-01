@@ -64,6 +64,26 @@ def readers : List Reader := [
       ("types.go", include_str ".." / "readers" / "go" / "types.go")]
     core := true
     build := ("go", ["build", "-o", "reader", "."]) },
+  -- Clang says what each file does, and the reader is a program in Go that reads that. A project in C without Clang has no answer.
+  { name := "c", file := "compile_commands.json", endings := [".c", ".cc", ".cpp", ".cxx"], rels := ["uses", "can-be", "takes"]
+    tool := some ("clang", "--version"), compiled := false
+    -- A few files of C next to a program in Go must not need Clang: Go says itself which symbols it needs, and those stay open. So a failure opens nothing else.
+    meets := some "import \"C\""
+    source := [("asked.go", include_str ".." / "readers" / "c" / "asked.go"),
+      ("cxx.go", include_str ".." / "readers" / "c" / "cxx.go"),
+      ("debug.go", include_str ".." / "readers" / "c" / "debug.go"),
+      ("go.mod", include_str ".." / "readers" / "c" / "go.mod"),
+      ("llvm.go", include_str ".." / "readers" / "c" / "llvm.go"),
+      ("main.go", include_str ".." / "readers" / "c" / "main.go"),
+      ("names.go", include_str ".." / "readers" / "c" / "names.go"),
+      ("pen.go", include_str ".." / "readers" / "c" / "pen.go"),
+      ("project.go", include_str ".." / "readers" / "c" / "project.go"),
+      ("schema.go", include_str ".." / "readers" / "c" / "schema.go"),
+      ("steps.go", include_str ".." / "readers" / "c" / "steps.go"),
+      ("views.go", include_str ".." / "readers" / "c" / "views.go"),
+      ("words.go", include_str ".." / "readers" / "c" / "words.go")]
+    core := true
+    build := ("go", ["build", "-o", "reader", "."]) },
   -- Only the Lean that made a compiled file can read it, so the reader is built with the Lean of the project.
   { name := "lean", file := "lean-toolchain", rels := ["states", "computes", "proves", "names", "runs", "uses", "takes"], fits := true
     tool := some ("lean", "--version")
@@ -88,15 +108,14 @@ def readers : List Reader := [
     -- Each file after the ones that it imports, and the C that comes of them beside each other. The parser of Lean looks for its own functions in the program, so they stay in it.
     build := ("sh", ["-ec", "mv peek.c native.c; for m in Cli/Registered/Derive Cli/Registered/Needs Cli/Registered/Runs Say Lex Disk Peek Parse World Project Registry Gaps Said Run Steps Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; " ++
       "ls *.c Cli/Registered/*.c | xargs -P4 -I{} leanc -c -O3 -DNDEBUG -o {}.o {}; leanc -rdynamic -o reader *.o Cli/Registered/*.o; rm -r *.c *.o *.olean Cli"]) },
-  -- The reader brings TypeScript 6. Version 7 is not faster here (`readers/README.md`).
+  -- The reader brings TypeScript 6, for a project that has none or version 7 (`readers/README.md`).
   { name := "ts", file := "tsconfig.json", rels := ["uses", "can-be", "takes", "sends", "serves"]
     tool := some ("node", "--version"), compiled := false
     endings := [".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".jsx"], meets := some "grpc|connectrpc|protobuf-ts"
-    -- `readers/ts/clients.ts` has the same words, for clients and for servers.
+    -- The packages that have a row in `Ir/Rows/ScriptNet.lean`, and others that send or serve.
     web := some ("\\bfetch\\b|\\bfetchEventSource\\b|\\bEventSource\\b|XMLHttpRequest|WebSocket|sendBeacon|new Request\\b|superagent|axios|[\"'](ky|got|undici|node-fetch|cross-fetch|isomorphic-fetch|" ++
       "ofetch|openapi-fetch|wretch|needle|request|phin|bent|tus-js-client|express|fastify|koa|koa-router|@koa/router|hono(/[^\"']*)?|@hono/[^\"']*|@?hapi(/hapi)?|restify|polka|h3|itty-router|elysia|next|@nestjs/(common|core)|@trpc/server(/[^\"']*)?)[\"']|[\"'](node:)?https?2?[\"']|(\\$|jQuery)\\.(ajax|get|post|getJSON)\\b")
-    source := [(".gitignore", include_str ".." / "readers" / "ts" / ".gitignore"),
-      ("facts.ts", include_str ".." / "readers" / "ts" / "facts.ts"),
+    source := [("facts.ts", include_str ".." / "readers" / "ts" / "facts.ts"),
       ("files.ts", include_str ".." / "readers" / "ts" / "files.ts"),
       ("less.ts", include_str ".." / "readers" / "ts" / "less.ts"),
       ("main.ts", include_str ".." / "readers" / "ts" / "main.ts"),
@@ -160,7 +179,7 @@ def built (r : Reader) (root version : String) (onDisk : List String) : IO Syste
       IO.eprintln s!"mitos: building the reader {r.name}, once"
       -- Inside of `lake`, this variable names the Lean of another project.
       let chosen ← IO.getEnv "GOTOOLCHAIN"
-      let env := ("ELAN_TOOLCHAIN", none) :: if r.name == "go" then goFor version chosen else []
+      let env := ("ELAN_TOOLCHAIN", none) :: if r.build.1 == "go" then goFor version chosen else []
       discard <| sh r.build.1 r.build.2.toArray own.toString env.toArray
       IO.FS.rename (own / "reader") exe
     finally IO.FS.removeDirAll own
@@ -198,7 +217,7 @@ def Reader.read (r : Reader) (root : String) (onDisk : List String) (calls : Lis
 def contract : UInt64 := hash [include_str ".." / "Ir" / "Basic.lean", include_str "Codec.lean"]
 
 /-- A walk follows what runs, and the values say that. So a name that is only written is no step of one, but for a language without steps. -/
-def walkRefs (how : String) : Option String := if ["uses", "can-be", "gives", "imports", "type", "written", "text", "markup"].contains how then none else some how
+def walkRefs (how : String) : Option String := if ["has", "asks", "uses", "can-be", "gives", "imports", "type", "written", "text", "markup"].contains how then none else some how
 /-- Who has to change something looks at each place that names it. -/
 def directRefs (how : String) : Option String := if ["gives", "imports", "type", "written", "text", "markup"].contains how then some "uses" else some how
 
@@ -224,6 +243,7 @@ def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (di
   try
     let facts ← keptFacts root s!"{if names then "names" else "walk"}{if direct then "T" else ""}{if calls.isEmpty then "" else s!"-{hash calls}"}" (kept.flatMap (·.keys)) do
       let us := (← kept.mapM (·.load)).flatten
+      let read := us
       -- A walk from a program must not come to a test.
       let us := if direct then us else us.filter (!·.test)
       let typed := Std.HashMap.ofList (us.flatMap fun u => u.decls.map fun d => (d.name.text, d.shown))
@@ -233,14 +253,21 @@ def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (di
         | _ => t
       if names then
         -- What JavaScript gets to by a name that only a run knows, no checker says.
+        -- A method that an interface only asks for is named if somebody has or calls it.
+        let used := us.foldl (init := (∅ : Std.HashSet String)) fun m u => (m.insertMany (u.fns.map (·.name.text))).insertMany (u.refs.flatMap fun r => [r.src.text, r.dst.text])
+        let us := us.map fun u => { u with decls := u.decls.filter fun d => d.kind != "method" || used.contains d.name.text }
         let by_ := if rs.any (·.name == "ts") then some "TypeScript" else none
-        return Ir.named shown rels name directRefs by_ us ++ Ir.callsFor calls shown us
+        return Ir.forTests shown read ++ Ir.named shown rels name directRefs by_ us ++ Ir.callsFor calls shown (fun _ => []) us
+      -- Nothing runs in a type, a field or a constant, so a walk has none. In Lean each declaration is one.
+      let us := us.map fun u =>
+        let runs := Std.HashSet.ofList (u.fns.map (·.name.text))
+        { u with decls := u.decls.filter fun d => !["type", "field", "const", "var"].contains d.kind || runs.contains d.name.text || d.file.endsWith ".lean" }
       let s ← Ir.solved shown (rels ++ Ir.Program.libraryRels) name walkRefs us
       unless s.ok do throw (.userError "the check refuses the answer")
       -- What `It.At(of int)` can be, `It.At` can be too.
       -- A name of another language can begin in the same way.
       let programs := if rs.length == 1 then Ir.programs shown (["uses", "can-be", "takes"] ++ Ir.Program.libraryRels) us else []
-      return s.facts ++ programs ++ Ir.callsFor calls shown us ++ s.facts.filterMap fun
+      return s.facts ++ Ir.forTests shown read ++ programs ++ Ir.callsFor calls shown s.vals us ++ s.facts.filterMap fun
         | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
         | .hole u h => if h.rel == "takes" then (h.src.name?.bind genericOf).map fun g => .hole u { h with src := .name g } else none
         | _ => none

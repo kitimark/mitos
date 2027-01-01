@@ -3,6 +3,7 @@ module
 public import Ir.Rows.All
 public import Ir.Rows.Protocol
 public import Ir.Rows.Texts
+public import Ir.Rows.Ways
 
 public section
 
@@ -14,6 +15,11 @@ This is what the bridge asks for. It needs the units with their rows (`grown`) a
 
 namespace Ir.Rows
 open Ir Std
+
+/-- The units for the exact rule, without what is only a text. A list of texts is left out too, but not in a program that sends or serves something: a path can come out of one. -/
+def heard (us : List Unit) : List Unit :=
+  if us.any unit' then us.map fun u => { u with steps := u.steps.filter (!·.isText) } else us.map (·.quiet)
+where unit' (u : Unit) : Bool := u.steps.any fun | .call c => (match c.callee with | .known f => f.unit == factUnit | _ => false) | _ => false
 
 structure Project where
   units : List Unit
@@ -44,8 +50,8 @@ def asksFor (X : Only.Ans) (units : List Unit) : List Name := Id.run do
         todo := more
         if routers.contains o then continue
         routers := routers.insert o
-        out := out ++ #[o.sub " at", o.sub " root", o.sub " up"]
-        todo := objs (o.sub " up") ++ todo
+        out := out ++ #[o.sub " at", o.sub " root", o.sub " up", o.sub " via", o.sub " alone", o.sub " mounted", o.sub " relative"]
+        todo := objs (o.sub " up") ++ objs (o.sub " via") ++ todo
   return out.toList
 
 def Project.of (units : List Unit) (ans : Only.Ans) : Project := { units, ans, words := Ir.Rows.words ans units (asksFor ans units) }
@@ -61,40 +67,104 @@ structure Told where
   who : String
   at' : String
   http : Bool
-  deriving Inhabited
+  /-- The functions between who sends and the client, which do it for their callers: the address is an argument of them. -/
+  through : List String := []
+  /-- Handlers that `who` runs for another route only. -/
+  not : List String := []
+  /-- The functions that gave the handler, as in `HandleFunc("/a", newHandler(s))`. -/
+  makers : List String := []
+  deriving Inhabited, BEq
 
 def Project.calls (P : Project) : List Call := P.units.flatMap fun u => u.steps.filterMap fun | .call c => if P.idle c then none else some c | _ => none
 
-def Project.sent (P : Project) : List Told := P.calls.flatMap fun c =>
-  if told c "sends HTTP" then (Web.sends P.words.vals c).map fun o => ⟨o.map Web.name, c.site.word, c.site.text, true⟩
+/-- The functions that run if somebody runs a value of these. -/
+def handlersOf (P : Project) (vs : List Val) : List String := vs.flatMap fun
+  | .func f => [f.text]
+  | .inst t => P.units.flatMap fun u => u.impls.filterMap fun i => if i.type == t && i.word == "ServeHTTP" then some i.fn.text else none
+  | .obj o n => (parts "[*]" n).flatMap fun x => (P.words.others (o.sub x)).filterMap fun | .func f => some f.text | _ => none
+  | _ => []
+
+def Project.ways (P : Project) : Ways := Ways.of P.units P.words
+
+/-- Each way to send by this call: a helper that gets the address sends what each of its callers asks for. -/
+def sentBy (D : Ways) (c : Call) (ops : (Name → List Val) → List (Option String)) (http : Bool) : List Told :=
+  (D.split c c.args).flatMap fun (w, V) =>
+    let level := w.frames.length
+    let who := w.fn c.site.word level
+    let at' := match w.frames.getLast? with | some k => D.line k {} | none => D.line c {}
+    (ops V).map fun o => { op := o, who, at', http, through := ((List.range level).map (w.fn c.site.word)).filter (· != who) }
+
+/-- Does this text say where something is? `["", "/a"]` does, and `a/b` is as well the name of a package or a type of media. -/
+def isAddress : Val → Bool
+  | .text s => (s.startsWith "/" || s.startsWith "http") && s.toList.any Char.isAlphanum
+  | .mix ps => (ps.headD "").startsWith "http" || ps.any fun s => s.contains '/' && s.toList.any Char.isAlphanum && !s.contains ' '
+  | _ => false
+
+/-- The places that an address can come to, also as a part of a text, or after a function made another text of it. What is there can be not known, and it is an address all the same. -/
+def addresses (D : Ways) : HashSet Spot := Id.run do
+  let X := D.words.ans
+  let isUrl (p : Name) := (D.words.others p).any fun | .obj o _ => o.text.endsWith "› url" | _ => false
+  let mut joins : HashMap Spot (List Spot) := ∅
+  let mut todo := X.place.toList.filterMap fun (p, i) => if p.text.endsWith "› url text" then some (.nr i) else none
+  for (d, ds) in D.defs.toList do for x in ds do
+    match x with
+    | .val v => if isAddress v then todo := spot X d :: todo
+    | .join a b =>
+      if isUrl a || isUrl b then todo := spot X d :: todo
+      if d.text.endsWith "› between trail" && (D.defs.getD a []).any fun | .val (.text s) => s.contains '/' | _ => false then todo := spot X b :: todo
+      -- What a text was made of, and the text.
+      let (from', to') := if d.text.endsWith " trail" then ([a], b) else ([a, b], d)
+      for q in from' do joins := joins.insert (spot X q) (spot X to' :: joins.getD (spot X q) [])
+    | _ => pure ()
+  let mut seen : HashSet Spot := ∅
+  repeat
+    let s :: more := todo | break
+    todo := more
+    unless seen.contains s do
+      seen := seen.insert s
+      todo := joins.getD s [] ++ (match s with | .nr i => (Only.at' X.to i).list.map .nr | _ => []) ++ todo
+  return seen
+
+def Project.sent (P : Project) (D : Ways) : List Told :=
+  let urls := addresses D
+  P.calls.flatMap fun c =>
+  if told c "sends HTTP" then sentBy D c (fun V => (Web.sends V c).map (·.map Web.name)) true
   else if told c "sends gRPC" then
-    let vs := (c.args[1]?.map P.words.vals).getD []
-    (if vs.isEmpty then [none] else vs.map fun | .text s => grpcName s | .mix ps => ps.getLast?.bind grpcName | _ => none).eraseDups.map fun o => ⟨o, c.site.word, c.site.text, false⟩
+    let ops (V : Name → List Val) := let vs := (c.args[1]?.map V).getD []
+      (if vs.isEmpty then [none] else vs.map fun | .text s => grpcName s | .mix ps => ps.getLast?.bind grpcName | _ => none).eraseDups
+    sentBy D { c with args := c.args.drop 1 } ops false
   else
     -- A package of somebody else that gets an address can ask for it, and so can what nobody knows.
     let other := match c.callee with
       | .known f => foreign f
       | .value p => (P.words.others p).any fun | .any => true | .func f => foreign f | _ => false
       | _ => false
-    let addressed := c.args.any fun a => (P.words.vals a).any fun | .text s | .mix (s :: _) => s.startsWith "/" || s.startsWith "http" | _ => false
-    if other && addressed then [⟨none, c.site.word, c.site.text, true⟩] else []
+    let addressed := c.args.any fun a => urls.contains (spot P.words.ans a) || (P.words.vals a).any isAddress
+    if other && addressed then [{ op := none, who := c.site.word, at' := c.site.text, http := true }] else []
 
-def Project.served (P : Project) : List Told :=
+def Project.served (P : Project) (D : Ways) : List Told :=
   let S : Sol := { vals := P.words.vals, need := fun _ => true, loose := false }
   P.calls.flatMap fun c =>
+  let at' := D.line c {}
   if told c "serves HTTP" then
     let fs := ((c.args[3]?.map P.words.vals).getD []).filterMap fun | .func f => some f.text | _ => none
-    (Web.serves P.words.vals c).flatMap fun o => fs.map fun f => ⟨o.map Web.name, f, c.site.text, true⟩
+    -- The dialect and the route are of this call. The rest belongs together.
+    let given := (c.args.drop 5)
+    let all := handlersOf P (given.flatMap P.words.vals)
+    ((D.split c (c.args.drop 1 |>.eraseIdx 2)).flatMap fun (w, V) =>
+      let hs := handlersOf P (given.flatMap V)
+      let makers := (given.flatMap fun g => (D.rests w c.site.word 24 [] 0 g {}).makers).eraseDups
+      (Web.serves V { c with args := c.args.take 5 }).flatMap fun o => fs.map fun f => { op := o.map Web.name, who := f, at' := D.line c w, http := true, not := all.filter (!hs.contains ·), makers }).eraseDups
   else if told c "serves one gRPC" then
     let fs := ((c.args[1]?.map P.words.vals).getD []).filterMap fun | .func f => some f.text | _ => none
-    ((c.args[0]?.map P.words.vals).getD []).flatMap fun v => fs.map fun f => ⟨match v with | .text s => grpcName s | _ => none, f, c.site.text, false⟩
+    ((c.args[0]?.map P.words.vals).getD []).flatMap fun v => fs.map fun f => { op := match v with | .text s => grpcName s | _ => none, who := f, at', http := false }
   else if told c "serves gRPC" then
     -- What runs around each operation of this server runs for this one too.
     let ops := grpcFacts.serves.flatMap fun r => (rows S r c).map fun (o, h) => (r, o, h.text)
     let around (r : Serves) := r.around.flatMap fun f => ((c.args[0]?.map P.words.vals).getD []).flatMap fun
       | .obj o _ => (P.words.vals (o.sub f)).flatMap fun | .func f => [f.text] | .inst t => P.units.flatMap fun u => u.impls.filterMap fun i => if i.type == t then some i.fn.text else none | _ => []
       | _ => []
-    if ops.isEmpty then [⟨none, "", c.site.text, false⟩] else ops.flatMap fun (r, o, h) => (h :: around r).map fun h => ⟨grpcName o, h, c.site.text, false⟩
+    if ops.isEmpty then [{ op := none, who := "", at', http := false }] else ops.flatMap fun (r, o, h) => (h :: around r).map fun h => { op := grpcName o, who := h, at', http := false }
   else []
 
 /-- The routes that a request of this client can come to. A narrower one takes it from a wider one. -/
@@ -115,27 +185,35 @@ def Project.byHand (P : Project) : List String := P.units.filterMap fun u =>
 /-- Is this the name of an operation? -/
 def isOp (n : String) : Bool := Cli.Route.isHttp n || n.contains '/' && (grpcName n).any (fun s => s == n || "/" ++ s == n) && !n.endsWith ".go"
 
-/-- Where each function, box and operation leads, and what is open there. -/
+/-- What a route runs, without what is for another one. -/
+def Project.runs (P : Project) : Told → List String :=
+  let to' := group (·.1) P.ans.goes.toList
+  fun t => if t.not.isEmpty then [t.who] else ((to'.getD t.who []).map (·.2.1)).filter fun f => f != "?" && !t.not.contains f
+
+/-- Where each function, box and operation leads, and what is open there. What a helper sends for its callers is at `get(…)`, and only a question about `get` goes there. -/
 def Project.links (P : Project) : HashMap String (List String) × HashMap String (List String) := Id.run do
-  let sent := P.sent
-  let served := P.served
+  let D := P.ways
+  let sent := P.sent D
+  let served := P.served D
+  let run := P.runs
   let byHand := P.byHand.take 1
   let mut next : HashMap String (List String) := ∅
   let mut holes : HashMap String (List String) := ∅
   for (x, y, w) in P.ans.goes do
     if y == "?" then holes := holes.insert x (w :: holes.getD x []) else next := next.insert x (y :: next.getD x [])
-  for f in sent do
+  let atParameter := sent.flatMap fun t => t.through.map fun f => { t with who := f ++ "(…)", through := [] }
+  for f in sent ++ atParameter do
     match f.op with
     | some o =>
       next := next.insert f.who (o :: next.getD f.who [])
       if !next.contains o then
-        let to := (routesFor o (served.filter (·.http == f.http))).1.map (·.who)
+        let to := (routesFor o (served.filter (·.http == f.http))).1.flatMap run
         next := next.insert o to
         if f.http && to.isEmpty then holes := holes.insert o byHand
         for s in (served.filter fun s => s.http == f.http && s.op.isNone).take 1 do holes := holes.insert o (s!"{s.at'} serves an operation that is not known" :: holes.getD o [])
     | none => holes := holes.insert f.who (s!"{f.at'} sends an operation that is not known" :: holes.getD f.who [])
   for s in served do if let some o := s.op then
-    next := next.insert o (s.who :: next.getD o [])
+    next := next.insert o (run s ++ next.getD o [])
   return (next, holes)
 
 /-! ### The rows as a whole -/
