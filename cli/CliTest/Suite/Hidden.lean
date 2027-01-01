@@ -188,7 +188,7 @@ def hidden : Suite where
       let r ← p.run ["ask", "web/a.other", "--to", "web/a.pick"]; r.code? 0; r.says ["? no, as far as TypeScript resolves"]
       -- An address that is not known is a doubt over HTTP, and the calls stay as they are.
       p.write "web/a.ts" "export const page = (u: string) => fetch(u);\n"
-      let r ← p.run ["ask", "x.b", "--back"]; r.code? 0; r.says ["missing: none\n", "Links can be missing there"]
+      let r ← p.run ["ask", "x.b", "--back"]; r.code? 0; r.says ["missing: none in the code; over HTTP can be, for ", "Links can be missing there"]
     group "a module of Go without an error" do
       let files := (unloaded "func x() { _ = a.T{} }").map fun (f, t) => (f, (t.replace "\t_ \"example.invalid/gone\"\n" "").replace "\texample.invalid/gone v1.0.0\n" "")
       let j ← (← c.project "whole" files).answer 0 ["uses", "a.Fn"]

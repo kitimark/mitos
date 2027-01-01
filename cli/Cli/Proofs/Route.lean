@@ -321,6 +321,42 @@ theorem clear_narrowest {c s : Op} {others : List Op} (h : c.clear s others = tr
   · simp [meets_no.1 hn r hr] at hm
   · exact meets_surely (by simp [Op.meets, hw]) r' hr'
 
+theorem Path.same_within {p q : Path} (h : p.same q = true) : p.within q = true := by
+  fun_induction Path.same p q <;> simp_all [Path.within]
+
+/-- **The same path is a request that both have.** Each request of the client with nothing in front of its path is one of the route. A `{prefix}` can be more than nothing, and then the
+request can go elsewhere: that is why this is no "surely". -/
+theorem same_takes {c s : Op} (h : c.same s = true) :
+    (∀ r, ({ c with prefixed := false } : Op).takes r = true → c.takes r = true ∧ s.takes r = true) ∧ ∃ r, c.takes r = true ∧ s.takes r = true := by
+  simp only [Op.same, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at h
+  obtain ⟨⟨hp, hm⟩, hs⟩ := h
+  have all : ∀ r, ({ c with prefixed := false } : Op).takes r = true → c.takes r = true ∧ s.takes r = true := by
+    intro r hr
+    simp only [Op.takes_eq, Op.parts, hp, Bool.false_eq_true, ite_false, Bool.and_eq_true] at hr ⊢
+    refine ⟨⟨hr.1, ?_⟩, ?_, Path.within_iff.1 (Path.same_within hs) _ hr.2⟩
+    · split
+      · exact Path.takesEnd_iff.2 ⟨[], _, rfl, hr.2⟩
+      · exact hr.2
+    · rcases hm with hm | hm
+      · simp [hm]
+      · exact hm ▸ hr.1
+  obtain ⟨xs, hx⟩ := c.path.some
+  exact ⟨all, ⟨c.method.getD "GET", xs⟩, all _ (by simp only [Op.takes_eq, Op.parts, Bool.false_eq_true, ite_false, hx, Bool.and_true]; cases c.method <;> simp)⟩
+
+/-- **So the route of a chain is no guess between two.** Each other route with the same path takes all that this one takes. -/
+theorem likely_narrowest {c s : Op} {others : List Op} (h : c.likely s others = true) :
+    c.same s = true ∧ ∀ o ∈ others, c.same o = true → ∀ r, s.takes r = true → o.takes r = true := by
+  simp only [Op.likely, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
+  refine ⟨h.1, fun o ho hs r hr => ?_⟩
+  rcases h.2 o ho with (rfl | hn) | hw
+  · exact hr
+  · simp [hn] at hs
+  · exact meets_surely (by simp [Op.meets, hw]) r hr
+
+/-- info: 'Cli.Route.same_takes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms same_takes
+/-- info: 'Cli.Route.likely_narrowest' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms likely_narrowest
 /-- info: 'Cli.Route.meets_no' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms meets_no
 /-- info: 'Cli.Route.meets_surely' depends on axioms: [propext, Classical.choice, Quot.sound] -/
