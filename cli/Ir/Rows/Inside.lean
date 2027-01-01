@@ -112,12 +112,27 @@ def Inside.at' (I : Inside) (base : List Name) : Nat → List Frame → List Str
           | .method .. => failure
         | _ => failure).flatten
 
+/-- Is this what a caller gave, here or to a function around? What stands in the code, such as a function of the file, is a call like any other. -/
+def Inside.given (I : Inside) (p : Name) : Bool := Id.run do
+  let mut (todo, seen) := ([p], (∅ : HashSet Name))
+  for _ in [0:100] do
+    let x :: more := todo | return false
+    todo := more
+    if I.ways.params.contains x then return true
+    if seen.contains x then continue
+    seen := seen.insert x
+    for d in I.ways.defs.getD x [] do match d with
+      | .copy a => todo := a :: todo
+      | .out _ | .load .. | .dark => return true
+      | _ => pure ()
+  return true
+
 /-- Does this function give the request that it gets to somebody else, as somebody gave it to this one? Then that one is at these places. The second part is the method that it asks for. -/
 def Inside.next (I : Inside) (f : String) : List (Name × Option Name) :=
   let mine (a : Name) : Bool := (I.params.getD f []).contains a || (I.ways.defs.getD a []).any fun | .copy b => (I.params.getD f []).contains b | _ => false
   ((I.calls.getD f []).filterMap fun c => match c.callee with
-    | .value q => if c.args.length == I.arity.getD f 0 && c.args.any mine then some (q, none) else none
-    | .method q m => if (m.word == "ServeHTTP" || m.word == ofProject "ServeHTTP") && (c.args.drop 1).any mine then some (q, some m) else none
+    | .value q => if c.args.length == I.arity.getD f 0 && c.args.any mine && I.given q then some (q, none) else none
+    | .method q m => if (m.word == "ServeHTTP" || m.word == ofProject "ServeHTTP") && (c.args.drop 1).any mine && I.given q then some (q, some m) else none
     | _ => none).eraseDups
 
 /-- The handlers behind the middleware at these functions, and this middleware. -/
