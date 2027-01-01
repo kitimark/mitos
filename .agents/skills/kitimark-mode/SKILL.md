@@ -77,6 +77,12 @@ This section is in `references/stacks.md`.
   at most. Coordinators may monitor long waits (see `references/root.md`, Watchers). A wait inside an agent
   is a bounded foreground call (`timeout 590 bash -c 'until <check>; do sleep 60; done'`), never
   one longer command.
+- Before you change a definition that others use, ask `mitos uses <name>`. In the cloud it gets ready for
+  `cli/` by itself (`.claude/scripts/mitos-ready.sh wait`), and another Lean package has to be built first. For
+  plain text use `grep`. The build and the tests decide, not `mitos`. Say in two or three lines of the PR
+  body what you asked, whether it was right and what was missing. A wrong answer becomes an issue or a case
+  in `eval/coverage/`. After ten PRs with such lines somebody counts them, and this rule goes if agents do
+  not use `mitos` or it changes nothing.
 - Each agent names its scratch folders so that no other agent can pick the same name, for example
   with a prefix unique to that agent. Two verifiers once overwrote each other's folders.
 
