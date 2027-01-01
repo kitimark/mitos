@@ -82,6 +82,8 @@ structure Decl where
   test : Bool
   registered : Bool
   note : String
+  /-- Code outside of the project can name it, such as what a library exports. -/
+  outside : Bool := false
   deriving DecidableEq, Repr, Inhabited
 
 /-- One declaration names another. It is no step of a run. -/
@@ -175,7 +177,7 @@ namespace Sch
 @[expose] def step := named "Step" (either (label "Copy" (named "Copy" (label "D" name ** label "S" name))) (either (label "Is" (named "Is" (label "D" name ** label "V" val))) (either (label "Call" call) (either (label "Load" (named "Load" (label "D" name ** label "P" name ** label "Path" text))) (either (label "Join" (named "Join" (label "D" name ** label "A" name ** label "B" name))) (either (label "Store" (named "Store" (label "P" name ** label "Path" text ** label "S" name))) (label "Dark" (named "Dark" (label "D" name ** label "Why" text)))))))))
 @[expose] def fn := named "Fn" (label "Name" name ** label "Line" text ** label "Method" bool ** label "Params" (list name) ** label "Outs" (list name))
 @[expose] def impl := named "Impl" (label "Type" text ** label "Word" text ** label "Fn" name)
-@[expose] def decl := named "Decl" (label "Name" name ** label "Shown" text ** label "File" text ** label "First" nat ** label "Last" nat ** label "Kind" text ** label "Test" bool ** label "Registered" bool ** label "Note" text)
+@[expose] def decl := named "Decl" (label "Name" name ** label "Shown" text ** label "File" text ** label "First" nat ** label "Last" nat ** label "Kind" text ** label "Test" bool ** label "Registered" bool ** label "Note" text ** label "Outside" bool)
 @[expose] def ref := named "Ref" (label "Src" name ** label "Dst" name ** label "How" text ** label "At" text)
 @[expose] def gap := named "Gap" (label "Src" name ** label "Dst" (list name) ** label "Why" text ** label "At" text)
 @[expose] def question := named "Question" (either (label "File" text) (either (label "There" text) (either (label "Folder" (named "Folder" (label "Path" text ** label "Ends" (list text)))) (either (label "Beside" text) (either (label "Real" text) (either (label "Variable" text) (label "Command" (named "Command" (label "Run" (list text) ** label "Dir" text)))))))))
@@ -204,8 +206,8 @@ end Sch
 @[expose] def fn : Codec Fn := (pair name (pair text (pair bool (pair (list name) (list name))))).of
   (fun f => (f.name, f.line, f.method, f.params, f.outs)) (fun (n, l, m, p, o) => ⟨n, l, m, p, o⟩) fun _ => rfl
 @[expose] def impl : Codec Impl := (pair text (pair text name)).of (fun i => (i.type, i.word, i.fn)) (fun (t, w, f) => ⟨t, w, f⟩) fun _ => rfl
-@[expose] def decl : Codec Decl := (pair name (pair text (pair text (pair nat (pair nat (pair text (pair bool (pair bool text)))))))).of
-  (fun d => (d.name, d.shown, d.file, d.first, d.last, d.kind, d.test, d.registered, d.note)) (fun (n, s, f, a, b, k, t, r, o) => ⟨n, s, f, a, b, k, t, r, o⟩) fun _ => rfl
+@[expose] def decl : Codec Decl := (pair name (pair text (pair text (pair nat (pair nat (pair text (pair bool (pair bool (pair text bool))))))))).of
+  (fun d => (d.name, d.shown, d.file, d.first, d.last, d.kind, d.test, d.registered, d.note, d.outside)) (fun (n, s, f, a, b, k, t, r, o, x) => ⟨n, s, f, a, b, k, t, r, o, x⟩) fun _ => rfl
 @[expose] def ref : Codec Ref := (pair name (pair name (pair text text))).of (fun r => (r.src, r.dst, r.how, r.at')) (fun (s, d, h, a) => ⟨s, d, h, a⟩) fun _ => rfl
 @[expose] def gap : Codec Gap := (pair name (pair (list name) (pair text text))).of (fun g => (g.src, g.dst, g.why, g.at')) (fun (s, d, w, a) => ⟨s, d, w, a⟩) fun _ => rfl
 @[expose] def question : Codec Question := (either text (either text (either (pair text (list text)) (either text (either text (either text (pair (list text) text))))))).of

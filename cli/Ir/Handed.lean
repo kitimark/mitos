@@ -125,6 +125,7 @@ structure Ways where
   takes : HashMap String (HashMap String String) := ∅
   /-- Functions that read a parameter of one around them, with that one. -/
   inner : HashSet (String × String) := ∅
+  needs : HashSet String := ∅
 
 private def put (m : HashMap String (HashMap String String)) (a at' : String) (bs : List String) : HashMap String (HashMap String String) :=
   if bs.isEmpty then m else m.alter a fun o => some (bs.foldl (·.insertIfNew · at') (o.getD ∅))
@@ -175,10 +176,12 @@ def World.ways (W : World) (escapes : HashSet String) : Ways := Id.run do
             unless seen.contains n do seen := seen.insert n; todo := n :: todo
     -- What gets there in another way, such as from a library, is no caller's.
     w := { w with own := put w.own n.fn "" (all.filter (!got.contains ·)) }
-  return w
+  return { w with needs := seen.fold (init := ∅) fun m n => m.insert n.fn }
 
 /-- What a walk follows in place of the ways of the exact rule. -/
 structure Result where
+  /-- Functions that call a parameter, or something in it, or hand it on to one that does. -/
+  needs : HashSet String := ∅
   /-- These ways are only for a question that starts there. -/
   only : HashSet (String × String) := ∅
   /-- A caller leads to what it hands over. -/
@@ -186,10 +189,14 @@ structure Result where
   /-- More that is only for a question that starts there: a function in the middle hands on what it got. -/
   starts : List (String × String × String) := []
 
-def of (S : Only.Ans) (vals : Name → List Val) (starts : List String) (us : List Unit) : Result := Id.run do
+def of (S : Only.Ans) (vals' : Name → List Val) (starts : List String) (us : List Unit) : Result := Id.run do
+  -- Many questions are about the same place, and most places have neither a function nor an object.
+  let table := S.place.fold (init := (∅ : HashMap Name (List Val))) fun m p _ =>
+    match (vals' p).filter fun | .func _ | .inst _ | .obj .. => true | _ => false with | [] => m | vs => m.insert p vs
+  let vals (p : Name) := table.getD p []
   let W := World.of vals us
   -- A library can run these at any time.
-  let mut escapes : HashSet String := S.goes.fold (init := ∅) fun m (a, b, w) => if w != "" || Program.isBox a && !W.fns.contains a then m.insert b else m
+  let mut escapes : HashSet String := S.goes.fold (init := ∅) fun m (a, b, w) => if !m.contains b && W.fns.contains b && (w != "" || Program.isBox a && !W.fns.contains a) then m.insert b else m
   -- An operation leads to these, and no caller is on that way.
   escapes := escapes.insertMany starts
   let mut w := W.ways escapes
@@ -223,9 +230,10 @@ def of (S : Only.Ans) (vals : Name → List Val) (starts : List String) (us : Li
         takes := takes.insert a now
         if liveSet.contains a then todo := a :: todo
   let own := w.own
-  let goes := S.goes.fold (init := (∅ : HashSet (String × String))) fun m (a, b, _) => m.insert (a, b)
+  let pairs := HashSet.ofList ((takes.toList ++ own.toList).flatMap fun (a, bs) => bs.toList.map fun (b, _) => (a, b))
+  let goes := S.goes.fold (init := (∅ : HashSet (String × String))) fun m (a, b, _) => if pairs.contains (a, b) then m.insert (a, b) else m
   let only := takes.toList.flatMap fun (a, bs) => bs.toList.filterMap fun (b, _) => if (own.getD a ∅).contains b then none else some (a, b)
-  return { only := HashSet.ofList only
+  return { needs := w.needs, only := HashSet.ofList only
            own := own.toList.flatMap fun (a, bs) => bs.toList.filterMap fun (b, t) => if goes.contains (a, b) then none else some (a, b, t)
            starts := (only.filter fun (a, b) => !goes.contains (a, b)).map fun (a, b) => (a, b, (((takes.getD a ∅)[b]?).getD "")) }
 

@@ -127,6 +127,9 @@ def strangers : String := "a test or code outside of the project calls what noth
 /-- Why somebody can call it. -/
 def uncalled : String := "nothing that was read calls this"
 
+/-- Why somebody can give it something else. -/
+def given : String := "can get something else from code outside of the project"
+
 def book : List Rule := [names, fits, handed, oneOfMany, route, oneRoute, strangeRoute, general, data, noTrace] ++ opened.map (·.2) ++ [place]
 
 #guard (book.map (·.id)).Nodup

@@ -362,6 +362,9 @@ structure Solved where
   vals : Name → List Val
   ok : Bool
 
+/-- What can be at a place. -/
+def valsOf (S : Only.Ans) (p : Name) : List Val := ((S.place[p]?).map fun i => (Only.at' S.vals i).list.filterMap (S.val[·]?)).getD []
+
 /-- With `MITOS_TIMES` each part says how long it took. -/
 def timed {α : Type} (what : String) (say : α → String) (act : _root_.Unit → α) : IO α := do
   let t ← IO.monoMsNow
@@ -391,9 +394,12 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   let named : Name := ⟨"", "", "what code outside of the project names"⟩
   -- A library can find each function by its name.
   let all := us.any fun u => u.steps.any fun | .dark _ w => w == Rows.byItsName | _ => false
+  -- What a function gives back that others can name is known outside too: `NewClient` gives a type that has no name there.
+  let open' := HashSet.ofList (us.flatMap fun u => u.decls.filterMap fun d => if d.outside then some d.name.text else none)
   let us := us.map fun u => if !own.contains u.name then u else
     let free := u.fns.filter fun F => out.contains F.name.text
-    { u with steps := (if all then u.fns else free).map (fun F => .is named (.func F.name)) ++
+    { u with steps := (if all then u.fns else u.fns.filter fun F => out.contains F.name.text || !out.isEmpty && open'.contains F.name.text).map (fun F => .is named (.func F.name)) ++
+        (Told.once ((if out.isEmpty then [] else u.fns.filter (open'.contains ·.name.text)).flatMap fun F => F.outs.flatMap fun p => (valsOf S p).filterMap fun | .inst t => some t | _ => none)).map (fun t => .is Only.outside (.inst t)) ++
         free.flatMap (fun F => (F.params.filter (·.text != "")).map (.is · Only.lib)) ++
         (if out.isEmpty || u.decls.any (·.file.endsWith ".go") then [] else (Told.once (u.impls.map (·.type))).map fun t => .is Only.outside (.inst t)) ++ u.steps }
   let (S, _) ← solve L us
@@ -401,10 +407,17 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   let (cause, place) ← timed "places" (fun _ => "") fun _ => told us S
   let less ← timed "boxes" (fun f => s!"{f.few.length} ways") fun _ => fewer S
   let (ops, starts) ← timed "operations" (fun (fs, _) => s!"{fs.length}") fun _ => operations alone shown S less grown
-  let vals (p : Name) := ((S.place[p]?).map fun i => (Only.at' S.vals i).list.filterMap (S.val[·]?)).getD []
+  let vals := valsOf S
   let hands ← timed "handed" (fun h => s!"{h.only.size} ways, and {h.own.length} of callers") fun _ => Handed.of S vals starts us
   let P : Program := { rules := L, units := us, ans := S, only := hands.only, own := hands.own, starts := hands.starts, rep := less.rep, few := less.few, via := less.via, rank := less.rank, shown, place, cause, wild := Rows.Rules.wild, rels, who, refs }
   let facts ← timed "facts" (fun fs => s!"{fs.length}") fun _ => P.facts
+  -- A row says what a library does with words of its own. No way goes on from there, so nobody has to see them.
+  let bare (t : String) := !t.contains '.' && !t.contains '/' && !Program.isBox t
+  let words := us.flatMap fun u => (if own.contains u.name then [] else (u.fns.map (·.name.text)).filter bare) ++ u.steps.filterMap fun
+    | .call { callee := .method _ f, .. } => if f.unit == "" && bare f.text then some f.text else none
+    | _ => none
+  let ends := us.foldl (init := HashSet.ofList words) fun m u => if own.contains u.name then u.fns.foldl (fun m F => m.erase F.name.text) m else m
+  let facts := facts.filter fun | .link _ l => !ends.contains l.dst && !ends.contains l.src | _ => true
   -- What is not known here is no name that only another language has. An operation can be one, so those stay as they are.
   let facts := if alone then facts else facts.map fun
     | .hole u h => .hole u { h with src := if h.src == .any then .group ours else h.src, dst := if h.dst == .any then .group ours else h.dst }
@@ -415,11 +428,15 @@ def solved (alone : Bool) (mine : String → Bool) (shown : String → String) (
   let why (F : Fn) := s!"{F.line} {Cli.Book.uncalled}"
   let calls := (us.filter (own.contains ·.name)).flatMap fun u => u.fns.filterMap fun F => if out.contains F.name.text then
     some (F, Told.hole u.name "uses" (.name strangers) (.name (shown F.name.text)) (why F)) else none
+  -- One that somebody calls here too gets only what these give it. For a question that starts there others can give it more.
+  let more := (us.filter (own.contains ·.name)).flatMap fun u => u.fns.filterMap fun F =>
+    if open'.contains F.name.text && !out.contains F.name.text && hands.needs.contains F.name.text then
+      some (F, Told.hole u.name "takes" (.name (shown F.name.text)) (.group Told.byHand) s!"{F.line} {Cli.Book.given}") else none
   -- What is open only because of code outside was not open in the first answer.
   let given := S.goes.fold (init := (∅ : HashSet String)) fun m (a, b, w) => if b == Program.dark && !first.goes.contains (a, b, w) then m.insert (P.says a w) else m
   let known := first.goes.fold (init := (∅ : HashSet String)) fun m (a, b, w) => if b == Program.dark then m.insert (P.says a w) else m
-  let whys := calls.map (fun (F, _) => why F) ++ given.toList.filter (!known.contains ·)
-  let calls := if whys.isEmpty then [] else .unless Cli.Book.strangers whys false false :: calls.map (·.2)
+  let whys := more.map (fun (F, _) => s!"{F.line} {Cli.Book.given}") ++ calls.map (fun (F, _) => why F) ++ given.toList.filter (!known.contains ·)
+  let calls := if whys.isEmpty then [] else .unless Cli.Book.strangers whys false false :: (more ++ calls).map (·.2)
   return { facts := facts ++ ops ++ calls, vals, ok }
 
 /-- The facts for a question about who names a thing. Nothing runs in it, so nothing is solved. `by_` resolved the names, if nobody can know more than that. -/
