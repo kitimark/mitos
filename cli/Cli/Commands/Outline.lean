@@ -56,8 +56,10 @@ def outline (args : List String) : IO UInt32 := do
   for (p, rs) in rows do
     let size := p.text.size - (if p.text.back? == some "" then 1 else 0)
     let isOther := inTest p.file && !named.contains p.file && !o.all
-    if isOther || rs.length + 1 > room then left := left.push (p.file, size, rs.length); continue
-    room := room - rs.length - 1
+    -- 50 signs are a line, so 400 lines are never more than about 20,000 signs.
+    let need := max (rs.length + 1) ((rs.map fun r => (line r).length + 1).sum / 50)
+    if isOther || need > room then left := left.push (p.file, size, rs.length); continue
+    room := room - need
     let quiet := if o.all then 0 else (p.decls.filter (·.kind == .unnamed)).length - (rs.filter (·.decl.kind == .unnamed)).length
     IO.println s!"{p.file}  {many size "line"}{if quiet > 0 then s!", {quiet} without a name not shown (--all)" else ""}"
     for r in rs do IO.println (line r)

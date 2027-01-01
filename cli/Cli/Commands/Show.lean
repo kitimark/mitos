@@ -87,7 +87,7 @@ private def called (w : Where) (asked : String) : IO (List Decl × List String) 
     pure (files.filter fun f => !f.contains '/' || own.contains f || (f.splitOn (wordOf owner)).length > 1)
   let ends := if asked.contains '*' then "" else word
   let all ← declsOf root near ends
-  let mods ← if !asked.contains '/' then pure [] else
+  let mods ← if !asked.contains '/' && owner == "" then pure [] else
     (lines (← sh "git" #["ls-files", "-co", "--exclude-standard", "--", "go.mod", "*/go.mod"] root)).filterMapM fun f =>
       return (((← (IO.FS.readFile s!"{root}/{f}").toBaseIO).toOption).bind modulePath).map (·, folderOf f)
   let own (ds : List Decl) := match ds.filter (!inTest ·.file) with | [] => ds | own => own
