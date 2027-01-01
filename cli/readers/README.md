@@ -277,6 +277,7 @@ it. Today these are:
   library's own types describe counts as one of the library, also if your code gave it to the library elsewhere. A plain value that is taken from an
   `any`, if no function has its name and nobody else gets it. Tests are read like all other code.
   A package that sends HTTP requests or serves them, and that `clients.ts` does not name. One that gets a client of axios and changes its requests, such as a cache.
+  If a package is not installed or has no types, a call of something from it is a hole where it gets a text that begins with `/` or `http`. Any other use of it says nothing, as in `send({ url: "/users" })` and `send(url)` with a `url` that nobody knows.
 - **Lean:** code in C outside of the project that calls what is exported, a changed option in a lakefile, and a name that a tactic puts together from parts of words.
 
 ## A question about direct uses

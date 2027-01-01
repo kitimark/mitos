@@ -1,5 +1,6 @@
 // The clients that send an HTTP request, one row for each. A client is known by what declares it: a function of the repository with the name `fetch` is none.
 import fs from "node:fs";
+import { isBuiltin } from "node:module";
 import path from "node:path";
 import ts from "typescript";
 import { bare, isFunctionValue, memberName, whole } from "./names.js";
@@ -735,6 +736,62 @@ export class Clients {
     if (ts.isElementAccessExpression(f) && ts.isStringLiteralLike(f.argumentExpression)) return f.argumentExpression.text;
     const d = ts.isIdentifier(f) ? this.p.meaning(f).symbol?.valueDeclaration : undefined;
     return d && ts.isBindingElement(d) ? memberName(d.propertyName ?? d.name) : undefined;
+  }
+
+  /** The package that this value comes from, if it is not installed or has no types: an import, or what one of its functions gave back. Servers have a hole of their own. */
+  foreign(value: ts.Expression, texts: Texts, depth = 10): string | undefined {
+    const e = bare(value);
+    if (depth === 0) return undefined;
+    const next = (x: ts.Expression | undefined): string | undefined => x && this.foreign(x, texts, depth - 1);
+    const spec = (m: ts.Expression | undefined): string | undefined => {
+      if (!m || !ts.isStringLiteralLike(m) || /^([./#~]|@\/)/.test(m.text) || isBuiltin(m.text) || servers.test(m.text) || this.packages.has(m.text)) return undefined;
+      // `declare module "x";` says no type either.
+      return this.p.checker.getSymbolAtLocation(m)?.declarations?.some((d) => !ts.isModuleDeclaration(d) || d.body) ? undefined : m.text;
+    };
+    const by = (d: ts.Node | undefined): string | undefined => {
+      if (!d) return undefined;
+      if (ts.isExportAssignment(d)) return next(d.expression);
+      const from = ts.findAncestor(d, (n) => ts.isImportDeclaration(n) || ts.isExportDeclaration(n) || ts.isImportEqualsDeclaration(n) || ts.isBlock(n));
+      if (from && ts.isImportEqualsDeclaration(from)) return ts.isExternalModuleReference(from.moduleReference) ? spec(from.moduleReference.expression) : undefined;
+      if (from && (ts.isImportDeclaration(from) || ts.isExportDeclaration(from))) {
+        const own = from.moduleSpecifier && spec(from.moduleSpecifier);
+        if (own !== undefined) return own;
+        const name = ts.isImportClause(d) ? "default" : ts.isImportSpecifier(d) || ts.isExportSpecifier(d) ? (d.propertyName ?? d.name).text : undefined;
+        if (name === undefined || depth < 2) return undefined;
+        if (!from.moduleSpecifier) return ts.isExportSpecifier(d) ? by(this.p.checker.getExportSpecifierLocalTargetSymbol(d)?.declarations?.[0]) : undefined;
+        const module = this.p.checker.getSymbolAtLocation(from.moduleSpecifier);
+        const there = module?.exports?.get(ts.escapeLeadingUnderscores(name))?.declarations?.[0];
+        return there && there !== d ? by(there) : undefined;
+      }
+      let root = d;
+      while (ts.isBindingElement(root)) root = root.parent.parent;
+      if (ts.isVariableDeclaration(root) || ts.isPropertyAssignment(root)) return next(root.initializer);
+      if (ts.isPropertyDeclaration(root)) return next(root.initializer) ?? texts.mentions(memberName(root.name) ?? "").map((n) => {
+        const x = texts.reference(n);
+        const up = x && whole(x).parent;
+        return up && ts.isBinaryExpression(up) && up.left === whole(x) && up.operatorToken.kind === ts.SyntaxKind.EqualsToken && texts.symbolAt(n)?.valueDeclaration === root ? next(up.right) : undefined;
+      }).find((x) => x !== undefined);
+      // `import("x").then((m) => m.get("/users"))`
+      const call = ts.isParameter(root) && isFunctionValue(root.parent) ? whole(root.parent).parent : undefined;
+      const then = call && ts.isCallExpression(call) ? bare(call.expression) : undefined;
+      return then && ts.isPropertyAccessExpression(then) && then.name.text === "then" ? next(then.expression) : undefined;
+    };
+    if (ts.isCallExpression(e)) {
+      if (e.expression.kind === ts.SyntaxKind.ImportKeyword || (isRequire as (n: ts.Node) => boolean)(e)) return spec(e.arguments[0]);
+      const f = texts.oneFunction(e.expression);
+      if (!f || !("body" in f) || !f.body) return next(e.expression);
+      if (!ts.isBlock(f.body)) return next(f.body as ts.Expression);
+      const visit = (n: ts.Node): string | undefined => (ts.isFunctionLike(n) ? undefined : ts.isReturnStatement(n) ? next(n.expression) : ts.forEachChild(n, visit));
+      return visit(f.body);
+    }
+    if (ts.isNewExpression(e) || ts.isAwaitExpression(e)) return next(e.expression);
+    if (ts.isConditionalExpression(e)) return next(e.whenTrue) ?? next(e.whenFalse);
+    if (ts.isBinaryExpression(e)) return next(e.left) ?? next(e.right);
+    if (ts.isPropertyAccessExpression(e)) return by(this.p.meaning(e.name).symbol?.valueDeclaration) ?? next(e.expression);
+    if (ts.isElementAccessExpression(e)) return next(e.expression);
+    if (!ts.isIdentifier(e)) return undefined;
+    const { symbol, local } = this.p.meaning(e);
+    return by(symbol?.declarations?.[0]) ?? by(local);
   }
 
   private importOf(e: ts.Expression): { package: string; name: string | undefined } | undefined {
