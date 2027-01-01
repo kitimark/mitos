@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -74,11 +75,18 @@ func (m *module) line(s string) {
 		m.info[k] = n
 		return
 	case "!DIFile":
+		name, dir := "", ""
 		fields(rest, func(f, v string) {
 			if f == "filename" {
-				m.lines[k] = v
+				name = v
+			} else if f == "directory" {
+				dir = v
 			}
 		})
+		if !filepath.IsAbs(name) && filepath.IsAbs(dir) {
+			name = filepath.Join(dir, name)
+		}
+		m.lines[k] = name
 		return
 	case "!DICompileUnit":
 		fields(rest, func(f, v string) {

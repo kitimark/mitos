@@ -125,9 +125,12 @@ func (w *writer) once(k string) bool {
 	return true
 }
 
+// initOf is a function that nobody wrote: it calls what a file has for the start of the program.
+func initOf(m *module) Name { return Name{m.name, m.name + ".init", m.name + ".init"} }
+
 // around says what the program runs before and after main.
 func (w *writer) around(g *global, n string) {
-	d := Name{w.m.name, "", w.m.name + ".init"}
+	d := initOf(w.m)
 	if w.once("init") {
 		w.unit.Fns = append(w.unit.Fns, Fn{Name: d, Line: w.m.name})
 	}
@@ -696,6 +699,14 @@ func (w *writer) function(f *fun) {
 	}
 	for i := range f.code {
 		w.instr(&f.code[i], d)
+	}
+	if f.name == "main" && !f.local { // what runs before the program starts and after it ends
+		for _, u := range sorted(w.r.mods) {
+			if m := w.r.mods[u]; m.globals["llvm.global_ctors"] != nil || m.globals["llvm.global_dtors"] != nil {
+				n := initOf(m)
+				w.call(Call{Site: Name{w.m.name, w.name.Text, d.Line}, Callee: Callee{Known: n}})
+			}
+		}
 	}
 }
 

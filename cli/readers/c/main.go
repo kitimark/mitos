@@ -5,10 +5,8 @@ package main
 import (
 	"bufio"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,6 +35,10 @@ type reader struct {
 	views   map[string]*view
 	word    string   // what all units rest on together
 	folders []string // where a new file would be a unit
+	recipes []string // the files that say how to build
+	looked  []Question
+	guess   string            // why the flags may be wrong
+	after   func()            // takes away what was made for this
 	owner   map[string]string // which unit says something of a header that more than one unit has
 	text    map[string][]token
 	macros  map[string][]Name
@@ -129,52 +131,17 @@ func (r *reader) answer(q Ask) (Say, error) {
 	}
 }
 
-type command struct {
-	Directory, File, Command string
-	Arguments                []string
-}
-
-// sources has the files that Clang takes as C and C++.
-var sources = map[string]bool{".c": true, ".cc": true, ".cpp": true, ".cxx": true, ".c++": true, ".C": true}
-
-// plainFlags reads the flags of a project without a database: one in each line of compile_flags.txt, as clangd has it.
-func plainFlags(root string) ([]string, error) {
-	b, err := os.ReadFile(filepath.Join(root, "compile_flags.txt"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	return strings.Fields(string(b)), err
-}
-
 // index compiles every file: only that says which file has the function that another one calls.
 func (r *reader) index() ([]string, error) {
 	if r.mods != nil {
 		return sorted(r.mods), nil
 	}
-	var cs []command
-	if b, err := os.ReadFile(filepath.Join(r.root, "compile_commands.json")); err == nil {
-		if err := json.Unmarshal(b, &cs); err != nil {
-			return nil, err
-		}
-	} else if flags, err := plainFlags(r.root); err != nil {
-		return nil, err
-	} else if err := filepath.WalkDir(r.root, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && d.IsDir() {
-			f := r.rel(p)
-			if skipped(f) {
-				return filepath.SkipDir
-			}
-			r.folders = append(r.folders, f)
-		}
-		if err == nil && !d.IsDir() && (sources[filepath.Ext(p)] || strings.HasSuffix(p, ".ll")) {
-			cs = append(cs, command{Directory: r.root, File: p, Arguments: append([]string{"clang"}, flags...)})
-		}
-		return err
-	}); err != nil {
+	cs, err := r.commands()
+	if err != nil {
 		return nil, err
 	}
-	if len(cs) == 0 {
-		return nil, fmt.Errorf("no C file is in %s", r.root)
+	if r.after != nil {
+		defer r.after()
 	}
 	// A file that is compiled more than once with the same flags is one unit. With other flags it is another one.
 	built := map[string]map[string]bool{}
@@ -191,7 +158,7 @@ func (r *reader) index() ([]string, error) {
 	r.mods = map[string]*module{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	slots := make(chan bool, min(4, runtime.NumCPU()))
+	slots := make(chan bool, min(8, runtime.NumCPU()))
 	for _, c := range cs {
 		name := r.nameOf(c)
 		if seen[name]++; seen[name] > 1 {
@@ -351,7 +318,7 @@ func (r *reader) nameOf(c command) string {
 func flagsOf(c command) []string {
 	args := c.Arguments
 	if args == nil {
-		args = strings.Fields(c.Command)
+		args = slices.Concat(parts(c.Command)...)
 	}
 	var keep []string
 	for i := 1; i < len(args); i++ {
@@ -375,7 +342,27 @@ func wordsIn(s string) map[string]bool {
 	return out
 }
 
+// compile leaves out a flag that this Clang does not know, such as one of GCC, and tries again.
 func (r *reader) compile(c command, name string) (*module, error) {
+	flags := flagsOf(c)
+	for range 12 {
+		m, err := r.compileWith(c, name, flags)
+		if err == nil {
+			return m, nil
+		}
+		_, a, ok := strings.Cut(err.Error(), "unknown argument")
+		_, a, _ = strings.Cut(a, "'")
+		a, _, _ = strings.Cut(a, "'")
+		i := slices.Index(flags, a)
+		if !ok || i < 0 {
+			return nil, err
+		}
+		flags = slices.Delete(slices.Clone(flags), i, i+1)
+	}
+	return nil, errors.New("too many flags that Clang does not know")
+}
+
+func (r *reader) compileWith(c command, name string, flags []string) (*module, error) {
 	file := r.fileOf(c)
 	if strings.HasSuffix(file, ".ll") {
 		f, err := os.Open(file)
@@ -385,8 +372,7 @@ func (r *reader) compile(c command, name string) (*module, error) {
 		defer f.Close()
 		return parse(name, f)
 	}
-	keep := flagsOf(c)
-	keep = append(keep, "-O0", "-g", "-S", "-emit-llvm", "-w", "-flto", "-fwhole-program-vtables", "-Xclang", "-disable-llvm-passes", "-o", "-", file)
+	keep := append(slices.Clone(flags), "-O0", "-g", "-S", "-emit-llvm", "-w", "-flto", "-fwhole-program-vtables", "-Xclang", "-disable-llvm-passes", "-o", "-", file)
 	clang := os.Getenv("CLANG")
 	if clang == "" {
 		clang = "clang"

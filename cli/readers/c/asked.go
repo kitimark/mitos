@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"hash"
-	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -18,9 +18,10 @@ func file(f string) Question { return Question{IsQuestion: QuestionFile, File: f
 const rests = "the program around it is "
 
 func (r *reader) asked(u string) []Question {
-	out := []Question{file("compile_commands.json"), file("compile_flags.txt"), file(strings.Split(u, " (")[0])}
+	self, _, _ := strings.Cut(u, " (")
+	out := append(slices.Clone(r.looked), file(self))
 	for _, f := range r.mods[u].deps {
-		if f != u {
+		if f != self {
 			out = append(out, file(f))
 		}
 	}
@@ -28,13 +29,9 @@ func (r *reader) asked(u string) []Question {
 }
 
 func (r *reader) askedByIndex() []Question {
-	out := []Question{file("compile_commands.json"), file("compile_flags.txt"), {IsQuestion: QuestionVariable, Variable: "CLANG"}}
+	out := append(slices.Clone(r.looked), Question{IsQuestion: QuestionVariable, Variable: "CLANG"})
 	for _, d := range r.folders {
-		var ends []string
-		for _, e := range sorted(sources) {
-			ends = append(ends, e)
-		}
-		out = append(out, Question{IsQuestion: QuestionFolder, Folder: Folder{d, append(ends, ".ll")}})
+		out = append(out, Question{IsQuestion: QuestionFolder, Folder: Folder{d, sorted(sources)}})
 	}
 	seen := map[string]bool{}
 	for _, u := range sorted(r.mods) {
@@ -84,9 +81,4 @@ func each[V any](h hash.Hash, what string, m map[string]V) {
 	for _, k := range sorted(m) {
 		fmt.Fprintln(h, what, k, m[k])
 	}
-}
-
-// inside says if a folder is one that no source of the project is in.
-func skipped(d string) bool {
-	return d != "." && strings.HasPrefix(filepath.Base(d), ".") || filepath.Base(d) == "node_modules"
 }

@@ -385,7 +385,11 @@ func (w *writer) gaps() {
 	m, all := w.m, Name{Unit: w.m.name}
 	gap := func(why, at string) { w.unit.Gaps = append(w.unit.Gaps, Gap{Src: all, Why: why, At: at}) }
 	if m.failed != "" {
-		gap("it does not compile: "+m.failed, m.name+":1")
+		why := "it does not compile: " + m.failed
+		if w.r.guess != "" {
+			why += ". " + w.r.guess
+		}
+		gap(why, m.name+":1")
 	}
 	if m.asm {
 		gap("assembly outside of a function", m.name+":1")
