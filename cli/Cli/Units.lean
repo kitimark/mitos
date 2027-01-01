@@ -127,15 +127,16 @@ partial def unitsOf (root who : String) (start : IO Ir.Pipe) : IO KeptUnits := d
           some <$> timeAt dir
         catch _ => pure none
       let index := Shelf.same old.asked at'
-      let (names, asked) ← if index then pure (old.names, old.asked.map (·.1)) else (← run).index
-      -- If each file is as it was, so is each word.
-      let still := index && old.rows.length == names.length && old.rows.all fun r => Shelf.same r.asked at'
+      -- If each file is as it was, so is each word. If not, the reader runs, and has to look for the units first: that list is the newer one, since a file can
+      -- name another unit now.
+      let still := index && old.rows.length == old.names.length && old.rows.all fun r => Shelf.same r.asked at'
+      let (names, asked) ← if still then pure (old.names, old.asked.map (·.1)) else (← run).index
       let words := unique (old.rows.flatMap fun r => r.rests.map (·.1))
       let had := HashMap.ofList (old.rows.flatMap (·.rests))
       let ask (ws : List String) : IO (String → List String) := do
         if ws.isEmpty then return fun _ => []
         let p ← run
-        if index then discard p.index
+        if still then discard p.index
         let rows ← p.having ws
         let m := HashMap.ofList (ws.map fun w => (w, (rows.filter (·.2.contains w)).map (·.1)))
         return fun w => m.getD w []
@@ -145,7 +146,7 @@ partial def unitsOf (root who : String) (start : IO Ir.Pipe) : IO KeptUnits := d
       let good ← good.filterM fun r => (dir / s!"{r.key}").pathExists
       let has := HashSet.ofList (good.map (·.name))
       let todo := names.filter (!has.contains ·)
-      if todo.isEmpty && index then
+      if todo.isEmpty && still then
         let keys := good.map fun r => (r.name, r.key)
         let load := do
           let us ← good.mapM fun r => return (r, ← unitOf dir r)
@@ -155,7 +156,7 @@ partial def unitsOf (root who : String) (start : IO Ir.Pipe) : IO KeptUnits := d
         return { keys, load }
       let new ← if todo.isEmpty then pure [] else do
         let p ← run
-        if index then discard p.index
+        if still then discard p.index
         p.read todo
       let rested ← ask (unique (new.flatMap (·.rests)))
       let files := new.map fun u => let b := Codec.encode Ir.unitc u; (u, hash b, b)
