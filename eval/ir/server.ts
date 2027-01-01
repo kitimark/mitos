@@ -8,12 +8,13 @@ rmSync(sock, { force: true })
 function promise(root: string, answer: any, read: any) {
   if (read.is !== "read") return
   const names = new Set<string>()
-  for (const u of read.units) for (const s of u.steps) for (const n of s.is === "call" ? [...s.c.outs, ...(s.c.callee.is === "known" ? [s.c.callee.f] : [])] : [s.d, ...(s.is === "is" && s.v.is === "func" ? [s.v.func] : [])]) names.add(n.word)
+  for (const u of read.units) for (const s of u.steps) if (s.is !== "store") for (const n of s.is === "call" ? [...s.c.outs, ...(s.c.callee.is === "known" ? [s.c.callee.f] : [])] : [s.d, ...(s.is === "is" && s.v.is === "func" ? [s.v.func] : [])]) names.add(n.word)
   const h = answer({ is: "having", list: [...names] })
   const has = new Map<string, Set<string>>(h.rows.map(([u, ws]: any) => [u, new Set(ws)]))
   for (const u of read.units) {
     const may = (n: any, w: string) => { if (n.text && n.unit !== u.name && n.unit !== "library" && !(n.word && has.get(u.name)?.has(n.word))) appendFileSync(sock + ".promise", `${root.split("/").pop()}\t${u.name}\t${w}\t${n.word}\t${n.text}\n`) }
-    for (const s of u.steps) { if (s.is === "call") { s.c.outs.forEach((o: any) => may(o, "out")); if (s.c.callee.is === "known") may(s.c.callee.f, "known") } else { may(s.d, s.is); if (s.is === "is" && s.v.is === "func") may(s.v.func, "taken") } }
+    if (u.steps.some((s: any) => s.is === "store") && !answer({ is: "having", list: ["a store"] }).rows.some(([n]: any) => n === u.name)) appendFileSync(sock + ".promise", `${root.split("/").pop()}\t${u.name}\ta store\n`)
+    for (const s of u.steps) { if (s.is === "store") continue; if (s.is === "call") { s.c.outs.forEach((o: any) => may(o, "out")); if (s.c.callee.is === "known") may(s.c.callee.f, "known") } else { may(s.d, s.is); if (s.is === "is" && s.v.is === "func") may(s.v.func, "taken") } }
   }
 }
 createServer(c => {

@@ -34,6 +34,7 @@ func (w *writer) function(f *ssa.Function) {
 		}
 	}
 	w.unit.Fns = append(w.unit.Fns, d)
+	w.shownFn(f)
 	if f.Blocks == nil {
 		w.elsewhere(f, d)
 		return
@@ -463,7 +464,11 @@ func (w *writer) call(i ssa.CallInstruction) {
 			w.copy(on, y)
 			w.typeParam(on, x.Type())
 		}
-		s.Callee = Callee{IsCallee: CalleeMethod, Method: Method{on, funcName(m)}}
+		n, ok := w.r.instance(m)
+		if !ok {
+			n = funcName(m)
+		}
+		s.Callee = Callee{IsCallee: CalleeMethod, Method: Method{on, n}}
 		s.Args = append(s.Args, on)
 	}
 	f := c.StaticCallee()

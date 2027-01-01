@@ -99,7 +99,7 @@ export class Project {
   private named = new WeakMap<ts.SourceFile, Names>()
 
   // ---- what the other files say
-  any(kind: "makes" | "hooks" | "writes" | "apart" | "way", w: string): boolean { this.rests.add(kind === "way" ? w : `${kind} ${w}`); return this.said.any(kind, w) }
+  any(kind: "makes" | "hooks" | "writes" | "apart" | "free" | "shared" | "way", w: string): boolean { this.rests.add(kind === "way" ? w : `${kind} ${w}`); return this.said.any(kind, w) }
   makes(w: string) { return this.any("makes", w) }
   hooks(w: string) { return this.any("hooks", w) }
   writes(w: string) { return this.any("writes", w) }

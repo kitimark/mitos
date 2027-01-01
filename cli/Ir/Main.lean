@@ -185,7 +185,7 @@ def reach (prog root a b : String) : IO UInt32 := do
   let mut whose : List (Pipe × List String) := []
   for (p, _) in pipes do
     let .units ns _ ← p.send (.index []) | throw (.userError "no index")
-    whose := (p, match only with | some w => ns.filter fun n => (w.splitOn ",").any (n.startsWith ·) | none => ns) :: whose
+    whose := (p, match only with | some w => ns.filter fun n => (w.splitOn ",").any (n.startsWith ·) | none => ns.filter (!·.endsWith " [test]")) :: whose
   let all := whose
   let names := whose.flatMap (·.2)
   let noRows := (← IO.getEnv "NOROWS").isSome
@@ -286,7 +286,8 @@ def reach (prog root a b : String) : IO UInt32 := do
   let shown (n : String) := typed.filterMap fun (s, t) =>
     let s := (s.takeWhile (· != '@')).copy
     if s == n || s.endsWith s!".{n}" || s.endsWith s!"/{n}" then some t else none
-  let named (n : String) := if !(shown n).isEmpty then shown n else (all ++ abs).filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}" || ((bare t).replace "(*" "" |>.replace "(" "" |>.replace ")" "").endsWith s!".{n}"
+  let named (n : String) := if let [base, more] := n.splitOn "(of " then (all ++ abs).filter fun t => (shown base).any (· ++ "(of " ++ more == t) else
+    (if !(shown n).isEmpty then shown n else (all ++ abs).filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}" || ((bare t).replace "(*" "" |>.replace "(" "" |>.replace ")" "").endsWith s!".{n}") |> fun ts => ts ++ abs.filter fun t => t.contains "(of " && ts.contains (t.splitOn "(of ").head!
   if let some w := ← IO.getEnv "SHOW" then
     for u in s.units do for x in u.steps do if ((repr x).pretty 100000).contains w then IO.println ((repr x).pretty 100000)
     for i in [0:net.names.size] do if net.names[i]!.text.contains w then IO.println s!"{net.names[i]!.text} = {(net.has[i]!.toList.map fun v => (repr net.valOf[v]!).pretty 100000)}"

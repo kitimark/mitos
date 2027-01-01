@@ -33,13 +33,15 @@ def outside : Name := ⟨"", "", "outside"⟩
 /-- Objects that stand for all that a library got, at one call or for good. The word is none of a source. -/
 @[expose] def boxWord : String := " box"
 @[expose] def Name.isBox (o : Name) : Bool := o.word == boxWord
-/-- What the library got at this call. -/
-@[expose] def box (c : Call) : Name := ⟨c.site.unit, boxWord, s!"{c.site.word} {c.site.text} {(c.outs.head?.getD default).text} box"⟩
+/-- What a function of a library got in this unit. Its calls there share one box: with one for each call, each error of a large program is in the box of each other one. -/
+@[expose] def box (c : Call) : Name := ⟨c.site.unit, boxWord, s!"{c.site.unit} {match c.callee with | .known f => f.text | .method _ m => m.text | .value _ => c.site.word ++ " " ++ c.site.text} box"⟩
 /-- What a package keeps under this name. -/
 @[expose] def keptBy (unit what : String) : Name := ⟨unit, boxWord, s!"{unit} {what} box"⟩
 @[expose] def all (b : Name) : Name := b.sub "[*]"
 /-- And what is in the objects there. -/
 @[expose] def inside (b : Name) : Name := b.sub "[*] in it"
+/-- What of it has a method with this word, and for no word what can be called. Many calls ask one box, and most of what is in it does not fit. -/
+@[expose] def fitting (b : Name) (word : String) : Name := b.sub s!" .{word}"
 /-- Each object that the project makes. -/
 @[expose] def each : Name := ⟨"", "", "each object"⟩
 
@@ -60,6 +62,7 @@ inductive Act where
   | ran (b : Name)                       -- a library has it in this box, and can run it
   | open' (to : Name)                    -- what is in the objects goes there
   | fill (s : Name)                      -- an object of a library gets this
+  | nest (word : String) (to : Name)     -- what fits in the boxes here goes there
   deriving DecidableEq, Hashable, Repr, Inhabited
 
 inductive Clause where
@@ -132,6 +135,12 @@ variable (L : Rules) (K : Code)
 /-- The methods of a type that code outside can run. What a library does with its own ones, which have the steps of a row, is not seen here. -/
 @[expose] def lends (t : String) : List Impl := (K.methods t).filter fun i => !L.inside i.fn
 
+/-- What fits in the box `o`, and in the boxes there, goes to `q`. -/
+@[expose] def into (o : Name) (word : String) (q : Name) : List Clause :=
+  [.link (fitting o word) q, .link (fitting o " any") q, .on (fitting o " boxes") (.nest word (fitting o word))]
+/-- A call of what is in a box. The callee has one more place, for what fits in all its boxes. -/
+@[expose] def asked (c : Call) (o p : Name) (word : String) : List Clause := .on (fitting p word) (.call c) :: into o word (fitting p word)
+
 /-- **The table.** -/
 @[expose] def react (w : Act) (v : Val) : List Clause :=
   match w, v with
@@ -139,9 +148,10 @@ variable (L : Rules) (K : Code)
   | .load d f, .obj o n => if o = outside ∨ Name.isBox o = true then [.put d v] else (parts f n).map fun x => .link (o.sub x) d
   | .load .., _ => []
   | .store s f, .any => [.link s outside, .on each (.blind f)]
-  | .store s f, .obj o _ =>
-    if o = outside then [.link s outside, .on outside (.store s f)]
-    else if Name.isBox o = true then [.link s (all o), .on (inside o) (.store s f)] else [.link s (o.sub f)]
+  | .store s f, .obj o _ => -- each object that is there gets what any store puts there, so that is one place
+    let all' := fitting o s!"gets {f}"
+    if o = outside then if s = all' then [] else [.link s outside, .link s all', .on outside (.store all' f)]
+    else if Name.isBox o = true then [.link s (all o), .link s all', .on (inside o) (.store all' f)] else [.link s (o.sub f)]
   | .store .., _ => []
   | .blind f, .obj o _ => [.put (o.sub f) .any]
   | .blind _, _ => []
@@ -151,7 +161,10 @@ variable (L : Rules) (K : Code)
         | .value _ => [.goes c.site.word "?" s!"{c.site.text} calls a function that the library gives"]
         | .method _ m => [.on (lentBy m.word) (.lent c)]
         | .known _ => []
-      else if Name.isBox o = true then [.on (inside o) (.call c)] else []
+      else if Name.isBox o = true then match c.callee with
+        | .method p m => asked c o p m.word
+        | .value p => asked c o p ""
+        | .known _ => [] else []
   | .call c, .func f => match c.callee with | .value _ => goTo L K c f | _ => []
   | .call c, .inst t => match c.callee with | .method _ m => ((K.methods t).filter (·.word == m.word)).flatMap fun i => goTo L K c i.fn | _ => []
   | .call _, _ => []
@@ -163,15 +176,17 @@ variable (L : Rules) (K : Code)
       (F.params.take 1).map (.put · v) ++ (F.params.drop 1).map (.put · lib) ++ F.outs.map (.link · outside)
   | .out, .obj o n => if o = outside then [] else ("{*}" :: parts "[*]" n).map fun x => .link (o.sub x) outside
   | .out, _ => []
-  | .ran b, .func f => .goes b.text f.text "a library gets it" :: (K.fns f).flatMap fun F => F.outs.map (.link · (all b))
-  | .ran b, .inst t => (lends L K t).flatMap fun i => .goes b.text i.fn.text "a library gets it" :: (K.fns i.fn).flatMap fun F => F.outs.map (.link · (all b))
-  | .ran b, .obj o _ => if Name.isBox o = true then [.goes b.text o.text ""] else []
-  | .ran b, .any => [.goes b.text "?" "gives a library something that is not known"]
+  | .ran b, .func f => .put (fitting b "") v :: .goes b.text f.text "a library gets it" :: (K.fns f).flatMap fun F => F.outs.map (.link · (all b))
+  | .ran b, .inst t => (lends L K t).flatMap fun i => .put (fitting b i.word) v :: .goes b.text i.fn.text "a library gets it" :: (K.fns i.fn).flatMap fun F => F.outs.map (.link · (all b))
+  | .ran b, .obj o _ => if Name.isBox o = true then [.goes b.text o.text "", .put (fitting b " boxes") v] else []
+  | .ran b, .any => [.put (fitting b " any") v, .goes b.text "?" "gives a library something that is not known"]
   | .ran _, _ => []
   | .open' e, .obj o n => if o = outside ∨ Name.isBox o = true then [] else ("" :: "{*}" :: parts "[*]" n).map fun x => .link (o.sub x) e
   | .open' _, _ => []
   | .fill s, .obj o _ => if o = outside then [] else [.link s (o.sub "[*]")]
   | .fill _, _ => []
+  | .nest m q, .obj o _ => into o m q
+  | .nest .., _ => []
 
 /-- What a step says. -/
 @[expose] def ofStep : Step → List Clause
