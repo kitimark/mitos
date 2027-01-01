@@ -54,6 +54,9 @@ export const inherits = (p: ts.Node) => ts.isSpreadAssignment(p) || ts.isPropert
 /** What a file has of steps that others have to know. The first word is the one of `Ir/Mean.lean`, storeWord. */
 export const ways = { part: "a store", key: "a part by its key =", tag: "a tag with a name", accessor: "an accessor", loads: "loads what it does not say" }
 
+/** What the language asks an object for by itself. */
+const byLanguage = new Set(["then", "next", "return", "throw", "value", "done", "toString", "valueOf", "toJSON", "constructor", "exec", "flags", "length", "size", "has", "keys"])
+
 export class Said {
   private all = new Map<string, Facts>()
   private has?: Set<string>
@@ -257,6 +260,10 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
     }
   }
   const go = (n: ts.Node): void => {
+    // `defineProperty(o, Symbol.iterator, d)`, `defineProperty(o, "then", d)` and a helper that gets such a key make a part, and maybe with an accessor.
+    const asKey = ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "Symbol" ? !ts.isComputedPropertyName(n.parent) && !(ts.isElementAccessExpression(n.parent) && n.parent.argumentExpression === n) && !(ts.isCallExpression(n.parent) && n.parent.expression === n)
+      : ts.isStringLiteralLike(n) && ts.isCallExpression(n.parent) && byLanguage.has(n.text) && /(^|\.)(\w*[dD]efine\w*|set|getter|lazy\w*)$/.test(n.parent.expression.getText(f))
+    if (asKey) { const k = keyText(n); name(k); says.hooks.add(k); says.writes.add(k); out.ways.add(ways.accessor) }
     if (ts.isPropertyAssignment(n) || ts.isPropertyDeclaration(n)) also(out.also, n.name, n.initializer)
     else if (ts.isVariableDeclaration(n) && n.parent.parent.parent === f) also(out.holds, n.name, n.initializer)
     else if (ts.isBinaryExpression(n) && n.operatorToken.kind === K.EqualsToken && ts.isPropertyAccessExpression(n.left)) also(out.also, n.left, n.right)

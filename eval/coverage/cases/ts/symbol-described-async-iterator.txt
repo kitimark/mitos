@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+const o: any = {}
+Object.defineProperty(o, Symbol.asyncIterator, { value: () => { target(); return (async function* () {})() } })
+async function start() { for await (const x of o) void x }
+start()
+== case
+form: for await asks for a described iterator
+true: yes

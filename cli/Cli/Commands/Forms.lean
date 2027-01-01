@@ -99,6 +99,9 @@ def readersOf (langs : List String) : IO (List String) := langs.mapM fun l =>
   | "c" | "c++" | "cpp" => pure "c"
   | _ => throw (.userError s!"--lang takes go, typescript, lean or c, not {l}")
 
+/-- What to type after `--lang` for a language of `spoken`. -/
+def langOf (language : String) : String := match language with | "TypeScript or JavaScript" => "typescript" | "C or C++" => "c" | l => l.toLower
+
 /-- Whether a file is code of one of these readers. -/
 def ofLangs (readers : List String) (file : String) : Bool := readers.isEmpty || readers.any (codeFor · file)
 

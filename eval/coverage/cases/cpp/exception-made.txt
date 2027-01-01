@@ -1,0 +1,11 @@
+== a.cpp
+#include "head.h"
+#include <exception>
+struct E { virtual void go() const { target(); } virtual ~E() {} };
+void start() {
+  std::exception_ptr p = std::make_exception_ptr(E{});
+  try { std::rethrow_exception(p); } catch (const E &e) { e.go(); }
+}
+== case
+form: an exception in an exception_ptr that nobody threw
+true: yes

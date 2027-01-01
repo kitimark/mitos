@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+const o: any = {}
+Object.defineProperty(o, Symbol.iterator, { value: () => { target(); return [][Symbol.iterator]() } })
+function start() { for (const x of o) void x }
+start()
+== case
+form: the iterator of an object is described with defineProperty, and a loop asks for it
+true: yes

@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+const o: any = { [Symbol.toPrimitive]: target }
+function start() { return o === 1 }
+start()
+== case
+form: === asks an object for nothing
+true: no

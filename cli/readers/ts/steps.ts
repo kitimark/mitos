@@ -648,12 +648,12 @@ class Writer {
     return async ? this.wait(at, d) : d
   }
   /** What stands for a text, a number or a key here. An object is asked for it. */
-  text(e: ts.Expression): Name { return this.asText(e, this.expr(e), this.type(bare(e))) }
-  asText(at: ts.Node, v: Name, t: ts.Type): Name {
-    if (!v.text || this.plain(t)) return v
+  text(e: ts.Expression): Name { return this.asText(e, this.expr(e)) }
+  asText(at: ts.Node, v: Name): Name {
+    if (!v.text) return v
     const d = this.both(v)
-    for (const m of ["@@toPrimitive", "toString", "valueOf"]) this.copy(d, this.own(at, v, m))
-    if (this.p.hooks("@@toStringTag")) this.accessor(at, "get", v, { name: "@@toStringTag" }, [], none)
+    for (const m of ["@@toPrimitive", "toString", "valueOf", "join"]) this.copy(d, this.own(at, v, m)) // a list is asked for `join`
+    for (const name of ["@@toStringTag", "name", "message"]) if (this.p.hooks(name)) this.accessor(at, "get", v, { name }, [], none) // the last two of an error
     if (this.p.makes("toString")) { const each = this.fresh(); this.load(each, v, "[*]"); this.own(at, each, "toString") } // the text of a list
     return d
   }
@@ -810,7 +810,9 @@ class Writer {
   expr(e: ts.Expression): Name {
     this.here = e
     switch (e.kind) {
-      case K.NumericLiteral: case K.BigIntLiteral: case K.TrueKeyword: case K.FalseKeyword: case K.NullKeyword: case K.OmittedExpression: case K.RegularExpressionLiteral: return none
+      case K.NumericLiteral: case K.BigIntLiteral: case K.TrueKeyword: case K.FalseKeyword: case K.NullKeyword: case K.OmittedExpression: return none
+      // It is an object, and that counts only if somebody gives one of these to such an object.
+      case K.RegularExpressionLiteral: return ["exec", "flags", "@@match", "@@matchAll", "@@replace", "@@search", "@@split"].some(m => this.p.makes(m)) ? this.object()[0] : none
       case K.StringLiteral: case K.NoSubstitutionTemplateLiteral: return this.value({ is: "text", text: (e as ts.StringLiteralLike).text })
       case K.Identifier: return this.name(e as ts.Identifier)
       case K.ThisKeyword: return this.this_(e)

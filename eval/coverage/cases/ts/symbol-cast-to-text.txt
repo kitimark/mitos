@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+const o: any = { [Symbol.toPrimitive]: target }
+function start() { return `${o as string}` }
+start()
+== case
+form: an object that a cast calls a text, in a template
+true: yes
