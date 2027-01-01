@@ -1,0 +1,16 @@
+== a.c
+#include "head.h"
+#include <sys/epoll.h>
+#include <unistd.h>
+struct watch { void (*run)(void); };
+static struct watch w = { target };
+void start(void) {
+  int p[2], e = epoll_create1(0); struct epoll_event in = {0}, out;
+  pipe(p); in.events = EPOLLOUT; in.data.ptr = &w;
+  epoll_ctl(e, EPOLL_CTL_ADD, p[1], &in);
+  epoll_wait(e, &out, 1, 100);
+  ((struct watch *)out.data.ptr)->run();
+}
+== case
+form: what epoll gives back
+true: yes
