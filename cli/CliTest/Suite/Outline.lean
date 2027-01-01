@@ -70,8 +70,10 @@ def outline_ : Suite where
       p.write "app/dead.go" "package app\n\ntype kind struct{}\n\nfunc dead(k kind) { deader() }\n\nfunc deader() {}\n\ntype held struct{}\n\nfunc Keep(h held) {}\n"
       let r ← p.run ["unused", "app"]; r.code? 0
       r.says ["3 of ", "  app.kind  app/dead.go:3", "  app.dead  app/dead.go:5", "  app.deader  app/dead.go:7", "Not seen: a use by a name that only a run knows"]
-      p.write "app/sort.go" "package app\n\nimport \"sort\"\n\ntype list []int\n\nfunc (l list) Len() int { return 0 }\n\nfunc (l list) Less(i, j int) bool { return false }\n\nfunc (l list) Swap(i, j int) {}\n\nfunc Sorted() { sort.Sort(list{}) }\n\ntype alone int\n\nfunc (alone) Size() {}\n"
-      let s ← p.run ["unused", "app"]; s.code? 0 "methods"; s.says ["4 of ", "  app.alone  app/sort.go:15", "3 more names that only an interface or a value can come to", "  app.list.Len  app/sort.go:7"]; s.silent "app.alone.Size"
+      p.write "app/sort.go" "package app\n\nimport \"sort\"\n\ntype list []int\n\nfunc (l list) Len() int { return 0 }\n\nfunc (l list) Less(i, j int) bool { return false }\n\nfunc (l list) Swap(i, j int) {}\n\nfunc Sorted() { sort.Sort(list{}) }\n\ntype alone int\n\nfunc (alone) Size() {}\n\ntype shower interface{ show() }\n\ntype row struct{}\n\nfunc (row) show() {}\n\nfunc Row() shower { return row{} }\n"
+      let s ← p.run ["unused", "app"]; s.code? 0 "methods"; s.says ["4 of ", "  app.alone  app/sort.go:15", "1 more name that only an interface or a value can come to", "  app.row.show  app/sort.go:23"]; s.silent "app.alone.Size"
+      -- `sort` calls them, so who gives it the list uses them.
+      for n in ["Len", "Less", "Swap"] do s.silent s!"app.list.{n}"
       p.remove "app/sort.go"; p.write "many/m.go" ("package many\n\n" ++ String.join ((List.range 45).map fun i => s!"func f{i}() \{}\n"))
       let s ← p.run ["unused", "."]; s.says ["  45 in many: f0 m.go:3, f1 m.go:4, f2 m.go:5, …", "Each name: --all, or ask about one folder."]; p.remove "many/m.go"
       for n in ["app.held", "app.load", "app.Keep", "helper"] do r.silent s!"  {n}"
