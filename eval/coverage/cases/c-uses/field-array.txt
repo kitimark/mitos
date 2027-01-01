@@ -1,0 +1,7 @@
+== a.c
+struct s { int a; int target; }; // target
+int start(struct s x[4], int i) { return x[i].target; }
+== case
+form: a field of the elements of a list
+true: yes
+asks: name

@@ -1,0 +1,7 @@
+== a.c
+typedef int target; // target
+int start(void) { return sizeof(target); }
+== case
+form: a typedef that only sizeof has
+true: yes
+asks: name

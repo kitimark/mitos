@@ -1,0 +1,8 @@
+== a.cpp
+struct A { static constexpr int target() { return 1; } }; // target
+int start() { constexpr int x = A::target(); return x; }
+== case
+form: a method in a place that is computed while compiling
+true: yes
+asks: name
+target: A.target

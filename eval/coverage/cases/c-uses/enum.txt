@@ -1,0 +1,7 @@
+== a.c
+enum e { one, target }; // target
+int start(void) { return target; }
+== case
+form: a constant of an enum
+true: yes
+asks: name

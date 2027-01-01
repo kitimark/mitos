@@ -1,0 +1,7 @@
+== a.cpp
+constexpr int target = 3; // target
+int start() { return target; }
+== case
+form: a constexpr variable
+true: yes
+asks: name
