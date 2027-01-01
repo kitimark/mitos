@@ -128,9 +128,13 @@ def Walked.openOver (w near : Walked) : String := let (soft, hard) := (w.doubtsO
 whole without HTTP stays as it was, and this stands under it. `told` are operations of the first lines (`chainLines`), which need no second line here. -/
 def Walked.overHttp (w near : Walked) (code : Code) (all : Bool) (told : List Name := []) : List String :=
   let known := Std.HashSet.ofList near.reached
+  -- What only a library leads to is a count here too.
+  let (full, w) := (w, if all then w else w.alone)
   let new := w.reached.filter (!known.contains ·)
   let doubts := w.doubtsOver near
-  if new.isEmpty && doubts.isEmpty then [] else
+  let others := (full.reached.length - w.reached.length) - (near.reached.length - near.alone.reached.length)
+  let others := if others == 0 then [] else [s!"over HTTP, and only if a library runs what it was given: {many others "name"} (--all)"]
+  if new.isEmpty && doubts.isEmpty then others else
     let count (ss : List State) := ", ".intercalate <| (unique (ss.map (·.point))).map fun p => many (ss.filter (·.point == p)).length (if p == "code" then "name" else p)
     let (soft, hard) := doubts.partition w.aside
     let open_ := if !hard.isEmpty then s!". Links can be missing there, for {many hard.length "reason"}"
@@ -154,7 +158,7 @@ def Walked.overHttp (w near : Walked) (code : Code) (all : Bool) (told : List Na
     let sorts := cutTo 4 ((bySort hard ++ bySort soft).map ("  ? " ++ sortLine ·))
     s!"over HTTP: {if new.isEmpty then "nothing more" else count new ++ " more"}{open_}{if all then "" else " (--all)"}" ::
       (if all then w.lines code w.answer (fun _ => true) new new.length true ++ sorts ++ deadEnds w.back (w.stuck.filter fun s => !near.stuck.contains s) true
-       else sorts ++ near2 ++ deadEnds w.back stuck false)
+       else sorts ++ near2 ++ deadEnds w.back stuck false) ++ others
 
 /-- The line "missing", with the nearest places first: those that say the word that was asked for, and then those after few steps. -/
 def Walked.lacks (w : Walked) : Book.Lacks :=
@@ -218,19 +222,20 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) (same : L
       let (head, more) := if graded.length == given.length then ("", "") else ("and ", " more")
       [({ grade := .given, names := given.map (·.name), lines := []
           through := s!"{head}{count (a ++ b)}{more}{Book.onlyByLibrary}, such as {", ".intercalate (((a ++ b).take 3).map (·.name))} (--all)" } : Graded)]
-  let stuck := deadEnds w.back w.stuck all
+  let first := if all then w else w.alone
+  let stuck := deadEnds w.back first.stuck all
   let text := match code.text with
     | none => []
     | some [] => if word start.name == "" then [] else [s!"No file that opens the answer has the word `{word start.name}` in another place of its text."]
     | some ps => s!"Found as text in files that open the answer:" :: cutTo (if all then 100000 else 5) (ps.map fun (p, line) => s!"  {p.text}  {line}")
   -- A reader that knows the operation of a request has a link `sends` from the same place, and then the walk goes on.
-  let sent := Std.HashSet.ofList ((w.hops.filter (·.link.rel == "sends")).map fun h => (h.before, h.link.at_))
-  let ends := if w.back then [] else unique <| (w.hops.filter fun h => Book.sendsHttp h.after.name && !sent.contains (h.before, h.link.at_)).map fun h =>
+  let sent := Std.HashSet.ofList ((first.hops.filter (·.link.rel == "sends")).map fun h => (h.before, h.link.at_))
+  let ends := if w.back then [] else unique <| (first.hops.filter fun h => Book.sendsHttp h.after.name && !sent.contains (h.before, h.link.at_)).map fun h =>
     let p := h.link.place
     (h.before.name, p.text ++ (code.line p).elim "" ("   " ++ short · 100))
   let weak : Book.Weak := { by_ := Book.sureBy c.readers, of_ := sure.length + likely.length + wide.length, fits := likely.length, wide := wide.length, apart := given.length, routes := w.hops.any fun h => h.link.rel == meets && w.grade h.link == .fits }
   let lacks := w.lacks
-  { asks, head, ends, lacks := some lacks, same, sorts := Cli.overHttp start.name
+  { asks, head, ends, lacks := some lacks, alone := ByItself.of w.alone.lacks lacks, same, sorts := Cli.overHttp start.name
     weak := if (sure ++ likely ++ wide).isEmpty then none else some (weak, weak.text), about := (code.head start.name).drop 1
     groups := part .written w.written sure (roomOf likely.length wide.length rows) ++ part .fits w.fits likely (roomLeft sure.length wide.length rows) ++ apart ++ crowd ++ given
     more := stuck ++ text ++ (if lacks.word == .resolved && !lacks.cites.isEmpty then [s!"The places of one name: `mitos uses {start.name}`"] else []), basis := Book.basis (said w.given (w.answer.nearest.map (·.1.point)) (w.hops.flatMap (Place.all ·.link.at_)) (w.doubts.map placeOf)) c.notFollowed.isSome c.http }
