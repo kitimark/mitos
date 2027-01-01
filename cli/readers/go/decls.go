@@ -375,8 +375,6 @@ func (d *declarer) uses(from Name, node ast.Node, owner types.Object) {
 			if o := info.Uses[x]; o != nil {
 				named(o, x.Pos())
 			}
-		case *ast.CallExpr:
-			d.converted(x, named)
 		case *ast.CompositeLit:
 			t := info.TypeOf(x)
 			if t == nil {
