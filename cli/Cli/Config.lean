@@ -195,7 +195,7 @@ def Config.load (file text : String) (extra : List String := []) (only : List St
   unless only.isEmpty do c := { c with readers := c.readers.filter only.contains }
   -- A row that no reader and no person can fill is a slip of the pen.
   for w in c.links do
-    unless c.wires.any (·.rel == w.rel) do throw (.userError s!"{file}: a link says `{w.rel}`, which no wire follows")
+    unless c.wires.any (·.rel == w.rel) do throw (.userError s!"{file}: a link says `{w.rel}`, which no wire follows. Here it can be {", ".intercalate (unique (c.wires.map (·.rel)))}")
   for r in c.complete do
     unless c.wires.any (·.rel == r) do throw (.userError s!"{file}: `complete` names `{r}`, which no wire follows")
   for p in c.points do
