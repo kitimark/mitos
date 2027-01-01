@@ -4,7 +4,7 @@ import ts from "typescript"
 import { bare } from "./facts.ts"
 import { type Named, type Names, isTest, memberName } from "./names.ts"
 import type { Decl, Gap, Name, Ref, Unit } from "./pen.ts"
-import type { Project } from "./project.ts"
+import { type Project, isFn } from "./project.ts"
 
 const F = ts.SymbolFlags
 
@@ -12,14 +12,41 @@ export function declare(p: Project, u: string, f: ts.SourceFile, unit: Unit): vo
   const names = p.namesOf(f)!, test = isTest(u, p.said.of(u).specs)
   const at = (n: ts.Node) => f.getLineAndCharacterOfPosition(n.getStart(f)).line + 1
   // What a file has is no part of it for who asks, so the file itself has no lines.
-  const module = p.files.isLibrary(u) && !test ? p.checker.getSymbolAtLocation(f) : undefined
-  const given = new Set((module ? p.checker.getExportsOfModule(module) : []).flatMap(s => (s.flags & F.Alias ? p.checker.getAliasedSymbol(s) : s).declarations ?? []))
-  // A method is given with its class.
-  const outside = (n: ts.Node): boolean => given.has(n as ts.Declaration) || ts.isClassElement(n) && !(ts.getCombinedModifierFlags(n as ts.Declaration) & ts.ModifierFlags.Private) && given.has(n.parent as ts.Declaration)
-  for (const d of names.all) unit.decls.push({ name: d.name, shown: d.shown, file: u, first: d.node === f ? 0 : at(d.lines), last: d.node === f ? 0 : f.getLineAndCharacterOfPosition(d.lines.end).line + 1, kind: d.kind, test, registered: false, note: "", outside: outside(d.node) } satisfies Decl)
+  p.rests.add(`outside ${u}`)
+  const given = !test && p.said.isOutside(u) ? handed(p, f) : new Set<ts.Node>()
+  for (const d of names.all) unit.decls.push({ name: d.name, shown: d.shown, file: u, first: d.node === f ? 0 : at(d.lines), last: d.node === f ? 0 : f.getLineAndCharacterOfPosition(d.lines.end).line + 1, kind: d.kind, test, registered: false, note: "", outside: given.has(d.node) } satisfies Decl)
   const refs = new Refs(p, u, f, unit, names)
   refs.go(f, names.all[0]!, false)
   refs.markup(p.files.code(u)?.rest ?? p.files.read(u))
+}
+
+/** What code outside gets with the exports of a file: each of them, the public members of a class, and what an object, a list or a result has in it. */
+function handed(p: Project, f: ts.SourceFile): Set<ts.Node> {
+  const c = p.checker, out = new Set<ts.Node>(), module = c.getSymbolAtLocation(f) ?? (f as { symbol?: ts.Symbol }).symbol // the checker gives none for `module.exports`
+  const named = (s: ts.Symbol | undefined) => { for (const d of p.meant(s)?.declarations ?? []) if (d.getSourceFile() === f) give(d) }
+  const give = (n: ts.Node | undefined): void => {
+    if (!n || out.has(n)) return
+    out.add(n)
+    if (ts.isClassLike(n)) { for (const m of n.members) if (!(ts.getCombinedModifierFlags(m) & ts.ModifierFlags.Private) && !(m.name && ts.isPrivateIdentifier(m.name))) give(m) }
+    else if (ts.isParameter(n)) return
+    else if (isFn(n)) { if (n.body) ts.isBlock(n.body) ? results(n.body) : value(n.body) }
+    else if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) give(n.parent) // the left side of `exports.get = …`
+    else if (ts.isBinaryExpression(n)) value(n.right)
+    else if (ts.isExportAssignment(n)) value(n.expression)
+    else if (ts.isShorthandPropertyAssignment(n)) named(c.getShorthandAssignmentValueSymbol(n))
+    else if (ts.isVariableDeclaration(n) || ts.isPropertyAssignment(n) || ts.isPropertyDeclaration(n)) value(n.initializer)
+  }
+  const results = (n: ts.Node): void => { if (ts.isReturnStatement(n)) value(n.expression); else if (!isFn(n) && !ts.isClassLike(n)) ts.forEachChild(n, results) }
+  const value = (e: ts.Node | undefined): void => {
+    if (!e || ts.isTypeNode(e)) return
+    if (isFn(e) || ts.isClassLike(e) || ts.isObjectLiteralElementLike(e) && !ts.isSpreadAssignment(e)) give(e)
+    else if (ts.isIdentifier(e)) named(c.getSymbolAtLocation(e))
+    else if (ts.isPropertyAccessExpression(e)) { named(c.getSymbolAtLocation(e.name)); value(e.expression) }
+    else if (ts.isCallExpression(e) && (ts.isIdentifier(e.expression) || ts.isPropertyAccessExpression(e.expression))) e.arguments.forEach(value)
+    else ts.forEachChild(e, value)
+  }
+  for (const s of module ? [...c.getExportsOfModule(module), module.exports?.get("export=" as ts.__String)] : []) named(s)
+  return out
 }
 
 const asset = /\.(css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|json|html|md|txt|wasm|graphql|gql|sql|ya?ml|toml|csv)(\?.*)?$/i

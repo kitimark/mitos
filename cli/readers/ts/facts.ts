@@ -2,6 +2,7 @@
 import { join } from "node:path"
 import ts from "typescript"
 import { type Files } from "./files.ts"
+import { isTest } from "./names.ts"
 
 const K = ts.SyntaxKind
 /** A part by a text, `=run`, or by a name that stands for a text somewhere, `?KEY`. */
@@ -95,6 +96,18 @@ export class Said {
     return this.files.has.has(f) ? f : undefined
   }
 
+  /** Whether code outside of the project can get what this file exports: its package says so, or code of such a package imports it. */
+  isOutside(u: string): boolean {
+    if (!this.outside) {
+      this.outside = new Set(this.files.own.filter(v => this.files.isLibrary(v) && !isTest(v, this.of(v).specs)))
+      for (const v of this.outside) for (const t of this.targets(v)) this.outside.add(t)
+    }
+    return this.outside.has(u)
+  }
+  private outside?: Set<string>
+  /** The files that this one imports, each with the code that it describes. */
+  private targets(u: string): string[] { return [...this.of(u).specs].flatMap(s => { const t = this.target(u, s), c = t && this.files.beside(t); return [t, c].filter(x => x !== undefined && x !== "") }) as string[] }
+
   private id(w: string): number { let i = this.ids.get(w); if (i === undefined) this.ids.set(w.length < 20 ? w : (w = ` ${w}`.slice(1)), i = this.ids.size); return i }
   private more = new Map<string, Set<string>[]>()
   /** Which of these words a file has. */
@@ -109,7 +122,7 @@ export class Said {
     this.any("way", "")
     const f = this.of(u), ws = new Set(this.saysOf(u)), all = [ws]
     const take = (from: string, name?: string) => { const t = this.target(u, from); if (t) { if (name === undefined) all.push(this.whole(t)); else this.exported(t, name, ws, new Set()) } }
-    for (const s of f.specs) { const t = this.target(u, s); if (t) { ws.add(`module ${t}`); const c = this.files.beside(t); if (c) ws.add(`module ${c}`) } }
+    for (const t of this.targets(u)) { ws.add(`module ${t}`); if (this.isOutside(u)) ws.add(`outside ${t}`) }
     for (const i of f.imports) take(i.from, i.name)
     for (const e of f.exports) { ws.add(e.word); if (e.from !== undefined) take(e.from, e.whole ? undefined : e.word) }
     for (const s of f.stars) take(s)
