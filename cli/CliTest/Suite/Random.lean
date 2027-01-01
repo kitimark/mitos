@@ -19,8 +19,9 @@ def random : Suite where
   name := "Random"
   run c := do
     let parts (places steps lasts : List String) := places.map (s!"place: {·}") ++ steps ++ lasts.map (s!"end: {·}")
-    let all := vocabularies.map (fun v => parts (v.places.toList.map (·.name)) (v.steps.toList.map (·.name)) (v.lasts.toList.map (·.name))) ++
-      [parts (leanPlaces.toList.map (·.name)) (leanSteps.toList.map (·.name)) (leanLasts.toList.map (·.name) ++ leanPlaces.toList.filterMap fun p => p.proof.map (·.replace "¹" "")).eraseDups]
+    let allOf := fun (v : Vocabulary) => parts (v.places.toList.map (·.name)) (v.steps.toList.map (·.name)) (v.lasts.toList.map (·.name))
+    let all := vocabularies.map allOf ++
+      [parts (leanPlaces.toList.map (·.name)) (leanSteps.toList.map (·.name)) (leanLasts.toList.map (·.name) ++ leanPlaces.toList.filterMap fun p => p.proof.map (·.replace "¹" "")).eraseDups] ++ cVocabularies.map allOf
     for (v, all) in makers.zip all do
       group v.language do
         let made := (List.range 3000).map v.program
@@ -28,7 +29,7 @@ def random : Suite where
         expectEq "each part is used" (all.filter (!used.contains ·)) []
         expect "no two parts have one name" (decide all.Nodup)
         let lines (m : Made) := m.files.flatMap (·.lines)
-        let signs := if v.language == "lean" then "¹²³⁴" else "#%@"
+        let signs := if v.language == "lean" then "¹²³⁴" else if v.language == "c" || v.language == "cpp" then "@¤" else "#%@"
         let left := made.zipIdx.filter fun (m, _) => (lines m).any fun l => signs.toList.any (l.contains ·)
         expectEq "a sign that is not filled in" (left.map (·.2)) []
         expectEq "is no case" ((List.range 100).filter fun n => (caseOf v n).toOption.isNone) []

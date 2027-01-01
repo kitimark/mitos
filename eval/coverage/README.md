@@ -76,7 +76,8 @@ lake --dir cli exe mitos-coverage random ts --seed 5000 --keep /tmp/wrong     # 
 ```
 
 In Lean there is nothing to call, so a number goes from step to step, such as an instance, a default, a macro, an option or a simp theorem
-([`RandomLean.lean`](../../cli/Coverage/RandomLean.lean)), and `truth: change` decides.
+([`RandomLean.lean`](../../cli/Coverage/RandomLean.lean)), and `truth: change` decides. For C and C++ the parts are in
+[`RandomC.lean`](../../cli/Coverage/RandomC.lean), and each program is compiled with Clang and run (`random c`, `random cpp`).
 
 The list of steps comes from a person, so a rate is about these steps, and not about real code. It is no part of CI, because 300 programs take 1 to 3 minutes, and about 10 in Lean.
 
