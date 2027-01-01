@@ -113,13 +113,15 @@ private def Asked.surer (a : Asked) : IO (Option String) := do
   -- A field of Go has no name for a walk, and a file alone is no function.
   if has r.err "is named" then return none
   let .ok j := Lean.Json.parse r.out | return some r.show
-  let word ← text (← key j "missing") "word"
+  -- More than one thing can have the name, and each has an answer.
+  let js := match j with | .arr a => a.toList | j => [j]
+  let words ← js.mapM fun j => do return (← text (← key j "missing") "word", ← flag j "complete")
   -- A walk through Go reads no tests, and its line `basis` says so. So a doubt that is only about tests is none of its own.
   if a.name.startsWith "a test that" && has r.out "without tests" then return none
-  let sure := word == "none" || word == "unless" || (← flag j "complete")
-  let some start := a.start | return if sure then some s!"`--back` says {word}\n{r.show}" else none
-  let users ← (← items j "reached").mapM (text · "name")
-  if sure && !users.any fun u => u == start || u.startsWith (start ++ ".") then return some s!"`--back` says {word} and does not list {start}\n{r.show}"
+  let sure := words.all fun (w, c) => w == "none" || w == "unless" || c
+  let some start := a.start | return if sure then some s!"`--back` says none\n{r.show}" else none
+  let users := (← js.mapM fun j => do (← items j "reached").mapM (text · "name")).flatten
+  if sure && !users.any fun u => u == start || u.startsWith (start ++ ".") then return some s!"`--back` says none and does not list {start}\n{r.show}"
   let r ← a.project.run ["ask", start, "--to", a.target, "--json"]
   if has r.err "is named" then return none
   let .ok j := Lean.Json.parse r.out | return some r.show

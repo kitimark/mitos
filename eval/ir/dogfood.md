@@ -46,7 +46,8 @@ after the reader has read the project once, and the same one again.
 
 **Where mitos was wrong or too slow**
 
-- The routes of hono are not seen in its own repository. Its rows are for who imports the package `hono`.
+- No route of hono is seen, in its own repository or in a program that imports it: there is no row for its routes, only the remark that it serves something. A program that imports it now gets
+  "it is not known" with that place. In hono's own repository the answer still says "nothing is named", which is wrong.
 - `ask ErrCompacted --back` said that nothing has this name. Repaired: it gives the answer of `uses`.
 - Library code of hono stood under "in tests", because only its tests import it. Repaired for TypeScript.
 - The first question after a change of the reader took 87 seconds in hono while the suites ran beside it. Nobody waits for that. A walk there did not end in 100 seconds.

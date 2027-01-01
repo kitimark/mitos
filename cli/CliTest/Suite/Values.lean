@@ -274,7 +274,7 @@ type putter struct{}
 func (*putter) Put() {}
 func giveStore() { stores(&struct { getter; *putter }{}) }
 func stores(s Store) { s.Get(); s.Put() }" },
-  { says := "a method of a constraint, for the types that somebody puts there", caller := "measure", called := ["Meters.Size"], never := ["Feet.Size", "Text.Size"], code := "
+  { says := "a method of a constraint that names types", caller := "measure", called := ["Meters.Size", "Feet.Size"], never := ["Text.Size"], code := "
 type Meters int
 func (Meters) Size() {}
 type Feet int
@@ -318,9 +318,6 @@ func Pointed(p unsafe.Pointer) { (*(*func())(p))() }
 type Cast struct{ f func() }
 func cast(p unsafe.Pointer) *Cast { return (*Cast)(p) }
 func (c *Cast) Run() { c.f() }
-type Held struct{ g func() }
-func held() {}
-func casts() { cast(unsafe.Pointer(&Held{held})).Run() }
 func onlyCalled() {}
 func calls() { onlyCalled() }
 func keepsItself(chan bool) { Reflected(keepsItself) }"])

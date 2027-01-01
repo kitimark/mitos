@@ -100,6 +100,17 @@ def Wired.lead (w : Wired) (asked goal : String) (A₀ B₀ : List State) (back 
            ruleOf := w.ruleOf, aside := w.unresolved, near, far
            through := match r with | .way _ steps => w.general (steps.map (·.1)) | _ => "" }
 
+/-- What a library got is a thing of its own for a walk, and no step that a person knows. So a way through some of these is one step, as unsure as the weakest of them. -/
+def Led.plain (l : Led) : Led := match l.result with
+  | .way t steps =>
+    let worse (a b : Link) : Link := let rank (k : Link) : Nat := match l.grade k with | .written => 0 | .fits => 1 | .wide => 2
+      if rank b > rank a || rank b == rank a && a.at_ == "" then b else a
+    let (out, _) := steps.foldl (init := (([] : List (State × Link)), (none : Option Link))) fun (out, open_) (s, k) =>
+      let k := (open_.map (worse · k)).getD k
+      if s.point == "library" then (out, some k) else ((s, k) :: out, none)
+    { l with result := .way t out.reverse }
+  | _ => l
+
 /-- The surest way in place of the shortest one: one of links that the code writes if there is any, else one without a step to one of many. `Mitos.Answer.strong_way`
 says that each step of it is a known link of this kind. It never changes a "yes" or a "no". -/
 def Led.sure (l : Led) (w : Wired) (root : String) (A B : List State) : IO Led := do
@@ -116,11 +127,11 @@ def Led.sure (l : Led) (w : Wired) (root : String) (A B : List State) : IO Led :
     let t ← goals.find? (· ∈ b.states)
     return (b.first goals t, b.way (b.first goals t))
   match try_ (· == .written) <|> try_ (· != .wide) with
-  | none => return { l with grade }
+  | none => return { l with grade }.plain
   | some (u, way) =>
     let shown := (ownPlaces way).map fun (s, k) => (shownState s, k)
-    if way.length == steps.length && way.all fun (_, k) => steps.any (·.2 == k) then return { l with grade }
-    return { l with grade, result := .way (shownState u) shown, start := shownState (begins q starts u way), through := w.general (shown.map (·.1)) }
+    if way.length == steps.length && way.all fun (_, k) => steps.any (·.2 == k) then return { l with grade }.plain
+    return Led.plain { l with grade, result := .way (shownState u) shown, start := shownState (begins q starts u way), through := w.general (shown.map (·.1)) }
 
 def Led.code (l : Led) (w : Wired) (root : String) : IO Code := match l.result with
   | .way _ steps => codeOf root w.spans (steps.map (·.2.place.path))

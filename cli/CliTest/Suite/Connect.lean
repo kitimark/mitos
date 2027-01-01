@@ -76,8 +76,8 @@ def connect : Suite where
         s!"type U struct \{ f {unary} }\nfunc Other() U \{ return U\{connect.NewClient[M, M](nil, \"/x.A/Two\").CallUnary} }\nfunc (u U) Run() \{ u.f(nil, nil) }\n")
       let j ← p.answer 0 (ask "hand.V.Run"); reaches j "operation:x.A/One"; noReach j "x.A/Two"
     -- What cannot be followed is said, and never left out.
-    let opens (name what why : String) (question : List String) (imports : List String := []) : CheckM Unit := p.case name do
-      hand p what imports; openFor (← p.answer 3 question) why
+    let opens (name what why : String) (question : List String) (imports : List String := []) (code : UInt32 := 3) : CheckM Unit := p.case name do
+      hand p what imports; openFor (← p.answer code question) why
     let one := "one \"shop.test/gen/one/shop/v1/shopv1connect\""
     let sent := "it is not known for which operation"
     opens "a client for a computed operation" "func Send(url string) { connect.NewClient[M, M](nil, url).CallUnary(nil, nil) }\n" sent (ask "hand.Send")
@@ -91,7 +91,7 @@ def connect : Suite where
         "func Send() { c := connect.NewClient[M, M](nil, \"/x.A/One\"); change(&c); c.CallUnary(nil, nil) }\n")
       reaches (← p.answer 0 (ask "hand.Send")) "operation:x.B/Two"
     opens "a client behind an interface" ("type caller interface { CallUnary(context.Context, *connect.Request[M]) (*connect.Response[M], error) }\n" ++
-      "func Send(c caller) { c.CallUnary(nil, nil) }\n") sent (ask "hand.Send")
+      "func Send(c caller) { c.CallUnary(nil, nil) }\n") "calls what only code outside of the project can put there" (ask "hand.Send") (code := 0)
     opens "a call that is stored" "func Send() { f := connect.NewClient[M, M](nil, \"/\"+string(rune(65))).CallUnary; f(nil, nil) }\n" sent (ask "hand.Send")
     opens "a kept method of a client for a computed operation" (s!"type V struct \{ f {unary} }\n" ++
       "func New(url string) V { return V{connect.NewClient[M, M](nil, url).CallUnary} }\nfunc (v V) Run() { v.f(nil, nil) }\n") sent (ask "hand.V.Run")
@@ -101,15 +101,13 @@ def connect : Suite where
     opens "a spec that is changed" ("func Send(c *connect2.Client, to string) { s := connect2.Spec{Procedure: \"/x.A/One\"}; s.Procedure = to; c.CallUnary(nil, s, nil, nil) }\n")
       sent (ask "hand.Send")
     opens "an operation that is computed" s!"func Serve(path string, f {unary}) \{ connect.NewUnaryHandler(path, f) }\n" "serves operations that are not known" (ask "buy.Pay")
-    opens "a function that is not known" s!"func Serve(f {unary}) \{ connect.NewUnaryHandler(\"/shop.v1.Bank/Pay\", f) }\n" "does not show which function serves" (ask "buy.Pay")
-    -- A function that is stored is followed, so the operation has a server here.
-    for (name, code, more) in [("a constructor that is stored", "func Serve(s one.BankHandler) { f := one.NewBankHandler; f(s) }\n", [one]),
-        ("a library function that is stored", s!"func Serve(h {unary}) \{ f := connect.NewUnaryHandler[M, M]; f(\"/shop.v1.Bank/Pay\", h) }\nfunc Start() \{ Serve(own) }\n" ++
-          "func own(context.Context, *connect.Request[M]) (*connect.Response[M], error) { help(); return nil, nil }\nfunc help() {}\n", [])] do
-      p.case name do
-        hand p code more
-        let j ← p.answer 0 (ask "buy.Pay"); expectEq "no dead end" (← deadEnds j) []
-        if more.isEmpty then reaches j "code:hand.help" else reaches j "code:gen/one/shop/v1/shopv1connect.BankHandler.Pay"
+    opens "a function that is not known" s!"func Serve(f {unary}) \{ connect.NewUnaryHandler(\"/shop.v1.Bank/Pay\", f) }\n" "serves it with what code outside of the project gives" (ask "buy.Pay") (code := 0)
+    p.case "a constructor that is stored" do
+      hand p "type own struct{ one.UnimplementedBankHandler }\nfunc (own) Pay(context.Context, *connect.Request[onev.Order]) (*connect.Response[onev.Order], error) { return nil, nil }\nfunc Serve() { f := one.NewBankHandler; f(own{}) }\n" [one, "onev \"shop.test/gen/one/shop/v1\""]
+      reaches (← p.answer 0 (ask "buy.Pay")) "code:hand.own.Pay"
+    p.case "a library function that is stored" do
+      hand p "func help() {}\nfunc Serve() { f := connect.NewUnaryHandler[M, M]; f(\"/shop.v1.Bank/Pay\", func(context.Context, *connect.Request[M]) (*connect.Response[M], error) { help(); return nil, nil }) }\n"
+      reaches (← p.answer 0 (ask "buy.Pay")) "code:hand.help"
     opens "version 2, an operation that is computed" ("func Serve(s *connect2.Server, to string, f connect2.ServerFunc) { s.Register(connect2.Method{Spec: connect2.Spec{Procedure: to}, Handler: f}) }\n")
       "serves operations that are not known" (ask "buy.Pay")
     opens "version 2, a handler that is set later" ("func Serve(s *connect2.Server, f connect2.ServerFunc) { var m connect2.Method; m.Handler = f; s.Register(m) }\n")
