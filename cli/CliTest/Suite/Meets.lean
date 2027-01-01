@@ -121,7 +121,7 @@ def meets_ : Suite where
         serves "srv.list" "GET /api/rules", serves "srv.rule" "GET /api/rules/{}", serves "srv.fresh" "GET /api/rules/new", serves "srv.files" "GET /{**}"]
       let chains (name : String) (back : Bool) : IO (List String) := do
         let [s] := w.find name | throw (.userError name)
-        return (w.chains (← w.walk s back)).map (·.line)
+        return (w.chains (← w.walk s back) (← w.walk s back)).map (·.line)
       expectEq "with a prefix" (← chains "GET /api/rules" true) ["web.list  web.x:1  GET /api/rules => srv.list"]
       expectEq "a value for {}, and not the one that a narrower route takes" (← chains "srv.rule" true) ["web.one  web.x:1  GET /api/rules/5 = GET /api/rules/{} => srv.rule"]
       expectEq "from the page" (← chains "web.page" false) ["web.one  web.x:1  GET /api/rules/5 = GET /api/rules/{} => srv.rule"]
@@ -130,7 +130,7 @@ def meets_ : Suite where
       -- Behind a gateway the server comes before the interface and before the function that only answers that there is none.
       let g ← ledgerOf [sends "web.g" "GET /g/5", link "server" "forwards" "GET /g/{}" "p.S/Get", link "server" "serves" "p.SServer.Get" "p.S/Get", link "server" "can-be" "p.SServer.Get" "p.UnimplementedSServer.Get", link "server" "can-be" "p.SServer.Get" "srv.Server.Get"]
       let [s] := g.find "web.g" | throw (.userError "web.g")
-      expectEq "through a gateway" ((g.chains (← g.walk s false)).map (·.handlers)) [["srv.Server.Get", "p.SServer.Get"]]
+      expectEq "through a gateway" ((g.chains (← g.walk s false) (← g.walk s false)).map (·.handlers)) [["srv.Server.Get", "p.SServer.Get"]]
       -- Whatever the operations are, each chain has a request of the client that the route takes, and it is a link of the ledger.
       let parts := ["a", "b", "{}"]
       let paths := parts.flatMap fun x => s!"/{x}" :: parts.map fun y => s!"/{x}/{y}"
@@ -153,6 +153,30 @@ def meets_ : Suite where
       let text := ((← w.walk s true).report w.config {} true).text true
       expectEq "each has a line" (names.filter fun n => !has text s!"{n}  ") []
       expect "and the doubts are counted first and listed last" (has text "  ? 900 like \"sends a computed path\"" && has text "Each place where a link can be missing:" && has text "more lines (") (text.take 900).copy
+    -- The method that writes the path is not what a person calls a page. So its callers are there, and behind a stored function theirs.
+    group "who calls the method with the path" do
+      let at_ (unit rel a b place : String) := (link unit rel a b).replace s!"{unit}.x:1" place
+      let w ← ledgerOf [serves "srv.rule" "GET /rule", serves "srv.other" "GET /other", sends "web.Api.rule" "GET /rule", sends "web.Api.other" "GET /other",
+        at_ "web" "uses" "web.queries.rule" "web.Api.rule" "q:1", at_ "web" "uses" "web.Page" "web.queries.rule" "page:7", at_ "web" "uses" "web.Direct" "web.Api.rule" "direct:3",
+        at_ "web" "uses" "web.Far" "web.Page" "far:1", at_ "web" "uses" "web.Page" "web.Stored" "page:9", at_ "web" "can-be" "web.Stored" "web.Api.other" "stored:2"]
+      let ask (name : String) (back : Bool) : IO (List String) := do
+        let [s] := w.find name | throw (.userError name)
+        let a := (← w.walk s back).judged w fun _ => true
+        return (Cli.chainLines (w.chains a a) false back).drop 1
+      expectEq "backward" (← ask "srv.rule" true) ["  web.Api.rule  web.x:1  GET /rule => srv.rule", "      called by web.queries.rule  q:1, web.Direct  direct:3", "      and these by web.Page  page:7"]
+      expectEq "a step that only fits says so" (← ask "srv.other" true) ["  web.Api.other  web.x:1  GET /other => srv.other", "      called by web.Stored  stored:2 [fits]"]
+      expectEq "forward what is surely called is there, without who calls it, and a count of the rest" (← ask "web.Page" false) ["  web.Api.rule  web.x:1  GET /rule => srv.rule",
+        "  and 1 more, reached only through an interface, a stored function or another request (--json, or ask about the object that the code names)"]
+      expectEq "if nothing is sure, the rest is there" (← ask "web.Stored" false) ["  web.Api.other  web.x:1  GET /other => srv.other"]
+      let many := (List.range 9).map fun i => ({ name := s!"web.C{i}", at_ := s!"c:{i}", grade := .written } : Cli.Caller)
+      expectEq "at most five, and a count" (Cli.callersLine false "called by" many) ["      called by web.C0  c:0, web.C1  c:1, web.C2  c:2, web.C3  c:3, web.C4  c:4 and 4 more"]
+      expectEq "tests are a count" (Cli.callersLine false "called by" (many.take 1 ++ (many.drop 5).map ({ · with test := true }))) ["      called by web.C0  c:0 and 4 in tests"]
+      expectEq "also alone" (Cli.callersLine false "called by" ((many.take 2).map ({ · with test := true }))) ["      called by 2 in tests"]
+      let t ← ledgerOf [serves "srv.rule" "GET /rule", sends "web.Api.rule" "GET /rule", at_ "web" "uses" "web.Page" "web.Api.rule" "web/page.ts:7", at_ "web" "uses" "web.a" "web.Api.rule" "web/a.test.ts:7",
+        at_ "web" "uses" "web.b" "web.Api.rule" "web/b.spec.ts:7", at_ "web" "uses" "web.c" "web.Api.rule" "web/__tests__/c.ts:7"]
+      let [s] := t.find "srv.rule" | throw (.userError "srv.rule")
+      let a := (← t.walk s true).judged t fun _ => true
+      expectEq "a file says that it is a test" ((Cli.chainLines (t.chains a a) false true).drop 2) ["      called by web.Page  web/page.ts:7 and 3 in tests"]
     group "a place in a page is named" do
       let w ← ledgerOf [sends "web.one" "GET /rules", hole "web" "sends" "web.one" "web.ts:9 sends a computed path" "GET /{**}", serves "srv.rules" "GET /rules"]
       let lines (name : String) (back : Bool) : IO (List String) := do

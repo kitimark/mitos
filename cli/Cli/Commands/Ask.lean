@@ -208,11 +208,17 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
     let code ← w.code root walked
     return (walked.judged w code.writes, code)
   let (walked, code) ← ask w
-  let same := if overHttp s.name then w.chains walked else []
+  let same := if overHttp s.name then w.chains walked walked else []
   let r := walked.report w.config code o.all (chainLines same o.all o.back)
   if full.still.isNone || overHttp s.name || !full.meetsHttp o.back (.ofList (s.name :: walked.answer.nearest.map (·.1.name))) then return ← a.lacking [(s.point, s.name)] r (walked.json r (same := .arr (same.map (·.json)).toArray))
   let (http, code) ← ask full (if o.all || o.json then none else some code)
-  let same := full.chains http
+  let same := full.chains http walked
+  -- A file that was not read counts as one that writes the name. So those of the callers that are shown are read, and then they have the grade that `--json` has.
+  let same ← if same.isEmpty || o.all || o.json then pure same else do
+    let links := http.callLinks same
+    let more ← codeOf root full.spans (links.flatMap fun l => (Place.all l.at_).map (·.path))
+    let grades := full.grades http.start links more.writes
+    pure (full.chains { http with grade := fun l => grades.getD l (http.grade l) } walked)
   let over := http.overHttp walked code o.all (same.flatMap fun c => [c.client, c.route])
   -- What is followed does not end there. Each client that a reader knows is a link or a doubt over HTTP.
   let r := { r with same := chainLines same o.all o.back (!o.back || same.any (·.handlers.contains s.name)), more := r.more ++ over, late := (http.doubtsOver walked).map ("  ? " ++ ·), over := http.openOver walked, ends := if over.isEmpty then r.ends else [], head := if walked.reached.isEmpty && !http.reached.isEmpty then r.head ++ " without HTTP" else r.head }
