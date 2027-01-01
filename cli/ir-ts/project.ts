@@ -3,6 +3,7 @@ import { dirname, join } from "node:path"
 import ts from "typescript"
 import { Said, bare } from "./facts.ts"
 import { type Conf, Files } from "./files.ts"
+import { Names, stem } from "./names.ts"
 import type { Name } from "./pen.ts"
 
 const K = ts.SyntaxKind, F = ts.SymbolFlags, T = ts.TypeFlags
@@ -19,8 +20,6 @@ export class Project {
   root: string
   program!: ts.Program
   checker!: ts.TypeChecker
-  /** What is known without a rule, and how often. */
-  anys = new Map<string, number>()
   /** What was asked about all files, for the file that is written now. */
   rests = new Set<string>()
   private conf?: Conf
@@ -57,8 +56,8 @@ export class Project {
       const key = `${f} ${typeof o === "object" ? `${o.languageVersion} ${o.impliedNodeFormat}` : o}`
       const trees = dirname(f) === lib ? language : this.trees
       if (!trees.has(key)) {
-        const u = this.unitAt(f), c = u && this.files.code(u)
-        trees.set(key, c ? ts.createSourceFile(f, c.text, typeof o === "object" ? { ...o, jsDocParsingMode: host.jsDocParsingMode } : o, true, c.kind) : plain(f, o, ...r))
+        const u = this.unitAt(f), c = u === undefined ? undefined : this.files.code(u)
+        trees.set(key, u !== undefined ? ts.createSourceFile(f, c?.text ?? "", typeof o === "object" ? { ...o, jsDocParsingMode: host.jsDocParsingMode } : o, true, c?.kind) : plain(f, o, ...r))
       }
       return trees.get(key)
     }
@@ -84,6 +83,20 @@ export class Project {
   outside(d: ts.Node | undefined): boolean { return !!d && !this.isOwn(d) }
   /** Is its code in the project? */
   isCode(n: ts.Node) { const f = n.getSourceFile(); return !f.isDeclarationFile && this.unitOf(f) !== undefined }
+
+  /** What stands in front of the names of a file: its path without the ending, if no other file has the same. */
+  shownOf(u: string): string {
+    if (!this.twice) { const once = new Set<string>(); this.twice = new Set(); for (const f of this.files.own) { const s = stem(f); if (once.has(s)) this.twice.add(s); once.add(s) } }
+    return this.twice.has(stem(u)) ? u : stem(u)
+  }
+  private twice?: Set<string>
+  namesOf(f: ts.SourceFile): Names | undefined {
+    let n = this.named.get(f)
+    const u = this.unitOf(f)
+    if (!n && u !== undefined) this.named.set(f, n = new Names(this, f, u))
+    return n
+  }
+  private named = new WeakMap<ts.SourceFile, Names>()
 
   // ---- what the other files say
   any(kind: "makes" | "hooks" | "writes" | "apart" | "way", w: string): boolean { this.rests.add(kind === "way" ? w : `${kind} ${w}`); return this.said.any(kind, w) }
@@ -128,6 +141,7 @@ export class Project {
   key(e: ts.Expression, deep = 0): Key {
     const b = bare(e) as ts.Expression
     if (ts.isStringLiteralLike(b) || ts.isNumericLiteral(b)) return keyed(b.text)
+    if (ts.isPropertyAccessExpression(b) && ts.isIdentifier(b.expression) && b.expression.text === "Symbol" && this.outside(this.symbol(b.expression)?.valueDeclaration)) return { name: `@@${b.name.text}` }
     const t = this.checker.getTypeAtLocation(b)
     if (t.flags & T.UniqueESSymbol && t.symbol) {
       const d = t.symbol.valueDeclaration
@@ -154,6 +168,14 @@ export class Project {
       if (m) return this.meant(this.checker.getExportsOfModule(m).find(x => x.name === s.name)) ?? s
     }
     return s
+  }
+  /** The name of something of a library: the package and the symbol, `react.useState`. What each program has is in `js`, as `js.ObjectConstructor.assign`. */
+  outer(s: ts.Symbol, word: string): Name {
+    const q = this.checker.getFullyQualifiedName(s), file = s.declarations?.[0]?.getSourceFile().fileName ?? "", i = file.lastIndexOf("/node_modules/")
+    const [a = "", b = ""] = i < 0 ? [] : file.slice(i + 14).split("/"), pkg = (a.startsWith("@") && a !== "@types" ? `${a}/${b}` : a === "@types" ? b.replace(/^(.+)__/, "@$1/") : a)
+    const m = /^"([^"]*)"\.?(.*)$/s.exec(q), own = m?.[1]!.includes("/node_modules/") || m?.[1]!.startsWith("/")
+    const lib = this.program.getSourceFile(file) && this.program.isSourceFileDefaultLibrary(this.program.getSourceFile(file)!)
+    return { unit: "library", word, text: `library ${[m && !own ? m[1]!.replace(/^node:/, "") : lib || pkg === "node" ? "js" : pkg, m ? m[2] : q].filter(Boolean).join(".")}` }
   }
   private code(f: ts.SourceFile) { const c = this.files.beside(this.unitOf(f) ?? ""); return c === undefined ? undefined : this.sourceOf(c) }
 

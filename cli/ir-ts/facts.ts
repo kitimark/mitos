@@ -19,6 +19,8 @@ export type Facts = {
   imports: { from: string; name?: string; as?: string }[]
   specs: Set<string>
   consts: [string, Key][]
+  /** Variables that get another value later. */
+  sets: Set<string>
   /** Others see what it declares without an import. */
   ambient: boolean
   rest: string
@@ -144,7 +146,7 @@ export class Said {
 function read(files: Files, u: string, id: (w: string) => number): Facts {
   const c = files.code(u)
   const ws = new Set<number>(), see = (w: string) => { ws.add(id(w)) }
-  const out: Facts = { words: new Uint32Array(), says: { makes: new Set(), hooks: new Set(), writes: new Set(), apart: new Set() }, ways: new Set(), exports: [], stars: [], imports: [], specs: new Set(), consts: [], ambient: false, rest: c?.rest ?? "" }
+  const out: Facts = { words: new Uint32Array(), says: { makes: new Set(), hooks: new Set(), writes: new Set(), apart: new Set() }, ways: new Set(), exports: [], stars: [], imports: [], specs: new Set(), consts: [], sets: new Set(), ambient: false, rest: c?.rest ?? "" }
   if (!c) { for (const w of files.read(u).match(word) ?? []) see(w); out.words = Uint32Array.from(ws); return out }
   for (const t of [c.text, c.rest]) for (const w of t.match(word) ?? []) see(w)
   for (const [w] of c.rest.matchAll(/[a-zA-Z]\w*(-\w+)+/g)) { const camel = w.replace(/-(\w)/g, (_, x: string) => x.toUpperCase()); see(camel); see(camel[0]!.toUpperCase() + camel.slice(1)) }
@@ -159,7 +161,7 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
     return ts.isIdentifier(e) ? `?${e.text}` : undefined
   }
   const key = (n: ts.PropertyName | ts.BindingName): Key => ts.isIdentifier(n) || ts.isPrivateIdentifier(n) ? `=${n.text}` : ts.isComputedPropertyName(n) ? keyText(n.expression) : ts.isStringLiteralLike(n) || ts.isNumericLiteral(n) ? `=${n.text}` : undefined
-  const free = new Set<string>(), declared = new Set<string>()
+  const free = out.sets, declared = new Set<string>()
   const put = (t: ts.Node): void => {
     t = bare(t)
     if (ts.isIdentifier(t)) free.add(t.text)

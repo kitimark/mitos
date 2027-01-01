@@ -1,6 +1,6 @@
 // Which files there are, the settings that each one is read with, and where an import leads. It asks no type.
 import { execFileSync } from "node:child_process"
-import { existsSync, readFileSync, statSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { basename, dirname, join, relative, resolve } from "node:path"
 import ts from "typescript"
 import type { Question } from "./pen.ts"
@@ -184,5 +184,6 @@ export class Files {
     const s = f.replace(/\.d\.[cm]?ts$/, "")
     return [".js", ".mjs", ".cjs", ".jsx"].map(e => s + e).find(x => this.has.has(x))
   }
-  isFile(f: string) { return !!statSync(f, { throwIfNoEntry: false })?.isFile() }
+  installed(): boolean { return this.hasPackages ??= existsSync(join(this.root, "node_modules")) || [...this.packages.values()].some(p => existsSync(join(this.root, p.dir, "node_modules"))) }
+  private hasPackages?: boolean
 }
