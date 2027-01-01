@@ -56,7 +56,20 @@ structure Protocol where
 
 /-- Leaves out what is only a text, for a question that is not about texts. -/
 @[expose] def Step.isText : Step → Bool | .is _ v => v.words | .join .. => true | _ => false
-@[expose] def Unit.quiet (u : Unit) : Unit := { u with steps := u.steps.filter (!·.isText) }
+/-- A reader marks a place that can hold only texts by its type, with `'` before its name. So also the lists of texts go, which are in everything. -/
+@[expose] def Name.isText (n : Name) : Bool := n.text.startsWith "'"
+@[expose] def Name.quiet (n : Name) : Name := if n.isText then ⟨"", "", ""⟩ else n
+@[expose] def Step.quiet : Step → Option Step
+  | .is d v => if v.words || d.isText then none else some (.is d v)
+  | .copy d s => if d.isText || s.isText then none else some (.copy d s)
+  | .load d p f => if d.isText || p.isText then none else some (.load d p f)
+  | .store p f s => if p.isText || s.isText then none else some (.store p f s)
+  | .join .. => none
+  | .dark d w => if d.isText then none else some (.dark d w)
+  | .call c => some (.call { c with args := c.args.map (·.quiet), outs := c.outs.map (·.quiet) })
+/-- For a question about calls. Who has no name is nobody. -/
+@[expose] def Unit.quiet (u : Unit) : Unit :=
+  { u with steps := u.steps.filterMap (·.quiet), fns := u.fns.map fun F => { F with params := F.params.map (·.quiet), outs := F.outs.map (·.quiet) } }
 
 /-- All units. `words u`: the words in the source of `u`. -/
 structure World where
