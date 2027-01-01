@@ -9,7 +9,7 @@ HOW WE WORK
   bridge (cli/Ir/Facts.lean, cli/Cli/**, cli/Main.lean, cli/CliTest except what tests one reader) = session "IR bridge"
   rows (cli/Ir/Rows/**, cli/Cli/Route*.lean) = session "IR rows"
   Go reader (cli/ir-go, later cli/readers/go) = session "IR Go"
-  TypeScript reader (cli/ir-ts, later cli/readers/ts) = session "IR TypeScript"
+  TypeScript reader (cli/readers/ts) = session "IR TypeScript"
   Lean reader (cli/ir-lean, later cli/readers/lean) = session "IR Lean"
   C and C++ reader (cli/ir-c, later cli/readers/c) = session "IR C"
   If you need a change in another part, write the smallest one in your own branch in its own commit and name it in your report.
