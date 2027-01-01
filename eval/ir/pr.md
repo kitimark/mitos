@@ -20,7 +20,7 @@ An agent that changes code has to know what the change touches. With `rg` it rea
 - **Only tested:** the readers and the rules, with 1,641 stored programs, and with programs made by chance that really run.
 - **Better,** for the 1,097 programs that `main` has too, each asked in both directions: links that are missing without a word went from 48 to 3, and open answers from 385 to 172.
 - **Worse:** 20 of these programs had a right answer and are open now. In two, a page calls a route through a library, and the answer is "nothing is named", which is wrong.
-- **Still wrong:** the routes of hono are not known. After an edit, the readers for Go, TypeScript and C can give an old answer, because they do not ask for all that they rest on (suite `Stale`). `uses` says "nobody" for a method that only a library calls, such as `String` for `fmt`.
+- **Still wrong:** the routes of hono are not known. After an edit, the readers for Go, TypeScript and C can give an old answer, because they do not ask for all that they rest on (suite `Stale`).
 - **Still too long or too slow:** `ask` in a large TypeScript project can take minutes (hono: no answer in 100 seconds). An open answer can have a long list of reasons.
 - **Not tried:** agents that do real work with it. In twelve tasks done by hand it took 13 calls and not 31, and a third less text, but who built the commands also picked the steps.
 
@@ -35,6 +35,6 @@ An agent that changes code has to know what the change touches. With `rg` it rea
 State of 1 January 2027. **It cannot be merged like this:** the red checks below have to be green first, and these numbers measured again at the head.
 
 - The stored programs: 1,641 of 1,642 ran, and one needs another Node. Of the 544 new ones 512 are right in both directions, and no answer lacks a link without a word.
-- Suites of `cli/`, without `Coverage`: 44 of 60 are green. 157 of about 10,000 checks are red, most of them in `TypeScript` (58) and `Routes` (48).
-- Edits by chance, each answer compared with a new read: 300 in Lean gave no old answer. 400 in Go gave 15, 400 in C 13, and 160 in TypeScript 17.
+- Suites of `cli/`, without `Coverage`, some hours before the head: 44 of 60 are green. 157 of about 10,000 checks are red, most of them in `TypeScript` (58) and `Routes` (48).
+- Edits by chance, each answer compared with a new read: 300 in Lean gave no old answer. 400 in Go gave 7, 400 in C 13, and 160 in TypeScript 17.
 - Not run here: CI, the proofs in `cli/proofs`, and the real projects in `eval/coverage/projects`.

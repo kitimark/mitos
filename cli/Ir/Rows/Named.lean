@@ -1,7 +1,8 @@
 module
 
 public import Ir.Rows.Http
-public import Ir.Found
+public import Ir.Group
+public import Ir.Text
 public import Ir.Rows.Protocol
 import all Ir.Rows.Protocol
 public import Ir.Rows.Texts
@@ -12,7 +13,7 @@ public section
 /-!
 # From the steps of a program to the name of an operation
 
-`found` says that the values at a place have each text that the program can make there, and `client_named` that the name of a value takes each address that the value
+`words_found` says that the texts at a place have each one that the program can make there, and `client_named` that the name of a value takes each address that the value
 can be. Together: **an address that the program can make is in one of the names, or the place is open, or one of its values has no name.** Who asks for the names treats
 a value without a name as open too (`Web.sends` gives `none`).
 -/
@@ -49,17 +50,7 @@ theorem Fits.fills {ps s} (h : Fits ps s) : Fills (known ps) s.toList := by
 /-- So such a text is one that `client_named` speaks of. In `["", "/users"]` the value in front is a base, and `Makes.base` is for that. -/
 theorem Fits.makes {folder ps s} (h : Fits ps s) (n : ∀ t, known ps ≠ none :: some '/' :: t) : Makes folder (known ps) s.toList := .fills n h.fills
 
-/-- **Each address that the program can make is in a name, or the place is open.** `folder`: where the page is that asks. -/
-theorem sent_named {T : Protocol} {W : World} {R : Read} {B : Tables R} {S : Sol} {needs : List Name} (fit : Ir.Fits R W) (pr : Promise T W) (k : Checked T B S needs)
-    (all : ∀ p, S.need p = true → p ∈ needs) {p : Name} {s : String} (h : Holds T W (.can p (.text s))) (n : S.need p = true) :
-    Open S p ∨ ∃ v ∈ S.vals p, Lang v.pieces s ∧
-      ∀ folder m o, Makes folder (known v.pieces) s.toList → client m (known v.pieces) = some o → o.takes ⟨m, asked folder s.toList⟩ = true := by
-  refine (found fit pr k all h n).imp_right fun ⟨v, hv, c⟩ => ⟨v, hv, c.lang (by exact .one), fun _ _ _ a b => client_named a b⟩
-
-/-- info: 'Ir.Rows.Http.sent_named' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms sent_named
-
-/-! ### The same by the exact rule, and for the whole of `Web.sends` -/
+/-! ### For the whole of `Web.sends` -/
 
 theorem texts_mem {vs : List Val} {u : Val} (h : tidy u ∈ vs) : some (known u.pieces) ∈ Web.texts vs := by
   refine List.mem_filterMap.2 ⟨_, h, ?_⟩

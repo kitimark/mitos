@@ -47,7 +47,7 @@ def readAll (prog root : String) : IO (List Ir.Unit) := do
   let ask (q : Ask) : IO Say := do
     let b := encode ask q
     c.stdin.write (writeNat b.size .empty ++ b); c.stdin.flush; recv (.ofHandle c.stdout)
-  let .units ns _ ← ask (.index (grpcFacts.packages)) | throw (.userError "no index")
+  let .units ns _ ← ask (.index (grpcPackages)) | throw (.userError "no index")
   let .read us ← ask (.read ns) | throw (.userError "no units")
   let b := encode Ir.ask .stop
   c.stdin.write (writeNat b.size .empty ++ b); c.stdin.flush
@@ -90,7 +90,7 @@ def askOne (P : Project) (links : HashMap String (List String) × HashMap String
     ts ++ abs.filter fun t => t.contains "(of " && ts.contains (t.splitOn "(of ").head!
   let near (x y : String) := match Cli.Route.Op.of? x, Cli.Route.Op.of? y with | some x, some y => x.meets y != Cli.Route.Meets.no || y.meets x != Cli.Route.Meets.no | _, _ => false
   let wild := (P.calls.filterMap fun c => c.callee.static.bind fun f =>
-    if ["(reflect.Value).Set", "(reflect.Value).SetPointer", "(reflect.Value).SetMapIndex", "(reflect.Value).Call"].contains f then some s!"{c.site.text} calls {f}, which can change each value" else none).take 1
+    if Rules.wild f then some s!"{c.site.text} calls {f}, which can change each value" else none).take 1
   -- The language calls each init before main.
   let inits := if a == "main" then all.filter fun t => (t.splitOn ".init").length > 1 else []
   let as := (named a).flatMap fun a => if next.contains (a ++ "(…)") || holes.contains (a ++ "(…)") then [a, a ++ "(…)"] else [a]
