@@ -482,6 +482,14 @@ func (w *writer) convert(to Name, x ssa.Value, t types.Type) {
 	case isUnsafe(from) && !counted(x):
 		if p, ok := under(t).(*types.Pointer); ok && carries(t) {
 			w.reinterpret(to, p.Elem())
+			if s := structOf(p.Elem()); s != nil { // and if code outside gave the address, only that knows what is in it
+				for f := range s.Fields() {
+					if carries(f.Type()) && structOf(f.Type()) == nil {
+						w.load(w.field(f, typeName(p.Elem()), "far"), w.val(x), " by an unsafe address")
+						w.field(f, typeName(p.Elem()), "any")
+					}
+				}
+			}
 		}
 	case !carries(t):
 		if isString(t) {
