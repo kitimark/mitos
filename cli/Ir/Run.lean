@@ -90,7 +90,8 @@ structure Solved where
 
 /-- A solution with a list of the places that it speaks of. What no step writes has no value, so a place that only an answer asks for is added. -/
 def solved (T : Protocol) (rules : Rules) (outer : List Call → Outer) (shown : Name → String) (rels : List String) (who : String) (refs : String → Option String) (us : List Unit) : Solved :=
-  let us := us ++ [bySymbol us]
+  let sym := bySymbol us
+  let us := if sym.fns.isEmpty then us else us ++ [{ sym with asked := (us.filter fun u => !u.symbols.isEmpty || !u.needs.isEmpty).flatMap (·.asked) }]
   let us := if T.sends.isEmpty && T.serves.isEmpty && T.ones.isEmpty then us.map (·.quiet) else us
   let (S, _, net) := whole rules false us.toArray
   let names := us.map (·.name)
