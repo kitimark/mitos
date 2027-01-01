@@ -14,12 +14,25 @@ for a in list(o):
         for c in o.get(todo.pop(),{}):
             o[a].setdefault(c,'handed on')
             if made(c) and c not in seen: seen.add(c); todo.append(c)
+# What a library got leads on through its boxes: a question follows them too.
+memo={}
+def boxed(a):
+    if a in memo: return memo[a]
+    seen=set(); todo=[b for b in o.get(a,{}) if b.endswith(' box')]
+    while todo:
+        b=todo.pop()
+        if b in seen: continue
+        seen.add(b)
+        for c in o.get(b,{}):
+            if c.endswith(' box'): todo.append(c)
+            else: seen.add(c)
+    memo[a]=seen; return seen
 v=[l.rstrip('\n').split('\t') for l in open(sys.argv[2])]
 c=collections.Counter(); miss=[]; seen=set()
 for a,b,how,at in v:
     if (a,b) in seen: continue
     seen.add((a,b))
-    k='found' if b in o.get(a,{}) else 'open' if a in h else 'MISSING'
+    k='found' if b in o.get(a,{}) else 'open' if a in h else 'box' if b in boxed(a) else 'MISSING'
     c[how,k]+=1
     if k=='MISSING': miss.append((a,b,how,at))
 print(dict(c)); print('functions open',len(h),'of',len(set(o)|set(h)))

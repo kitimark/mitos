@@ -1,0 +1,24 @@
+== a.go
+package main
+import ("encoding/json"; "reflect")
+type C interface{ Run() }
+type A struct{ N int }
+func (A) Run() { target() }
+type all struct{ X []A }
+func read(v reflect.Value) (out []C) {
+	for i := range v.NumField() {
+		f := v.Field(i)
+		for k := range f.Len() { out = append(out, f.Index(k).Interface().(C)) }
+	}
+	return
+}
+func start() {
+	p := reflect.New(reflect.TypeFor[all]())
+	json.Unmarshal([]byte(`{"X":[{"N":1}]}`), p.Interface())
+	for _, c := range read(p.Elem()) { c.Run() }
+}
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a library fills a struct that reflection made, and its parts come out through other functions of reflect
+true: yes

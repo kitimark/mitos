@@ -227,7 +227,7 @@ def reach (prog root a b : String) : IO UInt32 := do
     return 0
   if let some w := ← IO.getEnv "SHOW" then
     if exact then
-      for (n, i) in X.place.toList do if n.text == w then
+      for (n, i) in X.place.toList do if (w.splitOn ";").contains n.text then
         IO.println s!"{n.text} = {String.intercalate "\n  " ((Only.at' X.vals i).list.map fun v => (repr X.val[v]!).pretty 100000)}"
       return 0
     for u in s.units do for x in u.steps do if ((repr x).pretty 100000).contains w then IO.println ((repr x).pretty 100000)

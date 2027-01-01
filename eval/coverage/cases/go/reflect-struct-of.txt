@@ -1,0 +1,47 @@
+== a.go
+package main
+import ("encoding/json"; "reflect")
+type C interface{ Run() }
+type A struct{ N int }
+func (*A) Run() { target() }
+type Conf struct { Name string; Cs []C }
+var fields []reflect.StructField
+func register(c C) {
+	fields = append(fields, reflect.StructField{})
+	fields[0] = reflect.StructField{Name: "X", Type: reflect.SliceOf(reflect.TypeOf(c))}
+}
+func typeOf() reflect.Type {
+	var all []reflect.StructField
+	all = append(all, fields...)
+	return reflect.StructOf(all)
+}
+func read(v reflect.Value) (out []C) {
+	for i := range v.NumField() {
+		f := v.Field(i)
+		for k := range f.Len() {
+			switch c := f.Index(k).Interface().(type) {
+			case C: out = append(out, c)
+			}
+		}
+	}
+	return
+}
+func (c *Conf) UnmarshalJSON(b []byte) error {
+	p := reflect.New(typeOf())
+	json.Unmarshal(b, p.Interface())
+	c.Cs = read(p.Elem())
+	return nil
+}
+func start(c *Conf) {
+	for _, c := range c.Cs { c.Run() }
+}
+func target() { println("HIT") }
+func main() {
+	register(&A{})
+	c := &Conf{}
+	json.Unmarshal([]byte(`{"X":[{"N":1}]}`), c)
+	start(c)
+}
+== case
+form: reflection makes a type out of the types that were registered, a library fills a value of it, and the parts come out as an interface
+true: yes
