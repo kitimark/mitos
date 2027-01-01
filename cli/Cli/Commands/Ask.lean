@@ -189,8 +189,10 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
     let has := Std.HashSet.ofList ((← a.missed s.name).map (·.1))
     -- Of some of these files the answer speaks by itself: tests, and what is not built, if the name is of the same language.
     let told := Std.HashSet.ofList (if o.direct && o.back && has.any a.scope.hasFile then w.unread a.scope else [])
+    -- No code of one language names a thing of another one, so for one step such a file hides nothing. A walk can come to it over an operation.
+    let own := if !o.direct || !["code", "declaration"].contains s.point then none else ((w.spans.find? (·.name == s.name)).map (·.file)).or (w.read.findSome? fun f => (f.homesOf s.name).head?)
     pure (w.blind (missedIn a.tests o.back a.reading.why w.files a.scope.folders (word s.name) fun f =>
-      has.contains f && !told.contains f && !(a.reading.skipped.get.contains f && sameKind s.point f)))
+      !own.any (twoLanguages · f) && has.contains f && !told.contains f && !(a.reading.skipped.get.contains f && sameKind s.point f)))
   if o.back then refuseFile w s
   let w ← if o.back then a.strays w else pure w
   let full := w
@@ -297,7 +299,7 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
     if own.extensions.isEmpty then declaredIn root own.readers names else pure none
   let first ← wide (guessed.getD asked)
   -- An operation has users in each language, and a name that is not found can be one of a language that was not read.
-  let sure := guessed.any fun _ => names.all fun n => let all := first.look n; !all.isEmpty && all.all (·.point == "code")
+  let sure := guessed.any fun _ => names.all fun n => let all := first.look n; !all.isEmpty && all.all fun s => ["code", "declaration"].contains s.point
   let only := if sure then guessed.getD [] else asked
   let w ← if guessed.isNone || sure then pure first else wide asked
   if sure && o.use.isEmpty then
