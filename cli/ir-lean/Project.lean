@@ -72,7 +72,9 @@ def written (mods : Array Source) : Written := Id.run do
 
 def Project.of (bare : Environment) (root : String) (l : Loaded) : IO Project := do
   let whole := l.mods.map fun m => (m.path, m.package, some m.name)
-  let bad ← l.bad.mapM fun (f, e) => return (f, e, (← textOf root f).map (lex bare))
+  -- A text with code in it needs the syntax of that code, so a Lean with some modules is better than one without.
+  let env := (l.mods.back?.map (·.env)).getD bare
+  let bad ← l.bad.mapM fun (f, e) => return (f, e, (← textOf root f).map (lex env))
   let now ← l.mods.mapM fun m => if m.fresh then pure (some (m.data.imports.map (·.module))) else headerOf root m.path
   let badNow ← l.bad.mapM fun (f, _) => headerOf root f
   let needs ← neededBy bare root l.packages

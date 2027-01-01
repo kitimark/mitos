@@ -30,7 +30,7 @@ type cell struct {
 
 const indexed = 1000 // longer arrays have no numbers
 
-func elemOf(v ssa.Value) types.Type { return v.Type().Underlying().(*types.Pointer).Elem() }
+func elemOf(v ssa.Value) types.Type { return under(v.Type()).(*types.Pointer).Elem() }
 
 func arrayOf(t types.Type) *types.Array   { a, _ := t.Underlying().(*types.Array); return a }
 func structOf(t types.Type) *types.Struct { s, _ := t.Underlying().(*types.Struct); return s }
@@ -54,7 +54,7 @@ func (w *writer) cell(v ssa.Value) cell {
 		return size(cell{known: true, at: w.nameIn(v.Parent(), "."+v.Name())})
 	case *ssa.FreeVar: // the variable of the function around it
 		if x := captured(v); x != nil {
-			if _, ok := x.Type().Underlying().(*types.Pointer); ok {
+			if _, ok := under(x.Type()).(*types.Pointer); ok {
 				return w.cell(x)
 			}
 		}
@@ -69,7 +69,7 @@ func (w *writer) cell(v ssa.Value) cell {
 		c.at.Text += "." + c.of + "." + c.field.Name()
 		return size(c)
 	case *ssa.IndexAddr:
-		if _, ok := v.X.Type().Underlying().(*types.Pointer); !ok {
+		if _, ok := under(v.X.Type()).(*types.Pointer); !ok {
 			break
 		}
 		c := w.cell(v.X)

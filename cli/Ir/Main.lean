@@ -1,6 +1,5 @@
 module
 
-import Ir.Trial
 import Ir.Symbol
 import Ir.Solved
 import Ir.Fast
@@ -121,16 +120,27 @@ def reach (prog root a b : String) : IO UInt32 := do
   if facts == 1 then IO.eprintln ""
   let t2 ← IO.monoMsNow
   if exact && (← IO.getEnv "STOP").isSome then
-    let mut by' : HashMap String (Nat × Nat) := ∅
+    let mut by' : HashMap String (Nat × Nat × Nat) := ∅
     let mut top : Array (Nat × Nat × Nat × String) := #[]
     let inv := X.place.fold (fun (m : HashMap Nat Name) p i => m.insert i p) ∅
+    let tag : Only.Act → String
+      | .load .. => "load" | .store .. => "store" | .blind .. => "blind" | .call .. => "call" | .away .. => "away" | .lent .. => "lent" | .out => "out" | .ran .. => "ran"
+      | .fill .. => "fill" | .first => "first" | .look .. => "look" | .gain .. => "gain"
     for i in [0:X.vals.size] do
       let n := X.vals[i]!.size; let w := X.acts[i]!.list; let e := X.to[i]!.size
-      for k in w do let t := (((repr X.act[k]!).pretty 1000000).splitOn " ").head!; let (a, b) := by'.getD t (0, 0); by' := by'.insert t (a + 1, b + n)
-      top := top.push (n, w.length, e, ((inv[i]?).getD default).text)
-    for (t, a, b) in by'.toList do IO.eprintln s!"{t}: {a} acts, {b} times a value"
+      if n == 0 && e == 0 then continue
+      for k in w do let t := "act " ++ tag X.act[k]!; let (a, b, c) := by'.getD t (0, 0, 0); by' := by'.insert t (a + 1, b + n, c)
+      let t := ((inv[i]?).getD default).text
+      let kind := if t.endsWith "if full" then "if full" else if t.endsWith "box[*]" then "box" else if (t.splitOn " put ").length > 1 then "put" else if t.startsWith "inside " then "inside" else if t.endsWith "]" then "elements" else "place"
+      let (a, b, c) := by'.getD kind (0, 0, 0); by' := by'.insert kind (a + 1, b + n, c + n * e)
+      if n * (w.length + e) > 2000 then top := top.push (n, w.length, e, t)
+    for (t, a, b, c) in by'.toList do IO.eprintln s!"{t}: {a}, {b} values, {c} along edges"
     IO.eprintln s!"{X.place.size} names, {inv.size} places, {X.val.size} values, {X.goes.size} ways, {X.vals.foldl (· + ·.size) 0} values at places"
     for (n, w, e, t) in (top.qsort fun x y => x.1 * (x.2.1 + x.2.2.1) > y.1 * (y.2.1 + y.2.2.1)).toList.take 25 do IO.eprintln s!"{n} values, {w} acts, {e} out  {t}"
+    let big := (List.range X.vals.size).foldl (fun b i => if (((inv[i]?).getD default).text.endsWith "box[*]") && X.vals[i]!.size > X.vals[b]!.size then i else b) 0
+    let what := X.vals[big]!.list.take 60 |>.map fun v => (repr X.val[v]!).pretty 100000
+    IO.eprintln s!"the largest box: {((inv[big]?).getD default).text}\n  {String.intercalate "\n  " what}"
+    return 0
   if loud then IO.eprintln s!"solved in {t2-t1} ms, {facts} facts"
   let B := s.read.tables
   let ok := if exact then Only.closed rules code X us else check T B S []
@@ -197,11 +207,6 @@ def reach (prog root a b : String) : IO UInt32 := do
   if let some w := ← IO.getEnv "SHOW" then
     for u in s.units do for x in u.steps do if ((repr x).pretty 100000).contains w then IO.println ((repr x).pretty 100000)
     for i in [0:net.names.size] do if net.names[i]!.text.contains w then IO.println s!"{net.names[i]!.text} = {(net.has[i]!.toList.map fun v => (repr net.valOf[v]!).pretty 100000)}"
-  if b == "edges" then
-    let any := net.valIds.getD .any 0
-    for i in [0:net.names.size] do if net.has[i]!.contains any then
-      IO.println s!"{net.names[i]!.text}\t{String.intercalate "\t" (net.to[i]!.toList.map fun j => net.names[j]!.text)}"
-    return 0
   if a == "--links" then
     IO.eprintln s!"{s.units.size} units, {s.units.foldl (fun n u => n + u.steps.length) 0} steps, {all.length} functions, {holes.size} with an open place, {facts} facts, read {t1-t0} ms, solve {t2-t1} ms, check {t3-t2} ms: {ok}"
     for (f, ts) in next.toList do for (t, w) in ts.eraseDups do IO.println s!"{f}\t{t}\t{w}"

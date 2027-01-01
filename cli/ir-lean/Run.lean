@@ -96,43 +96,66 @@ def onlyReads (ref : Name) (value : Expr) : Bool :=
 
 def isReference (type : Expr) : Bool := type.isAppOf ``IO.Ref || type.isAppOf ``ST.Ref
 
+/-- The code that the compiler kept, as the functions that each one names, and what each value of the project names. -/
+structure Code where
+  calls : Std.HashMap Name (Array Name) := {}
+  values : Std.HashMap Name (List Name) := {}
+
+def Project.code (p : Project) : Code := Id.run do
+  let parts := (p.mods.map fun m => Task.spawn fun _ =>
+    (m.ir.filterMap fun | .fdecl f _ _ b _ => some (f, calledIn b #[]) | _ => none,
+      m.data.constants.toList.filterMap fun c => if c matches .thmInfo _ then none else some (p.owner c.name, (((constantsOf c).filter p.own).map p.owner).eraseDups))).map (·.get)
+  let mut out : Code := {}
+  for (calls, values) in parts do
+    out := { calls := out.calls.insertMany calls, values := values.foldl (fun v (n, ns) => v.alter n fun l => some (match l with | none => ns | some l => ns ++ l)) out.values }
+  return out
+
+/-- Whom the code of a file runs, where no term of the same function says it. A function that the compiler made for itself stands for what is in it. -/
+def Project.compiledRuns (p : Project) (code : Code) (m : Source) (terms : Std.HashSet (Name × Name)) : Array (Name × Name) := Id.run do
+  let mut out := #[]
+  for d in m.ir do
+    let .fdecl f .. := d | continue
+    let src := p.owner f
+    unless p.known.contains src && !p.isMade f do continue
+    let mut (seen, todo, found) := ((∅ : Std.HashSet Name), (code.calls.getD f #[]).toList, (∅ : Std.HashSet Name))
+    while !todo.isEmpty do
+      let g :: rest := todo | break
+      todo := rest
+      if seen.contains g then continue
+      seen := seen.insert g
+      let h := p.owner g
+      if !p.known.contains h || isShared g || p.isMade g then todo := (code.calls.getD g #[]).toList ++ todo
+      else if h != src && !terms.contains (src, h) then found := found.insert h
+    -- The compiler copies small functions into others, a few in each other. So what the terms lead to in some steps is no new link.
+    let mut level := [src]
+    seen := ∅
+    for _ in [0:4] do
+      if found.isEmpty || seen.size > 1000 then break
+      let mut next := []
+      for g in level do for h in code.values.getD g [] do unless seen.contains h do
+        seen := seen.insert h
+        found := found.erase h
+        next := h :: next
+      level := next
+    for g in found do out := out.push (src, g)
+  return out
+
 /-- Who runs whom where no term says it. The first part is for each file, by its number. -/
-def Project.runs (p : Project) (native : Array (String × Std.HashSet String)) (said : Array Said) : Array (Array Ir.Ref × Array Ir.Gap) := Id.run do
+def Project.runs (p : Project) (native : Array (String × Std.HashSet String)) : Array (Array Ir.Ref × Array Ir.Gap) := Id.run do
   let tied := p.mods.map tiedIn
   let all {α : Type} (f : Tied → List α) : List α := tied.toList.flatMap f
-  let mut out : Array Saying := said.map fun _ => {}
+  let mut out : Array Saying := p.mods.map fun _ => {}
+  -- The pairs that a term or a type has.
+  let terms := (p.mods.map fun m => Task.spawn fun _ => (Std.HashSet.ofList (m.data.constants.toList.flatMap fun c => (p.usesOf c).map fun (_, d) => (p.owner c.name, p.owner d)))).map (·.get)
   let run (i : Nat) (s : Say Unit) (out : Array Saying) : Array Saying := out.modify i fun x => (s.run x).2
   let link' (i : Nat) (f g : Name) : Say Unit := do
     let (a, b) := (p.owner f, p.owner g)
-    unless said[i]!.terms.contains (a, b) do link p said[i]!.here "runs" a b
+    unless terms[i]!.contains (a, b) do link p p.mods[i]! "runs" a b
   let homeOf (n : Name) : Option Nat := ((p.homes[n]?).getD #[])[0]?
   let near (n : Name) (s : Nat → Say Unit) (out : Array Saying) : Array Saying := match homeOf n with | some i => run i (s i) out | none => out
-  -- What the compiler put into the code. A function that it made for itself, such as `List.map._at_.f.spec_0`, stands for what is in it.
-  let mut code : Std.HashMap Name (Array Name) := {}
-  for m in p.mods do for d in m.ir do if let .fdecl f _ _ b _ := d then code := code.insert f (calledIn b #[])
-  let values := p.mods.foldl (init := (∅ : Std.HashMap Name (List Name))) fun v m => m.data.constants.foldl (init := v) fun v c =>
-    if c matches .thmInfo _ then v else v.alter (p.owner c.name) fun l => some (((constantsOf c).filter p.own).map p.owner ++ l.getD [])
-  for m in p.mods do for d in m.ir do if let .fdecl f _ _ b _ := d then
-    if p.known.contains (p.owner f) && !p.isMade f then
-      let mut (seen, todo, found) := ((∅ : Std.HashSet Name), (calledIn b #[]).toList, (∅ : Std.HashSet Name))
-      while !todo.isEmpty do
-        let g :: rest := todo | break
-        todo := rest
-        if seen.contains g then continue
-        seen := seen.insert g
-        let h := p.owner g
-        if !p.known.contains h || isShared g || p.isMade g then todo := (code.getD g #[]).toList ++ todo
-        else if h != p.owner f && !said[m.i]!.terms.contains (p.owner f, h) then found := found.insert h
-      -- The compiler copies small functions into others. So what a term leads to by a longer way is no new link.
-      (seen, todo) := (∅, if found.isEmpty then [] else [p.owner f])
-      while !todo.isEmpty && !found.isEmpty do
-        let g :: rest := todo | break
-        todo := rest
-        for h in values.getD g [] do unless seen.contains h do
-          seen := seen.insert h
-          found := found.erase h
-          todo := h :: todo
-      for g in found do out := run m.i (link' m.i f g) out
+  let code := p.code
+  let parts := (p.mods.map fun m => Task.spawn fun _ => p.compiledRuns code m terms[m.i]!).map (·.get)
+  for (links, i) in parts.zipIdx do for (f, g) in links do out := run i (link' i f g) out
   for (f, g) in all (·.instead) do out := near f (link' · f g) out
   -- C names, straight and through code in C.
   let (externs, exports) := (all (·.externs), all (·.exports))
@@ -141,9 +164,9 @@ def Project.runs (p : Project) (native : Array (String × Std.HashSet String)) (
   let direct := Std.HashSet.ofList (pairs.map (·.1))
   let every := native.foldl (init := (∅ : Std.HashSet String)) fun s (_, ws) => s.union ws
   for (f, gs) in throughC (externs.filter fun (f, _) => !direct.contains f) exports every do
-    out := near f (fun i => gap p said[i]!.here (p.name i (p.owner f)) (gs.map p.owner) s!"{p.shown i (p.owner f)} is code in C, and that can call what is exported with a C name") out
+    out := near f (fun i => gap p p.mods[i]! (p.name i (p.owner f)) (gs.map p.owner) s!"{p.shown i (p.owner f)} is code in C, and that can call what is exported with a C name") out
   for (path, ws) in native do for (c, g) in exports do if ws.contains c then
-    out := near g (fun i => gap p said[i]!.here (fileName path) [p.owner g] s!"{path} has the C name {c}") out
+    out := near g (fun i => gap p p.mods[i]! (fileName path) [p.owner g] s!"{path} has the C name {c}") out
   -- A `csimp` theorem changes each definition below it that names what it replaces. What can be in a reference runs where the reference is read.
   let mut replaced : Std.HashMap Name (List Name) := {}
   for (f, t) in all (·.csimp) do replaced := replaced.insert f (t :: replaced.getD f [])
@@ -151,16 +174,19 @@ def Project.runs (p : Project) (native : Array (String × Std.HashSet String)) (
   let inits := Std.HashSet.ofList (all (·.first))
   let mut uses := #[]
   let mut ofLean : Std.HashSet Name := {}
+  let mut keeps : Std.HashMap Name Bool := {}
   for m in p.mods do
-    let h := said[m.i]!.here
     for c in m.data.constants do
       if c matches .thmInfo _ then continue
       let some value := c.value? (allowOpaque := true) | continue
       for d in value.getUsedConstants do
         for t in replaced.getD d [] do
-          if p.can m.i t && isAbove h t (p.owner c.name) then out := run m.i (link' m.i c.name t) out
+          if p.can m.i t && isAbove m t (p.owner c.name) then out := run m.i (link' m.i c.name t) out
         let some info := if made.contains d || !p.own d then m.find? d else none | continue
-        if made.contains d then if keepsCode m.env info.type then uses := uses.push (c.name, d, onlyReads d value)
+        if made.contains d then
+          let code := (keeps[d]?).getD (keepsCode m.env info.type)
+          keeps := keeps.insert d code
+          if code then uses := uses.push (c.name, d, onlyReads d value)
         else if isReference info.type then
           ofLean := ofLean.insert d
           uses := uses.push (c.name, d, onlyReads d value)
@@ -171,7 +197,7 @@ def Project.runs (p : Project) (native : Array (String × Std.HashSet String)) (
   -- A `builtin_` attribute gives a function of the project to one of Lean, and that puts it into a reference.
   let given := (all (·.first)).filter fun f => ((toString f).splitOn "_regBuiltin").length > 1
   unless given.isEmpty do for reader in Std.HashSet.ofArray ((uses.filter fun (_, r, _) => ofLean.contains r).map fun (n, _, _) => p.owner n) do
-    out := near reader (fun i => gap p said[i]!.here (p.name i reader) (given.map p.owner) s!"{p.shown i reader} uses a reference of Lean, and an attribute can have put a function of the project there") out
+    out := near reader (fun i => gap p p.mods[i]! (p.name i reader) (given.map p.owner) s!"{p.shown i reader} uses a reference of Lean, and an attribute can have put a function of the project there") out
   -- A program runs what `initialize` has in each file that it imports, and then `main`.
   for m in p.mods do if m.data.constNames.contains `main then
     for (k, j) in tied.zipIdx do if (p.below.getD m.i {}).contains j then for f in k.first do out := run m.i (link' m.i `main f) out
