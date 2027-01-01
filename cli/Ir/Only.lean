@@ -63,6 +63,7 @@ itself. A reader gives it this word. With many values in one interface, all list
 
 /-- A box with nothing in it that can run. A value of it is a library's own. -/
 @[expose] def own : Name := ⟨"", boxWord, "its own box"⟩
+example : own = strangeText := rfl
 /-- The methods with this word of what got outside. -/
 @[expose] def lentBy (word : String) : Name := ⟨"", word, s!"outside.{word}"⟩
 

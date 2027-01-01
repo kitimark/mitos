@@ -1,9 +1,19 @@
 import sys,collections
 o=collections.defaultdict(dict); h=collections.defaultdict(list)
 for l in open(sys.argv[1]):
-    a,b,w=l.rstrip('\n').split('\t')
+    x=l.rstrip('\n').split('\t')
+    if len(x)<3: continue # the rest of a text with two lines
+    a,b,w=x[:3]
     if b=='?': h[a].append(w)
     else: o[a][b]=w
+# A function that only Go makes hands the call on: the compiler shows none of it.
+def made(b): return b.endswith((' (by its field)',' bound',' method'))
+for a in list(o):
+    todo=[b for b in o[a] if made(b)]; seen=set(todo)
+    while todo:
+        for c in o.get(todo.pop(),{}):
+            o[a].setdefault(c,'handed on')
+            if made(c) and c not in seen: seen.add(c); todo.append(c)
 v=[l.rstrip('\n').split('\t') for l in open(sys.argv[2])]
 c=collections.Counter(); miss=[]; seen=set()
 for a,b,how,at in v:

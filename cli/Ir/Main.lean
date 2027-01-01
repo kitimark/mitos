@@ -206,6 +206,25 @@ def reach (prog root a b : String) : IO UInt32 := do
     if s == n || s.endsWith s!".{n}" || s.endsWith s!"/{n}" then some t else none
   let named (n : String) := if let [base, more] := n.splitOn "(of " then (all ++ abs).filter fun t => (shown base).any (· ++ "(of " ++ more == t) else
     (if !(shown n).isEmpty then shown n else (all ++ abs).filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}" || ((bare t).replace "(*" "" |>.replace "(" "" |>.replace ")" "").endsWith s!".{n}") |> fun ts => ts ++ abs.filter fun t => t.contains "(of " && ts.contains (t.splitOn "(of ").head!
+  if (← IO.getEnv "ANY").isSome then -- where what is not known begins, and how far each of these gets
+    let some any := X.valId[Val.any]? | return 0
+    let has (i : Nat) := (Only.at' X.vals i).has any
+    let inv := X.place.fold (fun (m : HashMap Nat Name) p i => m.insert i p) ∅
+    let mut back : Array Nat := .replicate X.vals.size 0
+    for i in [0:X.to.size] do if has i then for j in X.to[i]!.list do if has j then back := back.modify j (· + 1)
+    IO.println s!"{((List.range X.vals.size).filter has).length} places of {X.vals.size}"
+    let why := HashMap.ofList (us.flatMap fun u => u.steps.filterMap fun | .dark d w => (X.place[d]?).map (·, s!"{d.text}: {w}") | _ => none)
+    let mut rows : Array (Nat × String) := #[]
+    for i in [0:X.vals.size] do if has i && (back[i]! == 0 || why.contains i) then
+      let mut seen : HashSet Nat := {i}
+      let mut todo := [i]
+      repeat
+        let p :: r := todo | break
+        todo := r
+        for q in X.to[p]!.list do unless seen.contains q do seen := seen.insert q; todo := q :: todo
+      rows := rows.push (seen.size, (why[i]?).getD s!"{((inv[i]?).getD default).text}: no step says it")
+    for (n, t) in (rows.qsort fun a b => a.1 > b.1).toList.take 40 do IO.println s!"{n}  {t}"
+    return 0
   if let some w := ← IO.getEnv "SHOW" then
     if exact then
       for (n, i) in X.place.toList do if n.text == w then
