@@ -1,7 +1,7 @@
 module
 
 import Ir.Library
-import Ir.Solve
+import Ir.Fast
 import Ir.Found
 import Ir.Go
 
@@ -127,49 +127,115 @@ def end' {R} (B : Tables R) (S : Sol) (cs : List (Ir.Unit × Call)) : Nat → Li
       | none => [f]).eraseDups
 
 /-- All places that can be reached from what is in `x`, through lists. -/
-def deep (S : Sol) (x : Name) : List Name :=
-  let rec go : Nat → List Name → List Name → List Name
-    | 0, _, out => out
-    | k + 1, new, out =>
-      let ps := (new.flatMap fun p => (S.vals p).flatMap fun | .obj o n => (parts "[*]" n).map (o.sub ·) | _ => []).eraseDups.filter (!out.contains ·)
-      if ps.isEmpty then out else go k ps (ps ++ out)
-  go 6 [x] [x]
+def deep (S : Sol) (x : Name) : List Name := Id.run do
+  let mut seen : HashSet Name := {x}
+  let mut out := [x]
+  let mut new := [x]
+  for _ in [0:8] do
+    let mut next := []
+    for p in new do for v in S.vals p do if let .obj o n := v then if o != outside then
+      for y in parts "[*]" n do
+        let q := o.sub y
+        unless seen.contains q do seen := seen.insert q; out := q :: out; next := q :: next
+    new := next
+  return out
+
+/-- Functions of a library that keep argument `i`, and which calls can run it later. By default that is each call of the same type. -/
+def keepRows : List (String × List String × Nat) :=
+  [("flag.Var", ["flag.", "(*flag."], 0), ("(*flag.FlagSet).Var", ["flag.", "(*flag."], 1), ("flag.Func", ["flag.", "(*flag."], 2), ("flag.BoolFunc", ["flag.", "(*flag."], 2),
+   ("log/slog.SetDefault", ["log/slog.", "log."], 0)]
+/-- After these calls anything can be anywhere. -/
+def wild : List String := ["(reflect.Value).Set", "(reflect.Value).SetPointer", "(reflect.Value).SetMapIndex", "(reflect.Value).Call"]
+
+/-- Functions of Go's library that run what they get at once and keep nothing. A person checks each row. -/
+def goRules : Rules where
+  forgets := ["sort.", "slices.", "maps.", "fmt.", "log.Print", "log.Fatal", "log.Panic", "strings.", "bytes.", "strconv.", "errors.", "os.", "time.", "runtime", "io.", "encoding/binary."]
+  dark := ["reflect.New", "reflect.NewAt", "reflect.Zero", "reflect.MakeFunc", "reflect.Copy"]
+  opens f :=
+    let t := if f.startsWith "(" then ((f.splitOn ").").head!.replace "(*" "").replace "(" "" else ""
+    let p := if t == "" then f else t
+    let dirs := p.splitOn "/"
+    let pkg := String.intercalate "/" (dirs.dropLast ++ [((dirs.getLast!).splitOn ".").head!])
+    s!"set {pkg}." :: if t == "" then [] else [s!"set {t}"]
+
+/-- Where each function leads, and its open places, if only what gets outside can be called from there. -/
+def linksExact (s : State) (S : Sol) (own : HashSet Name) : HashMap String (List (String × String)) × HashMap String (List String) := Id.run do
+  let fns := group (·.type) (s.units.toList.flatMap (·.impls))
+  let outs := group (fun i : Impl => i.word) ((S.vals outside).flatMap fun | .inst t => fns.getD t [] | _ => [])
+  let mut next : HashMap String (List (String × String)) := ∅
+  let mut holes : HashMap String (List String) := ∅
+  for (_, c) in calls s do
+    let w := c.site.word
+    let mut ts : List (String × String) := []
+    let mut hs : List String := []
+    let mut ran := false
+    match c.callee with
+    | .known f => if own.contains f then ts := [(f.text, "")] else ran := true
+    | .value p => for v in S.vals p do match v with
+      | .func f => if own.contains f then ts := (f.text, "") :: ts else ran := true
+      | .any => hs := s!"{c.site.text} calls something that is not known" :: hs
+      | .obj o _ => if o == outside then hs := s!"{c.site.text} calls a function that the library gives" :: hs else ran := true
+      | _ => pure ()
+    | .method p m =>
+      ts := [(m.text, "")]
+      for v in S.vals p do match v with
+      | .inst t => for i in fns.getD t [] do if i.word == m.word then if own.contains i.fn then ts := (i.fn.text, "") :: ts else ran := true
+      | .any => hs := s!"{c.site.text} calls something that is not known" :: hs
+      | .obj o _ => if o == outside then ts := ((outs.getD m.word []).map fun i => (i.fn.text, "a value of a library has it")) ++ ts else ran := true
+      | _ => pure ()
+    if ran then
+      for p in deep S ((box c).sub "[*]") do for v in S.vals p do match v with
+        | .func f => ts := (f.text, "a library gets it") :: ts
+        | .inst t => for i in fns.getD t [] do ts := (i.fn.text, "a library gets it") :: ts
+        | .any => hs := s!"{c.site.text} gives a library something that is not known" :: hs
+        | _ => pure ()
+    next := next.insert w ((HashSet.ofList ts).toList ++ next.getD w [])
+    unless hs.isEmpty do holes := holes.insert w (hs.eraseDups ++ holes.getD w [])
+  return (next, holes)
 
 /-- Does `a` lead to `b`? Only for the trial: reads the whole project. A call whose function is not known, and what a library gets, are marked. -/
 def reach (prog root a b : String) : IO UInt32 := do
   let T : Protocol := { name := "", packages := [] }
   let (pipe, stop) ← start prog root
   let .units names ← pipe.send (.index []) | throw (.userError "no index")
+  let names := match ← IO.getEnv "ONLY" with | some w => names.filter fun n => (w.splitOn ",").any (n.startsWith ·) | none => names
   let E : Ends := { limit := 100000
                     having := fun ws => do match ← pipe.send (.having ws) with | .having r => return r | _ => throw (.userError "no words")
                     read := fun us => do match ← pipe.send (.read us) with | .read r => return r | _ => throw (.userError "no units") }
   let fnsOf (s : State) := HashSet.ofList (s.units.toList.flatMap fun u => u.fns.map (·.name))
-  let more : M _root_.Unit := do
-    let s ← get
-    let own := fnsOf s
-    for (_, c) in calls s do
-      match c.callee with
-      | .value p | .method p _ => want p
-      | _ => pure ()
-      let out := match c.callee with | .known f => !own.contains f | _ => true
-      if out then for x in c.args do if x.text != "" then
-        want x
-        for p in deep s.sol x do want p
-  let run : M _root_.Unit := do
-    modify fun s => { s with names := names, project := HashSet.ofList names }
-    discard <| readUnits E names
-    solve T E more
-  let (_, s) ← run.run {}
+  let t0 ← IO.monoMsNow
+  let (_, s) ← (do modify fun s => { s with names := names, project := HashSet.ofList names }; discard <| readUnits E names : M _root_.Unit).run {}
   stop
+  let t1 ← IO.monoMsNow
+  IO.eprintln s!"read {s.units.size} units, {s.units.foldl (fun n u => n + u.steps.length) 0} steps in {t1-t0} ms"
+  let exact := (← IO.getEnv "EXACT").isSome
+  let lib' := (← IO.getEnv "API").isSome
+  let (S, facts, net) := whole { goRules with noText := true, stop := ((← IO.getEnv "STOP").bind String.toNat?).getD 1000000000, api := fun F => lib' && (F.name.word.toList.head?.any Char.isUpper) && !(F.name.unit.splitOn "/").any (· == "internal") } exact s.units
+  if facts == 1 then IO.eprintln ""
+  let t2 ← IO.monoMsNow
+  IO.eprintln s!"solved in {t2-t1} ms, {facts} facts"
   let B := s.read.tables
-  let S := s.sol
-  let ok := check T B S s.need.toList
+  let ok := exact || check T B S []
+  if !ok then IO.eprintln "the check refuses it"
+  let t3 ← IO.monoMsNow
   let own := fnsOf s
   let impls := s.units.toList.flatMap (·.impls)
   let mut next : HashMap String (List (String × String)) := ∅      -- from, to, why
   let mut holes : HashMap String (List String) := ∅
-  for (_, c) in calls s do
+  -- What a library keeps, it can call from each later call of the same type or package.
+  let keep : List (String × Name) := (calls s).flatMap fun (_, c) => match c.callee with
+    | .known f => if f.text.startsWith "set " then c.args.map ((f.text.drop 4).toString, ·) else keepRows.filterMap fun (put, _, i) => if put == f.text then c.args[i]?.map (put, ·) else none
+    | _ => []
+  let held := keep.foldl (fun (h : HashMap String (List Name)) (k, a) => h.insert k (a :: h.getD k [])) ∅
+  let into (f : String) : List Name := held.toList.flatMap fun (k, as) =>
+    if f.startsWith "set " then [] else
+    let gets := match keepRows.find? (·.1 == k) with | some (_, g, _) => g | none => if k.endsWith "." then [k, "*" ++ k] else [s!"(*{k}).", s!"({k})."]
+    if gets.any (f.startsWith ·) then as else []
+  if exact then (next, holes) := linksExact s S own
+  else for (_, c) in calls s do
     let w := c.site.word
+    if let .method _ m := c.callee then next := next.insert w ((m.text, "") :: next.getD w [])
+    let c := match c.callee with | .known f => if own.contains f then c else { c with args := c.args ++ into f.text } | _ => c
     let ts := targets B S c
     for t in ts do next := next.insert w ((t.text, "") :: next.getD w [])
     for t in ts do if !own.contains t && names.contains t.unit then holes := holes.insert w (s!"{c.site.text} calls {t.text}, which has no code" :: holes.getD w [])
@@ -182,7 +248,19 @@ def reach (prog root a b : String) : IO UInt32 := do
           | .any => holes := holes.insert w (s!"{c.site.text} gives a library something that is not known" :: holes.getD w [])
           | _ => pure ()
   let all := s.units.toList.flatMap fun u => u.fns.map (·.name.text)
-  let named (n : String) := all.filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}" || (t.replace "(*" "" |>.replace "(" "" |>.replace ")" "").endsWith s!".{n}"
+  let abs := ((calls s).filterMap fun (_, c) => match c.callee with | .method _ m => some m.text | _ => none).eraseDups
+  let bare (s : String) := String.join ((s.splitOn "[").zipIdx.map fun (p, i) => if i == 0 then p else String.intercalate "]" ((p.splitOn "]").drop 1))
+  let named (n : String) := (all ++ abs).filter fun t => t == n || t.endsWith s!".{n}" || t.endsWith s!"/{n}" || ((bare t).replace "(*" "" |>.replace "(" "" |>.replace ")" "").endsWith s!".{n}"
+  if b == "edges" then
+    let any := net.valIds.getD .any 0
+    for i in [0:net.names.size] do if net.has[i]!.contains any then
+      IO.println s!"{net.names[i]!.text}\t{String.intercalate "\t" (net.to[i]!.toList.map fun j => net.names[j]!.text)}"
+    return 0
+  if a == "--links" then
+    IO.eprintln s!"{s.units.size} units, {s.units.foldl (fun n u => n + u.steps.length) 0} steps, {all.length} functions, {holes.size} with an open place, {facts} facts, read {t1-t0} ms, solve {t2-t1} ms, check {t3-t2} ms: {ok}"
+    for (f, ts) in next.toList do for (t, w) in ts.eraseDups do IO.println s!"{f}\t{t}\t{w}"
+    for (f, hs) in holes.toList do for h in hs.eraseDups do IO.println s!"{f}\t?\t{h}"
+    return 0
   let as := named a
   let bs := named b
   if as.isEmpty || bs.isEmpty then IO.println s!"NAME {a} {as.length} {b} {bs.length}"; return 2
@@ -191,7 +269,7 @@ def reach (prog root a b : String) : IO UInt32 := do
   let inits := if a == "main" then all.filter fun t => (t.splitOn ".init").length > 1 else []
   seen := seen.insertMany inits
   let mut todo := as ++ inits
-  let mut hs : List String := []
+  let mut hs : List String := ((calls s).filterMap fun (_, c) => c.callee.static.bind fun f => if wild.contains f then some s!"{c.site.text} calls {f}, which can change each value" else none).take 1
   for _ in [0:100000] do
     match todo with
     | [] => break

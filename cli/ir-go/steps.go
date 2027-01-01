@@ -5,6 +5,8 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"strings"
+	"sync"
 
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
@@ -29,7 +31,9 @@ func (r *reader) read(units []string) ([]Unit, error) {
 		if p == nil {
 			return nil, fmt.Errorf("%s has no code", ps[i].PkgPath)
 		}
-		w := &writer{r: r, prog: prog, pkg: p, unit: Unit{Name: ps[i].PkgPath}, impls: map[string]bool{}}
+		w := &writer{r: r, prog: prog, pkg: p, info: ps[i].TypesInfo, said: map[said]bool{}, unit: Unit{Name: ps[i].PkgPath}, impls: map[string]bool{}, params: map[*types.TypeParam]Name{}}
+		w.generics()
+		w.linked(ps[i])
 		w.all()
 		out = append(out, w.unit)
 	}
@@ -45,32 +49,275 @@ type writer struct {
 	name  Name
 	n     int
 	impls map[string]bool
+	info  *types.Info
+	said  map[said]bool
+	// the place with the types that a type parameter can be
+	params map[*types.TypeParam]Name
+}
+
+func (w *writer) own(p *types.Package) bool { return p != nil && w.r.units[p.Path()] != nil }
+
+func typePlace(o types.Object, i int) Name {
+	n := Name{"", o.Name(), fmt.Sprintf("%s.%s type %d", o.Pkg().Path(), o.Name(), i)}
+	if f, ok := o.(*types.Func); ok {
+		n.Text = fmt.Sprintf("%s type %d", f.Origin().FullName(), i)
+	}
+	n.Unit = o.Pkg().Path()
+	return n
+}
+
+// generics says which types each type parameter of this package can be, and what this package gives to those of others.
+func (w *writer) generics() {
+	add := func(o types.Object, l *types.TypeParamList) {
+		for i := range l.Len() {
+			w.params[l.At(i)] = typePlace(o, i)
+		}
+	}
+	for _, o := range w.info.Defs {
+		switch o := o.(type) {
+		case *types.TypeName:
+			if n, ok := o.Type().(*types.Named); ok && !o.IsAlias() {
+				add(o, n.TypeParams())
+			}
+		case *types.Func:
+			s := o.Signature()
+			add(o, s.TypeParams())
+			if v := s.Recv(); v != nil && s.RecvTypeParams().Len() > 0 {
+				if n := named(v.Type()); n != nil {
+					add(n.Obj(), s.RecvTypeParams())
+				}
+			}
+		}
+	}
+	for id, in := range w.info.Instances {
+		o := w.info.Uses[id]
+		if o == nil || o.Pkg() == nil {
+			continue
+		}
+		for i := range in.TypeArgs.Len() {
+			w.typeTo(typePlace(o, i), in.TypeArgs.At(i))
+		}
+	}
+}
+
+func named(t types.Type) *types.Named {
+	if p, ok := types.Unalias(t).(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	n, _ := types.Unalias(t).(*types.Named)
+	return n
+}
+
+// typeTo says that what is at d can have this type.
+func (w *writer) typeTo(d Name, t types.Type) {
+	if p, ok := types.Unalias(t).(*types.TypeParam); ok {
+		if q, ok := w.params[p]; ok {
+			w.copy(d, q)
+		} else {
+			w.is(d, anyVal)
+		}
+		return
+	}
+	if u := t; true {
+		for {
+			p, ok := types.Unalias(u).(*types.Pointer)
+			if !ok {
+				break
+			}
+			u = p.Elem()
+		}
+		if _, ok := types.Unalias(u).(*types.TypeParam); ok {
+			w.is(d, anyVal) // no step makes the type of a pointer from the type
+			return
+		}
+	}
+	if !types.IsInterface(t) {
+		w.inst(d, t)
+	}
+}
+
+// linked marks the variables that go:linkname names.
+func (w *writer) linked(p *packages.Package) {
+	for _, f := range p.Syntax {
+		for _, g := range f.Comments {
+			for _, c := range g.List {
+				if s := strings.Fields(c.Text); len(s) > 1 && s[0] == "//go:linkname" {
+					if v, ok := p.Types.Scope().Lookup(s[1]).(*types.Var); ok {
+						w.is(Name{w.unit.Name, v.Name(), w.unit.Name + "." + v.Name()}, anyVal)
+					}
+				}
+			}
+		}
+	}
+}
+
+// inside says what somebody can find in a value with reflection: each value in it, and the type of each part.
+func (w *writer) inside(to Name, x ssa.Value) {
+	o := Name{to.Unit, to.Word, to.Text + " inside"}
+	all := Name{o.Unit, o.Word, o.Text + "[*]"}
+	t, at := x.Type(), cell{}
+	if u, ok := x.(*ssa.UnOp); ok && u.Op == token.MUL {
+		at = w.cell(u.X)
+	} else if p, ok := t.Underlying().(*types.Pointer); ok {
+		at, t = w.cell(x), p.Elem()
+	}
+	some := false
+	seen := map[types.Type]bool{}
+	var walk func(t types.Type, at cell, top bool)
+	walk = func(t types.Type, at cell, top bool) {
+		if seen[t] || len(seen) > 200 {
+			return
+		}
+		seen[t] = true
+		if !top && !types.IsInterface(t) && types.NewMethodSet(types.NewPointer(t)).Len() > 0 {
+			some = true
+			w.typeTo(all, t)
+			w.typeTo(all, types.NewPointer(t))
+		}
+		switch u := t.Underlying().(type) {
+		case *types.Struct:
+			for i := range u.NumFields() {
+				f, of := u.Field(i), typeName(t)
+				in := cell{}
+				if at.known {
+					in = at
+					in.at.Text += "." + of + "." + f.Name()
+				}
+				if !isStruct(f.Type()) && matters(f.Type()) {
+					some = true
+					if in.known {
+						w.copy(all, in.at)
+						w.join(cell{at: in.at, field: f, of: of})
+					} else {
+						w.copy(all, w.field(f, of, "any "))
+						w.copy(w.field(f, of, "any "), w.field(f, of, "far "))
+					}
+				}
+				walk(f.Type(), in, false)
+			}
+		case *types.Pointer:
+			walk(u.Elem(), cell{}, false)
+		case *types.Slice:
+			walk(u.Elem(), cell{}, false)
+		case *types.Array:
+			walk(u.Elem(), cell{}, false)
+		case *types.Map:
+			walk(u.Key(), cell{}, false)
+			walk(u.Elem(), cell{}, false)
+		}
+	}
+	walk(t, at, true)
+	if some {
+		w.is(to, Val{IsVal: ValObj, Obj: Obj{o, 0}})
+	}
+}
+
+// given says that a library gets a value that it can keep: in one of its variables, or in a field of one of its types.
+func (w *writer) given(p *types.Package, what string, v ssa.Value, at token.Pos) {
+	if p == nil || w.own(p) || !matters(v.Type()) {
+		return
+	}
+	w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: Call{Site: Name{w.unit.Name, w.name.Text, w.at(at)}, Callee: Callee{IsCallee: CalleeKnown, Known: Name{p.Path(), "", "set " + what}}, Args: []Name{w.val(v)}}})
+}
+
+func (w *writer) keeps(s *ssa.Store) {
+	switch a := s.Addr.(type) {
+	case *ssa.Global:
+		w.given(a.Pkg.Pkg, a.Pkg.Pkg.Path()+".", s.Val, s.Pos())
+	case *ssa.FieldAddr:
+		t := a.X.Type().Underlying().(*types.Pointer).Elem()
+		if n := named(t); n != nil && n.Obj().Pkg() != nil {
+			w.given(n.Obj().Pkg(), typeName(t), s.Val, s.Pos())
+		}
+	}
+}
+
+// said is a step that was written already.
+type said struct {
+	d, s Name
+	v    string
 }
 
 var anyVal = Val{IsVal: ValAny}
 
+// libVal is a value of the code outside of the project.
+var libVal = Val{IsVal: ValObj, Obj: Obj{Name{"", "", "outside"}, 0}}
+
 func (w *writer) is(d Name, v Val) {
+	if k := (said{d: d, v: fmt.Sprint(v)}); w.said[k] {
+		return
+	} else {
+		w.said[k] = true
+	}
 	w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepIs, Is: Is{d, v}})
 }
 func (w *writer) copy(d, s Name) {
+	if k := (said{d: d, s: s}); w.said[k] {
+		return
+	} else {
+		w.said[k] = true
+	}
 	w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCopy, Copy: Copy{d, s}})
 }
 func (w *writer) local(s string) Name { return Name{w.unit.Name, "", w.name.Text + s} }
 
-// matters says if a value of this type can hold or lead to a text, a function or an object.
+// matters says if a value of this type can hold or lead to a text, a function or an object with one.
 func matters(t types.Type) bool {
+	if b, ok := mattersOf.Load(t); ok {
+		return b.(bool)
+	}
+	b := leads(t, map[types.Type]bool{})
+	mattersOf.Store(t, b)
+	return b
+}
+
+var mattersOf sync.Map
+
+func leads(t types.Type, seen map[types.Type]bool) bool {
+	if seen[t] {
+		return false
+	}
+	seen[t] = true
+	if _, ok := types.Unalias(t).(*types.TypeParam); ok {
+		return true
+	}
 	switch t := t.Underlying().(type) {
 	case *types.Basic:
 		return t.Info()&types.IsString != 0 || t.Kind() == types.UnsafePointer
 	case *types.Tuple:
 		for i := range t.Len() {
-			if matters(t.At(i).Type()) {
+			if leads(t.At(i).Type(), seen) {
 				return true
 			}
 		}
 		return false
+	case *types.Struct:
+		for i := range t.NumFields() {
+			if leads(t.Field(i).Type(), seen) {
+				return true
+			}
+		}
+		return false
+	case *types.Pointer:
+		return leads(t.Elem(), seen)
+	case *types.Slice:
+		return leads(t.Elem(), seen)
+	case *types.Array:
+		return leads(t.Elem(), seen)
+	case *types.Chan:
+		return leads(t.Elem(), seen)
+	case *types.Map:
+		return leads(t.Key(), seen) || leads(t.Elem(), seen)
 	}
 	return true
+}
+
+// dark is what a place of this type can hold if the reader does not know it. A text is never a function.
+func dark(t types.Type) Val {
+	if b, ok := t.Underlying().(*types.Basic); ok && b.Info()&types.IsString != 0 {
+		return Val{IsVal: ValMix, Mix: []string{"", ""}}
+	}
+	return anyVal
 }
 
 func nameOf(f *ssa.Function) Name {
@@ -107,7 +354,7 @@ func (w *writer) all() {
 	seen := map[*ssa.Function]bool{}
 	var fn func(f *ssa.Function)
 	fn = func(f *ssa.Function) {
-		if f == nil || seen[f] || f.Synthetic != "" && f.Name() != "init" {
+		if f == nil || seen[f] || f.Synthetic != "" && f.Name() != "init" && f.Parent() == nil {
 			return
 		}
 		seen[f] = true
@@ -141,11 +388,21 @@ func (w *writer) function(f *ssa.Function) {
 	for i := range f.Signature.Results().Len() {
 		d.Outs = append(d.Outs, w.local(fmt.Sprintf(" result %d", i)))
 	}
+	if d.Method && token.IsExported(f.Name()) { // reflection sees the type of what it gives
+		for i := range d.Outs {
+			if t := f.Signature.Results().At(i).Type(); named(t) != nil && !types.IsInterface(t) && types.NewMethodSet(t).Len() > 0 {
+				w.typeTo(d.Outs[i], t)
+			}
+		}
+	}
 	w.unit.Fns = append(w.unit.Fns, d)
 	if f.Blocks == nil { // written in another language
 		for _, o := range d.Outs {
 			w.is(o, anyVal)
 		}
+		on := w.fresh()
+		w.is(on, anyVal)
+		w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: Call{Site: Name{w.unit.Name, w.name.Text, w.at(f.Pos())}, Callee: Callee{IsCallee: CalleeValue, Value: on}, Args: d.Params}})
 	}
 	for _, b := range f.Blocks {
 		for _, i := range b.Instrs {
@@ -176,6 +433,12 @@ func (w *writer) val(v ssa.Value) Name {
 		return d // nil and zero lead nowhere
 	case *ssa.Function:
 		d := w.fresh()
+		if m, ok := v.Object().(*types.Func); ok && v.Synthetic != "" && m.Signature().Recv() != nil && types.IsInterface(m.Signature().Recv().Type()) {
+			n := w.local(d.Text[len(w.name.Text):] + " method") // I.M: the first argument says which
+			w.is(d, Val{IsVal: ValFunc, Func: n})
+			w.hand(n, Name{n.Unit, "", n.Text + "(0)"}, m, 1)
+			return d
+		}
 		w.is(d, Val{IsVal: ValFunc, Func: nameOf(v)})
 		return d
 	case *ssa.Builtin:
@@ -187,7 +450,7 @@ func (w *writer) val(v ssa.Value) Name {
 			d := w.fresh()
 			w.is(d, Val{IsVal: ValObj, Obj: Obj{c.at, c.size}})
 			if _, ok := v.(*ssa.Global); ok && matters(c.typ(v)) && !isStruct(c.typ(v)) {
-				w.is(c.at, anyVal) // others can write it through this address
+				w.loose(c.at, c.typ(v)) // others can write it through this address
 			}
 			return d
 		}
@@ -236,6 +499,7 @@ type cell struct {
 	of     string     // the type with this field
 	shared bool       // others can have its address
 	elem   types.Type // of a list with this place in it
+	typed  types.Type // of a variable
 }
 
 // elements of all lists of a type: what is written through a list that nobody knows.
@@ -270,9 +534,12 @@ func (w *writer) cell(v ssa.Value) cell {
 	switch v := v.(type) {
 	case *ssa.Global:
 		u := v.Pkg.Pkg.Path()
+		if !w.own(v.Pkg.Pkg) {
+			w.is(Name{u, v.Name(), u + "." + v.Name()}, libVal)
+		}
 		return elem(cell{known: true, shared: true, at: Name{u, v.Name(), u + "." + v.Name()}})
 	case *ssa.Alloc:
-		return elem(cell{known: true, shared: leaks(v), at: w.nameIn(v.Parent(), "."+v.Name())})
+		return elem(cell{known: true, typed: v.Type().Underlying().(*types.Pointer).Elem(), shared: leaks(v), at: w.nameIn(v.Parent(), "."+v.Name())})
 	case *ssa.FreeVar: // the variable of the function around it
 		f := v.Parent()
 		if f.Parent() == nil {
@@ -295,7 +562,7 @@ func (w *writer) cell(v ssa.Value) cell {
 		s := v.X.Type().Underlying().(*types.Pointer).Elem()
 		c.field, c.of = s.Underlying().(*types.Struct).Field(v.Field), typeName(s)
 		c.at.Text += "." + c.of + "." + c.field.Name()
-		c.size = 0
+		c.size, c.typed = 0, nil
 		return elem(c)
 	case *ssa.IndexAddr:
 		if _, ok := v.X.Type().Underlying().(*types.Pointer); !ok {
@@ -307,7 +574,7 @@ func (w *writer) cell(v ssa.Value) cell {
 			return cell{}
 		}
 		c.at.Text += fmt.Sprintf("[%d]", k.Int64())
-		c.field, c.size = nil, 0
+		c.field, c.size, c.typed = nil, 0, nil
 		if e := v.Type().Underlying().(*types.Pointer).Elem(); !isStruct(e) {
 			c.elem = e
 		}
@@ -366,7 +633,11 @@ func (w *writer) field(f *types.Var, of, how string) Name {
 	if f.Pkg() != nil {
 		u = f.Pkg().Path()
 	}
-	return Name{u, f.Name(), how + of + "." + f.Name()}
+	n := Name{u, f.Name(), how + of + "." + f.Name()}
+	if how == "any " && f.Pkg() != nil && !w.own(f.Pkg()) {
+		w.is(n, libVal) // the library writes its own fields
+	}
+	return n
 }
 
 func (w *writer) load(d Name, addr ssa.Value) {
@@ -384,7 +655,8 @@ func (w *writer) load(d Name, addr ssa.Value) {
 			w.copy(d, w.elements(t))
 			return
 		}
-		w.is(d, anyVal)
+		w.load_(d, w.val(addr), "")
+		w.copy(d, w.elements(addr.Type().Underlying().(*types.Pointer).Elem()))
 	}
 }
 
@@ -397,8 +669,8 @@ func (w *writer) join(c cell) {
 		w.copy(w.field(c.field, c.of, "any "), w.field(c.field, c.of, "far "))
 	case c.shared && c.elem != nil:
 		w.copy(c.at, w.elements(c.elem))
-	case c.shared && c.at.Word == "":
-		w.is(c.at, anyVal)
+	case c.shared && c.at.Word == "" && c.typed != nil:
+		w.loose(c.at, c.typed)
 	}
 }
 
@@ -427,9 +699,50 @@ func (w *writer) store(addr, v ssa.Value) {
 		w.put(w.field(c.field, c.of, "far "), v)
 		w.copy(w.field(c.field, c.of, "any "), w.field(c.field, c.of, "far "))
 	default:
-		if l, t := each(addr); l != nil {
-			w.put(w.elements(t), v)
-		}
+		w.put(w.elements(v.Type()), v)
+	}
+}
+
+// loose: the address of this place is used elsewhere, so what somebody writes through an address of this type can be here, and what a library writes.
+func (w *writer) loose(at Name, t types.Type) {
+	if matters(t) {
+		w.copy(at, w.elements(t))
+		w.is(at, libVal)
+	}
+}
+
+// part is an address in an object that is not known: of a field of a type, or of an element of a list.
+func (w *writer) part(to Name, c cell, v ssa.Value) {
+	e := v.Type().Underlying().(*types.Pointer).Elem()
+	var o, far Name
+	if c.field != nil {
+		o, far = w.field(c.field, c.of, "any "), w.field(c.field, c.of, "far ")
+		w.copy(o, far)
+	} else if l, t := each(v); l != nil {
+		o = w.elements(t)
+		far = o
+	} else if isStruct(e) {
+		o = w.elements(e)
+	} else {
+		w.is(to, anyVal)
+		return
+	}
+	if !isStruct(e) && leaks(v) { // others can write it through this address
+		w.loose(far, e)
+	}
+	w.is(to, Val{IsVal: ValObj, Obj: Obj{o, 0}})
+}
+
+// A list, a map and a channel are the same here: what is put into one of a type can come out of each of that type.
+func (w *writer) item(to Name, l ssa.Value, t types.Type) {
+	if matters(t) && !isStruct(t) {
+		w.load_(to, w.val(l), "[*]")
+		w.copy(to, w.elements(t))
+	}
+}
+func (w *writer) add(t types.Type, v ssa.Value) {
+	if matters(t) && !isStruct(t) {
+		w.put(w.elements(t), v)
 	}
 }
 
@@ -439,6 +752,15 @@ func (w *writer) whole(c cell, s *types.Struct, of string, v ssa.Value, deep int
 		return // each field that it can come from is in "any" of this field already
 	}
 	var from cell
+	was := of
+	for {
+		c, ok := v.(*ssa.ChangeType)
+		if !ok {
+			break
+		}
+		v = c.X
+		was = typeName(v.Type())
+	}
 	if u, ok := v.(*ssa.UnOp); ok && u.Op == token.MUL {
 		from = w.cell(u.X)
 	}
@@ -455,14 +777,14 @@ func (w *writer) whole(c cell, s *types.Struct, of string, v ssa.Value, deep int
 		}
 		if from.known {
 			q := from.at
-			q.Text += "." + of + "." + f.Name()
+			q.Text += "." + was + "." + f.Name()
 			w.copy(d, q)
-			w.join(cell{at: q, field: f, of: of})
+			w.join(cell{at: q, field: f, of: was})
 			w.join(cell{at: d, field: f, of: of})
 			continue
 		}
-		w.copy(d, w.field(f, of, "any "))
-		w.copy(w.field(f, of, "any "), w.field(f, of, "far "))
+		w.copy(d, w.field(f, was, "any "))
+		w.copy(w.field(f, was, "any "), w.field(f, was, "far "))
 	}
 }
 
@@ -477,6 +799,7 @@ func (w *writer) instr(i ssa.Instruction, d Fn) {
 		w.call(i)
 	case *ssa.Store:
 		w.store(i.Addr, i.Val)
+		w.keeps(i)
 	case *ssa.Return:
 		for k, r := range i.Results {
 			if matters(r.Type()) {
@@ -485,12 +808,22 @@ func (w *writer) instr(i ssa.Instruction, d Fn) {
 		}
 	case *ssa.Alloc, *ssa.FieldAddr, *ssa.IndexAddr:
 		if c := w.cell(v); !c.known && matters(v.Type()) {
-			w.is(to, anyVal)
+			w.part(to, c, v)
 		} else if c.field != nil {
 			w.join(c)
 		}
-	case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.RunDefers, *ssa.MapUpdate, *ssa.Send, *ssa.Panic:
-		// what gets into a map or a channel comes out as "any"
+	case *ssa.Panic: // who does not recover it prints it
+		w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: Call{Site: Name{w.unit.Name, w.name.Text, w.at(i.Pos())}, Callee: Callee{IsCallee: CalleeKnown, Known: Name{"runtime", "", "panic"}}, Args: []Name{w.val(i.X)}}})
+	case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.RunDefers:
+	case *ssa.MapUpdate:
+		if m, ok := i.Map.Type().Underlying().(*types.Map); ok {
+			w.add(m.Key(), i.Key)
+			w.add(m.Elem(), i.Value)
+		}
+	case *ssa.Send:
+		if c, ok := i.Chan.Type().Underlying().(*types.Chan); ok {
+			w.add(c.Elem(), i.X)
+		}
 	default:
 		if !isVal || !matters(v.Type()) {
 			return
@@ -505,23 +838,29 @@ func (w *writer) instr(i ssa.Instruction, d Fn) {
 				return // put says it
 			}
 			w.copy(to, w.val(i.X))
+			if _, ok := types.Unalias(i.X.Type()).(*types.TypeParam); ok {
+				w.typeTo(to, i.X.Type())
+			}
 		case *ssa.ChangeInterface:
 			w.copy(to, w.val(i.X))
 		case *ssa.Convert:
 			if types.Identical(i.X.Type().Underlying(), i.Type().Underlying()) {
 				w.copy(to, w.val(i.X))
 			} else {
-				w.is(to, anyVal)
+				w.is(to, dark(v.Type()))
+				if p, ok := i.Type().Underlying().(*types.Pointer); ok && isStruct(p.Elem()) { // unsafe: what is there has another type
+					s := p.Elem().Underlying().(*types.Struct)
+					for k := range s.NumFields() {
+						w.is(w.field(s.Field(k), typeName(p.Elem()), "far "), anyVal)
+					}
+				}
 			}
 		case *ssa.MakeInterface:
 			if matters(i.X.Type()) {
 				w.copy(to, w.val(i.X))
 			}
-			if _, ok := types.Unalias(i.X.Type()).(*types.TypeParam); ok {
-				w.is(to, anyVal) // the caller says which type
-				return
-			}
-			w.inst(to, i.X.Type())
+			w.typeTo(to, i.X.Type())
+			w.inside(to, i.X)
 		case *ssa.TypeAssert:
 			if i.CommaOk {
 				to.Text += "/0"
@@ -530,14 +869,72 @@ func (w *writer) instr(i ssa.Instruction, d Fn) {
 		case *ssa.Extract:
 			s := w.local("." + i.Tuple.Name())
 			s.Text += fmt.Sprintf("/%d", i.Index)
-			switch i.Tuple.(type) {
-			case *ssa.Call, *ssa.TypeAssert:
+			switch t := i.Tuple.(type) {
+			case *ssa.Call, *ssa.TypeAssert, *ssa.Lookup, *ssa.UnOp:
 				w.copy(to, s)
+			case *ssa.Next:
+				if m, ok := t.Iter.(*ssa.Range).X.Type().Underlying().(*types.Map); ok {
+					w.item(to, t.Iter.(*ssa.Range).X, []types.Type{nil, m.Key(), m.Elem()}[i.Index])
+				} else {
+					w.is(to, dark(v.Type()))
+				}
+			case *ssa.Select:
+				k := 2
+				for _, s := range t.States {
+					if s.Dir == types.RecvOnly {
+						if k == i.Index {
+							w.item(to, s.Chan, i.Type())
+						}
+						k++
+					}
+				}
 			default:
-				w.is(to, anyVal)
+				w.is(to, dark(v.Type()))
 			}
 		case *ssa.MakeClosure:
-			w.is(to, Val{IsVal: ValFunc, Func: nameOf(i.Fn.(*ssa.Function))})
+			f := i.Fn.(*ssa.Function)
+			if m, ok := f.Object().(*types.Func); ok && f.Synthetic != "" && types.IsInterface(i.Bindings[0].Type()) { // a method of an interface as a value
+				n := w.local("." + i.Name() + " bound")
+				w.is(to, Val{IsVal: ValFunc, Func: n})
+				w.hand(n, w.val(i.Bindings[0]), m, 0)
+				return
+			}
+			w.is(to, Val{IsVal: ValFunc, Func: nameOf(f)})
+		case *ssa.BinOp:
+			if i.Op == token.ADD {
+				w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepJoin, Join: Join{to, w.val(i.X), w.val(i.Y)}})
+			} else {
+				w.is(to, dark(v.Type()))
+			}
+		case *ssa.MakeMap, *ssa.MakeChan, *ssa.MakeSlice:
+			o := w.local("." + v.Name() + " list")
+			w.is(to, Val{IsVal: ValObj, Obj: Obj{o, 0}})
+			o.Text += "[*]"
+			var ts []types.Type
+			switch t := v.Type().Underlying().(type) {
+			case *types.Map:
+				ts = append(ts, t.Key(), t.Elem())
+			case *types.Chan:
+				ts = append(ts, t.Elem())
+			case *types.Slice:
+				ts = append(ts, t.Elem())
+			}
+			for _, t := range ts {
+				if matters(t) && !isStruct(t) {
+					w.copy(o, w.elements(t))
+				}
+			}
+		case *ssa.Lookup:
+			if m, ok := i.X.Type().Underlying().(*types.Map); ok {
+				if i.CommaOk {
+					to.Text += "/0"
+				}
+				w.item(to, i.X, m.Elem())
+			} else {
+				w.is(to, dark(v.Type()))
+			}
+		case *ssa.Range, *ssa.Next, *ssa.Select:
+			// Extract says what comes out
 		case *ssa.Slice:
 			w.copy(to, w.val(i.X))
 		case *ssa.UnOp:
@@ -546,12 +943,17 @@ func (w *writer) instr(i ssa.Instruction, d Fn) {
 					return // read by its fields
 				}
 				if _, ok := i.Type().Underlying().(*types.Array); ok {
-					w.is(to, anyVal) // no rule for a list as a whole
+					w.is(to, dark(v.Type())) // no rule for a list as a whole
 					return
 				}
 				w.load(to, i.X)
+			} else if c, ok := i.X.Type().Underlying().(*types.Chan); ok && i.Op == token.ARROW {
+				if i.CommaOk {
+					to.Text += "/0"
+				}
+				w.item(to, i.X, c.Elem())
 			} else {
-				w.is(to, anyVal)
+				w.is(to, dark(v.Type()))
 			}
 		case *ssa.Field:
 			s := i.X.Type()
@@ -568,7 +970,7 @@ func (w *writer) instr(i ssa.Instruction, d Fn) {
 			w.copy(to, w.field(f, typeName(s), "any "))
 			w.copy(w.field(f, typeName(s), "any "), w.field(f, typeName(s), "far "))
 		default: // no rule for it, so it is not known
-			w.is(to, anyVal)
+			w.is(to, dark(v.Type()))
 		}
 	}
 }
@@ -595,12 +997,20 @@ func (w *writer) inst(to Name, t types.Type) {
 func (w *writer) call(i ssa.CallInstruction) {
 	c := i.Common()
 	if b, ok := c.Value.(*ssa.Builtin); ok {
+		if b.Name() == "copy" {
+			if t, ok := c.Args[0].Type().Underlying().(*types.Slice); ok && matters(t.Elem()) && !isStruct(t.Elem()) {
+				w.load_(w.elements(t.Elem()), w.val(c.Args[1]), "[*]")
+			}
+		}
 		if v := i.Value(); v != nil && matters(v.Type()) {
 			to := w.local("." + v.Name())
-			if t, ok := v.Type().Underlying().(*types.Slice); ok && b.Name() == "append" && len(c.Args) == 2 && !isStruct(t.Elem()) {
+			if t, ok := v.Type().Underlying().(*types.Slice); ok && b.Name() == "append" && len(c.Args) == 2 {
 				o := w.local("." + v.Name() + " list")
 				w.is(to, Val{IsVal: ValObj, Obj: Obj{o, 0}})
 				o.Text += "[*]"
+				if isStruct(t.Elem()) {
+					return // its elements are read by their fields
+				}
 				for _, a := range c.Args {
 					w.load_(o, w.val(a), "[*]")
 				}
@@ -616,18 +1026,28 @@ func (w *writer) call(i ssa.CallInstruction) {
 	case c.IsInvoke():
 		on := w.val(c.Value)
 		if _, ok := types.Unalias(c.Value.Type()).(*types.TypeParam); ok {
+			x := on
 			on = w.fresh()
-			w.is(on, anyVal)
+			w.copy(on, x)
+			w.typeTo(on, c.Value.Type())
 		}
 		s.Callee = Callee{IsCallee: CalleeMethod, Method: Method{on, funcName(c.Method)}}
 		s.Args = append(s.Args, on)
-	case c.StaticCallee() != nil:
+	case c.StaticCallee() != nil && !handed(c.StaticCallee()):
 		s.Callee = Callee{IsCallee: CalleeKnown, Known: nameOf(c.StaticCallee())}
 	default:
 		s.Callee = Callee{IsCallee: CalleeValue, Value: w.val(c.Value)}
 	}
 	for _, a := range c.Args {
 		s.Args = append(s.Args, w.val(a))
+	}
+	if f := c.StaticCallee(); f != nil && f.Origin() != nil { // the types are given too
+		ts := f.TypeArgs()
+		for _, t := range ts {
+			d := w.fresh()
+			w.typeTo(d, t)
+			s.Args = append(s.Args, d)
+		}
 	}
 	if v := i.Value(); v != nil {
 		n := c.Signature().Results().Len()
@@ -637,12 +1057,17 @@ func (w *writer) call(i ssa.CallInstruction) {
 				o.Text += fmt.Sprintf("/%d", k)
 			}
 			if !matters(c.Signature().Results().At(k).Type()) {
-				o = Name{}
+				o = w.fresh() // it holds nothing, and it is not the place of others
 			}
 			s.Outs = append(s.Outs, o)
 		}
 	}
 	w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: s})
+}
+
+// handed: a method of an interface as a value
+func handed(f *ssa.Function) bool {
+	return f.Synthetic != "" && len(f.FreeVars) == 1 && types.IsInterface(f.FreeVars[0].Type()) && f.Object() != nil
 }
 
 // through makes the function that Go makes for a struct with an interface in it: it hands the call to that field.
@@ -658,11 +1083,17 @@ func (w *writer) through(s string, t types.Type, sel *types.Selection, f *types.
 		w.copy(on, w.field(v, typeName(t), "far "))
 		t = v.Type()
 	}
+	w.hand(n, on, f, 1)
+	return n
+}
+
+// hand makes a function that hands its arguments to a method of what is at a place.
+func (w *writer) hand(n, on Name, f *types.Func, recv int) {
 	d := Fn{Name: n, Method: true}
 	c := Call{Site: Name{w.unit.Name, n.Text, ""}, Callee: Callee{IsCallee: CalleeMethod, Method: Method{on, funcName(f)}}, Args: []Name{on}}
-	for i := range f.Signature().Params().Len() + 1 {
+	for i := range f.Signature().Params().Len() + recv {
 		d.Params = append(d.Params, Name{n.Unit, "", fmt.Sprintf("%s(%d)", n.Text, i)})
-		if i > 0 {
+		if i >= recv {
 			c.Args = append(c.Args, d.Params[i])
 		}
 	}
@@ -672,7 +1103,6 @@ func (w *writer) through(s string, t types.Type, sel *types.Selection, f *types.
 	}
 	w.unit.Fns = append(w.unit.Fns, d)
 	w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: c})
-	return n
 }
 
 func (c cell) typ(v ssa.Value) types.Type { return v.Type().Underlying().(*types.Pointer).Elem() }
