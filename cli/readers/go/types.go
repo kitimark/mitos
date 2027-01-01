@@ -256,6 +256,9 @@ func (w *writer) parts(all Name, t types.Type, at cell) {
 					w.load(all, w.object(x, int(min(arrayOf(f.Type()).Len(), indexed)), f.Type()), "[*]")
 				} else {
 					w.copy(all, x)
+					if carries(f.Type()) {
+						w.fieldAddress(all, f, of, at, x)
+					}
 				}
 			}
 			part(f.Type(), hidden)
@@ -272,6 +275,18 @@ func (w *writer) parts(all Name, t types.Type, at cell) {
 		part(u.Key(), false)
 		part(u.Elem(), false)
 	}
+}
+
+// fieldAddress says that reflection can give the address of this field, and what somebody stores there is in the field.
+func (w *writer) fieldAddress(all Name, f *types.Var, of string, at cell, x Name) {
+	o := x
+	if !at.known {
+		o = w.field(f, of, "far")
+	}
+	a := Name{all.Unit, "", o.Text + " by its address"}
+	w.is(a, Val{IsVal: ValObj, Obj: Obj{o, 0}})
+	w.copy(all, a)
+	w.load(o, a, "")
 }
 
 // ownMethod says if a value of this type has a method of the project, or one of an interface that is embedded. All others are code of a library.
@@ -359,6 +374,15 @@ func matters(t types.Type) bool {
 
 var mattersOf sync.Map
 
+// bare is a type with a name and without a field. It says nothing of itself, and a row can keep something in an object of it.
+func bare(t types.Type) bool {
+	if _, ok := types.Unalias(t).(*types.Named); !ok {
+		return false
+	}
+	s, ok := t.Underlying().(*types.Struct)
+	return ok && s.NumFields() == 0
+}
+
 func leads(t types.Type, seen map[types.Type]bool) bool {
 	if seen[t] {
 		return false
@@ -394,7 +418,7 @@ func leads(t types.Type, seen map[types.Type]bool) bool {
 		}
 		return false
 	case *types.Pointer:
-		return leads(t.Elem(), seen)
+		return bare(t.Elem()) || leads(t.Elem(), seen)
 	case *types.Slice:
 		return leads(t.Elem(), seen)
 	case *types.Chan:
@@ -433,7 +457,7 @@ func carries(t types.Type) bool {
 		case *types.Slice:
 			return in(u.Elem())
 		case *types.Pointer:
-			return in(u.Elem())
+			return bare(u.Elem()) || in(u.Elem())
 		case *types.Chan:
 			return in(u.Elem())
 		case *types.Map:

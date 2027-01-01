@@ -123,6 +123,7 @@ def sayHidden (around : Around) : Say Unit := do
   let i := h.m.i
   let locals := localInstances p r h
   let coercions := around.coercions ++ (locals.filter (·.2)).map (·.1)
+  let types := h.m.data.constants.toList.filterMap fun c => if c matches .inductInfo _ then (h.m.spans[c.name]?).map (·.range) else none
   for d in h.named do
     -- A later file can have a part of `f` that Lean made there, such as `f.eq_1`. What was hidden in `f` is said where `f` is.
     unless h.m.spans.contains d do continue
@@ -144,19 +145,22 @@ def sayHidden (around : Around) : Say Unit := do
       let start := terms.toList.filter p.own ++ w.kinds.toList.filter p.own
       let acting := (r.always.get ++ actsIn (r.also (start.map p.owner) [])).filter fun n => n != d && !terms.contains n && p.can i n && isAbove h.m n d
       gap p h.m src acting s!"{p.shown i d} can run an elaborator or a macro of the project, and Lean does not say which code that ran"
-    let isCopy := r.instances.contains d && (h.within[d]?).any (fun c => c.stx.find? (fun x => x.isToken "deriving") |>.isSome) || w.words.contains "inferInstanceAs"
+    -- An instance that a type derives has all that it uses. For a definition it is a copy of the one of another type.
+    let ofType := (h.m.spans[d]?).any fun s => types.any fun t => t.pos.lt s.range.pos && !t.endPos.lt s.range.endPos
+    let derived := r.instances.contains d && (h.within[d]?).any fun c => (c.stx.find? (·.isToken "deriving")).isSome
+    let isCopy := derived && !ofType || w.words.contains "inferInstanceAs"
     -- A syntax of Lean for which the project has a program too. One of its own leads there by itself.
     let called := r.called p i (w.kinds.toList.filter fun k => !p.own k) []
     for e in called do if e.silent && e.name != d then gap p h.m src [e.name] s!"{p.shown i e.name} is registered in {plain e.ext}, and Lean does not say for which declaration something took it from there"
     let quiet := around.quiet.filter fun e => e.name != d && isAbove h.m e.name d && (!e.byTactic || prove) && (!e.foreign || foreign || prove && around.library) &&
-      (e.ext != derivesBy || isCopy)
+      (e.ext != derivesBy || derived)
     let instances := ((if isCopy then around.copied ++ locals.map (·.1) else []) ++ coercions).filter fun n => n != d && isAbove h.m n d
     if quiet.isEmpty && instances.isEmpty then continue
     let start := terms.toList.filter p.own |>.map p.owner |>.filter (· != d)
     let written := (h.uses.inside.toList.filter fun ((a, _), _) => a == d).map fun ((_, n), _) => p.owner n
     let also := r.also (start ++ written) []
     let acts (n : Name) : Bool := r.before.get.known.contains (.act n) || also.contains (.act n)
-    let outer := ((h.within[d]?).map fun c => if isCopy then wroteIn h.map (p.isForeign r h.m) c.stx else w).getD w
+    let outer := ((h.within[d]?).map fun c => if derived then wroteIn h.map (p.isForeign r h.m) c.stx else w).getD w
     for e in quiet do
       if acts e.name || e.words.any outer.words.contains then
         let t := p.shown i e.name
@@ -252,12 +256,14 @@ def Project.decls (p : Project) (r : Registry) (registered : Std.HashSet Name) (
   let mine := Std.HashSet.ofList ((r.byFile.getD h.m.i #[]).toList.map (·.name))
   let mut out := #[{ name := fileName h.m.path, file := h.m.path, first := 0, last := 0, kind := "file", registered := false, note := "" }]
   for n in h.named do
+    -- The lines of another text than the one on the disk would show something else.
     let span := h.m.spans[n]?
+    let lines := if h.m.fresh then span.map (·.range) else none
     out := out.push {
       name := p.name h.m.i n
       -- Lean can put a part of `f`, such as `f.match_1`, into another file than `f`.
       file := if (p.homes.getD n #[]).contains h.m.i then h.m.path else ""
-      first := (span.map (·.range.pos.line)).getD 0, last := (span.map (·.range.endPos.line)).getD 0
+      first := (lines.map (·.pos.line)).getD 0, last := (lines.map (·.endPos.line)).getD 0
       kind := infos.getD n "def", registered := registered.contains n || span.isNone
       note := if mine.contains n && span.isSome then s!"Lean can use {p.shown h.m.i n} without a trace. The known ways are followed (README)." else "" }
   return out
@@ -270,7 +276,7 @@ def Project.said (p : Project) (r : Registry) (registered : Std.HashSet Name) (m
     if m.fresh then sayHidden p r h (p.around r h)
     sayCopies p h; sayExtensions p r h
   let (_, s) := steps.run {}
-  return { name := m.path, of := m.of, imports := ((p.imports.getD m.i none).getD #[]).toList.map p.pathOf, decls := p.decls r registered h, refs := s.refs ++ runs.1, gaps := s.gaps ++ runs.2 }
+  return { name := m.path, imports := ((p.imports.getD m.i none).getD #[]).toList.map p.pathOf, decls := p.decls r registered h, refs := s.refs ++ runs.1, gaps := s.gaps ++ runs.2 }
 
 /-- A file that Lean has not read. It can use the names that its text has, and those that act there. -/
 def Project.saidBad (p : Project) (r : Registry) (signs : List (Name × List String)) (k : Nat) : Ir.Unit := Id.run do
@@ -282,7 +288,8 @@ def Project.saidBad (p : Project) (r : Registry) (signs : List (Name × List Str
   let some (code, words) := text | return { name := path, gaps := #[gap (p.near i)] }
   let near := below.flatMap fun j => if j < p.mods.size then [] else ((p.bad.getD (j - p.mods.size) default).2.2.map (·.2.toList)).getD []
   let kinds := (signs.filter fun (_, ts) => ts.any fun t => (code.splitOn t).length > 1).map (·.1)
-  let search := searching.filter fun t => (code.splitOn t).length > 1
+  -- `exact?` is no word of Lean itself, so it is two in such a text.
+  let search := searching.filter fun t => if t.endsWith "?" then (code.splitOn t).length > 1 else words.contains t
   let mine := p.meant i words
   let acting := p.acting r i (mine ++ p.meant i near.toArray) kinds (words.toList ++ search ++ ["#grind_lint", "#lint"].filter fun t => (code.splitOn t).length > 1)
   let dst := (mine ++ acting).eraseDups

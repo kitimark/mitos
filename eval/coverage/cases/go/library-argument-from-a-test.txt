@@ -1,0 +1,27 @@
+== main.go
+package main
+
+func main() {}
+== lib/lib.go
+package lib
+
+type Base struct{}
+
+func (Base) Cmp() { target() }
+
+type Cmp interface{ Cmp() }
+
+func start(b Cmp) { b.Cmp() }
+
+func target() { println("HIT") }
+== lib/lib_test.go
+package lib
+
+import "testing"
+
+func TestStart(*testing.T) { start(Base{}) }
+== case
+form: a function of a library gets a value, and only a test and the users of the library call it
+true: yes
+truth: hand
+note: go test ./lib prints HIT. The program itself calls nothing

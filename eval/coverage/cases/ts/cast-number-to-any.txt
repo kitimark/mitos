@@ -7,4 +7,3 @@ start()
 == case
 form: a function that is cast to a number, and given to an any
 true: yes
-note: the reader believes a type that is only a number. Without that a large program takes ten times as long to solve

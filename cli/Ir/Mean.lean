@@ -56,13 +56,16 @@ structure Protocol where
 
 /-- Leaves out what is only a text, for a question that is not about texts. -/
 @[expose] def Step.isText : Step → Bool | .is _ v => v.words | .join .. => true | _ => false
-/-- A reader marks a place that can hold only texts by its type, with `'` before its name. So also the lists of texts go, which are in everything. -/
+/-- A reader marks a place that can hold only lists of texts by its type, with `'` before its name. They are in everything, and a text that comes out of one is not
+known then. A place for one text has no mark, since the names of operations are followed on the same ways. -/
 @[expose] def Name.isText (n : Name) : Bool := n.text.startsWith "'"
 @[expose] def Name.quiet (n : Name) : Name := if n.isText then ⟨"", "", ""⟩ else n
+/-- A value of a library with nothing in it that can run (`Only.own`): as a text it can be any. -/
+@[expose] def strangeText : Name := ⟨"", " box", "its own box"⟩
 @[expose] def Step.quiet : Step → Option Step
   | .is d v => if v.words || d.isText then none else some (.is d v)
   | .copy d s => if d.isText || s.isText then none else some (.copy d s)
-  | .load d p f => if d.isText || p.isText then none else some (.load d p f)
+  | .load d p f => if d.isText then none else some (if p.isText then .is d (.obj strangeText 0) else .load d p f)
   | .store p f s => if p.isText || s.isText then none else some (.store p f s)
   | .join .. => none
   | .dark d w => if d.isText then none else some (.dark d w)

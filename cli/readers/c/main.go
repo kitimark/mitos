@@ -5,14 +5,14 @@ package main
 import (
 	"bufio"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,12 +28,23 @@ type reader struct {
 	moves   bool                    // somewhere bytes go from one object to another one
 	main    bool                    // one of the files has the start of a program
 	slots   map[string]map[int]bool // which places of which class somebody calls. -1 is a place that only a run knows
-	classes map[string]bool         // classes with virtual functions that somebody calls
+	classes map[string]bool         // classes with virtual functions
 	local   map[string]bool         // classes whose table is in this program
 	taken   map[string]bool         // functions that somebody uses as a value
-	units   map[string]*Unit
+	steps   int                     // how many were sent
 	hand    map[*fun]bool
 	views   map[string]*view
+	word    string   // what all units rest on together
+	folders []string // where a new file would be a unit
+	recipes []string // the files that say how to build
+	looked  []Question
+	guess   string            // why the flags may be wrong
+	after   func()            // takes away what was made for this
+	owner   map[string]string // which unit says something of a header that more than one unit has
+	text    map[string][]token
+	macros  map[string][]Name
+	enums   map[string][]Name
+	spans   map[string][]span
 	failed  []*module // the files that do not compile
 	first   bool
 	places  map[string]map[string]bool // where each name is declared
@@ -52,55 +63,41 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	r := &reader{root: root, units: map[string]*Unit{}, words: map[string]map[string]bool{}}
+	r := &reader{root: root, words: map[string]map[string]bool{}}
 	in, out := bufio.NewReader(os.Stdin), bufio.NewWriter(os.Stdout)
 	t0, size := time.Now(), 0
+	debug.SetGCPercent(40) // a large program has gigabytes of text, and little of it stays
 	for {
 		q, err := receive(in)
 		if err != nil || q.IsAsk == AskStop {
 			break
 		}
-		a, err := r.answer(q)
-		if err != nil {
-			a = Say{IsSay: SayFailed, Failed: err.Error()}
-		}
-		b := encode(a)
+		b := r.answer(q)
 		size += len(b)
 		out.Write(binary.AppendUvarint(nil, uint64(len(b))))
 		out.Write(b)
 		out.Flush()
 	}
 	if os.Getenv("IR_SIZE") != "" {
-		steps, dark, bad := 0, 0, map[string]int{}
-		for _, u := range r.units {
-			steps += len(u.Steps)
-			for _, s := range u.Steps {
-				if s.IsStep == StepIs && s.Is.V.IsVal == ValAny {
-					dark++
-				}
-			}
-		}
-		for _, m := range r.mods {
-			for k := range m.odd {
-				bad[k]++
-			}
-		}
-		fmt.Fprintf(os.Stderr, "size: %d bytes, %d units, %d steps, %d any, %v, no rule: %v\n", size, len(r.units), steps, dark, time.Since(t0).Round(time.Millisecond), bad)
+		fmt.Fprintf(os.Stderr, "size: %d bytes, %d units, %d steps, %v\n", size, len(r.mods), r.steps, time.Since(t0).Round(time.Millisecond))
 	}
 }
 
-func (r *reader) answer(q Ask) (Say, error) {
+func (r *reader) answer(q Ask) []byte {
+	failed := func(why string) []byte { return encode(Say{IsSay: SayFailed, Failed: why}) }
 	switch q.IsAsk {
 	case AskIndex:
 		us, err := r.index()
-		return Say{IsSay: SayUnits, Units: Index{Names: us}}, err
+		if err != nil {
+			return failed(err.Error())
+		}
+		return encode(Say{IsSay: SayUnits, Units: Index{Names: us, Asked: r.askedByIndex()}})
 	case AskHaving:
 		rows := []Row{}
 		for _, u := range sorted(r.mods) {
-			ws := r.wordsOf(u)
 			var has []string
 			for _, w := range q.Having {
-				if ws[w] {
+				if strings.HasPrefix(w, rests) && w == r.around() || !strings.HasPrefix(w, rests) && r.wordsOf(u)[w] {
 					has = append(has, w)
 				}
 			}
@@ -108,77 +105,78 @@ func (r *reader) answer(q Ask) (Say, error) {
 				rows = append(rows, Row{u, has})
 			}
 		}
-		return Say{IsSay: SayHaving, Having: rows}, nil
-	default:
-		var us []Unit
-		for _, u := range q.Read {
-			if r.mods[u] == nil {
-				return Say{}, fmt.Errorf("no unit %s", u)
-			}
-			us = append(us, *r.unit(u))
+		return encode(Say{IsSay: SayHaving, Having: rows})
+	}
+	for _, u := range q.Read {
+		if r.mods[u] == nil {
+			return failed("no unit " + u)
 		}
-		return Say{IsSay: SayRead, Read: us}, nil
 	}
-}
-
-type command struct {
-	Directory, File, Command string
-	Arguments                []string
-}
-
-// sources has the files that Clang takes as C and C++.
-var sources = map[string]bool{".c": true, ".cc": true, ".cpp": true, ".cxx": true, ".c++": true, ".C": true}
-
-// plainFlags reads the flags of a project without a database: one in each line of compile_flags.txt, as clangd has it.
-func plainFlags(root string) ([]string, error) {
-	b, err := os.ReadFile(filepath.Join(root, "compile_flags.txt"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	return strings.Fields(string(b)), err
+	return encodeUnits(q.Read, r.unit)
 }
 
 // index compiles every file: only that says which file has the function that another one calls.
 func (r *reader) index() ([]string, error) {
-	var cs []command
-	if b, err := os.ReadFile(filepath.Join(r.root, "compile_commands.json")); err == nil {
-		if err := json.Unmarshal(b, &cs); err != nil {
-			return nil, err
-		}
-	} else if flags, err := plainFlags(r.root); err != nil {
-		return nil, err
-	} else if err := filepath.WalkDir(r.root, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && (sources[filepath.Ext(p)] || strings.HasSuffix(p, ".ll")) {
-			cs = append(cs, command{Directory: r.root, File: p, Arguments: append([]string{"clang"}, flags...)})
-		}
-		return err
-	}); err != nil {
+	if r.mods != nil {
+		return sorted(r.mods), nil
+	}
+	cs, err := r.commands()
+	if err != nil {
 		return nil, err
 	}
-	if len(cs) == 0 {
-		return nil, fmt.Errorf("no C file is in %s", r.root)
+	if r.after != nil {
+		defer r.after()
 	}
+	// A file that is compiled more than once with the same flags is one unit. With other flags it is another one.
+	built := map[string]map[string]bool{}
+	cs = slices.DeleteFunc(cs, func(c command) bool {
+		n, f := r.nameOf(c), strings.Join(flagsOf(c), " ")
+		if built[n] == nil {
+			built[n] = map[string]bool{}
+		}
+		again := built[n][f]
+		built[n][f] = true
+		return again
+	})
+	seen, first := map[string]int{}, map[string]*module{}
 	r.mods = map[string]*module{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	slots := make(chan bool, min(4, runtime.NumCPU()))
+	slots := make(chan bool, min(8, runtime.NumCPU()))
 	for _, c := range cs {
+		name := r.nameOf(c)
+		if seen[name]++; seen[name] > 1 {
+			name = fmt.Sprintf("%s (%d)", name, seen[name])
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			slots <- true
 			defer func() { <-slots }()
-			m, err := r.compile(c)
+			m, err := r.compile(c, name)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil { // the unit is there, and says that it was not read
-				m = newModule(r.nameOf(c))
+				m = newModule(name)
 				m.failed = err.Error()
 				if b, err := os.ReadFile(r.fileOf(c)); err == nil {
 					m.words = wordsIn(string(b))
 				}
 			}
 			r.mods[m.name] = m
+			for n, f := range m.funcs { // a function that each file has is read from the first one, and the code of the others goes at once
+				if !f.odr || !f.body {
+					continue
+				}
+				if old := first[n]; old == nil || name < old.name {
+					if old != nil {
+						old.funcs[n].code, old.funcs[n].slots = nil, nil
+					}
+					first[n] = m
+				} else {
+					f.code, f.slots = nil, nil
+				}
+			}
 		}()
 	}
 	wg.Wait()
@@ -228,6 +226,7 @@ func (r *reader) index() ([]string, error) {
 		}
 	}
 	r.classesOf()
+	r.owns()
 	r.first = true // what the whole program does with each type, before anything is written
 	for _, u := range sorted(r.mods) {
 		r.write(r.mods[u])
@@ -266,6 +265,7 @@ func (r *reader) classesOf() {
 				see(*g.init)
 			}
 			for _, f := range m.fitsOf(g) {
+				r.classes[f.class] = true
 				if strings.HasPrefix(n, "_ZTV") && f.class == "_ZTS"+n[4:] || strings.HasPrefix(f.class, m.name+" ") {
 					r.local[f.class] = true
 				}
@@ -311,6 +311,26 @@ func (r *reader) nameOf(c command) string {
 	return file
 }
 
+// flagsOf gives the flags that say what the code means, and not where the result goes or how fast it is.
+func flagsOf(c command) []string {
+	args := c.Arguments
+	if args == nil {
+		args = slices.Concat(parts(c.Command)...)
+	}
+	var keep []string
+	for i := 1; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "-o" || a == "-MF" || a == "-MT" || a == "-MQ":
+			i++
+		case a == "-c" || a == "-S" || strings.HasPrefix(a, "-M") || strings.HasPrefix(a, "-O") || strings.HasPrefix(a, "-g") || a == c.File || a == "-fPIC" || a == "-fpic" || a == "-fPIE" || a == "-fpie":
+		default:
+			keep = append(keep, a)
+		}
+	}
+	return keep
+}
+
 func wordsIn(s string) map[string]bool {
 	out := map[string]bool{}
 	for _, w := range strings.FieldsFunc(s, func(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
@@ -319,8 +339,28 @@ func wordsIn(s string) map[string]bool {
 	return out
 }
 
-func (r *reader) compile(c command) (*module, error) {
-	file, name := r.fileOf(c), r.nameOf(c)
+// compile leaves out a flag that this Clang does not know, such as one of GCC, and tries again.
+func (r *reader) compile(c command, name string) (*module, error) {
+	flags := flagsOf(c)
+	for range 12 {
+		m, err := r.compileWith(c, name, flags)
+		if err == nil {
+			return m, nil
+		}
+		_, a, ok := strings.Cut(err.Error(), "unknown argument")
+		_, a, _ = strings.Cut(a, "'")
+		a, _, _ = strings.Cut(a, "'")
+		i := slices.Index(flags, a)
+		if !ok || i < 0 {
+			return nil, err
+		}
+		flags = slices.Delete(slices.Clone(flags), i, i+1)
+	}
+	return nil, errors.New("too many flags that Clang does not know")
+}
+
+func (r *reader) compileWith(c command, name string, flags []string) (*module, error) {
+	file := r.fileOf(c)
 	if strings.HasSuffix(file, ".ll") {
 		f, err := os.Open(file)
 		if err != nil {
@@ -329,26 +369,18 @@ func (r *reader) compile(c command) (*module, error) {
 		defer f.Close()
 		return parse(name, f)
 	}
-	args := c.Arguments
-	if args == nil {
-		args = strings.Fields(c.Command)
-	}
-	var keep []string
-	for i := 1; i < len(args); i++ {
-		a := args[i]
-		switch {
-		case a == "-o" || a == "-MF" || a == "-MT" || a == "-MQ":
-			i++
-		case a == "-c" || a == "-S" || strings.HasPrefix(a, "-M") || strings.HasPrefix(a, "-O") || strings.HasPrefix(a, "-g") || a == c.File:
-		default:
-			keep = append(keep, a)
-		}
-	}
-	keep = append(keep, "-O0", "-g", "-S", "-emit-llvm", "-w", "-flto", "-fwhole-program-vtables", "-Xclang", "-disable-llvm-passes", "-o", "-", file)
+	keep := append(slices.Clone(flags), "-O0", "-g", "-S", "-emit-llvm", "-w", "-flto", "-fwhole-program-vtables", "-Xclang", "-disable-llvm-passes", "-o", "-", file)
 	clang := os.Getenv("CLANG")
 	if clang == "" {
 		clang = "clang"
 	}
+	deps, err := os.CreateTemp("", "mitos-c")
+	if err != nil {
+		return nil, err
+	}
+	deps.Close()
+	defer os.Remove(deps.Name())
+	keep = append(keep, "-MMD", "-MF", deps.Name())
 	x := exec.Command(clang, keep...)
 	x.Dir = c.Directory
 	var errs strings.Builder
@@ -364,6 +396,14 @@ func (r *reader) compile(c command) (*module, error) {
 	if m != nil {
 		m.dir = c.Directory
 	}
+	defer func() {
+		if b, err := os.ReadFile(deps.Name()); err == nil && m != nil {
+			m.deps = []string{}
+			for _, f := range madeOf(string(b)) {
+				m.deps = append(m.deps, r.rel(m.at_(f)))
+			}
+		}
+	}()
 	if e := x.Wait(); e != nil {
 		for _, l := range strings.Split(errs.String(), "\n") {
 			if strings.Contains(l, "error:") {
@@ -407,10 +447,9 @@ func (r *reader) wordsOf(u string) map[string]bool {
 }
 
 func (r *reader) unit(u string) *Unit {
-	if r.units[u] == nil {
-		r.units[u] = r.write(r.mods[u])
-	}
-	return r.units[u]
+	x := r.write(r.mods[u])
+	r.steps += len(x.Steps)
+	return x
 }
 
 func sorted[V any](m map[string]V) []string {
@@ -419,5 +458,40 @@ func sorted[V any](m map[string]V) []string {
 		out = append(out, k)
 	}
 	sort.Strings(out)
+	return out
+}
+
+// owns gives each header and each type in one to the first unit that has it.
+func (r *reader) owns() {
+	r.owner = map[string]string{}
+	for _, u := range sorted(r.mods) {
+		m := r.mods[u]
+		m.index()
+		take := func(k string) {
+			if r.owner[k] == "" {
+				r.owner[k] = u
+			}
+		}
+		for _, f := range m.deps {
+			take("file " + f)
+		}
+		for id, n := range m.info {
+			if n.type_() && n.line > 0 && (n.full || n.kind == "typedef") {
+				if t, _ := r.typeAt(m, id); t.Text != "" {
+					take("type " + t.Text)
+				}
+			}
+		}
+	}
+}
+
+// madeOf reads the files that a rule for make has: `a.o: a.c b.h \\` and so on.
+func madeOf(s string) []string {
+	_, s, _ = strings.Cut(s, ": ")
+	s = strings.ReplaceAll(strings.ReplaceAll(s, "\\\n", " "), "\\ ", "\x00")
+	out := strings.Fields(s)
+	for i := range out {
+		out[i] = strings.ReplaceAll(strings.ReplaceAll(out[i], "\x00", " "), "$$", "$")
+	}
 	return out
 }

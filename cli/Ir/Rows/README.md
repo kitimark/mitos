@@ -13,6 +13,8 @@ for all projects. `Unit.withRows` puts the steps of the row in place of each cal
 | `Http.lean`, `Named.lean` | The name of an HTTP operation from the known pieces of an address. `sends_named`: each request that the program can make is taken by an operation that `Web.sends` gives, or the call is open. Not covered: a client with a base, and servers |
 | `Texts.lean` | The texts at a place by the exact rule. A search finds them, and a check says that none is missing (`words_found`). If it does not, no text is known |
 | `Protocol.lean`, `Operations.lean` | What the facts of a protocol mean, and who sends and serves. The bridge asks `Operations.lean` |
+| `Ways.lean` | One request or one route at a time. A helper `add(path, handler)` is followed to each of its calls, and a table to each of its rows, so a path gets only its own handler. What a helper sends for its callers is at `get(…)`. No theorem is about this: it leaves something out only where every way into a parameter is one of the calls that it follows |
+| `Format.lean` | The texts of `fmt.Sprintf` and `path.Join`, and the texts that `json.Unmarshal` puts into a struct |
 | `Whole.lean` | No name has two rows, and the rows keep to the words of the protocols |
 
 ## How to write one
@@ -40,13 +42,16 @@ mitos-rows used <readers> <folders>                                             
 mitos-rows unused <readers> <folders>                                                            # the rows that no program calls
 ```
 
+`CliTest/testdata/pages` and `CliTest/testdata/shapes` make programs by chance and run them (suites `Pages` and `Routes`). `mitos-rows facts go|ts <folder>` prints what they compare with.
+
 ## Which row is missing
 
 `mitos-rows missing <reader> <folder>` goes back from each open call of a project to the functions of libraries that it comes from, and counts them. The first line is the next row to write.
 
 ## What the rows cannot say
 
-- **Who calls a helper.** A value has no caller, so a helper that registers a route or sends a request has those of all its callers, and so has middleware.
+- **Who calls a closure.** A value has no caller, so what middleware or a wrapper runs is the handler of each route that it stands around. A plain helper is followed (`Ways.lean`).
+- **What comes first.** A variable that is set twice has both values, so a request can be said to go to an address that was overwritten.
 - **That two conditions belong together**, as for a method and an address that depend on the same one.
 - A store into an object that nobody knows.
 - An address with `.`, `..`, or with a value next to a text in one part of the path. It has no name, and that place is open.

@@ -181,7 +181,7 @@ private def goJudge (found : Cli.Found) (calls : List Call) : List Call × List 
   let holes := found.parts.flatMap (·.holes)
   (lost, lost.filter fun (a, b) => holes.any (·.covers found.inside ⟨"uses", a, b, ""⟩))
 
-private def leanRels := ["states", "computes", "proves", "names", "runs"]
+private def leanRels := ["states", "computes", "proves", "names", "runs", "uses"]
 
 /-- Lean copies small functions into others and keeps no word of it, so any way counts. A call is behind a hole if the caller gets to one that can lead to it. -/
 private def leanJudge (found : Cli.Found) (calls : List Call) : List Call × List Call :=

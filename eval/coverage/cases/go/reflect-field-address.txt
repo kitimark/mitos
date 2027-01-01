@@ -1,0 +1,26 @@
+== a.go
+package main
+import "reflect"
+type C interface{ Run() }
+type A struct{ N int }
+func (*A) Run() { target() }
+type Cs []C
+type Conf struct { Name string; All Cs }
+func fill(out any, c C) {
+	v := reflect.ValueOf(out).Elem()
+	for i := range v.NumField() {
+		if p, ok := v.Field(i).Addr().Interface().(*Cs); ok { *p = Cs{c} }
+	}
+}
+func start(c *Conf) {
+	for _, x := range c.All { x.Run() }
+}
+func target() { println("HIT") }
+func main() {
+	c := &Conf{}
+	fill(c, &A{})
+	start(c)
+}
+== case
+form: a store through the address of a field that reflection gave
+true: yes

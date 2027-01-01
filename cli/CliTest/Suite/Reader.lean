@@ -243,8 +243,8 @@ private def noOtherWay (c : Context) : CheckM Unit := do
     let es := (← (c.cli / "readers" / folder).readDir).toList.filter (·.fileName.endsWith ending)
     es.mapM fun e => return (e.fileName, ← IO.FS.readFile e.path)
   let ways (words : List String) (text : String) := (text.splitOn "\n").filter fun l => !l.trimAscii.startsWith "//" && words.any (CliTest.has l ·)
-  for (f, text) in ← texts "lean" ".lean" do unless f == "Asks.lean" do
-    expectEq s!"readers/lean/{f} reads through Asks.lean" (ways ["IO.FS.", "pathExists", "IO.Process", "readDir", "isDir", "etadata", "realPath"] text |>.filter (!CliTest.has · "IO.FS.Stream")) []
+  for (f, text) in ← texts "lean" ".lean" do unless f == "Disk.lean" do
+    expectEq s!"readers/lean/{f} reads through Disk.lean" (ways ["IO.FS.", "pathExists", "IO.Process", "readDir", "isDir", "etadata", "realPath"] text |>.filter (!CliTest.has · "IO.FS.Stream")) []
   for (f, text) in ← texts "ts" ".ts" do unless ["files.ts", "start.ts", "reader.test.ts"].contains f do
     expectEq s!"readers/ts/{f} reads through files.ts" (ways ["child_process", "node:fs/promises", "process.env", "fetch("] text) []
   let known : List (String × Nat × String) := [

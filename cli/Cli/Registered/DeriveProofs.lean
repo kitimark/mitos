@@ -265,6 +265,46 @@ theorem mem_add {s : Derive.State α} (hs : Derive.Ended rules start s) {more : 
     · exact .inl (hs.todo m h)
     · exact .inr (.inr h)
 
+/-- **What is new, and what was known, are together what starting again with all of it gives.** -/
+theorem mem_also {s : Derive.State α} (hs : Derive.Ended rules start s) {more : List α} (hall : ∀ x, Derives rules (start ++ more) x → x ∈ all)
+    {fuel : Nat} (hf : all.length ≤ fuel) (x : α) : x ∈ s.known ∨ x ∈ s.also rules fuel more ↔ Derives rules (start ++ more) x := by
+  have up : start ⊆ start ++ more := List.subset_append_left ..
+  show x ∈ s.known ∨ x ∈ derive (fun x => (((s.later.getD x [] ++ rules x).filter fun r => !s.known.contains r.1).map fun r => (r.1, r.2.filter fun y => !s.known.contains y))) fuel
+    (more.filter fun y => !s.known.contains y) ↔ _
+  generalize hR : (fun x => (((s.later.getD x [] ++ rules x).filter fun r => !s.known.contains r.1).map fun r => (r.1, r.2.filter fun y => !s.known.contains y))) = R
+  have mem {x y : α} {ns : List α} : (y, ns) ∈ R x ↔ ∃ ms, ((y, ms) ∈ s.later.getD x [] ∨ (y, ms) ∈ rules x) ∧ y ∉ s.known ∧ ns = ms.filter fun z => !s.known.contains z := by
+    subst hR; simp; grind
+  have old {z : α} (h : z ∈ s.known) : Derives rules (start ++ more) z := (hs.sound.known z h).mono up
+  have sound {x : α} (h : Derives R (more.filter fun y => !s.known.contains y) x) : Derives rules (start ++ more) x := by
+    induction h with
+    | start h => exact .start (List.mem_append_right _ (List.mem_filter.1 h).1)
+    | rule _ hr _ hx ho =>
+      obtain ⟨ms, hm, hy⟩ := mem.1 hr
+      have ho : ∀ z ∈ ms, Derives rules (start ++ more) z := fun z hz => by
+        by_cases hk : z ∈ s.known
+        · exact old hk
+        · exact ho z (by rw [hy.2]; exact List.mem_filter.2 ⟨hz, by simpa using hk⟩)
+      rcases hm with hm | hm
+      · exact hs.sound.later _ up _ _ _ hm hx ho
+      · exact .rule hx hm ho
+  rw [mem_derive (fun x h => hall x (sound h)) hf]
+  refine ⟨fun h => h.elim old sound, fun h => ?_⟩
+  induction h with
+  | start h =>
+    rcases List.mem_append.1 h with h | h
+    · exact .inl ((hs.mem _).2 (.start h))
+    · refine (Decidable.em _).imp_right fun hk => .start (List.mem_filter.2 ⟨h, by simpa using hk⟩)
+  | @rule x y others _ hr _ hx ho =>
+    refine (Decidable.em (y ∈ s.known)).imp_right fun hk => ?_
+    have rest (ms : List α) (h : ∀ z ∈ ms, z ∈ others) : ∀ z ∈ ms.filter fun z => !s.known.contains z, Derives R (more.filter fun y => !s.known.contains y) z :=
+      fun z hz => (ho z (h z (List.mem_filter.1 hz).1)).resolve_left (by simpa using (List.mem_filter.1 hz).2)
+    rcases hx with hx | hx
+    · rcases hs.whole.rules x hx y others hr with h | h | ⟨z, ys, h, hz, hzo, hys⟩
+      · exact absurd h hk
+      · exact absurd (hs.todo y h) hk
+      · exact .rule ((ho z hzo).resolve_left hz) (mem.2 ⟨ys, .inl h, hk, rfl⟩) (rest ys hys)
+    · exact .rule hx (mem.2 ⟨others, .inr hr, hk, rfl⟩) (rest others fun _ h => h)
+
 end
 
 end Registered
