@@ -94,6 +94,8 @@ private structure Asking where
   found : List (String × Task (Except IO.Error (Option (List String))))
   /-- Whether the tests of Go were read. -/
   tests : Bool
+  /-- Whether the name is surely one of the languages that were read, so that code of another one says nothing of it. -/
+  apart : Bool := false
 
 /-- The files that nobody read and that have the word of this name, each with the reason. To look into a file costs time, so `only` says which ones are asked for. -/
 private def Asking.missed (a : Asking) (name : String) (only : String → Bool := fun _ => true) : IO (List (String × String)) := do
@@ -190,9 +192,9 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
     -- Of some of these files the answer speaks by itself: tests, and what is not built, if the name is of the same language.
     let told := Std.HashSet.ofList (if o.direct && o.back && has.any a.scope.hasFile then w.unread a.scope else [])
     -- No code of one language names a thing of another one, so for one step such a file hides nothing. A walk can come to it over an operation.
-    let own := if !o.direct || !["code", "declaration"].contains s.point then none else ((w.spans.find? (·.name == s.name)).map (·.file)).or (w.read.findSome? fun f => (f.homesOf s.name).head?)
-    pure (w.blind (missedIn a.tests o.back a.reading.why w.files a.scope.folders (word s.name) fun f =>
-      !own.any (twoLanguages · f) && has.contains f && !told.contains f && !(a.reading.skipped.get.contains f && sameKind s.point f)))
+    let own := if !a.apart || !o.direct || !["code", "declaration"].contains s.point then none else ((w.spans.find? (·.name == s.name)).map (·.file)).or (w.read.findSome? fun f => (f.homesOf s.name).head?)
+    pure (w.blind (missedIn a.tests o.back a.reading.why (w.files.filter fun f => !own.any (twoLanguages · f)) a.scope.folders (word s.name) fun f =>
+      has.contains f && !told.contains f && !(a.reading.skipped.get.contains f && sameKind s.point f)))
   if o.back then refuseFile w s
   let w ← if o.back then a.strays w else pure w
   let full := w
@@ -228,9 +230,13 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
   a.lacking [(s.point, s.name)] r (walked.json r http (.arr (same.map (·.json)).toArray))
 
 /-- The languages that declare these names, by their text alone. Then no other reader has to start: no code of one language names a thing of another one. It is `none`
-if that says nothing: a pattern, an operation, or a name that no declaration has. `own` are the readers of `mitos.toml`, which come first if several languages have the name. -/
-def declaredIn (root : String) (own : List String) (names : List String) : IO (Option (List String)) := do
+if that says nothing: a pattern, an operation, or a name that no declaration has. If several languages have the name, those of the folders after `--in` come first, and then `own`,
+what `mitos.toml` says. The second list has the others, and somebody has to say them. -/
+def declaredIn (root : String) (own folders : List String) (names : List String) : IO (Option (List String × List String)) := do
   let mut out : List String := []
+  let mut all : List String := []
+  let known ← if folders.isEmpty then pure [] else files root
+  let inside := known.filter (inFolders folders)
   for n in names do
     let last := (n.splitOn "/").getLastD ""
     if n.contains '*' || n.contains ' ' || n.startsWith "/" || n.contains '/' && !last.contains '.' then return none
@@ -238,12 +244,13 @@ def declaredIn (root : String) (own : List String) (names : List String) : IO (O
     let files := files.filter (!aside ·)
     let read ← declsOf root files (Decl.wordOf n)
     unless read.unread.isEmpty do return none
-    let ds := Decl.meant (Decl.readings [] n) read.decls
+    -- Not `meant`: a name of one language that is the asked one letter by letter must not hide the longer one of another language.
+    let ds := read.decls.filter fun d => (Decl.readings [] n).any (·.fits d)
     let langs := (spoken.map (·.1)).filter fun r => ds.any fun d => codeFor r d.file
-    let mine := langs.filter own.contains
     if langs.isEmpty then return none
-    out := out ++ if mine.isEmpty then langs else mine
-  return some out.eraseDups
+    let first := [langs.filter fun r => inside.any (codeFor r ·), langs.filter own.contains, langs].find? (!·.isEmpty)
+    (out, all) := (out ++ first.getD langs, all ++ langs)
+  return some (out.eraseDups, all.eraseDups.filter (!out.contains ·))
 
 /-- The rows of an answer of `uses` for a program: each user, or each place as `file:line:text`. The second list says what can be missing. -/
 def rowsFor (root form : String) (spans : List Span) (all : Bool) (name : String) (j : Lean.Json) : IO (List String × List String) := do
@@ -296,14 +303,18 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   let guessed ← if !asked.isEmpty || !uses then pure none else do
     let text ← if ← System.FilePath.pathExists s!"{root}/mitos.toml" then IO.FS.readFile s!"{root}/mitos.toml" else pure ""
     let own ← Config.load "mitos.toml" text (took.elim o.use (·.uses))
-    if own.extensions.isEmpty then declaredIn root own.readers names else pure none
-  let first ← wide (guessed.getD asked)
+    if own.extensions.isEmpty then declaredIn root (if took.isSome then [] else own.readers) folders names else pure none
+  let first ← wide ((guessed.map (·.1)).getD asked)
   -- An operation has users in each language, and a name that is not found can be one of a language that was not read.
   let sure := guessed.any fun _ => names.all fun n => let all := first.look n; !all.isEmpty && all.all fun s => ["code", "declaration"].contains s.point
-  let only := if sure then guessed.getD [] else asked
+  let only := if sure then (guessed.map (·.1)).getD [] else asked
   let w ← if guessed.isNone || sure then pure first else wide asked
+  let called (rs : List String) := ", ".intercalate ((spoken.filter fun (r, _, _) => rs.contains r).map (·.2.1))
+  if sure then
+    let more := (guessed.map (·.2)).getD []
+    unless more.isEmpty do IO.eprintln s!"mitos: {called more} declares such a name too, and is not in this answer (--lang {" --lang ".intercalate (more.map fun r => if r == "ts" then "typescript" else r)})"
   if sure && o.use.isEmpty then
-    let said := ", ".intercalate ((spoken.filter fun (r, _, _) => only.contains r).map (·.2.1))
+    let said := called only
     let others := (spoken.filter fun (r, _, _) => !only.contains r && reads w.files r).map (·.2.1)
     unless others.isEmpty || took.isNone && w.config.readers.all (· == "lean") do IO.eprintln s!"mitos: read only {said}, which declares {if names.length == 1 then "the name" else "the names"}"
   let took := if only.isEmpty then took else none
@@ -326,7 +337,7 @@ def askNamed (command : String) (args : List String) : IO UInt32 := do
   let folders := folders.map fun f => { at_ := f, isFile := w.files.contains f : Area }
   for f in folders do unless w.files.any f.hasFile do throw (.userError s!"no file of this repository is in {f.at_}")
   let scope := Scope.of folders
-  let asking : Asking := { o, w, root, scope, homes := w.homes root, unsaid := took.isSome, reading := w.reading, found, tests := o.direct && o.back || inTests }
+  let asking : Asking := { o, w, root, scope, homes := w.homes root, unsaid := took.isSome, reading := w.reading, found, tests := o.direct && o.back || inTests, apart := !only.isEmpty }
   -- What an answer always rests on is for `--all`. "missing" stays, and "wrong" if something is unsure.
   let short (r : Report) : Report := if !uses || o.all then r else { r with basis := [], weak := r.weak.filter fun (w, _) => w.fits + w.wide > 0 }
   if let [name] := o.names then
