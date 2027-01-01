@@ -91,7 +91,7 @@ def connect : Suite where
         "func Send() { c := connect.NewClient[M, M](nil, \"/x.A/One\"); change(&c); c.CallUnary(nil, nil) }\n")
       reaches (← p.answer 0 (ask "hand.Send")) "operation:x.B/Two"
     opens "a client behind an interface" ("type caller interface { CallUnary(context.Context, *connect.Request[M]) (*connect.Response[M], error) }\n" ++
-      "func Send(c caller) { c.CallUnary(nil, nil) }\n") "calls what only code outside of the project can put there" (ask "hand.Send") (code := 0)
+      "func Send(c caller) { c.CallUnary(nil, nil) }\n") "sends, and it is not known for which operation" (ask "hand.Send")
     opens "a call that is stored" "func Send() { f := connect.NewClient[M, M](nil, \"/\"+string(rune(65))).CallUnary; f(nil, nil) }\n" sent (ask "hand.Send")
     opens "a kept method of a client for a computed operation" (s!"type V struct \{ f {unary} }\n" ++
       "func New(url string) V { return V{connect.NewClient[M, M](nil, url).CallUnary} }\nfunc (v V) Run() { v.f(nil, nil) }\n") sent (ask "hand.V.Run")
