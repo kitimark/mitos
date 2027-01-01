@@ -5,8 +5,11 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"os"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
@@ -16,13 +19,16 @@ import (
 
 var fset *token.FileSet // of the packages that are read now
 
-// read gives these units. What it imports comes from the compiled files, so nothing else is read from source.
-func (r *reader) read(units []string) ([]Unit, error) {
+// read gives each of these units to done, and keeps none. What it imports comes from the compiled files, so nothing else is read from source.
+func (r *reader) read(units []string, done func(Unit)) error {
 	byDir := map[*module][]string{} // each module by itself
 	var mods []*module
 	for _, u := range units {
 		if r.units[u] == nil {
 			r.units[u] = &unit{failed: u + " is no package now"}
+		}
+		if why := r.units[u].failed; why != "" {
+			done(Unit{Name: u, Gaps: []Gap{{Why: why, At: u + ":1"}}, Asked: r.asked(u)})
 		}
 		if m := r.units[u].mod; r.units[u].failed == "" {
 			if byDir[m] == nil {
@@ -31,7 +37,11 @@ func (r *reader) read(units []string) ([]Unit, error) {
 			byDir[m] = append(byDir[m], u)
 		}
 	}
-	out := map[string]Unit{}
+	out := func(u Unit) {
+		x := r.units[u.Name]
+		u.Asked, u.Imports = r.asked(u.Name), x.imports
+		done(u)
+	}
 	for _, m := range mods {
 		var code, tests []string
 		for _, u := range byDir[m] {
@@ -41,10 +51,10 @@ func (r *reader) read(units []string) ([]Unit, error) {
 				code = append(code, u)
 			}
 		}
-		if len(code) > 0 {
-			ps, err := packages.Load(m.config(packages.LoadSyntax), code...)
+		for _, us := range r.batches(code) {
+			ps, err := packages.Load(m.config(packages.LoadSyntax), us...)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			r.steps(ps, out)
 		}
@@ -53,25 +63,32 @@ func (r *reader) read(units []string) ([]Unit, error) {
 			c.Tests = true
 			ps, err := packages.Load(c, tests...)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			r.tests(ps, out)
 		}
-		clear(mattersOf)
-		clear(carriesOf)
+		mattersOf.Clear()
+		carriesOf.Clear()
 	}
-	all := make([]Unit, 0, len(units))
+	return nil
+}
+
+// batches: what the type checker knows of a package is large, so a large project is read in parts.
+func (r *reader) batches(units []string) (out [][]string) {
+	const most = 12 << 20 // bytes of source
+	size := most
 	for _, u := range units {
-		x := out[u]
-		x.Name = u
-		x.Asked = r.asked(u)
-		x.Imports = r.units[u].imports
-		if why := r.units[u].failed; why != "" {
-			x.Gaps = append(x.Gaps, Gap{Why: why, At: u + ":1"})
+		if size >= most {
+			out, size = append(out, nil), 0
 		}
-		all = append(all, x)
+		out[len(out)-1] = append(out[len(out)-1], u)
+		for _, f := range r.units[u].files {
+			if i, err := os.Stat(f); err == nil {
+				size += int(i.Size())
+			}
+		}
 	}
-	return all, nil
+	return
 }
 
 // broken says that a package does not compile. What the type checker knows of it all the same is used, but nobody knows what it runs.
@@ -91,59 +108,80 @@ func (r *reader) broken(p *packages.Package) (Gap, bool) {
 	return Gap{Why: why, At: at}, true
 }
 
-func (r *reader) steps(ps []*packages.Package, out map[string]Unit) {
-	var whole []*packages.Package
-	fset = nil
-	for _, p := range ps {
-		fset = p.Fset
-		u := Unit{Name: p.PkgPath}
-		if p.TypesInfo != nil {
-			r.declare(p, &u, false)
-		}
-		if g, bad := r.broken(p); bad {
-			u.Gaps = append(u.Gaps, g)
-		} else {
-			whole = append(whole, p)
-		}
-		out[p.PkgPath] = u
+// steps reads the packages, each with an SSA program of its own. So nothing of a package stays when its unit is made.
+func (r *reader) steps(ps []*packages.Package, out func(Unit)) {
+	if len(ps) == 0 {
+		return
 	}
-	prog, sp := ssautil.Packages(whole, 0)
-	for i, p := range sp {
-		if p == nil {
-			continue
-		}
-		p.Build()
-		src := whole[i]
-		w := &writer{r: r, prog: prog, pkg: p, src: src, info: src.TypesInfo, said: map[said]bool{}, unit: out[src.PkgPath], impls: map[string]bool{}, params: map[*types.TypeParam]Name{},
-			unsafe: src.Imports["unsafe"] != nil, owners: map[types.Object]int{}, numbers: map[ast.Node]number{}}
-		w.generics()
-		w.linked()
-		w.unnamed()
-		w.all()
-		if init := p.Func("init"); init != nil && p.Func("main") != nil && src.Name == "main" { // the language calls it first
-			m := p.Func("main")
-			w.calls(Call{Site: Name{w.unit.Name, nameOf(m).Text, w.at(m.Pos())}, Callee: Callee{IsCallee: CalleeKnown, Known: nameOf(init)}})
-		}
-		w.leftOut()
-		out[src.PkgPath] = w.unit
+	fset = ps[0].Fset
+	var wait sync.WaitGroup
+	var lock sync.Mutex
+	next := make(chan int)
+	for range min(runtime.GOMAXPROCS(0), len(ps)) {
+		wait.Go(func() {
+			for i := range next {
+				u := r.unit(ps[i])
+				ps[i].Syntax, ps[i].TypesInfo = nil, nil
+				lock.Lock()
+				out(u)
+				lock.Unlock()
+			}
+		})
 	}
+	for i := range ps {
+		next <- i
+	}
+	close(next)
+	wait.Wait()
+}
+
+func (r *reader) unit(p *packages.Package) Unit {
+	u := Unit{Name: p.PkgPath}
+	if p.TypesInfo != nil {
+		r.declare(p, &u, false)
+	}
+	if g, bad := r.broken(p); bad {
+		u.Gaps = append(u.Gaps, g)
+		return u
+	}
+	prog, sp := ssautil.Packages([]*packages.Package{p}, 0)
+	if sp[0] == nil {
+		u.Gaps = append(u.Gaps, Gap{Why: p.PkgPath + " has no code"})
+		return u
+	}
+	sp[0].Build()
+	w := &writer{r: r, prog: prog, pkg: sp[0], src: p, info: p.TypesInfo, said: map[said]bool{}, unit: u, impls: map[string]bool{}, params: map[*types.TypeParam]Name{},
+		unsafe: p.Imports["unsafe"] != nil, owners: map[types.Object]int{}, numbers: map[ast.Node]number{}}
+	w.generics()
+	w.linked()
+	w.unnamed()
+	w.all()
+	if init, m := sp[0].Func("init"), sp[0].Func("main"); init != nil && m != nil && p.Name == "main" { // the language calls it first
+		w.calls(Call{Site: Name{w.unit.Name, nameOf(m).Text, w.at(m.Pos())}, Callee: Callee{IsCallee: CalleeKnown, Known: nameOf(init)}})
+	}
+	w.leftOut()
+	return w.unit
 }
 
 // tests gives the declarations and the references of tests, and no steps: a walk from a program must not go through the mock of a test.
-func (r *reader) tests(ps []*packages.Package, out map[string]Unit) {
+func (r *reader) tests(ps []*packages.Package, out func(Unit)) {
+	all := map[string]Unit{}
 	for _, p := range ps {
 		fset = p.Fset
 		of := testsOf(p)
 		if of == "" || p.TypesInfo == nil {
 			continue
 		}
-		u := out[of+testUnit]
+		u := all[of+testUnit]
 		u.Name, u.Test = of+testUnit, true
 		r.declare(p, &u, true)
 		if g, bad := r.broken(p); bad {
 			u.Gaps = append(u.Gaps, g)
 		}
-		out[u.Name] = u
+		all[u.Name] = u
+	}
+	for _, name := range sorted(all) {
+		out(all[name])
 	}
 }
 
@@ -275,11 +313,27 @@ func funcName(o *types.Func) Name {
 	return Name{u, o.Name(), o.FullName()}
 }
 
+// safely: if the reader fails in a function, only what this function does is not known.
+func (w *writer) safely(f *ssa.Function) {
+	n := len(w.unit.Fns)
+	defer func() {
+		if e := recover(); e != nil {
+			w.unit.Gaps = append(w.unit.Gaps, Gap{Src: nameOf(f), Why: fmt.Sprintf("the reader failed in this function: %v", e), At: w.at(f.Pos())})
+			if len(w.unit.Fns) > n {
+				for _, o := range w.unit.Fns[n].Outs {
+					w.dark(o, "the reader failed here")
+				}
+			}
+		}
+	}()
+	w.function(f)
+}
+
 // all goes through the functions of the package, always in the same order.
 func (w *writer) all() {
 	var fn func(f *ssa.Function)
 	fn = func(f *ssa.Function) {
-		w.function(f)
+		w.safely(f)
 		for _, a := range f.AnonFuncs {
 			fn(a)
 		}
@@ -317,7 +371,7 @@ func linknames(files []*ast.File) (out [][2]string) {
 	for _, f := range files {
 		for _, g := range f.Comments {
 			for _, c := range g.List {
-				if s := strings.Fields(c.Text); len(s) == 3 && s[0] == "//go:linkname" && !strings.HasPrefix(strings.ToLower(s[1]), "_cgo") {
+				if s := strings.Fields(c.Text); len(s) == 3 && s[0] == "//go:linkname" && !strings.HasPrefix(strings.TrimLeft(s[1], "_"), "cgo") {
 					out = append(out, [2]string{s[1], s[2]})
 				}
 			}

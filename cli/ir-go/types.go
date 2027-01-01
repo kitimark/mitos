@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
+	"sync"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -79,6 +80,43 @@ func (w *writer) show(d Name, t types.Type) {
 	if w.rich(t) {
 		w.is(d, Val{IsVal: ValObj, Obj: Obj{w.content(t), 0}})
 	}
+}
+
+// under is the type behind a name. For a type parameter it is the one that all its types have, if there is one.
+func under(t types.Type) types.Type {
+	u := t.Underlying()
+	if _, ok := types.Unalias(t).(*types.TypeParam); !ok {
+		return u
+	}
+	var one types.Type
+	var in func(t types.Type) bool
+	in = func(t types.Type) bool {
+		switch t := t.(type) {
+		case *types.Union:
+			for x := range t.Terms() {
+				if !in(x.Type()) {
+					return false
+				}
+			}
+			return true
+		}
+		if i, ok := t.Underlying().(*types.Interface); ok {
+			for e := range i.EmbeddedTypes() {
+				if !in(e) {
+					return false
+				}
+			}
+			return true
+		}
+		if one == nil {
+			one = t.Underlying()
+		}
+		return types.Identical(one, t.Underlying())
+	}
+	if in(u) && one != nil {
+		return one
+	}
+	return u
 }
 
 func named(t types.Type) *types.Named {
@@ -287,7 +325,7 @@ func (w *writer) boxed(to Name, x ssa.Value) {
 	t, at := x.Type(), cell{}
 	if u, ok := x.(*ssa.UnOp); ok && u.Op == token.MUL {
 		at = w.cell(u.X)
-	} else if p, ok := t.Underlying().(*types.Pointer); ok {
+	} else if p, ok := under(t).(*types.Pointer); ok {
 		if at = w.cell(x); at.known {
 			t = p.Elem()
 		}
@@ -303,23 +341,23 @@ func (w *writer) boxed(to Name, x ssa.Value) {
 
 // matters says if a value of this type can hold or lead to a text, a function or an object with one.
 func matters(t types.Type) bool {
-	if b, ok := mattersOf[t]; ok {
-		return b
+	if b, ok := mattersOf.Load(t); ok {
+		return b.(bool)
 	}
 	b := leads(t, map[types.Type]bool{})
-	mattersOf[t] = b
+	mattersOf.Store(t, b)
 	return b
 }
 
-var mattersOf = map[types.Type]bool{}
+var mattersOf sync.Map
 
 func leads(t types.Type, seen map[types.Type]bool) bool {
 	if seen[t] {
 		return false
 	}
 	seen[t] = true
-	if _, ok := types.Unalias(t).(*types.TypeParam); ok {
-		return true
+	if p, ok := types.Unalias(t).(*types.TypeParam); ok {
+		return !plain(p)
 	}
 	switch t := t.Underlying().(type) {
 	case *types.Array:
@@ -357,8 +395,8 @@ func leads(t types.Type, seen map[types.Type]bool) bool {
 
 // carries says if a function or an object of the project can be in a value of this type. In a text there is none.
 func carries(t types.Type) bool {
-	if b, ok := carriesOf[t]; ok {
-		return b
+	if b, ok := carriesOf.Load(t); ok {
+		return b.(bool)
 	}
 	seen := map[types.Type]bool{}
 	var in func(t types.Type) bool
@@ -391,11 +429,11 @@ func carries(t types.Type) bool {
 		return true
 	}
 	b := in(t)
-	carriesOf[t] = b
+	carriesOf.Store(t, b)
 	return b
 }
 
-var carriesOf = map[types.Type]bool{}
+var carriesOf sync.Map
 
 // asText says that only the text of what is at x gets to d, whatever a library puts there.
 func (w *writer) asText(d, x Name) {
@@ -412,6 +450,41 @@ func (w *writer) texts(d Name) {
 		w.is(x, Val{IsVal: ValObj, Obj: Obj{o, 0}})
 		w.is(x, Val{IsVal: ValMix, Mix: []string{"", ""}})
 	}
+}
+
+// plain says that a type parameter is only for numbers.
+func plain(p *types.TypeParam) bool {
+	b, ok := under(p).(*types.Basic)
+	if ok {
+		return b.Info()&types.IsString == 0 && b.Kind() != types.UnsafePointer
+	}
+	i, ok := p.Constraint().Underlying().(*types.Interface)
+	if !ok {
+		return false
+	}
+	var in func(t types.Type) bool
+	in = func(t types.Type) bool {
+		if u, ok := t.(*types.Union); ok {
+			for x := range u.Terms() {
+				if !in(x.Type()) {
+					return false
+				}
+			}
+			return true
+		}
+		switch u := t.Underlying().(type) {
+		case *types.Basic:
+			return u.Info()&types.IsString == 0 && u.Kind() != types.UnsafePointer
+		case *types.Interface:
+			for e := range u.EmbeddedTypes() {
+				if in(e) { // all of them hold, so one is enough
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return in(i)
 }
 
 func isString(t types.Type) bool {
