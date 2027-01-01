@@ -92,6 +92,9 @@ to be those of a `mitos` that kept nothing.
 lake --dir cli exe mitos-coverage stale ts --seed 100 --count 20 --steps 10
 ```
 
+`pnpm` and `yarn` are projects too: a workspace in TypeScript, with the real install. With `--while` somebody edits while `mitos` reads. Then the answer has to be the one of before or
+the one of after, or to say that files changed.
+
 It makes each difference as small as it gets, and lists each edit once with the two answers. The places of a project and what can be there are in
 [`StaleWorlds.lean`](../../cli/Coverage/StaleWorlds.lean). So it finds only what one of these places shows. The suite `Stale` runs a few steps for each language, and a reader
 that forgets its questions, which has to be found.
