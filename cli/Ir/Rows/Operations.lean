@@ -256,11 +256,17 @@ def Project.servedUnread (P : Project) : List Told := P.units.flatMap fun u =>
   let uses := u.steps.filterMap fun | .call c => c.callee.static.bind fun f => if f.startsWith "get " || f.startsWith "set " then none else (Script.unreadServer f).map fun p => (p, c) | _ => none
   (uses.take 1).map fun (p, c) => { op := none, who := c.site.word, at' := c.site.text, http := true, not := [""], why := s!"{c.site.text} has {p}, and what it serves is not read" }
 
+/-- As an interface, a router is also what reflection finds in its type, and that is one object for all of this type. A row made the router itself, and its routes are there. -/
+def made (V : Name → List Val) (p : Name) : List Val :=
+  let vs := V p
+  let own := vs.filter fun | .obj o _ => o.word != Only.viewWord | _ => true
+  if own.any (fun | .obj .. => true | _ => false) then own else vs
+
 def Project.served (P : Project) (D : Ways) : List Told :=
   let routes := servedRoutes P D
   routes ++ P.servedWhole D (routes.map (·.who)) ++ P.servedUnread ++ P.spoken D true
 where servedRoutes (P : Project) (D : Ways) : List Told :=
-  let S : Sol := { vals := P.words.vals, need := fun _ => true, loose := false }
+  let S : Sol := { vals := made P.words.vals, need := fun _ => true, loose := false }
   P.calls.flatMap fun c =>
   let at' := D.line c {}
   if told c "serves HTTP" then
@@ -270,8 +276,11 @@ where servedRoutes (P : Project) (D : Ways) : List Told :=
     let all := handlersOf P (given.flatMap P.words.vals)
     ((D.split c (c.args.drop 1 |>.eraseIdx 2)).flatMap fun (w, V) =>
       let hs := handlersOf P (given.flatMap V)
-      let makers := (given.flatMap fun g => (D.rests w c.site.word 24 [] 0 g {}).makers).eraseDups
-      (Web.serves V { c with args := c.args.take 5 }).flatMap fun o => fs.map fun f => { op := o.map Web.name, who := f, at' := D.line c w, http := true, not := all.filter (!hs.contains ·), makers }).eraseDups
+      -- What gives a router gives no handler: the routes of that one have theirs.
+      let vs := given.flatMap (made V)
+      let router := vs.any (fun | .obj .. => true | _ => false) && vs.all fun | .obj o _ => o.text.endsWith "› router" | .inst _ | .text _ | .mix _ => true | _ => false
+      let makers := if router then [] else (given.flatMap fun g => (D.rests w c.site.word 24 [] 0 g {}).makers).eraseDups
+      (Web.serves (made V) { c with args := c.args.take 5 }).flatMap fun o => fs.map fun f => { op := o.map Web.name, who := f, at' := D.line c w, http := true, not := all.filter (!hs.contains ·), makers }).eraseDups
   else if told c "serves one gRPC" then
     let hs := (c.args[1]?.map P.words.vals).getD []
     let fs := hs.filterMap fun | .func f => some f.text | _ => none
