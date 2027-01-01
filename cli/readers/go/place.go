@@ -190,6 +190,9 @@ func (w *writer) meet(c cell) {
 // read says what comes from an address.
 func (w *writer) read(d Name, addr ssa.Value) {
 	t := elemOf(addr)
+	if c := w.cell(addr); sealed(t) && c.known {
+		w.copy(d, c.at)
+	}
 	if structOf(t) != nil || !matters(t) {
 		return
 	}
@@ -220,6 +223,20 @@ func (w *writer) each(d, p Name, text bool) {
 	w.load(d, p, "[*]")
 }
 
+// sealed is a struct of a library without a field that others can name. Only the library knows what is in it, so it is a value too, and a row can say what it stands for.
+func sealed(t types.Type) bool {
+	s := structOf(t)
+	if s == nil || ownStruct(t) || !matters(t) {
+		return false
+	}
+	for f := range s.Fields() {
+		if f.Exported() {
+			return false
+		}
+	}
+	return true
+}
+
 func (w *writer) write(addr, v ssa.Value) {
 	t := v.Type()
 	c := w.cell(addr)
@@ -230,6 +247,9 @@ func (w *writer) write(addr, v ssa.Value) {
 		return nil
 	}
 	if s := structOf(t); s != nil {
+		if sealed(t) && c.known {
+			w.copy(c.at, w.val(v))
+		}
 		w.copyStruct(known(), s, typeName(t), w.source(v), 0)
 		return
 	}

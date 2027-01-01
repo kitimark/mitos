@@ -203,7 +203,7 @@ def needTools (mitos : String) (languages : List String) : IO Unit := do
   let has (l : String) := languages.any fun x => baseOf x == l || x == "http" && l != "lean"
   if has "go" then discard <| Cli.sh "go" #["version"]
   if has "lean" then for cmd in ["lean", "lake"] do discard <| Cli.sh cmd #["--version"]
-  if languages.any fun x => x == "c" || x == "cpp" then discard <| Cli.sh ((← IO.getEnv "CLANG").getD "clang") #["--version"]
+  if languages.any fun x => baseOf x == "c" || baseOf x == "cpp" then discard <| Cli.sh ((← IO.getEnv "CLANG").getD "clang") #["--version"]
   if has "ts" then
     discard <| Cli.sh "npm" #["--version"]
     let v := (← Cli.sh "node" #["--version"]).trimAscii.copy

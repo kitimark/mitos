@@ -1,6 +1,6 @@
 import re,os,sys,subprocess,concurrent.futures as cf,collections,shutil
 P=os.environ['IR_WORK']; C=os.environ.get('CASES',os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))+'/eval/coverage/cases/go'); D=P+'/poc/gocase'; M=os.environ.get('IR') or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))+'/cli/.lake/build/bin/mitos-ir'
-os.makedirs(D,exist_ok=True)
+os.makedirs(D,exist_ok=True); os.environ.setdefault('API','1') # what nothing calls can be called from outside, as mitos says
 today={l.split('\t')[0]:l.split('\t')[1] for l in open(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))+'/eval/coverage/today.tsv') if l.startswith('go/')}
 def run(f):
     n=f[:-4]; d=f'{D}/{n}'; shutil.rmtree(d,ignore_errors=True); os.makedirs(d)

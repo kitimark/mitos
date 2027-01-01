@@ -1,0 +1,9 @@
+== a.cpp
+struct A { void target() {} }; // target
+struct B { void target() {} };
+void start() { B b; b.target(); }
+== case
+form: a method of the same name of another class
+true: no
+asks: name
+target: A.target

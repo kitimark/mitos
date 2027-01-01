@@ -34,6 +34,8 @@ The bridge gives `Cli.Fact`, which is what `Cli/Found.lean` takes today. So the 
 5. **It says its compiler version,** and takes the version of the language from the project. Facts of two versions never meet.
 6. **It reads what it is asked for**, and holds no object of the compiler after it has written a unit.
 7. **A fix is general.** The case that showed the problem is a test. Its name and its shape are not in the code.
+8. **A function that is an object too is at each place as both.** In JavaScript a function has members, so its object stands beside it: also after `Object.assign`, and a `Proxy` has
+   the function that it is around. Then the object itself says nothing at a call (`Rules.funcs`), and a reader that gives only the object makes a wrong "no".
 
 A new step is added to the core only if no mix of the others can say it. The core has no old versions: a message of another form is refused.
 

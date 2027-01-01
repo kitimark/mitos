@@ -1,0 +1,7 @@
+== a.c
+struct target { int a; }; // target
+int start(struct target *x) { return x->a; }
+== case
+form: a type in the signature
+true: yes
+asks: name

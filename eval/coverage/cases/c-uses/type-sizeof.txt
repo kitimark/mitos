@@ -1,0 +1,7 @@
+== a.c
+struct target { int a; }; // target
+int start(void) { return sizeof(struct target); }
+== case
+form: a type that only sizeof names
+true: yes
+asks: name

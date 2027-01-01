@@ -276,7 +276,7 @@ counts does not depend on Git: a file behind a link, one that Git ignores and on
 
 A path is from the root or a whole one. **A question that is left out makes an old answer possible**, so ask too much and not too little. The one for Go follows the rules by which Go
 looks for packages, since Go does not say what it read. It does not ask for what Go keeps in GOROOT and in its cache of modules, which never changes for one
-version. The one for TypeScript asks the disk in one file, [`ts/files.ts`](ts/files.ts), and notes each path for the unit that needed it. A new file in Go is a question of it too, since names depend on which folders have Go. The one for Go misses a header of C outside of the package, and a `go` that is replaced by another one with the same version.
+version. The one for TypeScript asks the disk in one file, [`ts/files.ts`](ts/files.ts), and notes each path for the unit that needed it. A new file in Go is a question of it too, since names depend on which folders have Go. It asks for what a person writes, also in a folder outside of the repository, and not for what cgo makes of it. It misses a header of C outside of the package, and a `go` that is replaced by another one with the same version.
 
 **The one for TypeScript and JavaScript** needs Node.js 22.18 or newer, which runs TypeScript as it is, and npm. The first question installs TypeScript 6.0.3 by a lock file with hashes.
 A project that has a TypeScript from 5.5 to 6 is read with its own, and one with version 7 is read with 6.0.3, since the checker of 7 is a process of its own and each question to it is a message. The reader may use three
@@ -294,10 +294,11 @@ cannot lead to Go or come from it. `mitos doctor` says so, and how many files it
 **The one for Go** loads each module with the `go` of the user. If Go refuses one, or does not find a library, the reader loads it once more with a
 `go.mod` of its own, which needs no network and changes no file. It replaces each module with the folder that has it: one of the repository if a
 `replace` or a `go.work` says so, or the one in the cache of Go for exactly the version that the real `go.mod` writes down. So a missing `go.sum` or a version of Go that is
-not here loses no link. If an import is still not found, the module gets a hole in each relation. Its ends are what it can lead to: its own folder, the
-modules of the repository that its `go.mod` or its `go.work` replaces, uses or requires, and code from outside. Another module of the repository is not in
-it, also not through a library: Go would read a copy of that module, and its names start with its path and not with a folder. The holes have no ends if the
-`go.mod` cannot be read, or if an import is not found and the `go.work` or the imports of a file cannot be read. A version is what the `go.mod` says, also if a library that nobody can fetch would ask for a newer one.
+not here loses no link. A folder that a `replace` names is code of the project, also if Git does not have it.
+
+**A package that Go cannot compile, or a module that it cannot load,** has a gap, and only its declarations are known. It can do to each package that it imports what code outside of the
+project can do ([`unread.go`](go/unread.go)): put its own values into the exported variables and fields, call the exported functions, and hand on what it gets. So what rests on such a
+place is open, and the rest stays as it is.
 
 ## What `mitos show` asks
 

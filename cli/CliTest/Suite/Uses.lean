@@ -59,15 +59,15 @@ def uses : Suite where
     p.case "an edit that is built" do
       p.edit base "def two" "\n\ndef two"; p.edit base "Nat := 7" "Nat := 8"; build
       expectEq "uses" (← using_ p) (some [])
-    p.case "a build of another text tells nothing about the lines" do
+    p.case "after a build of another text the lines are those of the commit, and nobody uses this one" do
       p.edit base "Nat := 7" "Nat := 9"
-      expectEq "uses" (← using_ p) (some ["Top.lean", "Use.lean"])
+      expectEq "uses" (← using_ p) (some [])
     build
     p.case "a use through what a theorem says" do
       p.edit base "two : Nat := 2" "two : Nat := 1 + 1"
       expectEq "uses" (← using_ p) (some ["Top.lean", "Use.lean"])
       let r ← p.run ["checks"]
-      r.says ["2 of them use what changed.\n  pkg/Toy/Top.lean:3  theorem top : True := (fun _ => trivial) less\n  pkg/Toy/Use.lean:3  theorem less", "look first at pkg/Toy/Use.lean", "Run them last:\n[to run] ./Far.sh"]
+      r.says ["2 of them use what changed.\n  pkg/Toy/Use.lean:3  theorem less", "\n  pkg/Toy/Top.lean:3  theorem top : True := (fun _ => trivial) less\n", "look first at pkg/Toy/Use.lean", "Run them last:\n[to run] ./Far.sh"]
     p.case "a use in a proof goes no further" do
       p.edit base "  decide" "  exact Nat.lt_succ_self 2"
       expectEq "uses" (← using_ p) (some ["Use.lean"])

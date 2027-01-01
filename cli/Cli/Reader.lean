@@ -39,10 +39,6 @@ structure Reader where
   compiled : Bool := true
   source : List (String × String)
   build : String × List String
-  /-- What to add to the call for a question about direct uses. Then it reads the tests too, if it does not read them like other code. -/
-  direct : List String := []
-  /-- It speaks the contract of `Ir/Basic.lean`. What all of these say is solved as one program. -/
-  core : Bool := false
   /-- The build also needs the text of `file`, because the reader has to fit the project. -/
   fits : Bool := false
 
@@ -57,6 +53,7 @@ def readers : List Reader := [
       ("go.sum", include_str ".." / "readers" / "go" / "go.sum"),
       ("index.go", include_str ".." / "readers" / "go" / "index.go"),
       ("leftout.go", include_str ".." / "readers" / "go" / "leftout.go"),
+      ("unread.go", include_str ".." / "readers" / "go" / "unread.go"),
       ("linked.go", include_str ".." / "readers" / "go" / "linked.go"),
       ("main.go", include_str ".." / "readers" / "go" / "main.go"),
       ("pen.go", include_str ".." / "readers" / "go" / "pen.go"),
@@ -65,7 +62,6 @@ def readers : List Reader := [
       ("schema.go", include_str ".." / "readers" / "go" / "schema.go"),
       ("steps.go", include_str ".." / "readers" / "go" / "steps.go"),
       ("types.go", include_str ".." / "readers" / "go" / "types.go")]
-    core := true
     build := ("go", ["build", "-o", "reader", "."]) },
   -- Clang says what each file does, and the reader is a program in Go that reads that. A project in C without Clang has no answer.
   { name := "c", file := "compile_commands.json", endings := [".c", ".cc", ".cpp", ".cxx"], rels := ["uses", "can-be", "takes"] ++ crossing
@@ -85,7 +81,6 @@ def readers : List Reader := [
       ("steps.go", include_str ".." / "readers" / "c" / "steps.go"),
       ("views.go", include_str ".." / "readers" / "c" / "views.go"),
       ("words.go", include_str ".." / "readers" / "c" / "words.go")]
-    core := true
     build := ("go", ["build", "-o", "reader", "."]) },
   -- Only the Lean that made a compiled file can read it, so the reader is built with the Lean of the project.
   { name := "lean", file := "lean-toolchain", rels := ["states", "computes", "proves", "names", "runs", "uses", "takes"] ++ crossing, fits := true
@@ -107,7 +102,6 @@ def readers : List Reader := [
       ("Run.lean", include_str ".." / "readers" / "lean" / "Run.lean"),
       ("Steps.lean", include_str ".." / "readers" / "lean" / "Steps.lean"),
       ("Main.lean", include_str ".." / "readers" / "lean" / "Main.lean")]
-    core := true
     -- Each file after the ones that it imports, and the C that comes of them beside each other. The parser of Lean looks for its own functions in the program, so they stay in it.
     build := ("sh", ["-ec", "mv peek.c native.c; for m in Cli/Registered/Derive Cli/Registered/Needs Cli/Registered/Runs Say Lex Disk Peek Parse World Project Registry Gaps Said Run Steps Main; do LEAN_PATH=. lean -o $m.olean -c $m.c $m.lean; done; " ++
       "ls *.c Cli/Registered/*.c | xargs -P4 -I{} leanc -c -O3 -DNDEBUG -o {}.o {}; leanc -rdynamic -o reader *.o Cli/Registered/*.o; rm -r *.c *.o *.olean Cli"]) },
@@ -132,7 +126,6 @@ def readers : List Reader := [
       ("start.ts", include_str ".." / "readers" / "ts" / "start.ts"),
       ("steps.ts", include_str ".." / "readers" / "ts" / "steps.ts"),
       ("tsconfig.json", include_str ".." / "readers" / "ts" / "tsconfig.json")]
-    core := true
     -- Node runs TypeScript as it is, so nothing is compiled.
     build := ("sh", ["-ec", "npm ci --ignore-scripts --no-audit --no-fund >&2; a=app-$$; mkdir ../$a; mv *.ts package.json node_modules ../$a/; sed \"s/APP/$a/\" start.sh > reader; chmod +x reader"]) }]
 
@@ -204,17 +197,6 @@ private def Reader.failed (r : Reader) (root why : String) : IO Found := do
   match r.web with
   | some web => return if ← has web then .failHttp "reader" r.name r.rels why else { failed := all.failed }
   | none => return { failed := all.failed }
-
-/-- What a reader finds, which is kept for as long as what it asked the disk has the same answers. -/
-def Reader.read (r : Reader) (root : String) (onDisk : List String) (calls : List String) (direct : Bool := false) : IO Found := do
-  let more := if direct then r.direct else []
-  try
-    let facts ← keptByAnswers root (if more.isEmpty then r.name else s!"direct-{r.name}") (hash (r.source, more ++ calls, Kept.version)) do
-      -- Without it the reader could only say that a file is not found.
-      let version ← match r.tool with | some (c, version) => sh c #[version] root | none => pure ""
-      IO.ofExcept (Fact.parse r.name r.rels (← sh (← built r root version onDisk).toString (root :: more ++ calls).toArray root))
-    IO.ofExcept (Found.ofFacts (grounded (if direct then facts else forWalk facts)))
-  catch e => r.failed root (((toString e).take 600).copy)
 
 /-- It changes with each change of the contract. -/
 def contract : UInt64 := hash [include_str ".." / "Ir" / "Basic.lean", include_str "Codec.lean"]
@@ -289,10 +271,6 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
         let us := us.map fun u => { u with decls := u.decls.filter fun d => d.kind != "method" || used.contains d.name.text }
         let by_ := if rs.any (·.name == "ts") then some "TypeScript" else none
         return Ir.forTests shown read ++ Ir.named shown rels who directRefs by_ us ++ Ir.callsFor calls shown (fun _ => []) us
-      -- Nothing runs in a type, a field or a constant, so a walk has none. In Lean each declaration is one.
-      let us := us.map fun u =>
-        let runs := Std.HashSet.ofList (u.fns.map (·.name.text))
-        { u with decls := u.decls.filter fun d => !["type", "field", "const", "var"].contains d.kind || runs.contains d.name.text || d.file.endsWith ".lean" }
       let disk := Std.HashSet.ofList onDisk
       let s ← Ir.solved alone disk.contains shown (rels ++ Ir.Program.libraryRels) who walkRefs us
       unless s.ok do throw (.userError "the check refuses the answer")
@@ -318,7 +296,6 @@ def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (di
 
 /-- What one reader finds for a walk, by itself. -/
 def Reader.found (r : Reader) (root : String) (onDisk : List String) : IO Found := do
-  if !r.core then return ← r.read root onDisk []
   let some (_, f) := (← readCore [r] root onDisk [] false false).head? | return .fail "reader" r.name r.rels "it gave nothing"
   return f
 

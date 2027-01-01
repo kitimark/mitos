@@ -5,7 +5,7 @@ public import CliTest.Suite.Grpc
 public section
 
 /-!
-Which HTTP operation a handler serves, in Go (`readers/go/routes.go`).
+Which HTTP operation a handler serves, in Go (`Ir/Rows/GoNet.lean`).
 
 `testdata/routes` is a program that registers routes, and that answers a request which stands in its arguments: each handler writes its own name. So the router
 of Go says who serves a request, and `mitos` has to say the same of the operation.
@@ -135,13 +135,6 @@ def routes : Suite where
     p.case "a package that puts the router of another one below a path, and that does not compile" do
       p.edit "server.go" "\t\"net/http\"\n" ""
       openFor (← p.answer 3 (ask "api.API.list" ["--back"])) "does not compile"
-    p.case "the paths of `http.ServeMux`" do
-      let dir := c.tmp / "paths"
-      IO.FS.createDirAll dir
-      IO.FS.writeFile (dir / "go.mod") "module paths\n\ngo 1.26\n"
-      IO.FS.writeFile (dir / "routepath.go") (← IO.FS.readFile (c.cli / "readers/go/routepath.go"))
-      IO.FS.writeFile (dir / "routepath_test.go") ((← p.read "paths.go.txt") ++ "\nfunc last(name string) string { return name }\n")
-      let r ← exec dir "go" #["test", "-count=1", "."]; r.code? 0
     let odd ← c.copy "odd" (c.cli / "CliTest/testdata/odd")
     odd.case "a route that is easy to take for another one is right or a hole" do
       let paths := ["literal", "filled", "replaced", "second", "set", "bare", "pre/x", "sa/1", "sb/2", "e/a:b", "e/a%2Fb", "old/rw", "kept/st", "after", "key", "self",
@@ -186,9 +179,16 @@ def routes : Suite where
     g.write "mitos.toml" "use = [\"grpc\"]\n\n[[wire]]\nfrom = \"operation\"\nfollow = \"forwards\"\nto = \"operation\"\n"
     g.commit
     g.case "a gateway of gRPC calls the same operations" do
-      compare g (ends "forwards") (["ask", ·]) [("GET /v1/health/a", "GET /v1/health/{}"), ("GET /v1/shelves/3/health", "GET /v1/shelves/{}/health"), ("POST /v1/health:all", "POST /v1/health:all"),
+      -- The handler that was generated sends the operation. What the server really got is among them, and not one of a neighbour.
+      let requests := [("GET /v1/health/a", "GET /v1/health/{}", "grpc.health.v1.Health/List"), ("GET /v1/shelves/3/health", "GET /v1/shelves/{}/health", "grpc.health.v1.Health/List"),
+        ("POST /v1/health:all", "POST /v1/health:all", "twin.v1.Items/Get"),
         -- Two services that have the same method.
-        ("GET /v1/items/3", "GET /v1/items/{}"), ("GET /v1/orders/3", "GET /v1/orders/{}")]
+        ("GET /v1/items/3", "GET /v1/items/{}", "twin.v1.Orders/Get"), ("GET /v1/orders/3", "GET /v1/orders/{}", "twin.v1.Items/Get")]
+      let said := (← must g.dir "go" (#["run", "."] ++ (requests.map (·.1)).toArray)).splitOn "\n"
+      for (request, op, other) in requests do
+        let some who := said.findSome? fun l => (l.dropPrefix? (request ++ "\t")).map (·.copy) | throw (.userError s!"nobody answered {request}: {said}")
+        let j ← g.answer 0 ["ask", op]
+        reaches j s!"operation:{who}"; noReach j s!"operation:{other}"
       compare g servers (["ask", ·]) [("GET /v1/version/x", "GET /v1/version/{}")]
       -- The function that nothing calls registers nothing.
       reaches (← g.answer 0 ["ask", "GET /v1/health/{}"]) "code:shop.health.Check"

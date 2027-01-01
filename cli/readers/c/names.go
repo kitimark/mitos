@@ -91,9 +91,36 @@ type namer struct {
 }
 
 func (x *namer) ref(from, to Name, how, at string) {
+	if x.w.r.first {
+		x.w.r.tell(from, to, at)
+		return
+	}
 	if r := (Ref{from, to, how, at}); from.Text != "" && to.Text != "" && from != to && !x.done[r] {
 		x.done[r] = true
 		x.w.unit.Refs = append(x.w.unit.Refs, r)
+	}
+}
+
+// tell keeps that the compiler explains a word at a line of a function.
+func (r *reader) tell(from, to Name, at string) {
+	w := to.Text
+	if t, ok := strings.CutPrefix(w, "type "); ok {
+		t, field, _ := strings.Cut(t, "@")
+		_, field, _ = strings.Cut(field[strings.LastIndexByte(field, ':')+1:], ".")
+		if w = lastPart(t); field != "" {
+			w = lastPart(field)
+		}
+	} else {
+		w = lastName(w[strings.LastIndexByte(w, '/')+1:])
+	}
+	i := strings.LastIndexByte(at, ':')
+	line, _ := strconv.Atoi(at[i+1:])
+	if r.told == nil {
+		r.told = map[string][]int{}
+	}
+	k := from.Text + " " + w
+	if !slices.Contains(r.told[k], line) {
+		r.told[k] = append(r.told[k], line)
 	}
 }
 
@@ -167,6 +194,7 @@ func (w *writer) declare() {
 				}
 			} else {
 				last = w.fields(t, shown, "", m.info[n.base].list, last)
+				w.stands(id)
 			}
 			w.unit.Decls = append(w.unit.Decls, Decl{Name: t, Shown: shown, File: f, First: n.line, Last: last, Kind: "type"})
 		}
@@ -256,6 +284,79 @@ func (w *writer) way(id string, off int) []Name {
 	return out
 }
 
+// stands says which virtual method of a class can stand for which one of a class above it. One without code is declared here.
+func (w *writer) stands(id string) {
+	r, m := w.r, w.m
+	for _, e := range m.info[m.info[id].base].list {
+		f := m.info[e]
+		if f.kind != "subprogram" || f.virtual < 0 || f.link == "" {
+			continue
+		}
+		s, file := w.symbol(f.link)[0], r.path(m, f.file)
+		if len(r.defs[f.link]) == 0 && own(file) && !w.names.out[s.Text] {
+			w.names.out[s.Text] = true
+			w.unit.Decls = append(w.unit.Decls, Decl{Name: s, Shown: r.spoken(f.link), File: file, First: f.line, Last: f.line, Kind: "method"})
+		}
+		for _, b := range m.above(id, f, 0) {
+			w.names.ref(w.symbol(b)[0], s, "can-be", place(file, f.line))
+		}
+	}
+}
+
+// above gives the methods that this one of a class takes the place of, in the nearest class of each line above.
+func (m *module) above(id string, f note, deep int) (out []string) {
+	for _, e := range m.info[m.info[id].base].list {
+		b := m.info[e]
+		if b.kind != "inheritance" || deep > 20 {
+			continue
+		}
+		up, _ := m.strip(b.base)
+		found := false
+		for _, e := range m.info[m.info[up].base].list {
+			g := m.info[e]
+			if g.kind == "subprogram" && g.virtual >= 0 && g.link != "" && (g.name == f.name && m.takes(g) == m.takes(f) || g.name[0] == '~' && f.name[0] == '~') {
+				out, found = append(out, g.link), true
+			}
+		}
+		if !found {
+			out = append(out, m.above(up, f, deep+1)...)
+		}
+	}
+	return out
+}
+
+// takes says the types of the arguments of a method, without the object.
+func (m *module) takes(f note) string {
+	s := ""
+	if l := m.info[m.info[f.base].base].list; len(l) > 2 {
+		for _, t := range l[2:] {
+			s += m.canon(t, 0) + " "
+		}
+	}
+	return s
+}
+
+// spoken gives the name for a person of a function that has no code here. A virtual method of the project has its folder too.
+func (r *reader) spoken(link string) string {
+	if r.bodiless == nil {
+		r.bodiless = map[string]string{}
+		for _, u := range sorted(r.mods) {
+			m := r.mods[u]
+			for id, f := range m.info {
+				if f.kind == "subprogram" && f.virtual >= 0 && f.link != "" && r.bodiless[f.link] == "" {
+					if p := r.path(m, f.file); own(p) {
+						r.bodiless[f.link] = inFolder(p, m.shown(id))
+					}
+				}
+			}
+		}
+	}
+	if s := r.bodiless[link]; s != "" {
+		return s
+	}
+	return readable(link)
+}
+
 // decl declares a function and says what its code names.
 func (w *writer) decl(f *fun) {
 	r, m := w.r, w.m
@@ -268,23 +369,26 @@ func (w *writer) decl(f *fun) {
 	if k := m.info[n.scope].kind; k == "structure_type" || k == "union_type" {
 		kind = "method"
 	}
-	d := Decl{Name: w.name, Shown: r.shown(m, f.dbg), File: file, First: n.line, Last: last, Kind: kind}
+	d := Decl{Name: w.name, Shown: r.shown(m, f.dbg), File: file, First: n.line, Last: last, Kind: kind, Outside: w.anyone(f) && f.name != "main"}
 	if !own(file) { // of a header of a library: a name, and no place
 		d.File, d.First, d.Last = "", 0, 0
 		w.unit.Decls = append(w.unit.Decls, d)
 		return
 	}
 	w.unit.Decls = append(w.unit.Decls, d)
-	x, here := w.names, place(file, n.line)
+	x, here, from := w.names, place(file, n.line), w.name
+	if o := m.around(f); o != "" { // what a lambda names is named by the function that it is in
+		from = w.symbol(o)[0]
+	}
 	for _, t := range m.info[m.info[n.base].base].list {
 		if t, _ := r.type_(m, t); t.Text != "" {
-			x.ref(w.name, t, "type", here)
+			x.ref(from, t, "type", here)
 		}
 	}
 	for _, v := range f.slots {
 		if l := m.info[v]; l.line > 0 {
 			if t, _ := r.type_(m, l.base); t.Text != "" {
-				x.ref(w.name, t, "type", place(file, l.line))
+				x.ref(from, t, "type", place(file, l.line))
 			}
 		}
 	}
@@ -299,13 +403,13 @@ func (w *writer) decl(f *fun) {
 			if v.kind == 'g' && !strings.HasPrefix(v.name, "llvm.") {
 				s := w.symbol(v.name)[0]
 				if w.isFun(v.name) {
-					x.ref(w.name, s, "uses", at)
+					x.ref(from, s, "uses", at)
 					if s.Unit == "" && x.out[s.Text] == false {
 						x.out[s.Text] = true
-						w.unit.Decls = append(w.unit.Decls, Decl{Name: s, Shown: readable(s.Text), Kind: "func"})
+						w.unit.Decls = append(w.unit.Decls, Decl{Name: s, Shown: r.spoken(s.Text), Kind: "func"})
 					}
 				} else if g := m.globals[v.name]; g != nil && g.dbg != "" || s.Unit != "" && s.Unit != m.name {
-					x.ref(w.name, s, "uses", at)
+					x.ref(from, s, "uses", at)
 				}
 			}
 			for _, s := range v.sub {
@@ -321,9 +425,9 @@ func (w *writer) decl(f *fun) {
 				if s := m.declared(v.slot); s != "" {
 					if !x.out[v.slot] { // what is called there, for a person
 						x.out[v.slot] = true
-						w.unit.Decls = append(w.unit.Decls, Decl{Name: Name{"", v.slot, v.slot}, Shown: readable(s), Kind: "method"})
+						w.unit.Decls = append(w.unit.Decls, Decl{Name: Name{"", v.slot, v.slot}, Shown: r.spoken(s), Kind: "method"})
 					}
-					x.ref(w.name, w.symbol(s)[0], "uses", at)
+					x.ref(from, w.symbol(s)[0], "uses", at)
 				}
 			}
 		}
@@ -334,16 +438,39 @@ func (w *writer) decl(f *fun) {
 				o, _ := strconv.Atoi(a.key[i+1:])
 				if ids := m.structs[strings.ReplaceAll(a.key[:i], "> >", ">>")]; len(ids) > 0 {
 					for _, t := range w.way(ids[0], o) {
-						x.ref(w.name, t, "uses", at)
+						x.ref(from, t, "uses", at)
 					}
 				}
 			} else if a.root != nil && a.root.note != "" && !a.whole {
 				for _, t := range w.way(a.root.note, a.off) {
-					x.ref(w.name, t, "uses", at)
+					x.ref(from, t, "uses", at)
 				}
 			}
 		}
 	}
+}
+
+// around gives the function that a lambda is written in, and nothing for another function.
+func (m *module) around(f *fun) string {
+	n := m.info[f.dbg]
+	if n.name != "operator()" || m.info[n.scope].name != "" || m.info[n.scope].kind != "structure_type" {
+		return ""
+	}
+	if m.coded == nil {
+		m.coded = map[string]string{}
+		for s, g := range m.funcs {
+			m.coded[g.dbg] = s
+		}
+	}
+	for k, deep := m.info[n.scope].scope, 0; k != "" && deep < 20; k, deep = m.info[k].scope, deep+1 {
+		if s := m.coded[k]; s != "" {
+			if o := m.around(m.funcs[s]); o != "" {
+				return o
+			}
+			return s
+		}
+	}
+	return ""
 }
 
 // declared gives the method that a class declares at a place of its table.

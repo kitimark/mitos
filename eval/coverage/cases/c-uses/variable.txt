@@ -1,0 +1,7 @@
+== a.c
+static int target = 1; // target
+int start(void) { return target; }
+== case
+form: a variable of the file
+true: yes
+asks: name
