@@ -322,13 +322,13 @@ def callers : Suite where
           for (_, b) in k.yes.filter (·.1 == a) do reaches j (v b)
           let all ← reached j
           for (_, b) in k.no.filter (·.1 == a) do expect s!"{a} does not reach {b}" (!all.contains (v b)) s!"{all}"
-          for (_, b) in k.maybe.filter (·.1 == a) do expect s!"{a} can reach {b}, and no line says it" (["fits", "given"].contains ((← graded j (v b)).getD "")) s!"{all}"
+          for (_, b) in k.maybe.filter (·.1 == a) do expect s!"{a} can reach {b}, and no line says it" (["fits", "only by a library"].contains ((← graded j (v b)).getD "")) s!"{all}"
         for b in ((k.yes ++ k.no ++ k.maybe).map (·.2)).eraseDups do
           let j ← p.answer 0 (ask [v b, "--back"])
           let all ← reached j
           for (a, _) in k.yes.filter (·.2 == b) do expect s!"{b} is reached by {a}" (all.contains (v a)) s!"{all}"
           for (a, _) in k.no.filter (·.2 == b) do expect s!"{b} is not reached by {a}" (!all.contains (v a)) s!"{all}"
-          for (a, _) in k.maybe.filter (·.2 == b) do expect s!"{b} can be reached by {a}, and no line says it" (["fits", "given"].contains ((← graded j (v a)).getD "")) s!"{all}"
+          for (a, _) in k.maybe.filter (·.2 == b) do expect s!"{b} can be reached by {a}, and no line says it" (["fits", "only by a library"].contains ((← graded j (v a)).getD "")) s!"{all}"
     let q ← c.project "one" [mod, ("v.go", one), ("mitos.toml", "use = [\"grpc\"]\n")]
     q.case "the function has one name in each answer" do
       (← shown q ["ask", "A", "--to", "y"]).says ["Does code v.A lead to code v.y? no, unless the code hands it on as data", "basis: Go's type checker"]
