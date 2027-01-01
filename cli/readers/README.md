@@ -210,7 +210,7 @@ it. Today these are:
 - **Go:** when a library calls what it was given, such as a handler. A server with a setting in front of all its paths, such as a base path from a file: each of its routes is a hole, and none is known. To name them behind an unknown start is the next step. A router of HTTP that is not the one of Go, chi, gorilla, gin, echo or `common/route` of Prometheus, and what such a router does if no route fits and a field says so, like `NotFoundHandler` of gorilla. A library that hands a value on to another one, which looks for an
   interface of its own. What the library of protobuf does with a message. A value of type `any`
   that comes out of a library, or through a call of a function that is a value. Code for another system. Tests are read only for a question about direct uses.
-- **TypeScript:** a library that runs something that never got to it. What a file does that is not in the project and that nothing imports. Tests are read like all other code. Other limits are in
+- **TypeScript:** a library that runs something that never got to it. What a file does that is not in the project and that nothing imports. Tests are read only for a question about direct uses. Other limits are in
   [the README of the reader](ts/README.md#what-it-does-not-do).
 - **Lean:** code in C outside of the project that calls what is exported, a changed option in a lakefile, and a name that a tactic puts together from parts of words.
 

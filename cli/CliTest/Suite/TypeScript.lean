@@ -51,7 +51,7 @@ export function unknown(r: ConnectRouter, o: ServiceImpl<typeof Orders>) { retur
       step (← p.answer 0 ["ask", "Orders/Get"]) "web/src/server.orders.get" "web/src/server.ts:3"
       step (← p.answer 0 ["ask", "Orders/Cancel"]) "web/src/server.cancel" "web/src/server.ts:4"
       p.edit "web/src/server.ts" "{ return r; }" "{ r.service(Orders, o); }"
-      openFor (← p.answer 3 ["ask", "Orders/Get"]) "registers a value that does not show what serves shop.orders.v1.Orders/Get"
+      openFor (← p.answer 3 ["ask", "Orders/Get"]) "web/src/server.ts:5 serves an operation that is not known"
     p.case "a client behind an interface" do
       p.write "web/src/api.ts" "import { ordersClient } from \"./client\";
 export interface Api { get(r: { id: string }): Promise<{ title: string }> }
@@ -71,7 +71,7 @@ export function open<T>(b: Box<T>) { return (b.get as NonNullable<T>); }\nexport
       reaches (← p.answer 0 ["ask", "box.open", "--back"]) "code:web/src/box.load"
     p.case "a value of type any" do
       p.edit page returned "return (title as any).heading();"
-      openFor (← p.answer 3 heading) "web/src/page.ts:18 calls heading of a value whose type is any"
+      openFor (← p.answer 3 heading) "web/src/page.ts:18 calls something that is not known"
       -- It can only be something with this name.
       expectEq "another name is not touched" ((← texts (← p.answer 0 ["ask", "clientFor", "--back"]) "open_because")) []
     p.case "an operation that a client calls by another spelling" do
@@ -294,7 +294,7 @@ export function plain() { for (const x of [1, 2]) void `${x}` }\n")]
       for n in ["plain", "data"] do (← q.run ["ask", s!"v.{n}"]).says ["missing: none", "what does it reach: nothing"]
       -- Of `unknown` nobody knows it.
       q.append "v.ts" "export function any(x: unknown) { return `${x}` }\n"
-      openFor (← q.answer 3 ["ask", "v.any"]) "makes a text of x, and nobody knows what that is"
+      openFor (← q.answer 3 ["ask", "v.any"]) "v.ts:3 calls a function that the library gives"
     p.case "a function that gets somewhere in another way" do
       let tsconfig := "{ \"compilerOptions\": { \"strict\": true, \"noImplicitAny\": false, \"skipLibCheck\": true, \"types\": [], \"target\": \"es2022\", \"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"jsx\": \"preserve\" } }\n"
       let q ← c.project "jsx" [("mitos.toml", "use = [\"grpc\"]\n"), ("tsconfig.json", tsconfig),
@@ -317,10 +317,10 @@ export function read(o: Named, k: string) { return o[k] }
 export function cast(o: { [k: string]: unknown }) { return (o.f as () => void)() }
 export function each(all: Set<unknown>) { all.forEach((x) => (x as () => void)()) }
 export function to() {}\nexport const kept = [to];\n")]
-      openFor (← q.answer 3 ["ask", "v.key"]) "v.ts:2 takes a member whose name is computed: k"
-      openFor (← q.answer 3 ["ask", "v.cast"]) "whose type says nothing"
-      openFor (← q.answer 3 ["ask", "v.each"]) "whose type says nothing"
-      openFor (← q.answer 3 ["ask", "v.to", "--back"]) "v.ts:2 takes a member whose name is computed: k"
+      openFor (← q.answer 3 ["ask", "v.key"]) "v.ts:2 calls a function that the library gives"
+      openFor (← q.answer 3 ["ask", "v.cast"]) "v.ts:4 calls something that is not known"
+      openFor (← q.answer 3 ["ask", "v.each"]) "v.ts:5 calls a function that the library gives"
+      openFor (← q.answer 3 ["ask", "v.to", "--back"]) "v.ts:2 calls a function that the library gives"
       discard <| q.answer 0 ["ask", "v.read"]
       -- A value of which nobody knows the type, and that nobody calls here, is no hole.
       q.append "v.ts" "export function pass(x: unknown) { return [x] }\n"
@@ -334,7 +334,7 @@ export function kept() {}
 export function set(x: any, all: (() => void)[]) { all.push(kept); s.i = { m: () => x.kept(), n: () => { for (const f of all) f(); } }; }
 export function callM() { s.i.m(); }
 export function callN() { s.i.n(); }\n")]
-      openFor (← q.answer 3 ["ask", "v.callM"]) "v.ts:4 calls kept of a value whose type is any"
+      openFor (← q.answer 3 ["ask", "v.callM"]) "v.ts:4 calls a function that the library gives"
       -- A list says what it has.
       reaches (← q.answer 0 ["ask", "v.callN"]) "code:v.kept"
       reaches (← q.answer 3 ["ask", "v.kept", "--back"]) "code:v.callN"
@@ -434,7 +434,7 @@ export function callN() { s.i.n(); }\n")]
           "export function one(x: any) { return x[\"KEY\"](); }\nexport function two(y: any, k: \"get\" | \"put\") { return y[k](); }\n")]
       for key in ["get put", "get or put"] do
         q.edit "a.ts" "KEY" key
-        for n in ["Store.get", "Store.put"] do openFor (← q.answer 3 ["ask", n, "--back"]) "a.ts:3 takes k of a value whose type is any"
+        for n in ["Store.get", "Store.put"] do openFor (← q.answer 3 ["ask", n, "--back"]) "a.ts:3 calls a function that the library gives"
         discard <| q.answer 0 ["ask", "Store.rest", "--back"]
         q.edit "a.ts" key "KEY"
 

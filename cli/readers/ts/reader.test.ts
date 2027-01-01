@@ -1,5 +1,6 @@
 // What a reader promises, on small projects: node --test reader.test.ts
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -159,6 +160,20 @@ test("what was asked", () => {
   assert.deepEqual(index.asked.flatMap(q => q.is === "file" ? [q.path] : []).sort(), ["base.json", "tsconfig.json"])
   assert(index.asked.some(q => q.is === "folder" && q.path === "."))
   assert.deepEqual([a.test, u.get("a.test.ts")!.test], [false, true])
+})
+
+test("a file that Git knows and that is gone changes an answer", () => {
+  const root = mkdtempSync(join(tmpdir(), "mitos-ts-")), git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8" })
+  try {
+    writeFileSync(join(root, "a.ts"), ""); writeFileSync(join(root, "b.ts"), "")
+    git("init", "-q"); git("add", "-A")
+    const ask = () => { const x = reader(root)({ is: "index", list: [] }); assert(x.is === "units"); return { units: x.units, said: x.asked.flatMap(q => q.is === "command" ? [git(...q.run.slice(1))] : []) } }
+    const before = ask()
+    rmSync(join(root, "b.ts"))
+    const after = ask()
+    assert.deepEqual([before.units, after.units], [["a.ts", "b.ts"], ["a.ts"]])
+    assert.notDeepEqual(before.said, after.said)
+  } finally { rmSync(root, { recursive: true }) }
 })
 
 test("a library has one name in each project", () => {
