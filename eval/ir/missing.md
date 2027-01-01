@@ -33,7 +33,7 @@ For each of these the source was read, up to where the values are made.
 | `cmd/compile`, `Underlying` and `String` | 71 | `importer.anyType`: nobody makes a value of it |
 | `cmd/compile` `types2/named.go:279`, `noder/unified.go:258`, `base/base.go:21` | 18 | each of the three lists gets its functions in one place |
 | grpc-go `credentials/google/xds.go` | 36 | `NewWithMode` makes it of one TLS and one ALTS |
-| grpc-go `internal/transport/transport.go`, `mem.emptyBuffer` | 6 | only `Slice` and `MaterializeToBuffer` give one, and the transport calls neither |
+| grpc-go `internal/transport/transport.go` and who reads from it, `mem.emptyBuffer` | 10 | only `Slice` and `MaterializeToBuffer` give one, and the transport calls neither |
 
 ## Read, and it was a wrong "no"
 
@@ -50,5 +50,5 @@ Nobody should take these for right.
   `tools/local-tester/bridge`, `server/etcdserver/txn/delete.go:34`, `server/proxy/grpcproxy/election.go:54`.
 - typescript-go: 155, such as `internal/fswatch/debounce.go:121` (27), `internal/checker/nodecopy.go:211` (25), `internal/checker/checker.go:14081` (23),
   `internal/ls/lsutil/userpreferences.go:829` and `:760` (22), `internal/core/workgroup.go:74` (9), `internal/tsoptions` (18), and the file systems in `internal/execute`.
-- grpc-go: 59, such as `interop/client/client.go:144` (8), and one or two at each of about 45 places in `balancer/`, `internal/xds/` and `credentials/alts`.
+- grpc-go: 55, such as `interop/client/client.go:144` (8), and one or two at each of about 45 places in `balancer/`, `internal/xds/` and `credentials/alts`.
 - `cmd/compile`: 9, such as `ir/node.go:71`.
