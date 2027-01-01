@@ -1,6 +1,7 @@
 module
 
 public import Ir.Rows.Script
+public import Ir.Rows.Go
 
 public section
 
@@ -8,7 +9,7 @@ public section
 
 namespace Ir.Rows
 
-def all : List Row := Script.all
+def all : List Row := Script.all ++ Go.all
 
 /-- A method of a library that has no row can still be one that the project gave this object. Then it runs, next to what the library does. -/
 def ofObject (name : String) : Row :=
@@ -17,6 +18,7 @@ def ofObject (name : String) : Row :=
 /-- `own`: a unit of the project. `beside`: somebody keeps a description, a prototype or a proxy beside an object. -/
 def find (own : String → Bool) (beside : Bool) : Name → Option Row :=
   let script := table Script.all (fun n => Script.canon n.text) own
+  let go := table Go.all (fun n => Go.canon n.text) own
   fun n =>
     if own n.unit then none
     else if n.unit == "library" then match script n with
@@ -26,7 +28,7 @@ def find (own : String → Bool) (beside : Bool) : Name → Option Row :=
         | _ => none
     else if n.unit == "" && isPart n.text then
       if let some r := script n then some r else if beside then match n.text.splitOn " " with | how :: rest => some (Script.part how (" ".intercalate rest)) | [] => none else none
-    else none
+    else go n
 
 /-- These words keep something beside an object. -/
 def besideWords : List String := ["defineProperty", "defineProperties", "assign", "create", "setPrototypeOf", "getPrototypeOf", "__defineGetter__", "__defineSetter__", "Proxy", "getOwnPropertyDescriptors"]
