@@ -85,6 +85,18 @@ private def holders (ps : List Parsed) (files : List String) : List (Decl × Str
         ls.any fun l => if p.file.endsWith ".go" then folderOf p.file == folderOf f && (l.splitOn name).length > 1 || (l.splitOn "*").length > 1 && f.startsWith (folderOf p.file ++ "/") else (l.splitOn (name ++ "\"")).length > 1 && (up == "" || hasWord up l)
       (files.find? holds).map (d, ·)
 
+/-- A question that still runs must not hold the program back. -/
+private def leave (late : Bool) : IO UInt32 := do
+  if late then (← IO.getStdout).flush; IO.Process.exit 0
+  return 0
+
+/-- What one question found. -/
+private structure Came where
+  k : Known
+  states : List State
+  near : List State
+  holes : List String
+
 def impact (args : List String) : IO UInt32 := do
   let o ← options "impact" args
   let root ← root
@@ -114,55 +126,71 @@ def impact (args : List String) : IO UInt32 := do
     let moved := lines (← sh "git" #["diff", "--name-only", to, "--"] root)
     unless moved.isEmpty do notes := notes ++ [s!"{many moved.length "file"} {if moved.length == 1 then "is" else "are"} not as in {to} here, and the links are those of the files here"]
   let named := c.decls.filter (·.kind == .named)
-  -- Both questions, at the same time.
-  -- A walk over the values of TypeScript can take minutes, so that is only for `--all`.
-  let runs := langs.filter fun r => r != "ts" || o.all
-  let ask (names : Bool) : IO (Known × List State × List String) := do
-    let langs := if names then langs else runs
+  -- Who names what, of each language alone. What runs, of all that can have one program. A walk over the values of TypeScript can take minutes, so that is only for `--all`.
+  let (script, rest) := langs.partition (· == "ts")
+  let questions : List (List String × Bool) := if named.isEmpty then [] else
+    langs.map (fun l => ([l], true)) ++ (if rest.isEmpty then [] else [(rest, false)]) ++ if script.isEmpty || !o.all then [] else [(script, false)]
+  let ask (langs : List String) (names : Bool) : IO Came := do
     let k := Known.of (← wired root (wiringsOf langs) (direct := true) (names := names) (only := langs))
     unless k.w.lost.isEmpty do throw (.userError s!"not read: {reasons (k.w.lost.map (·.2))}")
-    let starts := k.states (named.map k.nameOf ++ c.wide)
-    let some seen := Mitos.ask k.w.graph (k.w.query true) (k.w.config.begin (k.w.from_ true starts)) | throw (.userError "the search did not pass its check")
-    return (k, seen.states, seen.holes.map (·.why))
-  let (answers, dark) ← if langs.isEmpty || named.isEmpty then pure ([], []) else do
-    let a ← IO.asTask (prio := .dedicated) (ask true)
-    let b : List (Known × List State × List String) ← if runs.isEmpty then pure [] else do pure [← ask false]
-    let a ← IO.ofExcept (← IO.wait a)
-    pure (a :: b, named.filter fun d => !(a :: b).any fun (k, _) => k.listed.contains (k.nameOf d))
-  let come := answers.foldl (init := (∅ : Std.HashSet String)) fun s (k, ss, _) => s.insertMany (ss.map fun x => k.whole x.name)
+    let starts := k.w.config.begin (k.w.from_ true (k.states (named.map k.nameOf ++ c.wide)))
+    let q := k.w.query true
+    let some seen := Mitos.ask k.w.graph q starts | throw (.userError "the search did not pass its check")
+    -- The same without a step into a `main`. What is left comes to the change only by a start of the program.
+    let some near := Mitos.ask k.w.graph { q with skip := fun s => q.skip s || lastPart ((s.name.splitOn "/").getLastD "") == "main" } starts | throw (.userError "the search did not pass its check")
+    return { k, states := seen.states, near := near.states, holes := seen.holes.map (·.why) }
+  let tasks ← questions.mapM fun (ls, names) => return (ls, names, ← IO.asTask (prio := .dedicated) (ask ls names))
+  -- One language that takes too long must not hide what is known of the others.
+  let most := if o.all then 1200 else 60
+  for _ in List.range (most * 10) do
+    if ← tasks.allM fun (_, _, t) => IO.hasFinished t then break
+    IO.sleep 100
+  let mut answers : List Came := []
+  let mut late := false
+  for (ls, names, t) in tasks do
+    let called := s!"{", ".intercalate ((spoken.filter (ls.contains ·.1)).map (·.2.1))}, {if names then "who names what" else "what runs"}"
+    if ← IO.hasFinished t then match t.get with
+      | .ok a => answers := answers ++ [a]
+      | .error e => notes := notes ++ [s!"{called}: {e}"]
+    else (notes, late) := (notes ++ [s!"{called}: this took more than {most} seconds, so nothing of it is here"], true)
+  let dark := if answers.isEmpty then [] else named.filter fun d => !answers.any fun a => a.k.listed.contains (a.k.nameOf d)
+  if script != [] && !o.all then notes := notes ++ ["of TypeScript only who names what was followed, and not where a value runs (--all does, and can take minutes)"]
+  let names (f : Came → List State) := answers.foldl (init := (∅ : Std.HashSet String)) fun s a => s.insertMany ((f a).map fun x => a.k.whole x.name)
+  let near := names (·.near)
+  let come := names (·.states)
   let own := Std.HashSet.ofList (c.decls.map (·.place))
   let headOf (p : Parsed) (d : Decl) := (Head.of d.file false d.first (p.text.extract (d.first - 1) d.last).toList).kind
   let rows := ps.flatMap fun p => (p.decls.filter (·.kind == .named)).filterMap fun d =>
-    if own.contains d.place || answers.any fun (k, _) => come.contains (k.nameOf d) then some (d, headOf p d) else none
+    if own.contains d.place || answers.any fun a => come.contains (a.k.nameOf d) then some (d, headOf p d) else none
   -- A file is a name too: a `#guard`, or the code of a module at its margin.
-  let fileHit (f : String) := come.contains f || f.endsWith ".lean" == false && !f.endsWith ".go" && come.contains (".".intercalate (f.splitOn ".").dropLast)
+  let fileIn (come : Std.HashSet String) (f : String) := come.contains f || f.endsWith ".lean" == false && !f.endsWith ".go" && come.contains (".".intercalate (f.splitOn ".").dropLast)
   let tests := rows.filter fun (d, _) => isTestFile d.file
-  let testFiles := unique (tests.map (·.1.file) ++ (ps.map (·.file)).filter fun f => isTestFile f && (fileHit f || touched.contains f))
+  let testFiles := unique (tests.map (·.1.file) ++ (ps.map (·.file)).filter fun f => isTestFile f && (fileIn come f || touched.contains f))
+  let direct := Std.HashSet.ofList (testFiles.filter fun f => touched.contains f || fileIn near f || tests.any fun (d, _) => d.file == f && answers.any fun a => near.contains (a.k.nameOf d))
   let theorems := rows.filter fun (d, kind) => d.file.endsWith ".lean" && ["theorem", "lemma"].contains kind && !isTestFile d.file
   let mains := rows.filter fun (d, _) => lastPart (Decl.plain d.name) == "main" && !isTestFile d.file
   -- A test that starts a program runs each `main` that it can find, so it can meet the change though no link says so.
   let starters := ps.flatMap fun p => (p.decls.filter fun d => d.kind == .named && startsProgram ("\n".intercalate (p.text.extract (d.first - 1) d.last).toList))
   let blind := if mains.isEmpty && c.gone.isEmpty then [] else
-    let from_ := answers.flatMap fun (k, _) => match Mitos.ask k.w.graph (k.w.query true) (k.w.config.begin (k.w.from_ true (k.states (starters.map k.nameOf)))) with
+    let from_ := answers.flatMap fun { k, .. } => match Mitos.ask k.w.graph (k.w.query true) (k.w.config.begin (k.w.from_ true (k.states (starters.map k.nameOf)))) with
       | some seen => seen.states.map fun x => k.whole x.name
       | none => []
     let all := Std.HashSet.ofList from_
-    unique ((ps.flatMap fun p => if isTestFile p.file && !testFiles.contains p.file && p.decls.any (fun d => d.kind == .named && (starters.contains d || answers.any fun (k, _) => all.contains (k.nameOf d))) then [p.file] else []))
+    unique ((ps.flatMap fun p => if isTestFile p.file && !testFiles.contains p.file && p.decls.any (fun d => d.kind == .named && (starters.contains d || answers.any fun a => all.contains (a.k.nameOf d))) then [p.file] else []))
   -- The checks of mitos.toml and of CI, if they follow these files.
   let (needs, opens) ← if !hasLean onDisk then pure ([], []) else do
     match ← (do answer root (← try defaultBase root catch _ => pure "HEAD") (touched.filter onDisk.contains)).toBaseIO with
     | .ok r => pure (r.needs, if r.complete then [] else r.doubts)
     | .error e => pure ([], [s!"the checks are not known: {e}"])
-  notes := notes ++ if runs == langs then [] else ["of TypeScript only who names what was followed, and not where a value runs (--all does, and can take minutes)"]
-  let holes := gather (unique (answers.flatMap (·.2.2)))
+  let holes := gather (unique (answers.flatMap (·.holes) |>.map fun h => (h.splitOn "\n").headD ""))
   let missing := c.gone.map (·.1)
   if o.json then
     let strs (xs : List String) : Lean.Json := .arr (xs.map Lean.Json.str).toArray
     let place (d : Decl) : Lean.Json := .mkObj [("name", d.name), ("at", placeOf d)]
     IO.println (Lean.Json.mkObj [("changed", .arr (named.map place).toArray), ("gone", strs missing), ("whole_files", strs c.wide), ("other_files", strs c.other), ("theorems", .arr (theorems.map (place ·.1)).toArray),
-      ("tests", .arr (tests.map (place ·.1)).toArray), ("test_files", strs testFiles), ("programs", .arr (mains.map (place ·.1)).toArray), ("reached", .arr (rows.map (place ·.1)).toArray),
+      ("tests", .arr (tests.map (place ·.1)).toArray), ("test_files", strs testFiles), ("only_start_a_program", strs (testFiles.filter (!direct.contains ·))), ("programs", .arr (mains.map (place ·.1)).toArray), ("reached", .arr (rows.map (place ·.1)).toArray),
       ("checks", strs (needs.map (·.run))), ("can_start_it", strs blind), ("open_because", strs (notes ++ holes ++ opens)), ("no_reader_has", strs (dark.map (·.name)))]).pretty
-    return 0
+    return ← leave late
   let most := if o.all then 1000000 else 12
   let say (title : String) (ls : List String) : IO Unit := unless ls.isEmpty do IO.println title; for l in cutTo (if o.all then 1000000 else 15) ls do IO.println l
   say s!"{many named.length "declaration"} changed in {many touched.length "file"}:" (byFolder (named.map fun d => (d.file, shortName d)) most)
@@ -171,20 +199,22 @@ def impact (args : List String) : IO UInt32 := do
   unless wide.isEmpty do IO.println s!"A line outside of a declaration changed, so all of the file counts: {", ".intercalate (wide.take most)}"
   unless held.isEmpty do IO.println s!"The text of a changed file is a part of {", ".intercalate ((unique (held.map fun (d, _) => s!"{d.name} ({d.file})")).take most)}, so that counts as changed"
   unless c.other.isEmpty do IO.println s!"No code that is read here: {", ".intercalate (c.other.take most)}{if c.other.length > most then s!" and {c.other.length - most} more" else ""}"
+  say s!"{many needs.length "check"} to run (`mitos run` does):" (needs.map fun n => s!"  {n.run}")
   say s!"{many theorems.length "theorem"} to check again:" (byFolder (theorems.map fun (d, _) => (d.file, shortName d)) 5)
   let (go, others) := testFiles.partition (·.endsWith ".go")
   let goRows := (tests.filter fun (d, _) => d.file.endsWith "_test.go" && ["Test", "Benchmark", "Fuzz", "Example"].any fun w => (lastPart d.name).startsWith w).map fun (d, _) => (folderOf d.file, lastPart d.name)
   say s!"{many goRows.length "test"} of Go to run again:" (byFolder (goRows ++ (go.filter fun f => !goRows.any (·.1 == folderOf f)).map fun f => (folderOf f, "another file")) most)
-  say s!"{many others.length "file"} with tests to run again:" (byFolder (others.map fun f => (folderOf f, (f.splitOn "/").getLastD "")) (if o.all then 1000000 else 80))
+  let (calls, starts) := others.partition direct.contains
+  say s!"{many calls.length "file"} with tests to run again:" (byFolder (calls.map fun f => (folderOf f, (f.splitOn "/").getLastD "")) (if o.all then 1000000 else 80))
+  say s!"{many starts.length "more file"} with tests that only start a program with the change:" (byFolder (starts.map fun f => (folderOf f, (f.splitOn "/").getLastD "")) (if o.all then 1000000 else 80))
   unless mains.isEmpty do IO.println s!"{many mains.length "program"} can behave in another way: {", ".intercalate ((mains.take most).map fun (d, _) => d.file)}"
   let rest := rows.length - tests.length - theorems.length - mains.length - (named.filter fun d => !isTestFile d.file && !(theorems.any (·.1 == d)) && !(mains.any (·.1 == d))).length
   if rest > 0 then IO.println s!"{many rest "more declaration"} that can behave in another way (--json has each)"
-  say s!"{many needs.length "check"} of mitos.toml or CI (`mitos run`):" (needs.map fun n => s!"  {n.run}")
   let blindRows := byFolder (blind.map fun f => (folderOf f, (f.splitOn "/").getLastD "")) (if o.all then 1000000 else 80)
   say s!"NOT KNOWN: {many blind.length "file"} with tests can start a program, and that can be one that changed. A [[link]] in mitos.toml says which:" blindRows
   let unsure := notes ++ (if dark.isEmpty then [] else [s!"no reader has {many dark.length "changed name"}, such as {", ".intercalate ((dark.take 3).map (·.name))}: build it, or read who uses it"]) ++ holes ++ opens
   unless unsure.isEmpty do
     say s!"NOT KNOWN, for {many unsure.length "reason"}. A test that is not listed can still fail:" ((if o.all then unsure else (alike unsure).take 6).map fun u => "  ? " ++ narrow (if o.all then u else (u.take 220).copy))
-  return 0
+  leave late
 
 end Cli.Commands
