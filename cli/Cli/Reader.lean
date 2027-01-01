@@ -49,6 +49,7 @@ def readers : List Reader := [
     tool := some ("go", "version")
     source := [("anyflow.go", include_str ".." / "readers" / "go" / "anyflow.go"), ("asked.go", include_str ".." / "readers" / "go" / "asked.go"),
       ("asks.go", include_str ".." / "readers" / "go" / "asks.go"), ("before.go", include_str ".." / "readers" / "go" / "before.go"),
+      ("behind.go", include_str ".." / "readers" / "go" / "behind.go"),
       ("broken.go", include_str ".." / "readers" / "go" / "broken.go"),
       ("brokenends.go", include_str ".." / "readers" / "go" / "brokenends.go"),
       ("brokenholes.go", include_str ".." / "readers" / "go" / "brokenholes.go"),
@@ -85,6 +86,9 @@ def readers : List Reader := [
       ("registrations.go", include_str ".." / "readers" / "go" / "registrations.go"),
       ("repair.go", include_str ".." / "readers" / "go" / "repair.go"),
       ("repository.go", include_str ".." / "readers" / "go" / "repository.go"),
+      ("routepath.go", include_str ".." / "readers" / "go" / "routepath.go"),
+      ("routers.go", include_str ".." / "readers" / "go" / "routers.go"),
+      ("routes.go", include_str ".." / "readers" / "go" / "routes.go"),
       ("rules.go", include_str ".." / "readers" / "go" / "rules.go"),
       ("sites.go", include_str ".." / "readers" / "go" / "sites.go"),
       ("statements.go", include_str ".." / "readers" / "go" / "statements.go"),
@@ -98,6 +102,9 @@ def readers : List Reader := [
       ("unsure.go", include_str ".." / "readers" / "go" / "unsure.go"),
       ("valuecalls.go", include_str ".." / "readers" / "go" / "valuecalls.go"),
       ("values.go", include_str ".." / "readers" / "go" / "values.go"),
+      ("whence.go", include_str ".." / "readers" / "go" / "whence.go"),
+      ("whencelist.go", include_str ".." / "readers" / "go" / "whencelist.go"),
+      ("whenceread.go", include_str ".." / "readers" / "go" / "whenceread.go"),
       ("workspace.go", include_str ".." / "readers" / "go" / "workspace.go"),
       ("go.mod", include_str ".." / "readers" / "go" / "go.mod"),
       ("go.sum", include_str ".." / "readers" / "go" / "go.sum")]

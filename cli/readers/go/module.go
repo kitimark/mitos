@@ -49,6 +49,7 @@ type reader struct {
 	sendings     []sending
 	registerings []registering
 	instances    map[string]*types.Func // see instanceName
+	routes       bool                   // some code registers a route of HTTP
 	// see tests.go
 	withTests bool
 	testless  string               // why the tests are left out
