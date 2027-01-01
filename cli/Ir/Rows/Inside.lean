@@ -136,10 +136,12 @@ def Inside.given (I : Inside) (p : Name) : Bool := Id.run do
 
 /-- Does this function give the request that it gets to somebody else, as somebody gave it to this one? Then that one is at these places. The second part is the method that it asks for. -/
 def Inside.next (I : Inside) (f : String) : List (Name × Option Name) :=
+  -- What a row makes has it from who called the row, as `http.StripPrefix(path, h)`.
+  let given (q : Name) : Bool := f.startsWith "‹" || I.given q
   let mine (a : Name) : Bool := (I.params.getD f []).contains a || (I.ways.defs.getD a []).any fun | .copy b => (I.params.getD f []).contains b | _ => false
   ((I.calls.getD f []).filterMap fun c => match c.callee with
-    | .value q => if c.args.length == I.arity.getD f 0 && c.args.any mine && I.given q then some (q, none) else none
-    | .method q m => if (m.word == "ServeHTTP" || m.word == ofProject "ServeHTTP") && (c.args.drop 1).any mine && I.given q then some (q, some m) else none
+    | .value q => if c.args.length == I.arity.getD f 0 && c.args.any mine && given q then some (q, none) else none
+    | .method q m => if (m.word == "ServeHTTP" || m.word == ofProject "ServeHTTP") && (c.args.drop 1).any mine && given q then some (q, some m) else none
     | _ => none).eraseDups
 
 /-- The handlers behind the middleware at these functions, and this middleware. -/
