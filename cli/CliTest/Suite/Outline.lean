@@ -52,7 +52,10 @@ def outline_ : Suite where
       let r ← p.run ["uses", "app.load", "gone.Name", "-o", "name"]; r.code? 1 "one of two"; r.says ["app.helper", "nothing is named gone.Name"]
     p.case "one language" do
       let r ← p.run ["uses", "draw", "--lang", "typescript"]; r.code? 0; r.says ["web/page.Page.open"]
-      let r ← p.run ["uses", "draw", "--lang", "go"]; r.code? 1; r.says ["web/page.ts has the word draw, and was not read"]
+      let r ← p.run ["uses", "draw", "--lang", "go"]; r.code? 1; r.says ["nothing is named draw", "The word draw is in 1 file that --lang leaves out, such as web/page.ts"]; r.silent "was not read"
+      p.write "py/a.py" "loaad()\n"; let r ← p.run ["uses", "loaad"]; r.code? 1; r.says ["py/a.py has the word loaad, and was not read", "Named alike:\n  app.load  app/app.go:21"]
+      for args in [["ask", ""], ["uses", " ", "--json"], ["ask", "app.load", "--to", ""], ["show", ""]] do
+        let r ← p.run args; r.code? 1 s!"{args}"; r.says ["got an empty name"]; r.silent "has the word"
       let r ← p.run ["uses", "draw", "--lang", "ruby"]; r.code? 1; r.says ["--lang takes go, typescript, lean or c, not ruby"]
     p.case "a line of code is there once" do
       p.write "app/two.go" "package app\n\nfunc a() string { return load() }; func b() string { return load() }\n"

@@ -29,7 +29,9 @@ def pasted (w : Wired) (all : List Mitos.State) (s : Mitos.State) : String :=
   s!"{if alone then "" else s.point ++ ":"}{s.name}{((w.spans.find? (·.name == s.name)).elim "" fun x => s!"  {x.file}:{x.first}")}"
 
 /-- Why nothing is found under a name. `missed` are files that nobody read and that have its word, and `unread` why some files were not read. -/
-def nothing (w : Wired) (root name : String) (missed : List (String × String)) (unread : List String) : IO String := do
+def nothing (w : Wired) (root name : String) (missed : List (String × String)) (unread : List String) (langs : List String := []) : IO String := do
+  -- Who names a language wants to hear of that one.
+  let (missed, others) := missed.partition fun (f, _) => ofLangs langs f
   -- With a reader that read nothing, nobody knows what is there.
   unless w.failed.isEmpty do return s!"it is not known if anything is named {name}: {"; ".intercalate w.failed}"
   -- A file that cannot be read can only have it if its text has each part of the name.
@@ -57,7 +59,9 @@ def nothing (w : Wired) (root name : String) (missed : List (String × String)) 
   let spots := w.spots.filter (·.1 != library)
   let within := if line then [] else inside asked spots
   let near : List Mitos.State := if line then same else unique (same ++ (nearestNames 5 asked spots).map fun (k, n) => ⟨k, n⟩)
-  let hint := if !within.isEmpty then
+  -- The readers know only what they read. The text knows each declaration, as for `show`.
+  let more ← if !near.isEmpty || !within.isEmpty || line || name.contains '*' then pure [] else nearDecls root name (w.files.filter (ofLangs langs))
+  let hint := if !more.isEmpty then "Named alike:" :: more.map (fun d => s!"  {d.name}  {d.file}:{d.first}") else if !within.isEmpty then
       s!"It has {many within.length "name"} in it, so it is a type or a package. Ask about these:" :: ((within.take 10).map fun (k, n) => s!"  {pasted w [⟨k, n⟩] ⟨k, n⟩}") ++
         (if within.length > 10 then [s!"  … and {within.length - 10} more"] else []) ++
         [s!"Who uses {lastPart asked} itself: `mitos uses {asked}` for a type of Go, else git grep -nw {lastPart asked}"] else match near with
@@ -72,6 +76,7 @@ def nothing (w : Wired) (root name : String) (missed : List (String × String)) 
   -- What a hole says of a file is said already.
   let said := doubts.filter fun d => !missed.any fun (f, _) => d.startsWith (f ++ " ")
   let away := if name.contains '*' && !unread.isEmpty then [s!"A pattern stands for names that were read. It does not look in: {"; ".intercalate ((unread.take 5).map fun why => if why.startsWith "it " then "a file, because " ++ why else why)}"] else []
+  let away := away ++ if others.isEmpty then [] else [s!"The word {word asked} is in {many others.length "file"} that --lang leaves out, such as {others.head!.1}"]
   return "\n".intercalate (head :: dark ++ away ++ said.map ("  ? " ++ ·) ++ if name.contains '*' then [] else hint)
 
 def which (w : Wired) (name : String) (found : List Mitos.State) (all : Bool) : String :=
@@ -161,7 +166,7 @@ private def Asking.spread (a : Asking) (n : String) : IO (List String × List St
 /-- What a name means here. It comes back as `mitos` writes it, since a `*` in `(*T).M` is no pattern. -/
 private def Asking.find (a : Asking) (n : String) (several : Bool) : IO (String × List Mitos.State) := do
   match ← a.named n with
-  | ([], _) => throw (.userError (← nothing a.w a.root n (← if n.contains '*' then pure [] else a.missed n) (unique (a.w.files.filterMap a.reading.why))))
+  | ([], _) => throw (.userError (← nothing a.w a.root n (← if n.contains '*' then pure [] else a.missed n) (unique (a.w.files.filterMap a.reading.why)) (← readersOf a.o.lang)))
   | ([s], other) => return (if other then s.name else n, [s])
   | (many, true) => throw (.userError (which a.w n many a.o.all))
   | (many, false) =>
@@ -370,6 +375,7 @@ partial def askNamed (command : String) (args : List String) : IO UInt32 := do
   let uses := command == "uses"
   let o ← options command args { back := uses, direct := uses } (also := if uses then ["--back", "--direct", "--to"] else ["--signature"])
   if o.names.isEmpty then throw (.userError s!"{command} takes a name")
+  noEmpty command (o.names ++ o.to.toList)
   let root ← root
   let o := { o with names := ← o.names.mapM (named root), to := ← o.to.mapM (named root) }
   if o.to.isSome && (o.direct || !o.within.isEmpty) then throw (.userError "--to asks about each way, so --direct and --in do not go with it")
@@ -438,7 +444,8 @@ partial def askNamed (command : String) (args : List String) : IO UInt32 := do
   -- A variable or a type is no step of a run, so a walk does not have it. Who uses it is what was asked for.
   if !uses && o.back && !o.direct && o.to.isNone && !took.any (!·.rest.isEmpty) then if let [n] := o.names then
     if (w.look n).isEmpty && (w.hidden n).isEmpty && (inside (w.part (withDots (tidy n))).2 w.spots).isEmpty then
-      if let some _ ← declaredIn root w.config.readers folders [n] then
+      -- Only of a language that was read it is known that the name is no function.
+      if let some (langs, _) ← declaredIn root w.config.readers folders [n] then if w.failed.isEmpty && langs.all w.config.readers.contains then
         IO.eprintln s!"mitos: {n} is no function, so nothing runs it. This is who uses it, as `mitos uses {n}`"
         return ← askNamed "uses" (args.filter (· != "--back"))
   let folders := folders.map fun f => { at_ := f, isFile := w.files.contains f : Area }
