@@ -10,6 +10,7 @@ import Ir.Symbol
 
   mitos-rows ops <reader>,... <folder>,...            the operations that the project sends and serves
   mitos-rows ask <reader>,... <folder>,... <a> <b>    does `a` lead to `b`, also through an operation?
+  mitos-rows questions <reader>,... <folder>,...      the same for each line `<a> tab <b>` of the input
   mitos-rows show <reader>,... <folder>,... <word>    the steps and the values of each place with this word in its name
   mitos-rows missing <reader>,... <folder>,...        the functions of libraries without a row that cause most open places
 -/
@@ -56,6 +57,7 @@ structure Project where
 
 def rules : Only.Rules where
   typed := true
+  inside f := f.unit == factUnit
   forgets f := ["fmt.", "log.Print", "log.Fatal", "log.Panic", "strings.", "bytes.", "strconv.", "errors.", "os.", "time.", "runtime", "io.", "encoding/binary."].any (f.startsWith ·)
   dark f := ["reflect.New", "reflect.NewAt", "reflect.Zero", "reflect.MakeFunc", "reflect.Copy"].contains f
 
@@ -69,9 +71,10 @@ def project (progs roots : String) : IO Project := do
   return { units := us, ans := X, words := words X us }
 
 def told (c : Call) (what : String) : Bool := c.callee == .known (fact what)
-/-- A method of a library that only the library itself can call tells nothing: no text of the project gets there. -/
-def Project.idle (P : Project) (c : Call) : Bool := c.site.unit == factUnit && !(c.args.any fun a => real a && a.unit == factUnit &&
-  ((P.words.others a).contains .any || (P.words.at' [] 20 a).any fun v => v != unknown && !["go", "brace", "colon", "gateway"].any (v == .text ·)))
+/-- A method of a library that nobody in the project calls through an interface tells nothing: the router, the connection or the address has no value then. -/
+def Project.idle (P : Project) (c : Call) : Bool := c.site.unit == factUnit &&
+  let at' := if c.callee == .known (fact "serves HTTP") then 4 else if c.callee == .known (fact "sends HTTP") then 1 else 0
+  (c.args[at']?.map fun a => (P.words.others a).isEmpty && (P.words.at' [] 20 a).isEmpty).getD true
 
 
 /-- An operation with who sends it, or what serves it. -/
@@ -156,8 +159,10 @@ def Project.links (P : Project) : HashMap String (List String) × HashMap String
     next := next.insert o (s.who :: next.getD o [])
   return (next, holes)
 
-def askOne (P : Project) (a b : String) : IO UInt32 := do
-  let (next, holes) := P.links
+def askOne (P : Project) (links : HashMap String (List String) × HashMap String (List String)) (a b : String) : IO UInt32 := do
+  let (next, holes) := links
+  -- An operation that nobody here sends comes to routes too.
+  let next := if Cli.Route.isHttp a then next.insert a ((routesFor a (P.served.filter (·.http))).1.map (·.who) ++ next.getD a []) else next
   let all := P.units.flatMap fun u => u.fns.map (·.name.text)
   let abs := (P.calls.filterMap fun c => match c.callee with | .method _ m => some m.text | _ => none).eraseDups
   let bare (s : String) := String.join ((s.splitOn "[").zipIdx.map fun (p, i) => if i == 0 then p else String.intercalate "]" ((p.splitOn "]").drop 1))
@@ -239,7 +244,15 @@ def missing (P : Project) : IO _root_.Unit := do
 public def main (args : List String) : IO UInt32 := do
   match args with
   | ["ops", p, r] => ops (← project p r); return 0
+  | ["questions", p, r] =>
+    let P ← project p r
+    let links := P.links
+    let mut line ← (← IO.getStdin).getLine
+    while line != "" do
+      if let [a, b] := (line.dropEndWhile (· == '\n')).toString.splitOn "\t" then discard <| askOne P links a b
+      line ← (← IO.getStdin).getLine
+    return 0
   | ["missing", p, r] => missing (← project p r); return 0
   | ["show", p, r, w] => showPlaces (← project p r) w; return 0
-  | ["ask", p, r, a, b] | ["reach", p, r, a, b] => askOne (← project p r) a b
+  | ["ask", p, r, a, b] | ["reach", p, r, a, b] => let P ← project p r; askOne P P.links a b
   | _ => IO.eprintln "mitos-rows ops|ask|missing <readers> <folders> ..."; return 2

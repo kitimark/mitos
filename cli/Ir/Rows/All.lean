@@ -53,7 +53,6 @@ A call of an interface can go to a type of the library, `s.RegisterService` to `
 whole program. If the interface has a row of its own, that one says more, since it stands at the call: then the call goes on only to types of the project.
 This pass is for the exact rule, which needs no promise of a reader. -/
 
-def ofProject (word : String) : String := word ++ " of the project"
 def hosted (f : Name) : Name := { fact ("‹row› " ++ f.text) with word := "" }
 
 /-- The function with the steps of this row. -/

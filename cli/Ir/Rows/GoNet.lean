@@ -33,8 +33,8 @@ def atRoot (h : At) : List Do := [.text (l "root") "", to h " root" (v "root")]
 /-- Somebody hands a request to this router itself, as a test does. It can come to each route. -/
 def asked (h : At) : List Do := atRoot h ++ [at' (l "routes") h " routes", run (v "routes")]
 
-/-- Runs a handler with a request: a function, or a value with `ServeHTTP`. -/
-def handle (h : At) (args : List At) : List Do := [run h args, .method h "ServeHTTP" (h :: args) []]
+/-- Runs a handler with a request: a function, or a value of the project with `ServeHTTP`. A router below has its own routes with their whole paths. -/
+def handle (h : At) (args : List At) : List Do := [run h args, .method h (ofProject "ServeHTTP") (h :: args) []]
 
 /-- The fact of a route. `runs` is what a request starts. -/
 def route (dialect : String) (self : At) (method path : At) (runs : List Do) : List Do × List Made :=

@@ -266,6 +266,9 @@ def typedIn (u : Unit) : Name → Bool :=
 @[expose] def _root_.Ir.Read.withRows (find : Name → Option Row) (rs : List Row) (R : Read) : Read :=
   { R with units := R.units.map (·.withRows find), having := fun w => R.having w ++ (rs.filter (·.adds.contains w)).flatMap fun r => R.having r.word }
 
+/-- A method with this word of a type of the project only. A row asks for it if it says itself what the types of the library do (`methods` in `All.lean`). -/
+def ofProject (word : String) : String := word ++ " of the project"
+
 /-- The rows by their names, each name asked once. A function that the project itself has is never one of a library. -/
 def table (rs : List Row) (canon : Name → String) (own : String → Bool) : Name → Option Row :=
   let t := group (·.callee) rs

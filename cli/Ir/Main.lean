@@ -165,6 +165,7 @@ def wild : List String := ["(reflect.Value).Set", "(reflect.Value).SetPointer", 
 /-- Functions of Go's library that run what they get at once and keep nothing. A person checks each row. -/
 def goRules : Only.Rules where
   typed := true
+  inside f := f.unit == Rows.factUnit
   forgets f := ["sort.", "slices.", "maps.", "fmt.", "log.Print", "log.Fatal", "log.Panic", "strings.", "bytes.", "strconv.", "errors.", "os.", "time.", "runtime", "io.", "encoding/binary."].any (f.startsWith ·)
   dark f := ["reflect.New", "reflect.NewAt", "reflect.Zero", "reflect.MakeFunc", "reflect.Copy"].contains f
   opens f :=
