@@ -62,7 +62,21 @@ def quiet : List String :=
    "fopen", "fclose", "fread", "fwrite", "fgets", "fgetc", "getc", "fseek", "ftell", "rewind", "fflush", "feof", "ferror", "fileno", "sscanf", "fscanf", "__isoc99_sscanf", "__isoc99_fscanf",
    "open", "close", "read", "write", "pread", "pwrite", "lseek", "stat", "fstat", "lstat", "access", "unlink", "mkdir", "rmdir", "rename", "readlink", "getcwd", "fcntl", "ftruncate", "mmap",
    "munmap", "gettimeofday", "time", "localtime", "gmtime", "strftime", "utimes", "abort", "exit", "__assert_fail"]
-def isQuiet (c : Call) : Bool := match c.callee with | .known f => f.unit == "" && quiet.contains f.text | _ => false
+/-- The same for the C++ library (libstdc++), by how the names for the linker start. The code of a template is read from its header, so only what is compiled into the library is here. -/
+def quietCpp : List String :=
+  ["_ZNSo", "_ZNSi", "_ZNSd", "_ZNKSo", "_ZNKSi", "_ZStlsI", "_ZStrsI", "_ZStls", "_ZSt4endl", "_ZSt5flush", "_ZSt7getline", "_ZSt16__ostream_insert",   -- streams
+   "_ZNSt7__cxx11", "_ZNKSt7__cxx11", "_ZNKRSt7__cxx11", "_ZNSs", "_ZNKSs", "_ZNSaI", "_ZStplI", "_ZSteqI",                                             -- strings
+   "_ZNSt13basic_filebuf", "_ZNSt14basic_ifstream", "_ZNSt14basic_ofstream", "_ZNSt13basic_fstream", "_ZNKSt14basic_", "_ZNSt9basic_ios", "_ZNKSt9basic_ios", "_ZNKSt8ios_base", "_ZNSt8ios_base",
+   "_ZSt18_Rb_tree", "_ZSt29_Rb_tree", "_ZSt28_Rb_tree", "_ZNKSt8__detail", "_ZNSt8__detail15_List_node",                                             -- trees, hash tables and lists
+   "_ZNSt9exception", "_ZNKSt9exception", "_ZNSt11logic_error", "_ZNSt13runtime_error", "_ZNSt12out_of_range", "_ZNSt16invalid_argument", "_ZNSt12length_error", "_ZNSt12domain_error", "_ZNSt8bad_cast", "_ZNSt9bad_alloc",
+   "_ZNKSt13runtime_error", "_ZNKSt11logic_error", "_ZSt20__throw", "_ZSt19__throw", "_ZSt17__throw", "_ZSt21__throw", "_ZSt24__throw", "_ZSt25__throw", "_ZSt28__throw", "_ZSt16__throw", "_ZSt18__throw",
+   "_ZNSt18condition_variable", "_ZNSt15__exception_ptr", "_ZNKSt15__exception_ptr", "_ZNSt6chrono", "_ZNSt6locale", "_ZNSt13random_device"]
+/-- These keep an object with virtual methods, or run a function. -/
+def loudCpp : List String := ["basic_streambuf", "_M_start_thread", "__once_proxy", "register_callback"]
+
+def isQuiet (c : Call) : Bool := match c.callee with
+  | .known f => f.unit == "" && (quiet.contains f.text || quietCpp.any (f.text.startsWith ·) && !loudCpp.any fun w => (f.text.splitOn w).length > 1)
+  | _ => false
 
 structure Pipe where
   send : Ask → IO Say
