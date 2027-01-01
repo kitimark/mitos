@@ -331,6 +331,7 @@ func (w *writer) value(i ssa.Instruction, v ssa.Value, to Name, live []bool) {
 	case *ssa.MakeInterface:
 		w.copy(to, w.val(i.X))
 		w.typeTo(to, i.X.Type())
+		w.has(i.X.Type(), new(w.val(i.X)))
 		w.boxed(to, i.X)
 	case *ssa.Convert:
 		w.convert(to, i.X, i.Type())

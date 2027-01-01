@@ -144,9 +144,15 @@ func (w *writer) field(f *types.Var, of, how string) Name {
 		if arrayOf(f.Type()) != nil {
 			w.copy(n.sub("[*]"), w.field(f, of, "far").sub("[*]"))
 		}
+		if f.Exported() && carries(f.Type()) { // reflection gives the address of it
+			w.copy(w.field(f, of, "far"), Name{"", "", "outside put " + someField(f.Type())})
+		}
 	}
 	return n
 }
+
+// someField is the part of an object where a store goes if its address is one of a field of this type. Only what code outside gives has it: `far` in Ir/Only.lean.
+func someField(t types.Type) string { return " field " + typeName(t) }
 
 // lib says that the library puts something there.
 func (w *writer) lib(n Name, t types.Type) {
@@ -262,6 +268,9 @@ func (w *writer) write(addr, v ssa.Value) {
 		x := w.val(v)
 		if _, ok := addr.(*ssa.IndexAddr); !ok {
 			w.store(w.val(addr), "", x)
+			if carries(t) {
+				w.store(w.val(addr), someField(t), x)
+			}
 		}
 		w.store(w.val(addr), "[*]", x)
 	}
