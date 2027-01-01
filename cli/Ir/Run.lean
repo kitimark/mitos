@@ -736,7 +736,7 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option S
     | .call { callee := .known f, .. } => if f.unit == v.name then m else m.insert f.unit
     | _ => m
   let reaches := HashMap.ofList (blind.filterMap fun u => (Blind.reach textOf units into.contains u).map (u.name, ·))
-  let homeOf := if blind.isEmpty then ∅ else HashMap.ofList (us.flatMap fun u => u.fns.map fun F => (F.name.text, F.name.unit))
+  let homeOf := if blind.isEmpty then ∅ else HashMap.ofList (us.flatMap fun u => u.fns.flatMap fun F => [(F.name.text, F.name.unit), (shown F.name.text, F.name.unit)])
   let (blank, more') := if blind.isEmpty then ([], []) else
     let whys := HashMap.ofList (blind.map fun u => (u.name, (u.gaps.filter (·.src.text == "")).map saysGap))
     let called := source.flatMap fun u => u.steps.filterMap fun
@@ -747,8 +747,9 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option S
         if w == Program.lent then some (a, place a b, some (wordOf.getD b "")) else if b == Program.dark && w.endsWith libraryGives then some (a, (w.dropEnd libraryGives.length).copy, none) else none) ++
       empty.filterMap fun | .hole _ h => h.src.name?.map fun a => (a, (h.why.splitOn " ").headD "", asked.find? fun m => h.dst == .group (Told.byName m)) | _ => none
     -- Code can only have a method that its text has the name of.
+    -- It can also have an object of its own with the method, and somebody else hands that over.
     let able (a : String) (m : Option String) : Option Unit := blind.find? fun u => m.all (spells u.name ·) &&
-      (reaches[u.name]?).all fun r => r.wide || (homeOf[a]?).all r.packages.contains
+      (reaches[u.name]?).all fun r => r.wide || (homeOf[a]?).all r.packages.contains || m.any r.makes
     let names := "code that nobody could read"
     let bare := blind.any fun u => u.fns.isEmpty && u.decls.isEmpty
     (called.flatMap fun (u, site, f) => Told.link u "uses" (shown site.word) (shown f.text) site.text :: (whys[f.unit]?.getD (whys.toList.flatMap (·.2))).map (Told.hole u "uses" (.name (shown f.text)) .any),

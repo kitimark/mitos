@@ -388,7 +388,9 @@ def crosses (w : Wired) (start : Mitos.State) (back : Bool) : IO Bool := do
   let code (point : String) : Bool := ["code", "declaration", library].any fun k => point == k || point.startsWith (k ++ " at ")
   let inside := Std.HashSet.ofList ((w.config.wires.filter fun x => code x.source && code x.target).map (·.rel))
   let a ← w.walk start back
-  return !code start.point || a.hops.any (fun h => !code h.before.point || !code h.after.point) || a.answer.holes.any (!inside.contains ·.rel)
+  -- A link of `mitos.toml` can go anywhere.
+  let ends := Std.HashSet.ofList (w.config.links.flatMap fun l => [l.src, l.dst])
+  return !code start.point || ends.contains start.name || a.hops.any (fun h => ends.contains h.before.name || ends.contains h.after.name) || a.hops.any (fun h => !code h.before.point || !code h.after.point) || a.answer.holes.any (!inside.contains ·.rel)
 
 /-- Whether only a reader gives a name like this: `Run.func1`, `default`. -/
 def madeUp (x : String) : Bool := x == "" || ["default", "constructor", "init"].contains x || (x.dropPrefix? "func").any (·.all Char.isDigit) || !x.all fun c => c.isAlphanum || c == '_' || c == '$'
@@ -442,16 +444,20 @@ partial def askNamed (command : String) (args : List String) : IO UInt32 := do
   -- A walk needs the languages that can call each other, and the other ones only if it comes to what they share.
   let side ← if o.direct || !asked.isEmpty || !folders.isEmpty then pure none else do
     let text ← if ← System.FilePath.pathExists s!"{root}/mitos.toml" then IO.FS.readFile s!"{root}/mitos.toml" else pure ""
-    let own ← Config.load "mitos.toml" text (took.elim o.use (·.uses))
-    if !own.extensions.isEmpty || !own.links.isEmpty then pure none else do
+    let use := took.elim o.use (·.uses)
+    let own ← Config.load "mitos.toml" text use
+    if !own.extensions.isEmpty then pure none else do
       let some (langs, []) := ← declaredIn root own.readers [] names | pure none
-      let (ts, rest) := own.readers.partition (· == "ts")
+      -- `mitos.toml` names some languages, and the name can be one of another one.
+      let use := use ++ ((spoken.filter fun (r, _, _) => langs.contains r && !own.readers.contains r).map (·.2.2)).eraseDups
+      let all := (← Config.load "mitos.toml" text use).readers.filter (reads (← files root) ·)
+      let (ts, rest) := all.partition (· == "ts")
       let side := if langs.all ts.contains then ts else if langs.all rest.contains then rest else []
-      if side.isEmpty || side.length == own.readers.length then pure none else do
-        let w ← wired root (took.elim o.use (·.uses)) (only := side) (others := true)
+      if side.isEmpty || side.length == all.length then pure none else do
+        let w ← wired root use (only := side) (others := true)
         let found := names.map w.look
-        if !w.failed.isEmpty || found.any (·.isEmpty) || (← (found.headD []).anyM (crosses w · o.back)) then pure none else
-        if o.to.isNone && (← (found.drop 1).flatten.anyM (crosses w · o.back)) then pure none else pure (some (side, w))
+        let from_ := if o.to.isSome then found.take 1 else found
+        if !w.failed.isEmpty || found.any (·.isEmpty) || (← from_.flatten.anyM (crosses w · o.back)) then pure none else pure (some (side, w))
   let first ← match side with | some (_, w) => pure w | none => wide ((guessed.map (·.1)).getD asked)
   -- An operation has users in each language, and a name that is not found can be one of a language that was not read.
   let sure := guessed.any fun _ => names.all fun n => let all := first.look n; !all.isEmpty && all.all fun s => ["code", "declaration"].contains s.point

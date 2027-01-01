@@ -66,4 +66,7 @@ def Reach.has (r : Reach) (valued : Bool) (F : Fn) : Bool :=
   F.name.unit == r.unit || (r.wide || r.packages.contains F.name.unit) &&
     (valued || ((F.name.word.toList.head?.any (·.isUpper)) && (F.method || r.text.contains F.name.word)))
 
+/-- Whether this code can have a type with the method: it writes one, or it puts another type into one of its own. -/
+def Reach.makes (r : Reach) (method : String) : Bool := [s!") {method}(", "struct {", "struct{"].any fun (t : String) => r.text.contains t
+
 end Ir.Blind
