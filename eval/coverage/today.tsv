@@ -617,8 +617,13 @@ lean/cases-eliminator	reached	reached
 lean/cbv-eval	reached	reached
 lean/cbv-simproc	open	open
 lean/coe-declaration	open	open
-lean/coercion	open	open
+lean/coercion	reached	reached
+lean/coercion-and-ascription	open	open
+lean/coercion-and-pattern	open	open
+lean/coercion-beside-written	reached	reached
+lean/coercion-default-apart	open	open
 lean/coercion-function	reached	reached
+lean/coercion-written-apart	apart	apart
 lean/compiler-pass	open	open
 lean/computed-field	reached	reached
 lean/congr-attribute	reached	reached

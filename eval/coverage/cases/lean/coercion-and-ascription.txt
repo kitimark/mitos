@@ -1,0 +1,13 @@
+== A.lean
+structure Own where
+  n : Nat
+inductive At where
+  | own (o : Own) | none
+instance target : Coe Own At := ⟨.own⟩
+def same (_ : At) : Type := Nat
+def start (o : Own) : List At := [(let x : same (.own o) := (0 : Nat); x, (o : At)).2]
+== case
+form: a coercion, and what it leaves in a type
+true: yes
+truth: hand
+note: without target the definition fails

@@ -36,10 +36,10 @@ private def using_ (p : Project) (args : List String := []) : CheckM (Option (Li
 /-- A coercion in a file of its own. Who takes it names only its types, and Lean leaves no trace of it. -/
 private def coercion : List (String × String) := [
   (".gitignore", ".lake/\nlake-manifest.json\n"),
-  ("mitos.toml", String.join (["Take", "Far"].map fun m => s!"[[check]]\nrun = \"lake build A.{m}\"\nwhen = \"every pull request\"\n")),
+  ("mitos.toml", String.join (["Take", "Plain", "Far"].map fun m => s!"[[check]]\nrun = \"lake build A.{m}\"\nwhen = \"every pull request\"\n")),
   ("lakefile.toml", "name = \"a\"\ndefaultTargets = [\"A\"]\n[[lean_lib]]\nname = \"A\"\nglobs = [\"A.+\"]\n"),
   ("A/Mid.lean", "structure Mid where\n  mid : Nat\n"), ("A/Coe.lean", "import A.Mid\ninstance natMid : Coe Nat Mid := ⟨Mid.mk⟩\n"),
-  ("A/Take.lean", "import A.Coe\ndef take (n : Nat) : Mid := n\n"), ("A/Far.lean", "import A.Coe\ndef far : Nat := 1\n")]
+  ("A/Take.lean", "import A.Coe\ndef take (n : Nat) : Mid := by exact (n : Mid)\n"), ("A/Plain.lean", "import A.Coe\ndef plain (n : Nat) : List Mid := [n]\n"), ("A/Far.lean", "import A.Coe\ndef far : Nat := 1\n")]
 
 def uses : Suite where
   name := "Uses"
@@ -94,6 +94,7 @@ def uses : Suite where
       q.edit "A/Coe.lean" "⟨Mid.mk⟩" "⟨fun n => ⟨n + 0⟩⟩"
       let j ← q.answer 0 ["checks"]
       expectEq "may use it" (← (← items j "checks").mapM (texts · "may_use")).flatten ["A/Take.lean"]
+      expectEq "uses it" (← (← items j "checks").mapM (texts · "uses")).flatten ["A/Plain.lean"]
     p.case "a changed file that is not built" do
       p.write "pkg/Toy/New.lean" "import Toy.Base\n"; p.write "pkg/Toy/Newer.lean" "import Toy.New\n"
       p.edit base "Nat := 7" "Nat := 8"
