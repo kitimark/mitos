@@ -39,6 +39,24 @@ where
 
 #guard pieces "/a/%d/b%%%s" == [.text "/a/", .other, .text "/b%", .arg 1, .text ""] && pieces "x" == [.text "x"] && pieces "a%5d" == [.text "a", .other]
 
+/-- The path of a gateway of gRPC, which is a small program of pairs: 1 is any part, 2 the text with this number, and 3 all that is left. 4 and 5 only name parts that are there. -/
+def program (ops : String) : Option (List Piece) := do
+  let ns ← (ops.splitOn " ").mapM (·.toNat?)
+  let rec go : List Nat → Option (List Piece)
+    | [] => some []
+    | k :: n :: r => do
+      let more ← go r
+      match k with
+      | 0 | 4 | 5 => some more
+      | 1 => some (.text "/*" :: more)
+      | 2 => some (.text "/" :: .arg n :: more)
+      | 3 => some (.text "/**" :: more)
+      | _ => none
+    | _ => none
+  go ns
+
+#guard program "2 0 2 1 1 0 4 1 5 2" == some [.text "/", .arg 0, .text "/", .arg 1, .text "/*"] && program "2 0 3 0" == some [.text "/", .arg 0, .text "/**"] && program "9 0" == none && program "2" == none
+
 /-- The step that puts these places together in `d`. `nr`: of the step that they come from. -/
 def joined (u : String) (nr : Nat) (d : Name) (ps : List Name) : List Step :=
   let at' (k : Nat) : Name := ⟨u, "", s!"‹{u} {nr}› text {k}"⟩
@@ -48,8 +66,11 @@ def joined (u : String) (nr : Nat) (d : Name) (ps : List Name) : List Step :=
     let (steps, last, _) := rest.foldl (fun (steps, last, k) q => (.join (at' k) last q :: steps, at' k, k + 1)) (([], p, 0) : List Step × Name × Nat)
     (Step.copy d last :: steps).reverse
 
-def withFormats (u : Unit) : Unit :=
-  if !u.steps.any (fun | .call c => c.callee.static.any fun f => ["fmt.Sprintf", "path.Join", "path/filepath.Join", "net/url.JoinPath"].contains f | _ => false) then u else
+def newPattern : String := "github.com/grpc-ecosystem/grpc-gateway/runtime.NewPattern"
+
+def withFormats (canon : String → String) (u : Unit) : Unit :=
+  let pattern (c : Call) : Bool := c.callee.static.any fun f => f.endsWith "/runtime.NewPattern" && canon f == newPattern
+  if !u.steps.any (fun | .call c => pattern c || c.callee.static.any fun f => ["fmt.Sprintf", "path.Join", "path/filepath.Join", "net/url.JoinPath"].contains f | _ => false) then u else
   let text := textOf u
   -- How many elements the list at a place has, if one step says it.
   let lists := group (·.1) (u.steps.filterMap fun | .is d (.obj _ n) => some (d, some n, none) | .copy d s => some (d, none, some s) | _ => none)
@@ -66,7 +87,15 @@ def withFormats (u : Unit) : Unit :=
       let slashes (d : Name) (ps : List (Name × List Step)) : List Step :=
         let (n, one) := constant 0 oneSlash
         .call { c with outs := ⟨"", "", ""⟩ :: c.outs.drop 1 } :: one ++ ps.flatMap (·.2) ++ joined u.name nr d ((ps.map (·.1)).intersperse n ++ if ps.length == 1 then [n] else [])
-      match c.callee.static, c.args, c.outs with
+      if pattern c then match c.args, c.outs with
+        | [_, ops, pool, verb], d :: _ => match (text.ask ops).bind program, text.ask verb with
+          | some ps, some v => made d ((ps ++ [Piece.text (if v == "" then "" else ":" ++ v)]).zipIdx.map fun ((p : Piece), i) => match p with
+            | .text t => constant i t
+            | .arg k => (new s!"part {i}", [.load (new s!"part {i}") pool s!"[{k}]"])
+            | .other => (new "other", [.is (new "other") (.mix ["", ""])]))
+          | _, _ => [s]
+        | _, _ => [s]
+      else match c.callee.static, c.args, c.outs with
       | some "fmt.Sprintf", f :: more, d :: _ => match text.ask f with
         | some t => made d ((pieces t).zipIdx.map fun (p, i) => match p, more with
           | .text t, _ => constant i t

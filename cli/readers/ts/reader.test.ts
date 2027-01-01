@@ -89,6 +89,31 @@ export function h(a: Api, k: string) { h(a, "go") }` }))
   for (const x of ["a.f uses ?go", "a.g uses ?go", "a.h uses a.Api.go"]) assert(!us.includes(x), x)
 })
 
+test("a place that gets to parts without their names", () => {
+  /** The lines of a.ts with such a place. */
+  const places = (code: string, more: Files = {}) => read({ "tsconfig.json": `{ "compilerOptions": { "strict": true, "module": "esnext", "moduleResolution": "bundler", "types": [], "lib": ["esnext"] } }`, "a.ts": code, ...more }).get("a.ts")!.refs.filter(r => !r.dst.text && !r.dst.word).map(r => +r.at.split(":")[1]!)
+  const c = "class C { target() {} }\ndeclare const k: string, n: number, o: C, x: any, l: C[], r: Record<string, number>\n"
+  for (const s of ["x[k]()", "o[k as keyof C]()", "const { [k]: f } = x", "Object.values(o)", "Reflect.get(o, k)", "const { get } = Reflect; get(o, k)", "Object.getOwnPropertyDescriptors(o)"]) assert.deepEqual(places(c + s), [3], s)
+  // A number in a list, a text, and a record of plain values have none.
+  for (const s of ["l[n]", "k[n]", "r[k]", "new Map<string, C>().get(k)", "Object.keys(o)", "({ ...o })"]) assert.deepEqual(places(c + s), [], s)
+  // Where the project has an accessor, a copy runs it.
+  for (const s of ["r[k]", "({ ...o })", "Object.assign({}, o)"]) assert.deepEqual(places(c + s, { "b.ts": "export class D { get size() { return 1 } }" }), [3], s)
+})
+
+test("a member of an unknown value can have another name of its own", () => {
+  const words = (files: Files) => read({ ...settings, ...files }).get("a.ts")!.refs.filter(r => !r.dst.text && r.dst.word).map(r => r.dst.word)
+  assert(words({ "a.ts": "function target() {}\nconst x: any = { f: target }\nx.f()" }).includes("target"))
+  assert(words({ "a.ts": "import * as d from './d'\nconst x: any = d\nx.last()", "d.ts": "export { other as last } from './c'", "c.ts": "import { target as t } from './b'\nexport { t as other }", "b.ts": "export function target() {}" }).includes("target"))
+  // A parameter says nothing about a thing with its name.
+  assert(!words({ "a.ts": "export const x: any = (target: string) => ({ f: target })\nx.f()", "b.ts": "export function target() {}" }).includes("target"))
+})
+
+test("a pattern that is assigned, and `new this`", () => {
+  const u = read({ ...settings, "a.ts": "class C { target() {}\n static make() { return new this() } }\nlet f: () => void\nfor ({ target: f } of [new C()]) f()" })
+  const all = uses(u).join("\n")
+  assert.match(all, /a\.C\.make.*a\.C\b/); assert.match(all, /a\.C\.target/)
+})
+
 test("a member stands for the one of its interface", () => {
   const us = uses(read({ ...settings, "a.ts": "export interface I { f(): void }\nexport class S implements I { f() {} }\nexport const o: I = { f() {} }" }))
   for (const x of ["a.I.f can-be a.S.f", "a.I.f can-be a.o.f", "a.o.f uses a.I.f"]) assert(us.includes(x), `${x}\n${us.join("\n")}`)

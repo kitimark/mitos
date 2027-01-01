@@ -155,7 +155,10 @@ def Walked.lacks (w : Walked) : Book.Lacks :=
     l.sorted fun why => if w.back && hasWord x why then 0 else far.getD why 1000000 + 1
 
 /-- Whether nothing can be missing. -/
-def Walked.complete (w : Walked) : Bool := w.answer.complete && w.resolves.isEmpty
+def Walked.complete (w : Walked) : Bool := w.resolves.isEmpty && w.answer.holes.all fun h => w.ruleOf h.why == Book.told Book.strangers
+
+/-- What code outside of the project can add. -/
+def Walked.unless (w : Walked) : List String := unique (w.answer.holes.filterMap fun h => if w.ruleOf h.why == Book.told Book.strangers then some h.why else none)
 
 /-- `same` are the lines of the calls with the path of the route, if there are some. They are what is looked for, so the others have fewer lines. -/
 def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) (same : List String := []) : Report :=
@@ -210,7 +213,7 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) (same : L
 def Walked.json (w : Walked) (r : Report) (more : Option Walked := none) (same : Lean.Json := .arr #[]) : Lean.Json :=
   let s (s : State) (more : List (String × Lean.Json) := []) : Lean.Json := .mkObj ([("kind", (s.point : Lean.Json)), ("name", s.name)] ++ more)
   let strs (xs : List String) : Lean.Json := .arr (xs.map Lean.Json.str).toArray
-  .mkObj (r.json ++ ([("complete", w.complete), ("open_because", strs w.doubts), ("given", strs w.given), ("not_followed", strs w.note.toList),
+  .mkObj (r.json ++ ([("complete", w.complete), ("unless", strs w.unless), ("open_because", strs (w.doubts.filter (!w.unless.contains ·))), ("given", strs w.given), ("not_followed", strs w.note.toList),
     ("start", s w.start), ("back", w.back), ("same_path", same),
     ("apart", match w.apart (w.reached.filter (w.main.contains ·.point)) with
       | none => .null

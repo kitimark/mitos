@@ -169,14 +169,13 @@ def echo : List Row :=
      row s!"(*{T}).Pre" [at' (l "f") (a 1) "[*]", to (a 0) " around" (v "f")], row s!"(*{T}).ServeHTTP" (asked (a 0))]) ++
   [row s!"{P}New" (router out true), row s!"{P}WrapHandler" [.give out "wrap"] [{ name := "wrap", params := 1, outs := 1, body := .foreign (l "w") :: .put (l "request") (v "w") :: handle (a 0) request }]]
 
-/-- The gateway of gRPC. Its path is a small program, and a name is made of it where the facts are read. -/
+/-- The gateway of gRPC. Its path is a small program, and `Format.lean` makes a text of it. -/
 def gateway : List Row :=
   let P := "github.com/grpc-ecosystem/grpc-gateway/runtime."
-  let pattern : List Do := [.put (l "ops") (a 1), at' (l "words") (a 2) "[*]"]
   let M (n : String) (path : At) : Row :=
     let (b, made) := route "gateway" (a 0) (a 1) path (a 3) [run (a 3) [v "w", v "w", no]]
     row s!"(*{P}ServeMux).{n}" b made
-  [row s!"{P}NewServeMux" (router out), M "Handle" (v "text"), M "HandlePath" (a 2), row s!"(*{P}ServeMux).ServeHTTP" (asked (a 0)), row s!"{P}NewPattern" pattern, row s!"{P}MustPattern" [.put out (a 0)]]
+  [row s!"{P}NewServeMux" (router out), M "Handle" (a 2), M "HandlePath" (a 2), row s!"(*{P}ServeMux).ServeHTTP" (asked (a 0)), row s!"{P}NewPattern" [], row s!"{P}MustPattern" [.put out (a 0)]]
 
 /-! ### gRPC -/
 
@@ -228,6 +227,21 @@ def connect : List Row :=
   row s!"{P}NewClient" [.make out "client", to out " op" (a 1)] :: ["CallUnary", "CallClientStream", "CallServerStream", "CallBidiStream", "CallClientStreamSimple", "CallBidiStreamSimple"].map (fun n => { C n with results := 2 }) ++
   ["NewUnaryHandler", "NewUnaryHandlerSimple", "NewClientStreamHandler", "NewClientStreamHandlerSimple", "NewServerStreamHandler", "NewServerStreamHandlerSimple", "NewBidiStreamHandler"].map H
 
-def net : List Row := netServer ++ netClient ++ chi ++ chiNew ++ prometheus ++ gorilla ++ gin ++ echo ++ gateway ++ grpc ++ connect
+/-- Connect, version 2. A call gets the operation in a struct, and a server a list of them with what serves each one. -/
+def connect2 : List Row :=
+  let P := "connectrpc.com/connect."
+  let S := "connectrpc.com/connect/v2."
+  let op (spec : At) : Do := at' (l "op") spec s!".{S}Spec.Procedure"
+  let many := 32
+  let one (i : Nat) : List Do := [at' (l s!"spec {i}") (a 1) s!"[{i}].{S}Method.Spec", at' (l s!"op {i}") (v s!"spec {i}") s!".{S}Spec.Procedure", at' (l s!"h {i}") (a 1) s!"[{i}].{S}Method.Handler",
+    .tell "serves one gRPC" [v s!"op {i}", v s!"h {i}"], run (v s!"h {i}") [v "w", v s!"spec {i}", v "w"]]
+  ["CallUnary", "CallServerStream", "CallClientStream", "CallBidiStream"].map (fun n => { row s!"(*{P}Client).{n}" [op (a 2), .tell "sends gRPC" [a 0, v "op"]] with results := 2 }) ++
+  [row s!"(*{P}Server).Register" (.foreign (l "w") :: (List.range many).flatMap one),
+   row s!"(*{P}Server).SetUnknownHandler" [.foreign (l "w"), .dark (l "op") "each operation that nothing else serves", .tell "serves one gRPC" [v "op", a 1], run (a 1) [v "w", v "w", v "w"]],
+   row s!"{P}NewServer" [.make out "server"]] ++
+  -- What is written into these only the rows above read.
+  ["Spec", "Method"].map fun t => { callee := s!"set {P}{t}", word := "", body := [] }
+
+def net : List Row := netServer ++ netClient ++ chi ++ chiNew ++ prometheus ++ gorilla ++ gin ++ echo ++ gateway ++ grpc ++ connect ++ connect2
 
 end Ir.Rows.Go

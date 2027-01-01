@@ -6,6 +6,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -203,6 +204,46 @@ func (w *writer) item(to Name, l ssa.Value, t types.Type) {
 	}
 }
 
+// numbers is a list of whole numbers that is written out at a call: `[]int{2, 0}` is "2 0".
+func numbers(v ssa.Value) (string, bool) {
+	l, ok := v.(*ssa.Slice)
+	if !ok || l.Low != nil || l.High != nil {
+		return "", false
+	}
+	a, ok := l.X.(*ssa.Alloc)
+	if !ok {
+		return "", false
+	}
+	t := arrayOf(a.Type().Underlying().(*types.Pointer).Elem())
+	if t == nil || t.Len() > 200 || !isNumber(t.Elem()) {
+		return "", false
+	}
+	ns := slices.Repeat([]string{"0"}, int(t.Len()))
+	for _, i := range *a.Referrers() {
+		switch i := i.(type) {
+		case *ssa.Slice:
+		case *ssa.IndexAddr:
+			k, ok := i.Index.(*ssa.Const)
+			if !ok || len(*i.Referrers()) != 1 {
+				return "", false
+			}
+			s, ok := (*i.Referrers())[0].(*ssa.Store)
+			if !ok {
+				return "", false
+			}
+			c, ok := s.Val.(*ssa.Const)
+			if !ok || c.Value == nil || c.Value.Kind() != constant.Int {
+				return "", false
+			}
+			ns[k.Int64()] = c.Value.ExactString()
+		case *ssa.DebugRef:
+		default:
+			return "", false
+		}
+	}
+	return strings.Join(ns, " "), true
+}
+
 // add puts a value into a list, a map or a channel.
 func (w *writer) add(l, v ssa.Value) {
 	t := v.Type()
@@ -291,7 +332,9 @@ func (w *writer) instr(i ssa.Instruction, d Fn, live []bool) {
 	default:
 		switch i := i.(type) { // the address of a struct is no value, and its fields can get new names all the same
 		case *ssa.ChangeType:
-			if p, ok := under(i.X.Type()).(*types.Pointer); ok {
+			if structOf(i.Type()) != nil { // the same fields under another name
+				w.alike(i.X.Type(), i.Type())
+			} else if p, ok := under(i.X.Type()).(*types.Pointer); ok {
 				if q, ok := under(i.Type()).(*types.Pointer); ok {
 					w.alike(p.Elem(), q.Elem())
 				}
@@ -595,6 +638,12 @@ func (w *writer) call(i ssa.CallInstruction) {
 		s.Callee = Callee{IsCallee: CalleeValue, Value: w.val(c.Value)}
 	}
 	for _, a := range args {
+		if t, ok := numbers(a); ok { // nothing leads through a number, and a library can have a text in a list of them
+			d := w.fresh(types.Typ[types.String])
+			w.is(d, Val{IsVal: ValText, Text: t})
+			s.Args = append(s.Args, d)
+			continue
+		}
 		s.Args = append(s.Args, w.val(a))
 	}
 	if f != nil && f.Origin() != nil { // the types are given too
@@ -616,7 +665,7 @@ func (w *writer) call(i ssa.CallInstruction) {
 			switch {
 			case !matters(t):
 				o = w.fresh(t) // it holds nothing, and it is not the place of others
-			case known && w.r.units[s.Callee.Known.Unit] != nil || carries(t):
+			case known && w.r.units[s.Callee.Known.Unit] != nil || carries(t) || sealed(t):
 			case isString(t):
 				x := w.fresh(t)
 				w.asText(o, x)

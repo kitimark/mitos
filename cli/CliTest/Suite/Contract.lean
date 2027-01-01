@@ -216,7 +216,27 @@ def jsSample : Sample where
   later := { ask := ["shape.price", "--back"], want := "code:lib/later.later"
              edit := (·.write "lib/later.js" "const { price } = require('./shape');\nmodule.exports = { later() { return price(); } };\n") }
 
-def samples (c : Context) : IO (List Sample) := return [goSample, leanSample (← IO.FS.readFile (c.cli / "lean-toolchain")), tsSample, jsSample]
+private def cShape := "struct Shape { virtual int area() = 0; };
+struct Square : Shape {
+  int side = 1;
+  int area() override { return side * side; }
+};
+int price() { return 2; }
+int total(Shape *s) { return s->area() * price(); }
+int square() { Square s; return total(&s); }
+"
+
+def cSample : Sample where
+  reader := "c"
+  files := [("mitos.toml", "use = [\"grpc\"]\n"), ("shape.cpp", cShape),
+    ("main.cpp", "int price();\nint main() { return price(); }\nint named(const char *name) { return price(); }\n")]
+  use := { ask := ["price", "--back"], want := "code:total" }
+  implementation := { ask := ["Shape.area"], want := "code:Square.area" }
+  computed := { ask := ["named"], want := "calls something that is not known", edit := (·.edit "main.cpp" "return price(); }\nint named(const char *name) { return price(); }" "return price(); }\nint named(const char *name) { return ((int (*)())(long)name[0])(); }") }
+  broken := { ask := ["price", "--back"], want := "does not compile", edit := (·.append "shape.cpp" "\nint broken() { return missing; }\n") }
+  later := { ask := ["price", "--back"], want := "code:later", edit := (·.append "shape.cpp" "\nint later() { return price(); }\n") }
+
+def samples (c : Context) : IO (List Sample) := return [goSample, cSample, leanSample (← IO.FS.readFile (c.cli / "lean-toolchain")), tsSample, jsSample]
 
 namespace Suite
 

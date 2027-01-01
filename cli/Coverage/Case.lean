@@ -25,7 +25,7 @@ A case is one text (`Cli/Case/Text.lean`). Its file `case` has one row in each l
     compile: yes        a form of TypeScript that Node cannot run by only taking out the types, such as a decorator. It can be left out
     cause: <id>         why `mitos` cannot do it: a row of `causes.tsv`. It can be left out
     issue: #<number>    can be left out. Not needed next to a cause that has it
-    asks: name          in `go-uses/`, `go-tests/` and `ts-uses/`: `start` uses `target` if only another name for it is an error there. Then `mitos uses target` is
+    asks: name          in `go-tests/` and each `-uses/`: `start` uses `target` if only another name for it is an error there. Then `mitos uses target` is
                         asked, and else `mitos uses target --signature`. It can be left out
     note: <text>        can be left out
 -/
@@ -188,7 +188,7 @@ def readCase (name text : String) : Except String Case := do
   let byName ← match rows.lookup "asks", language.judge with
     | none, _ => pure false
     | some "name", .edit .. => pure true
-    | some v, _ => throw s!"`asks: {v}` can only be name, and only in go-uses/, go-tests/ and ts-uses/"
+    | some v, _ => throw s!"`asks: {v}` can only be name, and only in go-tests/ and a folder with -uses"
   let judge ← match rows.lookup "compile" with
     | none => pure (if rows.lookup "truth" == some "change" then .run fun _ _ => changed else language.judge)
     | some "yes" => if folder == "ts" then pure (.run fun _ _ => compiled) else throw s!"`compile: yes` is only for a case in ts/"

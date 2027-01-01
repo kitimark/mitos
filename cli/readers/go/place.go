@@ -190,6 +190,12 @@ func (w *writer) meet(c cell) {
 // read says what comes from an address.
 func (w *writer) read(d Name, addr ssa.Value) {
 	t := elemOf(addr)
+	if c := w.cell(addr); foreign(t) && c.known {
+		w.copy(d, c.at)
+		if !sealed(t) { // where its fields are: the types of these say less
+			w.is(d, Val{IsVal: ValObj, Obj: Obj{c.at, 0}})
+		}
+	}
 	if structOf(t) != nil || !matters(t) {
 		return
 	}
@@ -220,6 +226,22 @@ func (w *writer) each(d, p Name, text bool) {
 	w.load(d, p, "[*]")
 }
 
+// foreign is a struct of a library. It is a value too, so a row can say what the one is that a function gets.
+func foreign(t types.Type) bool { return structOf(t) != nil && !ownStruct(t) && matters(t) }
+
+// sealed is one without a field that others can name. Only the library knows what is in it.
+func sealed(t types.Type) bool {
+	if !foreign(t) {
+		return false
+	}
+	for f := range structOf(t).Fields() {
+		if f.Exported() {
+			return false
+		}
+	}
+	return true
+}
+
 func (w *writer) write(addr, v ssa.Value) {
 	t := v.Type()
 	c := w.cell(addr)
@@ -230,6 +252,9 @@ func (w *writer) write(addr, v ssa.Value) {
 		return nil
 	}
 	if s := structOf(t); s != nil {
+		if foreign(t) && c.known {
+			w.copy(c.at, w.val(v))
+		}
 		w.copyStruct(known(), s, typeName(t), w.source(v), 0)
 		return
 	}
@@ -328,6 +353,9 @@ func (w *writer) copyStruct(at *Name, s *types.Struct, of string, from src, deep
 			d = new(at.sub("." + of + "." + f.Name()))
 		}
 		if t := structOf(f.Type()); t != nil {
+			if d != nil && q.known && foreign(f.Type()) {
+				w.copy(*d, q.at)
+			}
 			w.copyStruct(d, t, typeName(f.Type()), q, deep+1)
 			continue
 		}

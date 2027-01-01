@@ -22,34 +22,35 @@ import (
 )
 
 type reader struct {
-	root    string
-	mods    map[string]*module
-	defs    map[string][]def        // who defines a symbol that others can name
-	moves   bool                    // somewhere bytes go from one object to another one
-	main    bool                    // one of the files has the start of a program
-	slots   map[string]map[int]bool // which places of which class somebody calls. -1 is a place that only a run knows
-	classes map[string]bool         // classes with virtual functions
-	local   map[string]bool         // classes whose table is in this program
-	taken   map[string]bool         // functions that somebody uses as a value
-	steps   int                     // how many were sent
-	hand    map[*fun]bool
-	views   map[string]*view
-	word    string   // what all units rest on together
-	folders []string // where a new file would be a unit
-	recipes []string // the files that say how to build
-	looked  []Question
-	guess   string            // why the flags may be wrong
-	after   func()            // takes away what was made for this
-	owner   map[string]string // which unit says something of a header that more than one unit has
-	text    map[string][]token
-	known   map[string][]thing // what each word of the project can stand for
-	told    map[string][]int   // at which lines the compiler says what a word is, by the function
-	extra   []Decl             // what only the text has
-	spans   map[string][]span
-	failed  []*module // the files that do not compile
-	first   bool
-	places  map[string]map[string]bool // where each name is declared
-	words   map[string]map[string]bool
+	root     string
+	mods     map[string]*module
+	defs     map[string][]def        // who defines a symbol that others can name
+	moves    bool                    // somewhere bytes go from one object to another one
+	main     bool                    // one of the files has the start of a program
+	slots    map[string]map[int]bool // which places of which class somebody calls. -1 is a place that only a run knows
+	classes  map[string]bool         // classes with virtual functions
+	local    map[string]bool         // classes whose table is in this program
+	taken    map[string]bool         // functions that somebody uses as a value
+	steps    int                     // how many were sent
+	hand     map[*fun]bool
+	views    map[string]*view
+	word     string   // what all units rest on together
+	folders  []string // where a new file would be a unit
+	recipes  []string // the files that say how to build
+	looked   []Question
+	guess    string            // why the flags may be wrong
+	after    func()            // takes away what was made for this
+	owner    map[string]string // which unit says something of a header that more than one unit has
+	text     map[string][]token
+	known    map[string][]thing // what each word of the project can stand for
+	told     map[string][]int   // at which lines the compiler says what a word is, by the function
+	extra    []Decl             // what only the text has
+	spans    map[string][]span
+	failed   []*module // the files that do not compile
+	first    bool
+	bodiless map[string]string          // the names of virtual methods, by their symbol
+	places   map[string]map[string]bool // where each name is declared
+	words    map[string]map[string]bool
 }
 
 type def struct {
