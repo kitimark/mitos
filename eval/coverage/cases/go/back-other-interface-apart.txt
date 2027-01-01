@@ -1,0 +1,39 @@
+== go.mod
+module v
+
+go 1.27
+== a.go
+package main
+
+import "sync"
+
+type T struct{}
+
+func (T) Spin(int) { target() }
+func (T) Halt()  {}
+
+type U struct{}
+
+func (U) Spin()   {}
+func (U) Halt() {}
+
+func target() { println("HIT") }
+
+type I interface {
+	Spin()
+	Halt()
+}
+
+var held sync.Map
+
+func start() {
+	held.Store("a", T{})
+	held.Store("b", U{})
+	v, _ := held.Load("b")
+	v.(I).Halt()
+	v.(I).Spin()
+}
+func main() { start(); T{}.Halt() }
+== case
+form: a value that a library gives back, at an interface that its type has not
+true: no

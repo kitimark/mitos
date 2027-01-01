@@ -78,7 +78,40 @@ def outside (us : List Unit) : (Impl → Bool) × (Name → Bool) × (Impl → B
     let form : HashMap Name String := us.foldl (init := ∅) fun t u => u.refs.foldl (init := t) fun t r => if r.how == "has" then t.insert r.dst r.at' else t
     (fun i => match form[i.fn]? with | some h => (want.getD i.word []).any fun (_, a) => same a h | none => true, find, fun i => i.word.toList.head?.any Char.isUpper)
 
+/-- The pairs that `Rules.stands` rules out, from what each interface `asks` for: the method of an interface, and a function that is never behind it. Go lets a value
+stand at an interface only if its type has each of these methods. The method of an interface has the name of the interface that declares it, `(io.Writer).Write`. If no
+unit says what that one asks for, or the signature of a method is not known, nothing is ruled out. A type inside of a function is declared with its place,
+`p.I@a.go:3:7`, and its methods have no place, `(p.I).Run`. So nobody knows here which `p.I` has that method, and a name that is also declared inside of a function
+rules nothing out either. -/
+def never (us : List Unit) : HashSet (Name × Name) :=
+  let form : HashMap Name String := us.foldl (init := ∅) fun t u => u.refs.foldl (init := t) fun t r => if r.how == "has" then t.insert r.dst r.at' else t
+  let inside := HashSet.ofList (us.flatMap fun u => u.decls.flatMap fun d => match d.name.text.splitOn "@" with
+    | [_] => []
+    | ps => (List.range ps.length).map fun n => "@".intercalate (ps.take n))
+  let asks : HashMap String (List (String × String)) := (table us "asks").fold (init := ∅) fun t i ms => if inside.contains i.text then t else t.insert i.text (ms.map fun (m, s) => (m.word, s))
+  let impls := us.flatMap (·.impls)
+  let has := group (·.type) impls
+  let types := group (·.fn) impls
+  let fits (want : List (String × String)) (t : String) : Bool :=
+    let ms := has.getD t []
+    want.all fun (w, s) => ms.any fun i => i.word == w && (form[i.fn]?.map (same s)).getD true
+  -- Each pair that can be asked for, once.
+  let asked := HashSet.ofList (us.flatMap fun u => u.steps.filterMap fun | .call { callee := .method _ m, .. } => some m | _ => none)
+  let byWord := group (·.word) impls
+  asked.fold (init := ∅) fun no m =>
+    match asks[((m.text.dropPrefix "(").dropSuffix s!").{m.word}").copy]? with
+    | none => no
+    | some want =>
+      let (_, no) := (byWord.getD m.word []).foldl (init := ((∅ : HashMap String Bool), no)) fun (known, no) i =>
+        if no.contains (m, i.fn) then (known, no) else
+        let (known, yes) := (types.getD i.fn []).foldl (init := (known, false)) fun (known, yes) j =>
+          if yes then (known, yes) else match known[j.type]? with
+            | some b => (known, b)
+            | none => let b := fits want j.type; (known.insert j.type b, b)
+        (known, if yes then no else no.insert (m, i.fn))
+      no
+
 /-- These rules know what code outside can call. -/
-def _root_.Ir.Only.Rules.with' (L : Only.Rules) (us : List Unit) : Only.Rules := let (asks, finds, shows) := outside us; { L with asks, finds, shows, unasked := fun i => !asks i }
+def _root_.Ir.Only.Rules.with' (L : Only.Rules) (us : List Unit) : Only.Rules := let (asks, finds, shows) := outside us; let no := never us; { L with asks, finds, shows, unasked := fun i => !asks i, stands := fun m f => !no.contains (m, f) }
 
 end Ir.Fits
