@@ -256,6 +256,9 @@ type said struct {
 	text string
 }
 
+// ownVal is a value that a library made by itself: nothing of the project is in it (`own` in Ir/Only.lean).
+var ownVal = Val{IsVal: ValObj, Obj: Obj{Name{"", " box", "its own box"}, 0}}
+
 // libVal is a value of the code outside of the project.
 var libVal = Val{IsVal: ValObj, Obj: Obj{Name{"", "", "outside"}, 0}}
 
