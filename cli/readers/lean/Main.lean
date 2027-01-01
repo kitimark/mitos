@@ -33,18 +33,26 @@ structure Ready where
   runs : Array (Array Ir.Ref × Array Ir.Gap)
   signs : List (Name × List String)
   /-- What is said of one file rests on all others: another file can have the same name, or register something. So each unit asks for the text of its file, and this. -/
-  all : Ir.Question
+  all : List Ir.Question
   /-- Something of the project has a C name. Only then a value can go to code in another language, and the steps say which. -/
   meets : Bool
 
-/-- One number for the text of each source and for what Lake says of each build. -/
-def allOf (l : Loaded) (known : List String) : Ir.Question :=
+/-- What everything here rests on. Sources and what Lake says of each build are many, so one number stands for their names and texts. Each other
+question of this run is asked as it is, also about a file that Git ignores, such as a manifest. -/
+def allOf (l : Loaded) (known : List String) (asked : List Ir.Question) : List Ir.Question :=
   let quoted (s : String) : String := "'" ++ s.replace "'" "'\\''" ++ "'"
-  let builds := l.packages.map fun p => quoted (if p == "" then ".lake/build/lib/lean" else s!"{p}/.lake/build/lib/lean")
+  let builds := " ".intercalate <| l.packages.map fun p => quoted (if p == "" then ".lake/build/lib/lean" else s!"{p}/.lake/build/lib/lean")
   -- Git does not list a source that it ignores and that another one imports.
   let more := (l.files.filter (!(Std.HashSet.ofList known).contains ·)).map quoted
-  let sources := " ".intercalate (["*.lean", "*lakefile.toml", "*lake-manifest.json"] ++ native.map ("*." ++ ·) |>.map quoted)
-  .command ["sh", "-c", s!"\{ git ls-files -z --cached --others --exclude-standard -- {sources}; find {" ".intercalate builds} -name '*.trace' -print0; } 2>/dev/null | xargs -0 cat {" ".intercalate more} 2>/dev/null | cksum"]
+  let sources := " ".intercalate (("lean" :: native).map fun e => quoted s!"*.{e}")
+  let list := s!"git ls-files -z --cached --others --exclude-standard -- {sources}; find {builds} -name '*.trace' -print0" ++
+    if more.isEmpty then "" else s!"; printf '%s\\0' {" ".intercalate more}"
+  let counted := Std.HashSet.ofList l.files
+  let many (q : Ir.Question) : Bool := match q with
+    | .file f => counted.contains f || f.endsWith ".trace" || native.any fun e => f.endsWith s!".{e}"
+    | .there f => counted.contains f || (f.splitOn ".lake/build/lib/lean/").length > 1
+    | _ => false
+  .command ["sh", "-c", s!"\{ \{ {list}; } | sort -zu | xargs -0 cksum; find {builds} | sort; } 2>/dev/null | cksum"] :: (Std.HashSet.ofList (asked.filter (!many ·))).toList
 
 unsafe def Ready.of (root : String) : IO Ready := do
   let timed := (← IO.getEnv "IR_TIME").isSome
@@ -66,7 +74,7 @@ unsafe def Ready.of (root : String) : IO Ready := do
   let p ← Runtime.markPersistent p
   let r := p.registry fun i => weak.getD i false
   let out : Ready := {
-    p, r, all := allOf l (← listed root #["*.lean", "lakefile.toml", "*/lakefile.toml"]), registered := .ofArray (r.entries.map (·.name)), runs := p.runs (← nativeWords root), signs := if p.bad.isEmpty then [] else signsOf p
+    p, r, all := allOf l (← listed root #["*.lean", "lakefile.toml", "*/lakefile.toml"]) (← asked.get), registered := .ofArray (r.entries.map (·.name)), runs := p.runs (← nativeWords root), signs := if p.bad.isEmpty then [] else signsOf p
     meets := p.mods.any fun m => let t := tiedIn m; !t.externs.isEmpty || !t.exports.isEmpty }
   let out ← Runtime.markPersistent out
   step s!"registry, {r.entries.size} entries, and what runs"
@@ -115,7 +123,7 @@ unsafe def main (args : List String) : IO Unit := do
         say (.having (found.toList.map fun (n, all) => (n, words.filter all.contains)))
       | .read units =>
         let out ← IO.mkRef #[]
-        inParts ((units.filterMap (place[·]?)).toArray) (fun i => x.unit i) fun u => out.modify (·.push (u, [.file u.name, x.all]))
+        inParts ((units.filterMap (place[·]?)).toArray) (fun i => x.unit i) fun u => out.modify (·.push (u, .file u.name :: x.all))
         say (.read (← out.get).toList)
       | .stop => pure ()
     catch e => say (.failed (toString e))

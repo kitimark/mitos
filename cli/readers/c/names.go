@@ -291,7 +291,7 @@ func (w *writer) decl(f *fun) {
 	for i := range f.code {
 		c := &f.code[i]
 		at := here
-		if l := m.lines[c.dbg]; l != "" {
+		if l := m.spots[c.dbg].line; l != "" {
 			at = file + ":" + l
 		}
 		var see func(v value)
@@ -490,7 +490,7 @@ func readable(s string) string {
 func (m *module) last(f *fun) int {
 	last, file := 0, m.info[f.dbg].file
 	for _, x := range f.code {
-		if l, _ := strconv.Atoi(m.lines[x.dbg]); l > last && (m.fileOf(x.dbg) == "" || m.fileOf(x.dbg) == file) {
+		if l, _ := strconv.Atoi(m.spots[x.dbg].line); l > last && (m.fileOf(x.dbg) == "" || m.fileOf(x.dbg) == file) {
 			last = l
 		}
 	}
@@ -498,7 +498,7 @@ func (m *module) last(f *fun) int {
 }
 
 func (m *module) fileOf(dbg string) string {
-	for k := m.info[dbg].scope; k != ""; k = m.info[k].scope {
+	for k := m.spots[dbg].scope; k != ""; k = m.info[k].scope {
 		if n := m.info[k]; n.file != "" {
 			return n.file
 		}

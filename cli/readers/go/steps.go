@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"go/types"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -106,7 +107,11 @@ func (w *writer) val(v ssa.Value) Name {
 	case *ssa.Const:
 		d := w.fresh(v.Type())
 		if v.Value != nil && v.Value.Kind() == constant.String {
-			w.is(d, Val{IsVal: ValText, Text: constant.StringVal(v.Value)})
+			if s := constant.StringVal(v.Value); utf8.ValidString(s) {
+				w.is(d, Val{IsVal: ValText, Text: s})
+			} else {
+				w.unknown(d, v.Type(), "")
+			}
 		}
 		return d // nil and zero lead nowhere
 	case *ssa.Function:
@@ -247,6 +252,7 @@ func (w *writer) instr(i ssa.Instruction, d Fn, live []bool) {
 			w.copy(d.Outs[k], w.val(r))
 		}
 	case *ssa.Panic: // who does not recover it prints it
+		w.copy(panicked, w.val(i.X))
 		w.calls(Call{Site: w.site(i.Pos()), Callee: Callee{IsCallee: CalleeKnown, Known: Name{"runtime", "", "panic"}}, Args: []Name{w.val(i.X)}})
 	case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.RunDefers, *ssa.Range, *ssa.Next, *ssa.Alloc:
 	case *ssa.MapUpdate:
@@ -668,11 +674,15 @@ func (w *writer) builtin(name string, args []ssa.Value, v *ssa.Call, at token.Po
 			w.dark(to, "the address of a part, by unsafe.Add")
 		}
 	case "recover":
-		w.dark(to, "what `recover` gives")
+		w.copy(to, panicked)
+		w.is(to, libVal)
 	default:
 		w.unknown(to, v.Type(), "the builtin "+name)
 	}
 }
+
+// panicked is what some `panic` of the program carries. The runtime and a library panic too.
+var panicked = Name{"", "panic", "what a panic carries"}
 
 // given says that a library gets a value that it can keep: in one of its variables, or in a field of one of its types.
 func (w *writer) given(p *types.Package, what string, v ssa.Value, at token.Pos) {

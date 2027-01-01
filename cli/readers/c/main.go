@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strconv"
@@ -30,7 +31,7 @@ type reader struct {
 	classes map[string]bool         // classes with virtual functions
 	local   map[string]bool         // classes whose table is in this program
 	taken   map[string]bool         // functions that somebody uses as a value
-	units   map[string]*Unit
+	steps   int                     // how many were sent
 	hand    map[*fun]bool
 	views   map[string]*view
 	word    string   // what all units rest on together
@@ -62,55 +63,41 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	r := &reader{root: root, units: map[string]*Unit{}, words: map[string]map[string]bool{}}
+	r := &reader{root: root, words: map[string]map[string]bool{}}
 	in, out := bufio.NewReader(os.Stdin), bufio.NewWriter(os.Stdout)
 	t0, size := time.Now(), 0
+	debug.SetGCPercent(40) // a large program has gigabytes of text, and little of it stays
 	for {
 		q, err := receive(in)
 		if err != nil || q.IsAsk == AskStop {
 			break
 		}
-		a, err := r.answer(q)
-		if err != nil {
-			a = Say{IsSay: SayFailed, Failed: err.Error()}
-		}
-		b := encode(a)
+		b := r.answer(q)
 		size += len(b)
 		out.Write(binary.AppendUvarint(nil, uint64(len(b))))
 		out.Write(b)
 		out.Flush()
 	}
 	if os.Getenv("IR_SIZE") != "" {
-		steps, dark, bad := 0, 0, map[string]int{}
-		for _, u := range r.units {
-			steps += len(u.Steps)
-			for _, s := range u.Steps {
-				if s.IsStep == StepIs && s.Is.V.IsVal == ValAny {
-					dark++
-				}
-			}
-		}
-		for _, m := range r.mods {
-			for k := range m.odd {
-				bad[k]++
-			}
-		}
-		fmt.Fprintf(os.Stderr, "size: %d bytes, %d units, %d steps, %d any, %v, no rule: %v\n", size, len(r.units), steps, dark, time.Since(t0).Round(time.Millisecond), bad)
+		fmt.Fprintf(os.Stderr, "size: %d bytes, %d units, %d steps, %v\n", size, len(r.mods), r.steps, time.Since(t0).Round(time.Millisecond))
 	}
 }
 
-func (r *reader) answer(q Ask) (Say, error) {
+func (r *reader) answer(q Ask) []byte {
+	failed := func(why string) []byte { return encode(Say{IsSay: SayFailed, Failed: why}) }
 	switch q.IsAsk {
 	case AskIndex:
 		us, err := r.index()
-		return Say{IsSay: SayUnits, Units: Index{Names: us, Asked: r.askedByIndex()}}, err
+		if err != nil {
+			return failed(err.Error())
+		}
+		return encode(Say{IsSay: SayUnits, Units: Index{Names: us, Asked: r.askedByIndex()}})
 	case AskHaving:
 		rows := []Row{}
 		for _, u := range sorted(r.mods) {
-			ws := r.wordsOf(u)
 			var has []string
 			for _, w := range q.Having {
-				if ws[w] || strings.HasPrefix(w, rests) && w == r.around() {
+				if strings.HasPrefix(w, rests) && w == r.around() || !strings.HasPrefix(w, rests) && r.wordsOf(u)[w] {
 					has = append(has, w)
 				}
 			}
@@ -118,17 +105,14 @@ func (r *reader) answer(q Ask) (Say, error) {
 				rows = append(rows, Row{u, has})
 			}
 		}
-		return Say{IsSay: SayHaving, Having: rows}, nil
-	default:
-		var us []Unit
-		for _, u := range q.Read {
-			if r.mods[u] == nil {
-				return Say{}, fmt.Errorf("no unit %s", u)
-			}
-			us = append(us, *r.unit(u))
-		}
-		return Say{IsSay: SayRead, Read: us}, nil
+		return encode(Say{IsSay: SayHaving, Having: rows})
 	}
+	for _, u := range q.Read {
+		if r.mods[u] == nil {
+			return failed("no unit " + u)
+		}
+	}
+	return encodeUnits(q.Read, r.unit)
 }
 
 // index compiles every file: only that says which file has the function that another one calls.
@@ -154,7 +138,7 @@ func (r *reader) index() ([]string, error) {
 		built[n][f] = true
 		return again
 	})
-	seen := map[string]int{}
+	seen, first := map[string]int{}, map[string]*module{}
 	r.mods = map[string]*module{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -180,6 +164,19 @@ func (r *reader) index() ([]string, error) {
 				}
 			}
 			r.mods[m.name] = m
+			for n, f := range m.funcs { // a function that each file has is read from the first one, and the code of the others goes at once
+				if !f.odr || !f.body {
+					continue
+				}
+				if old := first[n]; old == nil || name < old.name {
+					if old != nil {
+						old.funcs[n].code, old.funcs[n].slots = nil, nil
+					}
+					first[n] = m
+				} else {
+					f.code, f.slots = nil, nil
+				}
+			}
 		}()
 	}
 	wg.Wait()
@@ -450,10 +447,9 @@ func (r *reader) wordsOf(u string) map[string]bool {
 }
 
 func (r *reader) unit(u string) *Unit {
-	if r.units[u] == nil {
-		r.units[u] = r.write(r.mods[u])
-	}
-	return r.units[u]
+	x := r.write(r.mods[u])
+	r.steps += len(x.Steps)
+	return x
 }
 
 func sorted[V any](m map[string]V) []string {

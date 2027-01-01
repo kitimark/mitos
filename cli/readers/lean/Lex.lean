@@ -8,8 +8,8 @@ set_option autoImplicit false
 
 open Lean Parser
 
-/-- A source without its comments, and the parts of each name in it. -/
-partial def lex (env : Environment) (text : String) : String × Array String := Id.run do
+/-- A source without its comments, and the parts of each name in it. A plain text is no code, so it is left out too, unless `texts` keeps it. -/
+partial def lex (env : Environment) (text : String) (texts : Bool := false) : String × Array String := Id.run do
   let ictx := mkInputContext text "<text>"
   let pmctx : ParserModuleContext := { env, options := {} }
   let table := getTokenTable env
@@ -35,7 +35,8 @@ partial def lex (env : Environment) (text : String) : String × Array String := 
     let stx := s.stxStack.back
     words := words ++ namesIn stx
     if c == '"' && coded.errorMsg.isSome && (stx.isStrLit?.getD "").contains '{' then words := words ++ (lex env (stx.isStrLit?.getD "")).2
-    out := out ++ String.Pos.Raw.extract text pos s.pos
+    let raw := String.Pos.Raw.extract text pos s.pos
+    out := out ++ if !texts && c == '"' && !raw.contains '{' then "\"\"" else raw
     pos := s.pos
   return (out, words)
 where
@@ -45,8 +46,8 @@ where
       match x with
       | .ident _ _ n _ => out := out ++ (n.components.map fun c => c.toString (escape := false)).toArray
       -- A word that only some syntax has can be a name for another one.
-      | .atom _ a => if a.any fun c => isIdFirst c then out := out.push (a.dropWhile (!isIdFirst ·)).copy
+      | .atom _ a => if !a.startsWith "\"" && !a.startsWith "}" && a.any fun c => isIdFirst c then out := out.push (a.dropWhile (!isIdFirst ·)).copy
       | _ => pure ()
     return out
 
-def withoutComments (env : Environment) (text : String) : String := (lex env text).1
+def withoutComments (env : Environment) (text : String) : String := (lex env text (texts := true)).1
