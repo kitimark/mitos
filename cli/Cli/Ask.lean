@@ -33,12 +33,12 @@ private def nearest (ways : List (State × List State)) (room : Nat) : List Stat
     rest := rest.tail
   return (near.toList, rest.map (·.1))
 
-/-- At most so many names have a line, and then comes a count. `--all` has no limit. -/
+/-- At most so many names have a line, and then comes a count. `--all` lists each, up to the limit of the whole answer (`fit`). -/
 def rowsShown : Nat := 25
 
 /-- The surest names come first. They leave a few lines for the others, and take what these do not need. -/
-def roomOf (fits wide : Nat) : Nat := rowsShown - min fits 5 - min wide 3
-def roomLeft (written wide : Nat) : Nat := rowsShown - min wide 3 - min written (rowsShown - 5 - min wide 3)
+def roomOf (fits wide : Nat) (rows : Nat := rowsShown) : Nat := rows - min fits 5 - min wide 3
+def roomLeft (written wide : Nat) (rows : Nat := rowsShown) : Nat := rows - min wide 3 - min written (rows - 5 - min wide 3)
 
 #guard roomOf 0 0 == 25 && roomOf 100 100 + roomLeft 100 100 + 3 == 25 && roomOf 2 0 == 23 && roomLeft 4 0 == 21
 
@@ -106,12 +106,17 @@ def deadEnds (back : Bool) (stuck : List State) (all : Bool) : List String :=
   let part (head : String) (ss : List State) := if ss.isEmpty then [] else s!"DEAD END, {head}:" :: cutTo (if all then 100000 else 10) (ss.map fun s => s!"  ! {s.point} {s.name}")
   part s!"nothing here {if back then "leads to" else "follows"}" others ++ part "no code that was read serves it" http
 
+/-- Each reason of the walk with HTTP that the one without has not. -/
+def Walked.doubtsOver (w near : Walked) : List String := let old := Std.HashSet.ofList near.doubts; w.doubts.filter (!old.contains ·)
+
+def Walked.openOver (w near : Walked) : String := let (soft, hard) := (w.doubtsOver near).partition w.aside; Cli.openOver hard.length soft.length
+
 /-- What the walk with HTTP has besides `near`, the one without. The start's own operations are shown with what is next to them, and the rest is a count. An answer that was
-whole without HTTP stays as it was, and this stands under it. -/
-def Walked.overHttp (w near : Walked) (code : Code) (all : Bool) : List String :=
+whole without HTTP stays as it was, and this stands under it. `told` are operations of the first lines (`chainLines`), which need no second line here. -/
+def Walked.overHttp (w near : Walked) (code : Code) (all : Bool) (told : List Name := []) : List String :=
   let known := Std.HashSet.ofList near.reached
   let new := w.reached.filter (!known.contains ·)
-  let doubts := let old := Std.HashSet.ofList near.doubts; w.doubts.filter (!old.contains ·)
+  let doubts := w.doubtsOver near
   if new.isEmpty && doubts.isEmpty then [] else
     let count (ss : List State) := ", ".intercalate <| (unique (ss.map (·.point))).map fun p => many (ss.filter (·.point == p)).length (if p == "code" then "name" else p)
     let (soft, hard) := doubts.partition w.aside
@@ -130,12 +135,13 @@ def Walked.overHttp (w near : Walked) (code : Code) (all : Bool) : List String :
       let first := step (w.hops.filter fun h => Cli.overHttp h.after.name && !Cli.overHttp h.before.name)
       let far := Std.HashMap.ofList w.answer.nearest
       first.mergeSort fun a b => far.getD a.after 0 ≤ far.getD b.after 0
-    let near2 := show_ 3 "  " own fun h => show_ 4 "    " (next h.after) fun t => if Cli.overHttp t.after.name then show_ 5 "      " ((next t.after).filter (·.after != h.after)) fun _ => [] else []
+    let near2 := show_ 3 "  " (own.filter fun h => !told.contains h.after.name) fun h => show_ 4 "    " (next h.after) fun t => if Cli.overHttp t.after.name then show_ 5 "      " ((next t.after).filter (·.after != h.after)) fun _ => [] else []
     let stuck := own.map (·.after) |>.filter w.stuck.contains
+    -- What a page sends is a place that a person can read, and there can be a thousand of them. So each sort has a line.
+    let sorts := cutTo 4 ((bySort hard ++ bySort soft).map ("  ? " ++ sortLine ·))
     s!"over HTTP: {if new.isEmpty then "nothing more" else count new ++ " more"}{open_}{if all then "" else " (--all)"}" ::
-      (if all then w.lines code w.answer (fun _ => true) new new.length true ++ doubts.map ("  ? " ++ ·) ++ deadEnds w.back (w.stuck.filter fun s => !near.stuck.contains s) true
-       -- What a page sends is a place that a person can read. Behind a server it can be a thousand places.
-       else (if w.back then [] else (doubts.take 2).map ("  ? " ++ ·)) ++ near2 ++ deadEnds w.back stuck false)
+      (if all then w.lines code w.answer (fun _ => true) new new.length true ++ sorts ++ deadEnds w.back (w.stuck.filter fun s => !near.stuck.contains s) true
+       else sorts ++ near2 ++ deadEnds w.back stuck false)
 
 /-- The line "missing", with the nearest places first: those that say the word that was asked for, and then those after few steps. -/
 def Walked.lacks (w : Walked) : Book.Lacks :=
@@ -151,7 +157,9 @@ def Walked.lacks (w : Walked) : Book.Lacks :=
 /-- Whether nothing can be missing. -/
 def Walked.complete (w : Walked) : Bool := w.answer.complete && w.resolves.isEmpty
 
-def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) : Report :=
+/-- `same` are the lines of the calls with the path of the route, if there are some. They are what is looked for, so the others have fewer lines. -/
+def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) (same : List String := []) : Report :=
+  let rows := if same.isEmpty || !Cli.overHttp w.start.name then rowsShown else 12
   let start := w.start
   let graded := w.graded code
   let count (ss : List State) := ", ".intercalate <| (unique (ss.map (·.point))).map fun p => many (ss.filter (·.point == p)).length (if p == "code" then "name" else p)
@@ -165,7 +173,7 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) : Report 
   let head := s!"{start.point} {start.name}{place}, {asks.text}{if w.folder == "" then "" else s!" in {w.folder}"}: " ++
     if graded.isEmpty then "nothing" else
       let shownFirst (ss : List State) := let (a, b) := ss.partition fun s => main.contains s.point; count (a ++ b)
-      Book.counts rowsShown sure.length (likely.length + wide.length) (count (shown ++ rest)) (shownFirst sure) (shownFirst (likely ++ wide))
+      if !same.isEmpty && Cli.overHttp start.name then s!"{count (shown ++ rest)}, the calls with the same path first" else Book.counts rowsShown sure.length (likely.length + wide.length) (count (shown ++ rest)) (shownFirst sure) (shownFirst (likely ++ wide))
   let part (g : Book.Grade) (seen : Option Seen) (names : List State) (room : Nat) : List Graded :=
     if names.isEmpty then [] else [{ grade := g, names := names.map (·.name), lines := w.lines code (seen.getD w.answer) (fun l => (w.grade l).rank ≤ g.rank) names room all }]
   -- Of many that fit few are meant, so they have a count, where they come from and three names.
@@ -193,17 +201,17 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) : Report 
     (h.before.name, p.text ++ (code.line p).elim "" ("   " ++ short · 100))
   let weak : Book.Weak := { by_ := Book.sureBy c.readers, of_ := graded.length, fits := likely.length, wide := wide.length, routes := w.hops.any fun h => h.link.rel == meets && w.grade h.link == .fits }
   let lacks := w.lacks
-  { asks, head, ends, lacks := some lacks
+  { asks, head, ends, lacks := some lacks, same, sorts := Cli.overHttp start.name
     weak := if graded.isEmpty then none else some (weak, weak.text), about := (code.head start.name).drop 1
-    groups := part .written w.written sure (roomOf likely.length wide.length) ++ part .fits w.fits likely (roomLeft sure.length wide.length) ++ apart ++ crowd
+    groups := part .written w.written sure (roomOf likely.length wide.length rows) ++ part .fits w.fits likely (roomLeft sure.length wide.length rows) ++ apart ++ crowd
     more := stuck ++ text ++ (if lacks.word == .resolved && !lacks.cites.isEmpty then [s!"The places of one name: `mitos uses {start.name}`"] else []), basis := Book.basis (said w.given (w.answer.nearest.map (·.1.point)) (w.hops.flatMap (Place.all ·.link.at_)) (w.doubts.map placeOf)) c.notFollowed.isSome c.http }
 
 /-- `more` is the walk with HTTP, if the answer itself is the one without. -/
-def Walked.json (w : Walked) (r : Report) (more : Option Walked := none) : Lean.Json :=
+def Walked.json (w : Walked) (r : Report) (more : Option Walked := none) (same : Lean.Json := .arr #[]) : Lean.Json :=
   let s (s : State) (more : List (String × Lean.Json) := []) : Lean.Json := .mkObj ([("kind", (s.point : Lean.Json)), ("name", s.name)] ++ more)
   let strs (xs : List String) : Lean.Json := .arr (xs.map Lean.Json.str).toArray
   .mkObj (r.json ++ ([("complete", w.complete), ("open_because", strs w.doubts), ("given", strs w.given), ("not_followed", strs w.note.toList),
-    ("start", s w.start), ("back", w.back),
+    ("start", s w.start), ("back", w.back), ("same_path", same),
     ("apart", match w.apart (w.reached.filter (w.main.contains ·.point)) with
       | none => .null
       | some (why, ss) => .mkObj [("through", why), ("names", .arr (ss.map (s ·)).toArray)]), ("dead_ends", .arr (w.stuck.map (s ·)).toArray),

@@ -6,6 +6,7 @@ public import Cli.Ask
 public import Cli.Wired
 public import Cli.Lead
 public import Cli.Rules
+public import Cli.Chains
 
 public section
 
@@ -114,13 +115,51 @@ def meets_ : Suite where
       opens "who names the operation at the same place closes it" (← ledgerOf (code ++ [link "server" "sends" "shop.ping" "GET /else"])) "srv.rules" true true
       let r := ({ says := "", start := "shop.ping", never := ["srv.rules"] } : Rule)
       expect "a rule says so" ((← w.judge r).text 5 |> (has · "over HTTP it is not known")) ((← w.judge r).text 5)
+    -- A page that writes the path of a route is what a person looks for, and a thousand other names stand around it.
+    group "the calls with the same path come first" do
+      let w ← ledgerOf [sends "web.list" "GET /{prefix}/api/rules", sends "web.one" "GET /api/rules/5", sends "web.any" "GET /api/{}", sends "web.fresh" "GET /api/rules/new", link "web" "uses" "web.page" "web.one",
+        serves "srv.list" "GET /api/rules", serves "srv.rule" "GET /api/rules/{}", serves "srv.fresh" "GET /api/rules/new", serves "srv.files" "GET /{**}"]
+      let chains (name : String) (back : Bool) : IO (List String) := do
+        let [s] := w.find name | throw (.userError name)
+        return (w.chains (← w.walk s back)).map (·.line)
+      expectEq "with a prefix" (← chains "GET /api/rules" true) ["web.list  web.x:1  GET /api/rules => srv.list"]
+      expectEq "a value for {}, and not the one that a narrower route takes" (← chains "srv.rule" true) ["web.one  web.x:1  GET /api/rules/5 = GET /api/rules/{} => srv.rule"]
+      expectEq "from the page" (← chains "web.page" false) ["web.one  web.x:1  GET /api/rules/5 = GET /api/rules/{} => srv.rule"]
+      expectEq "a part that only the run knows is a guess" (← chains "web.any" false) []
+      expectEq "and so is a route for all" (← chains "GET /{**}" true) []
+      -- Behind a gateway the server comes before the interface and before the function that only answers that there is none.
+      let g ← ledgerOf [sends "web.g" "GET /g/5", link "server" "forwards" "GET /g/{}" "p.S/Get", link "server" "serves" "p.SServer.Get" "p.S/Get", link "server" "can-be" "p.SServer.Get" "p.UnimplementedSServer.Get", link "server" "can-be" "p.SServer.Get" "srv.Server.Get"]
+      let [s] := g.find "web.g" | throw (.userError "web.g")
+      expectEq "through a gateway" ((g.chains (← g.walk s false)).map (·.handlers)) [["srv.Server.Get", "p.SServer.Get"]]
+      -- Whatever the operations are, each chain has a request of the client that the route takes, and it is a link of the ledger.
+      let parts := ["a", "b", "{}"]
+      let paths := parts.flatMap fun x => s!"/{x}" :: parts.map fun y => s!"/{x}/{y}"
+      let all := paths.map ("GET " ++ ·) ++ paths.map ("* " ++ ·) ++ ["GET /{**}", "GET /a/{**}"]
+      let ls := (paths.map ("GET " ++ ·)).map fun n => (⟨"sends", "web.f", n, "web.x:1"⟩ : Mitos.Link)
+      let wrong := (Cli.calls ls all all).filter fun (l, r) => !(Cli.meetings (Cli.sent ls) (Cli.served (all.map fun n => ⟨"serves", "srv.f", n, "x:1"⟩))).any (fun m => m.src == l.dst && m.dst == r) && l.dst != r
+      expect "no chain without a link" (wrong.isEmpty && (Cli.calls ls all all).length > 10) s!"{wrong.map fun (l, r) => (l.dst, r)}"
+    group "one line for a route, and for who calls it one for each" do
+      let c (sender at_ route : String) : Cli.Chain := { sender, at_, client := route, route, handlers := ["srv.f"] }
+      let cs := [c "web/a.one" "a:1" "GET /a", c "web/a.one" "a:1" "GET /a", c "web/a.two" "a:2" "GET /a", c "web/a.one" "a:3" "GET /b"]
+      expectEq "forward" ((Cli.chainLines cs false false).drop 1) ["  a.one  a:1  GET /a => srv.f  (also a.two  a:2)", "  a.one  a:3  GET /b => srv.f"]
+      expectEq "backward" ((Cli.chainLines (cs.take 3) false true).drop 1) ["  a.one  a:1  GET /a => srv.f", "  a.two  a:2  GET /a => srv.f"]
+      -- A place is said for each, also where there are many.
+      let many := (List.range 9).map fun i => c s!"web/a.f{i}" s!"a:{i}" "GET /a"
+      expect "many" (has ((Cli.chainLines many false false).getD 1 "") "a.f3  a:3 and 5 more)" && (many.all fun m => has ((Cli.chainLines many true false).getD 1 "") m.at_)) ""
+    group "a name is never cut for a doubt" do
+      let names := (List.range 60).map fun i => s!"web.p{i}"
+      let w ← ledgerOf ([serves "srv.rules" "GET /rules"] ++ names.map (sends · "GET /rules") ++ (List.range 900).map fun i => hole "web" "sends" s!"web.q{i}" s!"web.ts:{i} sends a computed path" "GET /{**}")
+      let [s] := w.find "GET /rules" | throw (.userError "GET /rules")
+      let text := ((← w.walk s true).report w.config {} true).text true
+      expectEq "each has a line" (names.filter fun n => !has text s!"{n}  ") []
+      expect "and the doubts are counted first and listed last" (has text "  ? 900 like \"sends a computed path\"" && has text "Each place where a link can be missing:" && has text "more lines (") (text.take 900).copy
     group "a place in a page is named" do
       let w ← ledgerOf [sends "web.one" "GET /rules", hole "web" "sends" "web.one" "web.ts:9 sends a computed path" "GET /{**}", serves "srv.rules" "GET /rules"]
       let lines (name : String) (back : Bool) : IO (List String) := do
         let [s] := w.find name | throw (.userError name)
         return (← w.walk s back).overHttp (← w.butHttp.walk s back) {} false
       expect "forward" ((← lines "web.one" false).contains "  ? web.ts:9 sends a computed path") s!"{← lines "web.one" false}"
-      expect "backward it is a count" (!(← lines "srv.rules" true).any (has · "web.ts:9")) s!"{← lines "srv.rules" true}"
+      expect "backward too" ((← lines "srv.rules" true).contains "  ? web.ts:9 sends a computed path") s!"{← lines "srv.rules" true}"
     group "a prefix that has to be the name of a folder" do
       let w ← ledgerOf [sends "web.one" "GET /{prefix}/api/rules", serves "srv.rules" "GET /api/rules", serves "srv.api" "GET /api/{**}", serves "srv.files" "GET /assets/{**}", serves "srv.dex" "* /api/dex/{**}"]
       is "it is no good guess" w "web.one" (["* /api/dex/{**} wide", "GET /api/rules fits", "GET /api/{**} fits", "GET /assets/{**} wide", "GET /{prefix}/api/rules written", "srv.api fits", "srv.dex wide", "srv.files wide", "srv.rules fits"], true)
@@ -135,12 +174,13 @@ def meets_ : Suite where
       for back in [[], ["--back"]] do
         let (a, b) := if back.isEmpty then ("page.two", "srv.rule") else ("srv.rule", "page.two")
         let r ← p.run (["ask", a, "--to", b] ++ back); r.code? 0; r.says ["  GET /rules/{}  ", "  GET /rules/5  "]; r.silent "web/page.txt:1"
-      let r ← p.run ["ask", "page.one"]; r.code? 0; r.says ["missing: none", "operation GET /rules/{}", "=> srv.rule  srv/main.txt:1", "or HTTP that mitos does not know"]
+      let r ← p.run ["ask", "page.one"]; r.code? 0; r.says ["reach: nothing without HTTP\nsame path: 1 call", "  page.one  web/page.txt:1  GET /rules/5 = GET /rules/{} => srv.rule\nmissing: none", "or HTTP that mitos does not know"]
       r.silent "DEAD END"; r.silent "a database or HTTP;"
       let r ← p.run ["ask", "page.gone"]; r.code? 0; r.says ["what does it reach: nothing without HTTP\n", "over HTTP: 1 operation more (--all)\n  operation GET /gone  web/page.txt:2\nDEAD END, no code that was read serves it:\n  ! operation GET /gone"]
       -- A function that the page calls sends it.
       p.append "mitos.toml" (row "uses" "web/page.all" "web/page.one" "web/page.txt:1")
-      let r ← p.run ["ask", "page.all"]; r.code? 0; r.says ["over HTTP: 2 operations, 1 name more (--all)\n  operation GET /rules/5  web/page.txt:1\n    operation GET /rules/{}  web/page.txt:1\n      => srv.rule"]
+      let r ← p.run ["ask", "page.all"]; r.code? 0; r.says ["  page.one  web/page.txt:1  GET /rules/5 = GET /rules/{} => srv.rule", "over HTTP: 2 operations, 1 name more (--all)"]
+      let r ← p.run ["ask", "page.all", "--all"]; r.code? 0; r.says ["GET /rules/{} => srv.rule", "    operation GET /rules/5  web/page.txt:1\n      operation GET /rules/{}  web/page.txt:1\n        => srv.rule"]
       let r ← p.run ["ask", "page.gone", "--to", "srv.rule"]; r.code? 0; r.says ["? no, unless the code hands it on as data, through a queue, a log, a database or HTTP that mitos does not know\n"]
       -- As people type it: without the method, with the name of a parameter, and a path that no code writes.
       for n in ["GET /rules/{id}", "get /rules/:id", "/rules/{}", "/rules/:id/", "GET /rules/77?x=1"] do
@@ -154,8 +194,8 @@ def meets_ : Suite where
       p.write "tool/ping.sh" "curl localhost:1/rules/5\n"; p.write "tool/about.html" "<a href=\"/else\">all the rules</a>\n"
       discard <| p.git #["add", "tool"]
       for q in ["ask", "uses"] do
-        let r ← p.run ([q, "GET /rules/{}"] ++ if q == "ask" then ["--back"] else []); r.code? 0; r.says ["missing: can be", "tool/ping.sh has the word rules, and no reader says anything of it: shell"]; r.silent "about.html"
-      let r ← p.run ["ask", "srv.rule", "--back"]; r.code? 0; r.says ["missing: none", "Links can be missing there"]
+        let r ← p.run ([q, "GET /rules/{}"] ++ if q == "ask" then ["--back"] else []); r.code? 0; r.says ["missing: can be", "and no reader says anything of it: shell (mitos has no reader for it)", "tool/ping.sh"]; r.silent "about.html"
+      let r ← p.run ["ask", "srv.rule", "--back"]; r.code? 0; r.says ["missing: none in the code; over HTTP can be, for 2 reasons (below)\n", "Links can be missing there, for 2 reasons"]
       let r ← p.run ["ask", "page.one", "--back"]; r.code? 0; r.says ["missing: none"]; r.silent "over HTTP"
       -- A file that nobody read is a doubt of the first part, whatever goes over HTTP.
       p.write "tool/run.py" "rule()\n"

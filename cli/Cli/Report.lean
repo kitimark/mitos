@@ -3,6 +3,7 @@ module
 public import Cli.RuleBook
 meta import Cli.RuleBook
 public import Cli.Found.Basic
+public import Cli.Sorts
 public import Lean.Data.Json
 
 public section
@@ -32,6 +33,10 @@ structure Report where
   asks : Book.Asks
   /-- The question in full, and its result. -/
   head : String
+  /-- The calls over HTTP with the path of the route, in lines (`chainLines`). They come before all else. -/
+  same : List String := []
+  /-- The reasons are of an answer over HTTP, where there can be a thousand. Then each sort of them has a line. -/
+  sorts : Bool := false
   /-- There is none after a "yes", which lacks nothing. -/
   lacks : Option Lacks := none
   /-- Where the walk stops though the program goes on: who sends a request over HTTP, with its place and its line. -/
@@ -43,6 +48,10 @@ structure Report where
   groups : List Graded := []
   /-- What belongs to the list and is no part of it. -/
   more : List String := []
+  /-- Each reason over HTTP. With `--all` they are the last lines. -/
+  late : List String := []
+  /-- What the line "missing" says of the part over HTTP (`openOver`). -/
+  over : String := ""
   basis : List String := []
 
 /-- Each once with how often it is there, the most frequent first. -/
@@ -57,6 +66,14 @@ def Graded.word (g : Graded) : String := if g.tests then "in tests" else g.grade
 def cutTo (most : Nat) (xs : List String) (pad : String := "  ") : List String :=
   xs.take most ++ if xs.length > most then [s!"{pad}… and {xs.length - most} more (--all)"] else []
 
+/-- **Each line is there, or the last one says how many are not.** -/
+theorem cutTo_says {most : Nat} {xs : List String} {pad : String} : (cutTo most xs pad = xs ∧ xs.length ≤ most) ∨
+    cutTo most xs pad = xs.take most ++ [s!"{pad}… and {xs.length - most} more (--all)"] ∧ (xs.take most).length + (xs.length - most) = xs.length := by
+  unfold cutTo
+  split
+  · exact .inr ⟨rfl, by simp only [List.length_take]; omega⟩
+  · next h => exact .inl ⟨by simp only [List.append_nil]; exact List.take_of_length_le (by omega), by omega⟩
+
 /-- A reason of a compiler can have a page of text. Its first line says what it is about. -/
 private def brief (all : Bool) (why : String) : String :=
   if all then why else
@@ -67,53 +84,107 @@ private def brief (all : Bool) (why : String) : String :=
 def Report.next (r : Report) : List String := (unique ((r.lacks.map fun l => (l.opens ++ l.cites).map (·.rule.next)).getD [])).filter (· != "")
 
 /-- A line that is not longer than this. -/
-private def cutLine (l : String) : String := if l.length ≤ 600 then l else (l.take 600).copy ++ " … (--all)"
+private def cutLine (all : Bool) (l : String) : String :=
+  let most := if all then 2000 else 600
+  if l.length ≤ most then l else (l.take most).copy ++ s!" … ({if all then "--json" else "--all"})"
 
-/-- The first of these lines that have room, and how many are left. -/
-def fit : (room : Nat) → List String → List String
-  | _, [] => []
-  | room, l :: ls => if l.length < room then l :: fit (room - l.length - 1) ls else [s!"… and {ls.length + 1} more lines (--all)"]
+/-- Where the lines are that are cut. `--all` has the same limit, so it is of no use here. -/
+def cutHint : String := "ask about one of the names, with --in a folder or with --to. --json has all"
 
-/-- **What is left out is said.** Either each line is there, or the first ones and then the number of all others. -/
-theorem fit_says (room : Nat) (ls : List String) : fit room ls = ls ∨ ∃ k < ls.length, fit room ls = ls.take k ++ [s!"… and {ls.length - k} more lines (--all)"] := by
-  induction ls generalizing room with
-  | nil => exact .inl rfl
+/-- The first of these lines that have room, at most `most`, and how many are left. -/
+def fit : (room : Nat) → List String → (most : Nat := 200) → List String
+  | _, [], _ => []
+  | room, l :: ls, most => if l.length < room && most > 0 then l :: fit (room - l.length - 1) ls (most - 1) else [s!"… and {ls.length + 1} more lines ({cutHint})"]
+
+/-- How many characters these lines have, each with its end. -/
+def size (ls : List String) : Nat := (ls.map (·.length + 1)).sum
+
+/-- **What is left out is said, and no answer is longer than its room.** Either each line is there, or the first ones and then the number of all others. -/
+theorem fit_says (room most : Nat) (ls : List String) : (fit room ls most = ls ∧ ls.length ≤ most ∧ size ls ≤ room) ∨
+    ∃ k < ls.length, k ≤ most ∧ size (ls.take k) ≤ room ∧ fit room ls most = ls.take k ++ [s!"… and {ls.length - k} more lines ({cutHint})"] := by
+  induction ls generalizing room most with
+  | nil => exact .inl ⟨rfl, Nat.zero_le _, Nat.zero_le _⟩
   | cons l ls ih =>
     unfold fit
     split
-    · rcases ih (room - l.length - 1) with h | ⟨k, hk, h⟩
-      · exact .inl (by rw [h])
-      · exact .inr ⟨k + 1, by simpa using hk, by simp [h]⟩
-    · exact .inr ⟨0, by simp, by simp⟩
+    · next h =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      rcases ih (room - l.length - 1) (most - 1) with ⟨h1, h2, h3⟩ | ⟨k, hk, h1, h2, h3⟩
+      · exact .inl ⟨by rw [h1], by simp; omega, by simp only [size, List.map_cons, List.sum_cons] at h3 ⊢; omega⟩
+      · refine .inr ⟨k + 1, by simpa using hk, by omega, ?_, by simp [h3]⟩
+        simp only [size, List.take_succ_cons, List.map_cons, List.sum_cons] at h2 ⊢; omega
+    · exact .inr ⟨0, by simp, by simp, by simp [size], by simp⟩
 
 /-- So many characters are an answer that somebody reads. One with 209,000 has happened. -/
 def mostRead : Nat := 20000
 
+/-- These lines if they have room, or the first of them. Then the second line says how many are left, and so does the last one: somebody may see only the top. -/
+def topped (room : Nat) (ls : List String) : List String :=
+  if ls.length ≤ 200 && size ls ≤ room then ls else
+    let out := fit (room - 200) ls 199
+    if out.length ≤ 1 then out else out.take 1 ++ out.getLast?.toList ++ out.drop 1
+
+/-- **An answer has each line, or it says at the top and at the end how many it has not.** -/
+theorem topped_says (room : Nat) (ls : List String) : topped room ls = ls ∨ ∃ k < ls.length, k ≤ 199 ∧ size (ls.take k) ≤ room - 200 ∧
+    let note := s!"… and {ls.length - k} more lines ({cutHint})"
+    topped room ls = if k = 0 then [note] else (ls.take k).take 1 ++ [note] ++ (ls.take k).drop 1 ++ [note] := by
+  unfold topped
+  split
+  · exact .inl rfl
+  · next h =>
+    rcases fit_says (room - 200) 199 ls with ⟨_, h2, h3⟩ | ⟨k, hk, h1, h2, h3⟩
+    · exact absurd (by simp only [Bool.and_eq_true, decide_eq_true_eq]; omega) h
+    · refine .inr ⟨k, hk, h1, h2, ?_⟩
+      have hl : (ls.take k).length = k := by simp; omega
+      simp only [h3]
+      by_cases h0 : k = 0
+      · simp [h0]
+      · have : 1 ≤ (ls.take k).length := by omega
+        simp only [List.length_append, hl, List.length_singleton, h0, ite_false, List.getLast?_append, List.getLast?_singleton, Option.some_or, Option.toList_some]
+        rw [ite_eq_right (by omega), List.take_append_of_le_length this, List.drop_append_of_le_length this]
+        simp [List.append_assoc]
+
 /-- The lines of an answer for people. `share` is for how many answers there is room. -/
-def readable (all : Bool) (share : Nat) (ls : List String) : List String := if all then ls else fit (max 2000 (mostRead / share)) (ls.map cutLine)
+def readable (all : Bool) (share : Nat) (ls : List String) : List String := topped (max 2000 (mostRead / share)) (ls.map (cutLine all))
 
 /-- In how many places these reasons are. One place can have two of them. -/
 private def placesIn (reasons : List String) : Nat := (unique (reasons.map fun r => (r.splitOn " ").headD "")).length
 
+/-- How much is open over HTTP: reasons, and places that only are not resolved. -/
+def openOver (hard soft : Nat) : String :=
+  if hard > 0 then s!"over HTTP can be, for {many hard "reason"} (below)" else if soft > 0 then s!"over HTTP {many soft "place"} not resolved (below)" else ""
+
+/-- The line "missing". It stands right below the calls over HTTP, so a "none" says that it is about the code, if over HTTP something can be missing. -/
+def missingLine (l : Lacks) (over : String) : String :=
+  let t := l.text
+  if over == "" || l.word == .canBe then t else
+    if l.word == .resolved then match t.splitOn ". Not resolved" with
+      | [a, b] => s!"{a}; {over}. Not resolved{b}"
+      | _ => s!"{t}; {over}"
+    else s!"{t.replace "missing: none" "missing: none in the code"}; {over}"
+
+#guard missingLine { word := .none } "" == "missing: none" && missingLine { word := .none } (openOver 78 3) == "missing: none in the code; over HTTP can be, for 78 reasons (below)" &&
+  missingLine { word := .none } (openOver 0 1) == "missing: none in the code; over HTTP 1 place not resolved (below)" && openOver 0 0 == ""
+
 /-- All but the last lines, `next` and `basis`. -/
 def Report.body (r : Report) (all : Bool) : List String :=
-  let reasons := match r.lacks with
+  let reasons (all : Bool) := match r.lacks with
     | none => []
-    | some l => cutTo (if all then 100000 else 5) (((if all then id else alike) (l.opens.flatMap (·.reasons))).map ("  ? " ++ brief all ·))
+    | some l => if r.sorts && !all then cutTo 5 ((bySort (l.opens.flatMap (·.reasons))).map ("  ? " ++ sortLine ·)) else cutTo (if all then 100000 else 5) (((if all then id else alike) (l.opens.flatMap (·.reasons))).map ("  ? " ++ brief all ·))
   -- One line for each kind, with its nearest place. `--all` has all of them.
-  let kind := fun (d : Book.Doubt) => match d.reasons with
+  let kind := fun (all : Bool) (d : Book.Doubt) => match d.reasons with
     | [] => [s!"  ? {d.rule.says}"]
     | r :: rs => if all then s!"  ? {d.rule.says}:" :: (r :: rs).map ("    " ++ ·) else
       [s!"  ? {d.rule.says}{let n := placesIn (r :: rs); if n < 2 then "" else s!" ({n} places)"}: {brief all r}"]
   let isWalk := match r.asks with | .reaches | .reachedFrom | .leads _ => true | _ => false
-  let places := match r.lacks with
+  let places (all : Bool) := match r.lacks with
     | some l =>
-      if l.word == .resolved || !l.by_.isEmpty && !isWalk then l.cites.flatMap kind
+      if l.word == .resolved || !l.by_.isEmpty && !isWalk then l.cites.flatMap (kind all)
       else if l.by_.isEmpty || l.cites.isEmpty then [] else
         let n := placesIn (l.cites.flatMap (·.reasons))
         [s!"  ? and {n} {if n == 1 then "place" else "places"} that {" or ".intercalate l.by_} does not resolve"]
     | none => []
-  let doubt := if r.lacks.any (·.word != .canBe) && (match r.asks with | .leads _ => true | _ => false) then [] else (r.lacks.map (·.text)).toList
+  let doubt := if r.lacks.any (·.word != .canBe) && (match r.asks with | .leads _ => true | _ => false) then [] else (r.lacks.map (missingLine · r.over)).toList
   let groups := r.groups.flatMap fun g =>
     s!"  {g.word}{if g.through == "" then "" else s!", {g.through}"}" :: g.lines.map ("  " ++ ·)
   -- It comes first: "none" is about the names that the walk can come to.
@@ -122,7 +193,12 @@ def Report.body (r : Report) (all : Bool) : List String :=
     let first := if all then r.ends else r.ends.take 1
     s!"ends at HTTP, which is not followed. {if r.ends.length == 1 then "One name sends" else s!"{r.ends.length} names send"} a request: {line (r.ends.headD ("", ""))}" :: (first.drop 1).map ("  " ++ line ·) ++
       if r.ends.length > first.length then [s!"  … and {r.ends.length - first.length} more (--all)"] else []
-  r.head :: ends ++ doubt ++ reasons ++ places ++ (r.weak.map (·.2)).toList ++ r.about ++ groups ++ r.more
+  -- There can be a thousand reasons, and the limit of an answer must not cut a name for one. So with `--all` each of them stands at the end, if they are more than ten.
+  let whole := reasons true ++ places true
+  let first := if all && whole.length ≤ 10 then whole else reasons false ++ places false
+  let top := if all then first.map fun l => if l.startsWith "  … and" then l.replace "(--all)" "(at the end)" else l else first
+  let late := if all then (if whole == first then [] else whole) ++ r.late else []
+  r.head :: r.same ++ ends ++ doubt ++ top ++ (r.weak.map (·.2)).toList ++ r.about ++ groups ++ r.more ++ if late.isEmpty then [] else "Each place where a link can be missing:" :: late
 
 def Report.nextLines (r : Report) : List String := (r.next.take 3).map ("next: " ++ ·)
 def Report.basisLines (r : Report) : List String := if r.basis.isEmpty then [] else ["basis: " ++ "; ".intercalate r.basis]

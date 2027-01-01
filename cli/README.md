@@ -129,7 +129,7 @@ In some forms the words are all that `ask` says: a call `x.f()` comes to somethi
 No reader says which operation a request in Go is, such as `http.Get(url)`, `http.Redirect` or the `httptest.NewRequest` of a test. Each one is a doubt in the part `over HTTP`, and who asks for an operation gets it under `missing`
 (`unnamed_open`). A file that no reader reads, such as a script or a page in HTML, can send a request too. If it writes the last part of the path, after a `/` or in quotes, it is named in the same way
 (`strays_all`). The clients are a [written list](Cli/RuleBook.lean), so a library that is not on it is not seen. Not seen either is a request in YAML, JSON or Markdown, such as a `curl` in the settings of CI or a
-probe in a manifest, and one in test data. With `--back` from code the text only counts what can be missing over HTTP, and `--all` and `--json` name the places.
+probe in a manifest, and one in test data. The text has the places of one sort in one line, with a count and the first three. With `--all` each of them stands at the end, behind all names, so no name is cut for one. `--json` has each.
 `ends at HTTP, which is not followed` is the second line if the question is what an operation of HTTP reaches, and its handler sends a request of its own. It names the first place.
 In TypeScript a request is followed to its operation, such as `GET /api/users/{}`. If that is not known, the request is a doubt in the part `over HTTP`.
 
@@ -141,7 +141,7 @@ The first line has two numbers if there are more names than an answer lists and 
 A `written` name can still be wrong for the program: the line is there, and nobody checked its conditions. **The word "proved" stands only next to the walk.** That a
 reader tells the truth is tested.
 
-`ask` and `uses` end with 0 for each answer, and with 1 on an error. At most 25 names of the program and 5 of tests have a line, the surest first. An answer has at most 20,000 characters, and says how many lines are left. `--all` has no limit. With `--json` the same lines are
+`ask` and `uses` end with 0 for each answer, and with 1 on an error. At most 25 names of the program and 5 of tests have a line, the surest first. An answer has at most 200 lines and 20,000 characters before `next` and `basis`, also with `--all`, and then its second and its last line say how many lines are left (`topped_says`). `--json` has no limit. With `--json` the same lines are
 under `question`, `missing`, `wrong`, `groups`, `next` and `basis`, and each name has its `grade`. `complete` is true exactly if the walk met no place where a
 link can be missing. [`RuleBook.lean`](Cli/RuleBook.lean) has each sentence, and [`Graded.lean`](Cli/Graded.lean) says which link and which reason gets which.
 
@@ -355,7 +355,18 @@ method and the decoded parts of its path, and it is taken for granted that a val
 `DEAD END`. A route that nobody here calls has no such line, since most servers have clients elsewhere. A server in Python or Java is not read, so that is no proof that nobody does. A gateway that makes a call of gRPC out of a request is one more step, `forwards`. Two servers with the same route are both in the answer, since no reader knows
 which address a page asks.
 
-**What comes over HTTP stands apart, at the end of an answer to `mitos ask`:**
+**The calls that a person looks for come first**, before the line with `missing`:
+
+```text
+same path: 1 call that writes the path of a route. Not certain: it can be another server, a prefix can change the path, a router can take another route first, or a step to the call only fits.
+  RulesPage.RulesPage  web/ui/mantine-ui/src/pages/RulesPage.tsx:102  GET /api/v1/rules => web/api/v1.API.rules
+```
+
+`same path` is a request whose path has each part of the route: the same text, or a value where the route has `{}`. A prefix that only the run knows can stand in front. So the
+grade of such a name can be `fits`, and it stays so in the lists below. A part that only the run knows and the route writes out is a guess, and so is a route with `{**}`: neither is among them. Forward each route has one line, and `also` names others that send it. Backward each sender has a line for each route. It is proved that the route takes
+such a request (`same_takes`), and that no other route with this path is narrower (`likely_narrowest`).
+
+**All that comes over HTTP stands apart, at the end of an answer to `mitos ask`:**
 
 ```text
 over HTTP: 55 operations, 235 names more. Links can be missing there, for 1228 reasons (--all)
@@ -364,6 +375,7 @@ over HTTP: 55 operations, 235 names more. Links can be missing there, for 1228 r
       => web/ui/mantine-ui/src/pages/RulesPage.RulesPage  web/ui/mantine-ui/src/pages/RulesPage.tsx:102
 ```
 
+If a link can be missing there, the first lines say both: `missing: none in the code; over HTTP can be, for 78 reasons (below)`.
 So a page that is hard to read takes nothing from what is known of the calls: `missing: none` in the first lines is about all ways without a step over HTTP, and [it is proved](Cli/Claims.lean)
 (`ask_calls`). In the JSON this part is `over_http`, with a `complete` of its own. `mitos uses` leaves it out, and a question about an operation of HTTP or with `--to` follows HTTP like any other link.
 A route that is computed keeps this part open, and so does a computed call with `--back`. A client or a router that no reader knows is not seen, and `basis` says so. Not seen either is a host, a proxy that changes the path, or a condition on a header. A `[[link]]` with `sends`, `serves` or `forwards` adds one:
@@ -611,7 +623,7 @@ second, and up to 15 seconds in Kubernetes.
 
 **An answer can be right and very wide.** In Argo CD half of the calling functions reach 130 operations, because a command there can
 start the whole server in its own process. So the text shows the nearest operations with their ways. The others are counted by the
-first step to them, and `--all` shows them too. Names that need one of more than 10 that fit are a group of their own with a count. In grpc-go some of the width comes from interfaces that many types fit, such as
+first step to them, and `--all` shows them too, as far as the answer has room. Names that need one of more than 10 that fit are a group of their own with a count. In grpc-go some of the width comes from interfaces that many types fit, such as
 `error`: a call through one leads to each of them.
 
 **A call through gRPC leads to its interceptors and stats handlers too.** Those of a server run for each operation that is registered there, so `ask Status/Check`

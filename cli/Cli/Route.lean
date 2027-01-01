@@ -179,6 +179,19 @@ def Op.fallback (s : Op) (others : List Op) : Bool :=
     | .done => false
   s.path.texts.isEmpty && deep s.path && others.any fun o => o.path.within s.path && !s.path.within o.path
 
+/-- Whether the first writes the path of the second: each written part is the same, a value stands where the second has `{}`, and neither has more parts. `{}` against a written part is a
+guess, and so is a written part against `{**}`. -/
+def Path.same : Path → Path → Bool
+  | .done, .done | .many, .many => true
+  | .part s p, .part t q => s.within t && p.same q
+  | _, _ => false
+
+/-- The same path and method, whatever stands in front of the client's. -/
+def Op.same (c s : Op) : Bool := !s.prefixed && (s.method.isNone || c.method == s.method) && c.path.same s.path
+
+/-- Whether `s` is the route that this client writes: the same path, and no narrower one of the others has it too. -/
+def Op.likely (c s : Op) (others : List Op) : Bool := c.same s && others.all fun o => o == s || !c.same o || s.within o
+
 private def read! (n : String) : Op := (Op.of? n).getD ⟨some "?", false, .done⟩
 private def try_ (c s : String) : Meets := (read! c).meets (read! s)
 
@@ -189,5 +202,9 @@ private def try_ (c s : String) : Meets := (read! c).meets (read! s)
 #guard (read! "* /{**}").fallback [read! "GET /a", read! "* /{**}"] && !(read! "* /{**}").fallback [read! "* /{**}"] && !(read! "GET /a/{**}").fallback [read! "GET /a/b"]
 #guard isHttp "GET /{prefix}/{}" && !isHttp "p.S/Get"
 #guard (read! "GET /a/new").clear (read! "GET /a/new") [read! "GET /a/new", read! "GET /a/{}"] && !(read! "GET /a/new").clear (read! "GET /a/{}") [read! "GET /a/new", read! "GET /a/{}"]
+
+#guard let same (c s : String) := (read! c).same (read! s)
+  same "GET /{prefix}/api/a/{}" "GET /api/a/{}" && same "GET /a/5" "* /a/{}" && !same "GET /a/{}" "GET /a/b" && !same "GET /a/b" "GET /a/{**}" && !same "GET /a/" "GET /a" && !same "HEAD /a" "GET /a"
+#guard (read! "GET /a/new").likely (read! "GET /a/new") [read! "GET /a/{}"] && !(read! "GET /a/new").likely (read! "GET /a/{}") [read! "GET /a/new"]
 
 end Cli.Route
