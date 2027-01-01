@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"go/ast"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -390,18 +391,90 @@ func (w *writer) typeParam(to Name, t types.Type) {
 
 func (w *writer) convert(to Name, x ssa.Value, t types.Type) {
 	w.copy(to, w.val(x))
-	if types.Identical(x.Type().Underlying(), t.Underlying()) || t.Underlying() == types.Typ[types.UnsafePointer] && matters(x.Type()) {
-		return
+	from := x.Type()
+	isUnsafe := func(t types.Type) bool { return t.Underlying() == types.Typ[types.UnsafePointer] }
+	switch {
+	case types.Identical(from.Underlying(), t.Underlying()), isUnsafe(t) && !isNumber(from):
+	case isUnsafe(from) && !counted(x):
+		if p, ok := t.Underlying().(*types.Pointer); ok && carries(t) {
+			w.reinterpret(to, p.Elem())
+		}
+	case !carries(t):
+		if isString(t) {
+			w.unknown(to, t, "")
+		}
+	default:
+		w.dark(to, "a conversion with unsafe")
 	}
-	w.unknown(to, t, "a conversion with unsafe")
-	if p, ok := t.Underlying().(*types.Pointer); ok && structOf(p.Elem()) != nil { // what is there has another type
-		for f := range structOf(p.Elem()).Fields() {
-			if matters(f.Type()) && structOf(f.Type()) == nil {
-				w.field(f, typeName(p.Elem()), "any")
-				w.dark(w.field(f, typeName(p.Elem()), "far"), "a conversion with unsafe")
+}
+
+// wide says if a value has more than one word.
+func wide(t types.Type) bool {
+	switch t.Underlying().(type) {
+	case *types.Slice, *types.Interface, *types.Array:
+		return true
+	}
+	return false
+}
+
+func isNumber(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&types.IsNumeric != 0
+}
+
+// counted says if an address is made from a number, or from another address and a number.
+func counted(x ssa.Value) bool {
+	switch x := x.(type) {
+	case *ssa.Convert:
+		return isNumber(x.X.Type())
+	case *ssa.Call:
+		b, ok := x.Call.Value.(*ssa.Builtin)
+		return ok && b.Name() == "Add"
+	}
+	return false
+}
+
+// reinterpret: an unsafe.Pointer is a *T now. What is behind it was made as a T, or as one of the types whose address this package makes unsafe.
+func (w *writer) reinterpret(to Name, t types.Type) {
+	s := structOf(t)
+	if s != nil {
+		w.is(to, Val{IsVal: ValObj, Obj: Obj{Name{w.unit.Name, "", "some " + typeName(t)}, 0}})
+	}
+	for _, o := range w.unsafes() {
+		switch u := structOf(o); {
+		case typeName(o) == typeName(t) || !carries(o):
+		case s != nil && u != nil && s.NumFields() == u.NumFields():
+			w.alike(o, t)
+		case s != nil && u == nil && !wide(o): // one word is no struct
+		case s != nil:
+			for f := range s.Fields() {
+				if matters(f.Type()) && structOf(f.Type()) == nil {
+					w.field(f, typeName(t), "any")
+					w.dark(w.field(f, typeName(t), "far"), "a conversion with unsafe")
+				}
 			}
+		case u != nil:
+			w.dark(to, "a conversion with unsafe")
 		}
 	}
+}
+
+// unsafes are the types of the variables whose address becomes an unsafe.Pointer in this package.
+func (w *writer) unsafes() []types.Type {
+	if w.unsafely == nil {
+		w.unsafely = []types.Type{}
+		for _, f := range w.src.Syntax {
+			ast.Inspect(f, func(n ast.Node) bool {
+				if c, ok := n.(*ast.CallExpr); ok && len(c.Args) == 1 && w.info.Types[c.Fun].IsType() && w.info.TypeOf(c.Fun).Underlying() == types.Typ[types.UnsafePointer] {
+					if p, ok := w.info.TypeOf(c.Args[0]).Underlying().(*types.Pointer); ok {
+						w.unsafely = append(w.unsafely, p.Elem())
+					}
+				}
+				return true
+			})
+		}
+	}
+	return w.unsafely
 }
 
 // byInterface gives the method if this is one of an interface, as a function: `I.M`.
@@ -559,6 +632,9 @@ func (w *writer) builtin(name string, args []ssa.Value, v *ssa.Call, at token.Po
 	case "min", "max", "ssa:wrapnilchk", "Add", "Slice", "SliceData":
 		for _, a := range args {
 			w.copy(to, w.val(a))
+		}
+		if name == "Add" && len(w.unsafes()) > 0 { // it can be the address of another part
+			w.dark(to, "the address of a part, by unsafe.Add")
 		}
 	case "recover":
 		w.dark(to, "what `recover` gives")
