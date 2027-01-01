@@ -261,11 +261,14 @@ def readCore (rs : List (Reader × String)) (root : String) (onDisk : List Strin
       try p.all finally p.stop
     let us ← running.mapM fun t => do return (← IO.ofExcept (← IO.wait t)).2
     let us := us.flatten.map (Ir.Trial.withDecls mods)
-    let names := Std.HashMap.ofList (us.flatMap fun u => u.decls.map fun d => ((d.name.unit, d.name.text), d.shown))
-    let shown (n : Ir.Name) : String := names.getD (n.unit, n.text) (Ir.Trial.goName mods n.unit n.text)
-    let s := Ir.solved { name := "", packages := [] } {} Ir.Trial.goOuter shown rels name (fun how => if direct || how != "uses" then some how else none) us
-    unless s.ok do throw (.userError "the check refuses the solution")
-    return (rels, ← IO.ofExcept (Found.ofFacts (grounded s.program.facts)))
+    -- A walk from a program must not come to a test.
+    let us := if direct then us else us.filter (!·.test)
+    let names := Std.HashMap.ofList (us.flatMap fun u => u.decls.map fun d => (d.name.text, d.shown))
+    let shown (t : String) : String := names.getD t (Ir.Trial.goName mods t)
+    -- Without the rows of a protocol nobody knows what is sent or served.
+    let s := Ir.solved Ir.Trial.goRules Ir.Trial.goWild shown (rels.filter fun r => !["sends", "serves", "forwards"].contains r) name (fun how => if direct || how != "uses" then some how else none) us
+    unless s.ok do throw (.userError "the check refuses the answer")
+    return (rels, ← IO.ofExcept (Found.ofFacts (grounded s.facts)))
   catch e => return (rels, .fail "reader" name rels (((toString e).take 600).copy))
 
 end Cli
