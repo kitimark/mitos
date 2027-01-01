@@ -33,15 +33,16 @@ def sends : Suite where
     p.case "an address that is not known is a place, and only for the methods that it can have" do
       openFor (← p.answer 3 ["ask", "GET /api/users/{}", "--back"]) "api.ts:4 sends an HTTP request whose operation is not known"
       reaches (← p.answer 0 ["ask", "DELETE /api/users", "--back"]) "code:api.drop"
-    p.case "code that is not read can call a function that sends for its callers" do
+    p.case "a page calls a function that sends for its callers" do
       let users := ["ask", "DELETE /api/users", "--back"]
       discard <| p.answer 0 users
       p.write "list.vue" "<script>import { get } from './api'; export default { mounted() { get('/items') } }</script>\n"
-      openFor (← p.answer 3 users) "list.vue is not read, and its text can call api.get, which sends an HTTP request"
+      noReach (← p.answer 0 users) "code:list.default.mounted"
+      reaches (← p.answer 0 ["ask", "GET /api/items", "--back"]) "code:list.default.mounted"
     p.case "a server that is not read" do
       p.append "mitos.toml" "[[link]]\nrel = \"serves\"\nfrom = \"api.own\"\nto = \"k.Keys/Get\"\n"
-      p.write "server.ts" "import express from \"express\";\nexport const app = express();\n"
-      openFor (← p.answer 3 ["ask", "DELETE /api/users"]) "server.ts:1 has express, and what it serves is not read"
+      p.write "server.ts" "import Koa from \"koa\";\nexport const app = new Koa();\n"
+      openFor (← p.answer 3 ["ask", "DELETE /api/users"]) "server.ts:2 has koa, and what it serves is not read"
       discard <| p.answer 0 ["ask", "k.Keys/Get", "--back"]
       p.write "server.ts" "import http from \"node:http\";\nexport const agent = new http.Agent();\n"
       discard <| p.answer 0 ["ask", "DELETE /api/users"]
@@ -53,7 +54,7 @@ def sends : Suite where
       p.write "node_modules/axios/index.d.ts" "export interface Axios { getUri(): string; get(url: string): Promise<any>; post(url: string): Promise<any> }\ndeclare const axios: Axios;\nexport default axios;\n"
       p.write "node_modules/axios/package.json" "{\"name\": \"axios\", \"type\": \"module\", \"types\": \"index.d.ts\"}\n"
       p.write "verb.ts" "import axios from \"axios\";\nexport const verb = (m: \"get\" | \"post\") => axios[m](\"/x\");\n"
-      openFor (← p.answer 3 ["ask", "verb.verb"]) "axios[m] is a client that is not followed"
+      openFor (← p.answer 3 ["ask", "verb.verb"]) "verb.ts:2 sends an HTTP request whose operation is not known"
     -- A project without gRPC. What runs has no name in the code, or is in a file that is not here.
     let q ← c.project "none" [("package.json", "{\"type\": \"module\"}\n"), ("tsconfig.json", "{\"compilerOptions\": {\"strict\": true, \"target\": \"es2022\", \"module\": \"nodenext\", \"noEmit\": true}}\n"),
       ("api.ts", "export function load() { return fetch(\"/a\"); }\n"), ("page.ts", "export function Page() { return 1; }\n")]
@@ -68,7 +69,8 @@ def sends : Suite where
       q.write "named.ts" "export const named = (name: string) => fetch(name ? `/named/${name}` : \"/all\");\nexport const never = (k: \"a\" | \"b\") => fetch(k ? `/never/${k}` : \"/none\");\n"
       reaches (← q.answer 0 ["ask", "GET /named/{}", "--back"]) "code:named.named"
       q.write "all.ts" "export const all = () => fetch(\"/all\");\nexport const none = () => fetch(\"/none\");\n"
-      openFor (← q.answer 3 ["ask", "GET /all", "--back"]) "named.ts:1 sends GET /all only if name is empty"
+      let all ← q.answer 0 ["ask", "GET /all", "--back"]
+      reaches all "code:all.all"; reaches all "code:named.named"
       let j ← q.answer 0 ["ask", "GET /none", "--back"]
       reaches j "code:all.none"
       q.remove "named.ts"; q.remove "all.ts"
@@ -77,26 +79,30 @@ def sends : Suite where
       q.write "page.ts" "import { run } from \"gone\";\nexport function Page() { return run(\"a\"); }\n"
       discard <| q.answer 0 ["ask", "GET /a", "--back"]
       q.write "page.ts" "import { run } from \"gone\";\nconst base = \"/\";\nexport function Page(id: number) { return run(`${base}b/${id}`); }\n"
-      openFor (← q.answer 3 ["ask", "GET /a", "--back"]) "page.ts:3 gives an address to gone, which is not installed or has no types"
+      openFor (← q.answer 3 ["ask", "GET /a", "--back"]) "page.ts:3 sends an HTTP request whose operation is not known"
       q.write "page.ts" "export function Page() { return 1; }\n"
       q.write "package.json" "{\"type\": \"module\"}\n"
-    both "a key of an any" "page.ts:1 takes a member whose name is computed: key" [("page.ts", "export function Page(x: any, key: string) { return x[key](); }\n"), ("table.ts", "import { load } from \"./api.js\";\nexport const table = { load };\n")]
-    both "a key of an any that can be a module" "page.ts:1 takes a member whose name is computed: key"
-      [("page.ts", "export function Page(x: any, key: string) { return x[key](); }\n"), ("start.ts", "import * as api from \"./api.js\";\nimport { Page } from \"./page.js\";\nPage(api, \"load\");\n")]
+    both "a key of an any" "page.ts:1 calls a function that the library gives" [("page.ts", "export function Page(x: any, key: string) { return x[key](); }\n"), ("table.ts", "import { load } from \"./api.js\";\nexport const table = { load };\n")]
+    q.case "a key of an any that is a module" do
+      q.write "page.ts" "export function Page(x: any, key: string) { return x[key](); }\n"
+      q.write "start.ts" "import * as api from \"./api.js\";\nimport { Page } from \"./page.js\";\nPage(api, \"load\");\n"
+      reaches (← q.answer 0 ["ask", "GET /a", "--back"]) "code:page.Page"
+      reaches (← q.answer 0 ["ask", "page.Page"]) "operation:GET /a"
+      q.remove "start.ts"; q.remove "page.ts"
     let gone := "page.ts:1 imports ./gen.js, which is not found"
     both "a file that is not here" gone [("page.ts", "import { run } from \"./gen.js\";\nexport function Page() { return run(); }\n")]
     both "all of such a file" gone [("page.ts", "import * as gen from \"./gen.js\";\nexport function Page() { return gen.run(); }\n")]
     both "its default" gone [("page.ts", "import run from \"./gen.js\";\nexport function Page() { return run(); }\n")]
     both "one that is loaded later" gone [("page.ts", "export async function Page() { return (await import(\"./gen.js\")).run(); }\n")]
-    both "one behind another file" "page.ts:2 uses run, which is not found" [("via.ts", "export * from \"./gen.js\";\n"), ("page.ts", "import { run } from \"./via.js\";\nexport function Page() { return run(); }\n")]
-    p.case "code that is only read as text, or not at all" do
+    both "one behind another file" "via.ts:1 imports ./gen.js, which is not found" [("via.ts", "export * from \"./gen.js\";\n"), ("page.ts", "import { run } from \"./via.js\";\nexport function Page() { return run(); }\n")]
+    p.case "a page, and code that does not compile" do
       let users := ["ask", "GET /api/users/{}", "--back"]
       p.edit "api.ts" "export const own = (name: string) => fetch(name);\n" ""
       discard <| p.answer 0 users
       p.write "page.vue" "<script>export default { mounted() { fetch('/api/users/1') } }</script>\n"
-      openFor (← p.answer 3 users) "page.vue is not read, and its text can send an HTTP request"
+      reaches (← p.answer 0 ["ask", "GET /api/users/1", "--back"]) "code:page.default.mounted"
       p.remove "page.vue"
       p.write "bad.ts" "export function broken( { fetch('/api/users/1') }\n"
-      openFor (← p.answer 3 users) "bad.ts does not compile"
+      openFor (← p.answer 3 users) "bad.ts:1 an error"
 
 end CliTest.Suite
