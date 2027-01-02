@@ -28,6 +28,11 @@ follow = "runs"        # no term names it, and the compiled program runs it: by 
 to = "declaration"
 
 [[wire]]
+from = "declaration at the start"  # only from what the question is about, and not from a declaration that the walk comes to
+follow = "takes"       # a function calls its own parameter. Each caller has its own link to what it hands over
+to = "declaration"
+
+[[wire]]
 from = "declaration"
 follow = "calls"       # a function of C, by its name there
 to = "code"
@@ -35,4 +40,29 @@ to = "code"
 [[wire]]
 from = "code"
 follow = "calls Lean"  # C calls one that Lean exports
+to = "declaration"
+
+[[wire]]
+from = "declaration at the start"
+follow = "takes across"  # as `takes`, and who calls it hands over a function of the other language
+to = "code"
+
+[[wire]]
+from = "code at the start"
+follow = "takes across"
+to = "declaration"
+
+[[wire]]
+from = "declaration"
+follow = "can-be"      # code outside of the project can hand it over, and only the number of arguments says so
+to = "declaration"
+
+[[wire]]
+from = "declaration"
+follow = "can be across"
+to = "code"
+
+[[wire]]
+from = "code"
+follow = "can be across"
 to = "declaration"

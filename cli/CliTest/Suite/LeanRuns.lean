@@ -50,6 +50,29 @@ def main (args : List String) : IO Unit := do
   | _ => pure ()
 "
 
+/-- Each `via` runs the `target` that `main` hands to it, in another way, and `only` gets another function. `c_twice` is in C: only then the steps of the compiled code are read. -/
+private def handing : String := "@[noinline] def target (n : Nat) : Nat := n + 41
+@[noinline] def plain (n : Nat) : Nat := n
+structure Box where
+  run : Nat → Nat
+  tag : Nat
+@[extern \"c_twice\"] opaque twice (n : UInt32) : UInt32
+@[noinline] def viaArgument (f : Nat → Nat) (n : Nat) : Nat := f n + 1
+@[noinline] def viaBox (b : Box) (n : Nat) : Nat := b.run (n + b.tag)
+@[noinline] def viaList (fs : List (Nat → Nat)) (n : Nat) : Nat := fs.foldl (fun a f => f a) n
+@[noinline] def viaRef (r : IO.Ref (Nat → Nat)) (n : Nat) : IO Nat := do return (← r.get) n
+@[noinline] def viaTwo (f : Nat → Nat → Nat) (n : Nat) : Nat := f n n
+@[noinline] def adds (m n : Nat) : Nat := target m + n
+@[noinline] def viaInner (f : Nat → Nat) (n : Nat) : Nat := viaArgument (fun x => f (x + 1)) n
+@[noinline] def viaTask (f : Nat → Nat) : Nat := (Task.spawn fun _ => f 3).get
+@[noinline] def only (f : Nat → Nat) (n : Nat) : Nat := f n + 7
+@[noinline] def toC (f : UInt32 → UInt32) (n : UInt32) : UInt32 := f n + 1
+def main : IO Unit := do
+  IO.println (viaArgument target 1); IO.println (viaBox ⟨target, 1⟩ 1); IO.println (viaList [plain, target] 1)
+  let r ← IO.mkRef plain; r.set target; IO.println (← viaRef r 1)
+  IO.println (viaTwo adds 1); IO.println (viaInner target 1); IO.println (viaTask target); IO.println (only plain 1); IO.println (toC twice 4)
+"
+
 def leanRuns : Suite where
   name := "LeanRuns"
   run c := do
@@ -102,5 +125,19 @@ def leanRuns : Suite where
       -- No term has it, so the answer must not say so.
       let r ← p.run ["ask", "here", "--to", "there"]
       r.whole; r.says ["yes, in 1 step", "wrong: none, the compiled files or the source have it"]
+    let h ← c.project "handed" [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"), ("mitos.toml", "use = [\"lean\", \"grpc\"]\n"),
+      ("lakefile.toml", "name = \"h\"\ndefaultTargets = [\"H\"]\n[[lean_lib]]\nname = \"H\"\n"), ("H.lean", handing), ("h.c", "unsigned c_twice(unsigned n) { return 2 * n; }\n"),
+      ("compile_commands.json", "[{\"directory\": \".\", \"file\": \"h.c\", \"command\": \"clang -c h.c\"}]\n")]
+    discard <| must h.dir "lake" #["build"]
+    h.case "a function that gets another one runs it" do
+      for via in ["viaArgument", "viaBox", "viaList", "viaRef", "viaTwo", "viaInner", "viaTask"] do
+        let j ← h.answer 0 ["ask", s!"declaration:{via}", "--to", "declaration:target"]
+        expectEq via (← text j "leads") "yes"
+      let j ← h.answer 0 ["ask", "declaration:only", "--to", "declaration:target"]
+      expectEq "one that gets another function" (← text j "leads") "no"
+      expectEq "a function in C" (← text (← h.answer 0 ["ask", "declaration:toC", "--to", "code:c_twice"]) "leads") "yes"
+    h.case "what the compiler makes of a function is that function" do
+      let all := (← reached (← h.answer 0 ["ask", "declaration:target", "--back"])).filter (·.any fun c => c == '#')
+      expectEq "no other name" all []
 
 end CliTest.Suite

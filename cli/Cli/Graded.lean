@@ -3,6 +3,7 @@ module
 public import Cli.Names
 public import Cli.RuleBook
 public import Mitos.Missing
+public import Ir.Carry
 import Cli.Proofs.Unique
 
 public section
@@ -21,6 +22,7 @@ open Mitos
 /-- This relation joins things with one signature: a method with that of an interface, and a function with the field or
 the parameter that it is put into. Nothing in the code says that the one is the other at this place. -/
 def oneSignature := "can-be"
+def onlyFits (rel : String) : Bool := rel == oneSignature || rel == Ir.Carry.fitsAcross
 
 
 /-- Whether only a test runs this. -/
@@ -30,7 +32,7 @@ def Wired.inTest (w : Wired) (n : Name) : Bool := w.read.findSome? (·.apart[n]?
 not in a question about that thing itself. Who has to change (`edit`) can be a test like any other code. It is a table and no function: an answer asks for a link many times, and a function would work it all out each time. -/
 def Wired.found (w : Wired) (start : State) (links : List Link) (writes : Link → Bool) (edit : Bool := false) : Std.HashMap Link Book.Rule :=
   let targets (k : String × Name) := (Std.HashSet.ofList ((w.graph.idx.look (k.1, .src, k.2)).map (·.dst))).size
-  let crowded := Std.HashSet.ofList ((unique ((links.filter fun l => l.rel == oneSignature || l.rel == middlewareFits || l.rel == meets || l.rel == "runs it" || l.rel == runsLean).map fun l => (l.rel, l.src))).filter fun k => targets k > Book.many)
+  let crowded := Std.HashSet.ofList ((unique ((links.filter fun l => onlyFits l.rel || l.rel == middlewareFits || l.rel == meets || l.rel == "runs it" || l.rel == runsLean).map fun l => (l.rel, l.src))).filter fun k => targets k > Book.many)
   let general := w.read.foldl (init := (∅ : Std.HashSet Name)) fun s f => f.apart.fold (fun s n why => if n == start.name || edit && why == onlyTests then s else s.insert n) s
   Answer.memo (ks := links) fun l =>
     if general.contains l.src || general.contains l.dst then Book.general
@@ -40,7 +42,7 @@ def Wired.found (w : Wired) (start : State) (links : List Link) (writes : Link �
     else if l.rel == "gives" || l.rel == middlewareGives || l.rel == "keeps" || (l.rel == "runs it" || l.rel == runsLean) && writes l then Book.names
     else if crowded.contains (l.rel, l.src) then Book.oneOfMany
     else if l.rel == meets then Book.oneRoute
-    else if l.rel == oneSignature || l.rel == middlewareFits then Book.fits else if writes l then Book.names else Book.handed
+    else if onlyFits l.rel || l.rel == middlewareFits then Book.fits else if writes l then Book.names else Book.handed
 
 def Wired.grades (w : Wired) (start : State) (links : List Link) (writes : Link → Bool := fun _ => true) (edit : Bool := false) : Std.HashMap Link Book.Grade :=
   (w.found start links writes edit).map fun _ r => match r.effect with | .finds g => g | _ => .wide
