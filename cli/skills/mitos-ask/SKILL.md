@@ -25,8 +25,6 @@ For `uses` and `ask` read the line `missing`:
 - `can be`: read the first `?` place, and the lines under `Found as text`.
 
 Names under `written` are in the code at that line. Check a line under `fits`. `wide` is mostly wrong.
-`only if a library runs what it was given`: a list apart. Nobody read whether it does.
-`It is a value in …`: who calls it there does not write its name. `--signature` has them.
 `same path` is the likely caller and handler. `not known` is no "no".
 `=>` comes after an operation. `DEAD END`: nothing here serves it.
 
