@@ -548,8 +548,10 @@ partial def askNamed (command : String) (args : List String) : IO UInt32 := do
     let text ← if ← System.FilePath.pathExists s!"{root}/mitos.toml" then IO.FS.readFile s!"{root}/mitos.toml" else pure ""
     let own ← Config.load "mitos.toml" text (took.elim o.use (·.uses))
     if own.extensions.isEmpty then declaredIn root (if took.isSome then [] else own.readers) folders names else pure none
+  let here ← if o.direct then pure [] else files root
   -- A walk needs the languages that can call each other, and the other ones only if it comes to what they share.
-  let side ← if o.direct || !asked.isEmpty || !folders.isEmpty then pure none else do
+  -- With files of one language only there is no other side, so nobody has to look for the names: that starts the compiler of TypeScript once for each of them.
+  let side ← if o.direct || !asked.isEmpty || !folders.isEmpty || (spoken.filter fun (r, _, _) => reads here r).length ≤ 1 then pure none else do
     let text ← if ← System.FilePath.pathExists s!"{root}/mitos.toml" then IO.FS.readFile s!"{root}/mitos.toml" else pure ""
     let use := took.elim o.use (·.uses)
     let own ← Config.load "mitos.toml" text use
