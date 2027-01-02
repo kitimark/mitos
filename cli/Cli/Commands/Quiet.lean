@@ -80,7 +80,9 @@ private def five (e : String) := (List.range 5).map fun i => s!"a{i}{e}"
 #guard (gather ("b" :: five " can have an instance that Lean unfolds, and then nothing says so")).length == 2 && gather ((five ".lean is not built").take 3) == (five ".lean is not built").take 3
 
 /-- The same answer for people, with these reasons gathered. -/
-def gathered (r : Report) : Report := { r with lacks := r.lacks.map fun l => { l with opens := l.opens.map fun d => { d with reasons := gather d.reasons } } }
+def gathered (r : Report) : Report :=
+  let less (l : Book.Lacks) : Book.Lacks := { l with opens := l.opens.map fun d => { d with reasons := gather d.reasons } }
+  { r with lacks := r.lacks.map less, alone := r.alone.map fun a => ⟨less a.lacks, gather a.opens, gather a.rest⟩ }
 
 /-! ### The answer for programs -/
 

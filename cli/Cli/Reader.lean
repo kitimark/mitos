@@ -76,12 +76,14 @@ def readers : List Reader := [
       ("cxx.go", include_str ".." / "readers" / "c" / "cxx.go"),
       ("debug.go", include_str ".." / "readers" / "c" / "debug.go"),
       ("go.mod", include_str ".." / "readers" / "c" / "go.mod"),
+      ("gofile.go", include_str ".." / "readers" / "c" / "gofile.go"),
       ("llvm.go", include_str ".." / "readers" / "c" / "llvm.go"),
       ("main.go", include_str ".." / "readers" / "c" / "main.go"),
       ("names.go", include_str ".." / "readers" / "c" / "names.go"),
       ("pen.go", include_str ".." / "readers" / "c" / "pen.go"),
       ("project.go", include_str ".." / "readers" / "c" / "project.go"),
       ("schema.go", include_str ".." / "readers" / "c" / "schema.go"),
+      ("search.go", include_str ".." / "readers" / "c" / "search.go"),
       ("steps.go", include_str ".." / "readers" / "c" / "steps.go"),
       ("views.go", include_str ".." / "readers" / "c" / "views.go"),
       ("track.go", include_str ".." / "readers" / "c" / "track.go"), ("words.go", include_str ".." / "readers" / "c" / "words.go"), ("text.go", include_str ".." / "readers" / "c" / "text.go")]
@@ -118,6 +120,7 @@ def readers : List Reader := [
     web := some ("\\bfetch\\b|\\bfetchEventSource\\b|\\bEventSource\\b|XMLHttpRequest|WebSocket|sendBeacon|new Request\\b|superagent|axios|[\"'](ky|got|undici|node-fetch|cross-fetch|isomorphic-fetch|" ++
       "ofetch|openapi-fetch|wretch|needle|request|phin|bent|tus-js-client|express|fastify|koa|koa-router|@koa/router|hono(/[^\"']*)?|@hono/[^\"']*|@?hapi(/hapi)?|restify|polka|h3|itty-router|elysia|next|@nestjs/(common|core)|@trpc/server(/[^\"']*)?)[\"']|[\"'](node:)?https?2?[\"']|(\\$|jQuery)\\.(ajax|get|post|getJSON)\\b")
     source := [("alone.ts", include_str ".." / "readers" / "ts" / "alone.ts"),
+      ("behind.ts", include_str ".." / "readers" / "ts" / "behind.ts"),
       ("facts.ts", include_str ".." / "readers" / "ts" / "facts.ts"),
       ("files.ts", include_str ".." / "readers" / "ts" / "files.ts"),
       ("less.ts", include_str ".." / "readers" / "ts" / "less.ts"),
@@ -128,6 +131,7 @@ def readers : List Reader := [
       ("pen.ts", include_str ".." / "readers" / "ts" / "pen.ts"),
       ("project.ts", include_str ".." / "readers" / "ts" / "project.ts"),
       ("refs.ts", include_str ".." / "readers" / "ts" / "refs.ts"),
+      ("shape.ts", include_str ".." / "readers" / "ts" / "shape.ts"),
       ("start.sh", include_str ".." / "readers" / "ts" / "start.sh"),
       ("start.ts", include_str ".." / "readers" / "ts" / "start.ts"),
       ("steps.ts", include_str ".." / "readers" / "ts" / "steps.ts"),

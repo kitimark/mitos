@@ -24,6 +24,7 @@ import (
 type command struct {
 	Directory, File, Command string
 	Arguments                []string
+	Go                       string // the Go file that it stands in
 }
 
 const database = "compile_commands.json"

@@ -59,8 +59,12 @@ def programs : Suite where
     with_ "a missing import" [("far/far.go", "package far\n\nimport \"x/lib\"\n\ntype T struct{}\n\nfunc (T) Run() { only_far() }\n\nfunc only_far() {}\n"),
         prog "r" "\t_ \"x/nowhere\"\n"] fun p => do
       let r ← p.run ["ask", "r.main", "--to", "only_far", "--use", "grpc"]; r.opens; r.says ["? not known"]
-      -- The import is one of another program, and nothing of this one comes to it. What opens this answer is `far`, which does not compile.
-      let r ← p.run ["ask", "p.main", "--to", "only_far", "--use", "grpc"]; r.opens; r.says ["? not known", "x/far does not compile"]; r.silent "x/nowhere"
+      -- The import is one of another program, and `p` does not import `far`, so nothing of `far` runs in it.
+      leads p ["p.main", "--to", "only_far"] false
+    -- This one imports the package that does not compile.
+    with_ "an import that does not compile" [("far/far.go", "package far\n\nimport \"x/lib\"\n\ntype T struct{}\n\nfunc (T) Run() { only_far() }\n\nfunc only_far() {}\n"),
+        prog "r" "\t_ \"x/far\"\n"] fun p => do
+      let r ← p.run ["ask", "r.main", "--to", "only_far", "--use", "grpc"]; r.opens; r.says ["? not known", "x/far does not compile"]
     -- An error of types takes no import away.
     with_ "an error of types" [("r/more.go", "package main\n\nvar x int = \"\"\n"), prog "r"] fun p => do
       let r ← p.run ["ask", "r.main", "--to", "only_q", "--use", "grpc"]; r.silent "? yes"

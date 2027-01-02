@@ -347,7 +347,8 @@ func (r *reader) spoken(link string) string {
 		r.bodiless = map[string]string{}
 		for _, u := range sorted(r.mods) {
 			m := r.mods[u]
-			for id, f := range m.info {
+			for _, id := range m.notes() {
+				f := m.info[id]
 				if f.kind == "subprogram" && f.virtual >= 0 && f.link != "" && r.bodiless[f.link] == "" {
 					if p := r.path(m, f.file); own(p) {
 						r.bodiless[f.link] = inFolder(p, m.shown(id))
@@ -486,7 +487,8 @@ func (m *module) declared(slot string) string {
 	c, n, ok := strings.Cut(slot, "+")
 	if m.methods == nil {
 		m.methods = map[string]string{}
-		for _, t := range m.info {
+		for _, id := range m.notes() {
+			t := m.info[id]
 			if t.kind == "structure_type" && t.id != "" {
 				for _, f := range m.info[t.base].list {
 					if f := m.info[f]; f.kind == "subprogram" && f.virtual >= 0 && f.link != "" {
@@ -499,7 +501,8 @@ func (m *module) declared(slot string) string {
 	if s := m.methods[slot]; s != "" || !ok {
 		return s
 	}
-	for _, t := range m.info { // a base declares it
+	for _, id := range m.notes() { // a base declares it
+		t := m.info[id]
 		if t.id == c && t.kind == "structure_type" {
 			for _, f := range m.info[t.base].list {
 				if f := m.info[f]; f.kind == "inheritance" {
@@ -521,7 +524,9 @@ func (w *writer) gaps() {
 	gap := func(why, at string) { w.unit.Gaps = append(w.unit.Gaps, Gap{Src: all, Why: why, At: at}) }
 	if m.failed != "" {
 		why := "it does not compile: " + m.failed
-		if strings.Contains(m.failed, "file not found") {
+		if m.failed == noHeaders {
+			why = noHeaders
+		} else if strings.Contains(m.failed, "file not found") {
 			why += ". If the build of the project makes this file, build it once"
 		} else if w.r.guess != "" {
 			why += ". " + w.r.guess

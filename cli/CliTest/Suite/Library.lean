@@ -170,6 +170,24 @@ type All struct{}
 func (All) String() string { f1(); return \"\" }
 " ++ "\n".intercalate ((List.range 12).map fun i => s!"func f{i}() \{ f{i + 1}() }") ++ "\nfunc f12() {}\n")]
 
+/-- What `p` points at nobody knows, and from `Alone` only the library comes to it. -/
+def behind : List (String × String) := [("go.mod", "module v\n\ngo 1.25\n"), ("v.go", "package v
+
+import (
+	\"fmt\"
+	\"unsafe\"
+)
+
+type Open struct{}
+
+func (Open) String() string { var p uintptr; (*(*func())(unsafe.Pointer(p)))(); deep(); return \"\" }
+func deep() {}
+func near() {}
+func Alone() { near(); fmt.Println(Open{}) }
+func Both() { near(); fmt.Println(Open{}.String()) }
+func Other() {}
+")]
+
 def library : Suite where
   name := "Library"
   run c := do
@@ -218,6 +236,17 @@ def library : Suite where
       (← g.run ["ask", "v.Prints", "--to", "v.deep", "--use", "go"]).says ["? yes, only if a library runs what it was given, in 2 steps", "? v.One.String  v.go:15"]
       let r ← g.run ["ask", "v.Calls", "--to", "v.less", "--use", "go"]
       expect "a known function is no such way" (has r.out "? yes, in 2 steps") r.show
+    let h ← c.project "behind" behind
+    h.case "what is not known behind a library is no doubt about the code" do
+      let r ← h.run ["ask", "v.Alone", "--use", "go"]
+      r.says ["missing: none for what the code reaches by itself\nfor what only a library leads to: can be, for 1 more reason (--all)"]
+      expect "the reason is no part of it" (!has r.out "  ? ") r.show
+      (← h.run ["ask", "v.Alone", "--use", "go", "--all"]).says ["  For what only a library leads to:\n  ? v.go:"]
+      let r ← h.run ["ask", "v.Both", "--use", "go"]
+      r.says ["missing: can be, for this reason"]
+      expect "the code comes to it by itself" (!has r.out "only a library leads to") r.show
+      (← h.run ["ask", "v.Alone", "--to", "v.deep", "--use", "go"]).says ["? yes, only if a library runs what it was given", "By the code itself no"]
+      (← h.run ["ask", "v.Alone", "--to", "v.Other", "--use", "go"]).says ["? no by the code itself"]
     let t ← c.project "tagged" tagged
     let tells (tag : Bool) (args : List String) : CheckM Unit := do
       let r ← t.run (["ask"] ++ args ++ ["--use", "grpc"])

@@ -82,6 +82,7 @@ structure Tool where
 def leanTool : Tool := ⟨"lean", "--version", "`mitos checks` and `mitos ask` about Lean", ""⟩
 def goTool : Tool := ⟨"go", "version", "`mitos ask` about Go", "Install Go (https://go.dev/dl), or add it to PATH."⟩
 def nodeTool : Tool := ⟨"node", "--version", "`mitos ask` about TypeScript and JavaScript", "Install Node.js 20 or newer (https://nodejs.org), or add it to PATH."⟩
+def clangTool : Tool := ⟨"clang", "--version", "`mitos ask` about C and C++", "Install Clang 18 or newer, or name it in CLANG."⟩
 
 /-- Print the version, or what stays without an answer. -/
 def Tool.found (t : Tool) (root : String) : IO Bool := do
@@ -131,7 +132,11 @@ def doctor (root : String) : IO UInt32 := do
   let goRead ← if go then doctorCode root onDisk "go" "Go" ", without its tests" goTool modules else pure true
   let ts := reads onDisk "ts" && (!lean || config.readers.contains "ts")
   let tsRead ← if ts then doctorCode root onDisk "ts" "TypeScript and JavaScript" "" nodeTool filesRead else pure true
-  let codeRead := goRead && tsRead
+  -- A few files of C next to another program must not need Clang.
+  let c := reads onDisk "c" && (!lean && !go || config.readers.contains "c")
+  let cFiles (f : Found) := many (Std.HashSet.ofList (f.homes.toList.map (·.2))).size "file" ++ " of C and C++"
+  let cRead ← if c then doctorCode root onDisk "c" "C and C++" "" clangTool cFiles else pure true
+  let codeRead := goRead && tsRead && cRead
   if lean then unless ← leanTool.found root do return 1
   let f ← gather root []
   if f.written && f.packages.isEmpty && f.table.checks.isEmpty then

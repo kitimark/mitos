@@ -14,6 +14,11 @@ import (
 
 func file(f string) Question { return Question{IsQuestion: QuestionFile, File: f} }
 
+// names asks for all names in a folder.
+func names(d string) Question {
+	return Question{IsQuestion: QuestionFolder, Folder: Folder{d, []string{""}}}
+}
+
 // rests is the word of all units while the program around them is the same.
 const rests = "the program around it is "
 
@@ -45,6 +50,9 @@ func (r *reader) asked(u string) []Question {
 			out = append(out, file(f))
 		}
 	}
+	for _, d := range r.mods[u].looks {
+		out = append(out, names(d))
+	}
 	return out
 }
 
@@ -59,6 +67,12 @@ func (r *reader) askedByIndex() []Question {
 			if !seen[f] {
 				seen[f] = true
 				out = append(out, file(f))
+			}
+		}
+		for _, d := range r.mods[u].looks {
+			if !seen["in "+d] {
+				seen["in "+d] = true
+				out = append(out, names(d))
 			}
 		}
 	}

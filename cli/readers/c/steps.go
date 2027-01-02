@@ -755,7 +755,7 @@ func (w *writer) function(f *fun) {
 	defer func() {
 		w.decl(f)
 	}()
-	if !f.local && w.name.Text[len(w.name.Text)-1] != ')' && !strings.HasPrefix(f.name, "_Z") { // no other language writes a name that C++ made
+	if (!f.local || w.m.inGo) && w.name.Text[len(w.name.Text)-1] != ')' && !strings.HasPrefix(f.name, "_Z") { // no other language writes a name that C++ made
 		w.unit.Symbols = append(w.unit.Symbols, Symbol{f.name, w.name})
 	}
 	for i := range f.code {

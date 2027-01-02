@@ -5,6 +5,9 @@
 
 `mitos-coverage random go` takes one function through a few steps, one after the other. Here ten functions go through variables of 16 types, in any order, with copies, addresses,
 helpers and closures. Each function that runs prints its name. Each one has to be in the answer for `start` of its package, or something is open on the way. What runs decides.
+
+What it can see: with one line taken out of the reader, 1,200 packages showed a lost link for a phi (44), a send (79), a value of a map (7), a slice of a list (56) and a type
+assertion (5). They did not show it for a panic, since `recover` is open by itself, nor the old fault of `errors.As` into a struct, which `mitos-coverage random go` finds.
 """
 import collections, os, random, re, shutil, subprocess, sys, tempfile
 
@@ -53,10 +56,11 @@ why = collections.Counter()  # of the answers that are open
 class Maker:
     def __init__(self, seed, pkg):
         self.r = random.Random(seed); self.pkg = pkg; self.out = []; self.local = collections.defaultdict(list); self.deep = 0; self.helpers = []; self.new = 0
+        self.thin = self.r.random() < .6  # little goes through each variable, so that one link that is lost is seen
         self.odd = self.r.random() < .15  # what stays open by itself: a library can panic too, and reflection hides a type
 
     def var(self, t):
-        xs = [f'g{k}_{i}' for k, i in [(self.short(t), i) for i in range(POOL.get(t, 0))]] + self.local[t] * 2
+        xs = [f'g{k}_{i}' for k, i in [(self.short(t), i) for i in range(min(POOL.get(t, 0), 1) if self.thin else POOL.get(t, 0))]] + self.local[t] * 2
         return self.r.choice(xs)
 
     def short(self, t): return re.sub(r'\W', '', t.replace('*', 'p').replace('[]', 'l').replace('[2]', 'a').replace('map', 'm').replace('func', 'fn'))
@@ -131,12 +135,24 @@ class Maker:
         def caught():
             if not self.odd: return closure()
             return f'func() {{ defer func() {{ {var("any")} = recover() }}(); panic({v("any")}) }}()'
-        def found(): n = self.name(); return f'{{ var {n} E; if errors.As(error({v("E", 9)}), &{n}) {{ {var("F")} = {n}.T.f; {var("*S")} = {n}.S }} }}'
+        def found(): n = self.name(); return f'{{ var {n} E; if errors.As(error({v("E", 9)}), &{n}) {{ {var("F")} = {n}.T.f; {var("*S")} = {n}.S }} }}' if r.random() < .5 else f'{{ var {n} E; if errors.As(fmt.Errorf("%w", E{{T: {v("T")}, S: {v("*S")}}}), &{n}) {{ run({n}.T.f); {n}.S.Do() }} }}'
         def helper():
             if not self.helpers: return self.stmt(d)
             n, ps, res = r.choice(self.helpers); c = f'{n}({", ".join(v(p) for p in ps)})'
             return f'{var(res)} = {c}' if res else c
-        big = [declare, declare, loop, switch, closure, late, caught, found, helper, helper, helper] if d < 2 else [declare, helper, found]
+        def chosen():  # a variable that no address is taken of, with another value on each way
+            n = self.name(); a, b = v('F'), v('F'); self.local['F'].append(n)
+            return f'var {n} F; if steps % 2 == 0 {{ {n} = {a} }} else {{ {n} = {b} }}; run({n})'
+        def sent():
+            c = self.name(); n = self.name(); a = v('F'); self.local['F'].append(n)
+            return f'{c} := make(chan F, 1); {c} <- {a}; {n} := <-{c}; run({n})'
+        def sentBySelect():
+            c = self.name(); return f'{{ {c} := make(chan I, 1); select {{ case {c} <- {v("I")}: default: }}; select {{ case x := <-{c}: call(x); default: }} }}'
+        def thrown():
+            return f'func() {{ defer func() {{ if f, ok := recover().(F); ok {{ run(f) }} }}(); panic({v("F")}) }}()' if self.odd else sent()
+        def spread():
+            return f'{var("[]F")} = slices.Concat({v("[]F", 9)}, {v("[]F")}[:])'
+        big = [chosen, chosen, sent, sentBySelect, thrown, spread, declare, declare, loop, switch, closure, late, caught, found, helper, helper, helper] if d < 2 else [declare, helper, found]
         x = r.random()
         return r.choice(calls)() if x < .28 else r.choice(big)() if x < .55 else r.choice(sets)()
 
@@ -178,11 +194,16 @@ func swap(f F) func(F) F { return func(x F) F { x, f = f, x; return x } }''')
             self.helpers.append((f'h{i}', ps, res))
         self.local = collections.defaultdict(list)
         # A part that panics does not end the others.
-        parts = [[f'{x} = {self.val(t)}' for x, t in self.r.sample([(f'g{self.short(t)}_{i}', t) for t, n in POOL.items() for i in range(n) if t != 'chan F'], self.r.randint(20, 34))]]
-        for _ in range(self.r.randint(2, 7)):
+        parts = [[f'{x} = {self.val(t)}' for x, t in self.r.sample([(f'g{self.short(t)}_{i}', t) for t, n in POOL.items() for i in range(1 if self.thin else n) if t != 'chan F'], self.r.randint(2, 6) if self.thin else self.r.randint(20, 34))]]
+        for _ in range(self.r.randint(1, 3) if self.thin else self.r.randint(2, 7)):
             self.local = collections.defaultdict(list); parts.append([self.stmt() for _ in range(self.r.randint(2, 6))])
         for i, p in enumerate(parts): o.append(f'func part{i}() {{\ndefer func() {{ recover() }}()\n' + '\n'.join(p) + '\n}')
         o.append('func Start() { start() }\nfunc start() {\n' + '\n'.join(f'part{i}()' for i in range(len(parts))) + '\n}')
+        # What a function puts somewhere that nobody calls is in no run, and a linter finds it. So few packages have one.
+        while self.r.random() < .9:
+            gone = [x for x in o if (m := re.match(r'func (h\d)\(', x)) and not any(re.search(rf'\b{m[1]}\(', y) for y in o if y is not x)]
+            if not gone: break
+            o = [x for x in o if x not in gone]
         return '\n'.join(o) + '\n'
 
 
