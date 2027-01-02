@@ -161,6 +161,7 @@ func (r *reader) unit(p *packages.Package) Unit {
 				w.unread(q.Types)
 			}
 		}
+		w.heads()
 		return w.unit
 	}
 	prog, sp := ssautil.Packages([]*packages.Package{p}, 0)
@@ -187,6 +188,35 @@ func (r *reader) unit(p *packages.Package) Unit {
 		w.others()
 	}
 	return w.unit
+}
+
+// heads gives the functions of a package that does not compile, with their parameters and without steps. What they run is not known, and the gap says so, but Go lets nobody
+// call one as a value with another number of arguments.
+func (w *writer) heads() {
+	if w.info == nil {
+		return
+	}
+	for _, file := range w.src.Syntax {
+		for _, x := range file.Decls {
+			d, ok := x.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			f, ok := w.info.Defs[d.Name].(*types.Func)
+			if !ok || d.Name.Name == "_" || d.Name.Name == "init" {
+				continue
+			}
+			h := Fn{Name: funcName(f), Line: w.at(f.Pos()), Method: d.Recv != nil}
+			n := f.Signature().Params().Len()
+			if h.Method {
+				n++
+			}
+			for i := range n {
+				h.Params = append(h.Params, h.Name.sub(fmt.Sprintf("(%d)", i)))
+			}
+			w.unit.Fns = append(w.unit.Fns, h)
+		}
+	}
 }
 
 // others: a program that imports this package can make a value of each exported type, and give it to whoever asks for an interface.
@@ -335,7 +365,7 @@ func (w *writer) at(p token.Pos) string {
 	if !p.IsValid() {
 		return ""
 	}
-	q := w.prog.Fset.Position(p)
+	q := fset.Position(p)
 	return fmt.Sprintf("%s:%d", w.r.rel(q.Filename), q.Line)
 }
 
