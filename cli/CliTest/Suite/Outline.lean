@@ -158,9 +158,9 @@ def outline_ : Suite where
       let r ← q.run ["uses", "twice", "--lang", "c"]; r.code? 0 "of C"; r.says ["missing: can be", "main.go:10  func twice() int { return int(C.twice(2)) }"]
       let r ← q.run ["uses", "once", "--lang", "c"]; r.code? 0 "nobody"; r.says ["nobody", "missing: none"]
       -- C that stands in the comment before `import "C"`, with a function that only Go calls.
-      q.write "own.go" "package main\n\n/*\n#cgo CFLAGS: -DN=1\nextern void Save(void);\nvoid keep(void) { Save(); }\nstatic int half(int x) {\n  return x / 2;\n}\n*/\nimport \"C\"\n\nfunc own() int { C.keep(); return int(C.half(2)) }\n"
-      let r ← q.run ["ask", "app.own", "--to", "app.Save", "--use", "grpc"]; r.code? 0 "through a comment"; r.says ["yes, in", "own.go:6"]
-      let r ← q.run ["uses", "half", "--lang", "c"]; r.code? 0 "a static one"; r.says ["own.go:13"]
+      q.write "own.go" "package main\n\n/*\n#cgo CFLAGS: -DN=1\n#cgo nocallback half\nextern void Save(void);\nvoid keep(void) { Save(); }\nstatic int half(int x) {\n  return x / 2;\n}\n*/\nimport \"C\"\n\nfunc own() int { C.keep(); return int(C.half(2)) }\n"
+      let r ← q.run ["ask", "app.own", "--to", "app.Save", "--use", "grpc"]; r.code? 0 "through a comment"; r.says ["yes, in", "own.go:7"]
+      let r ← q.run ["uses", "half", "--lang", "c"]; r.code? 0 "a static one"; r.says ["own.go:14"]
     let g ← c.project "onlyGo" [("go.mod", "module x.test/app\n\ngo 1.25\n"), ("a.go", "package main\n\n/*\nvoid run(void);\n*/\nimport \"C\"\n\n//export Save\nfunc Save() {}\n\nfunc start() { C.run() }\n\nfunc main() { start() }\n"),
       ("c.go", "package main\n\n/*\nextern void Save(void);\nvoid run(void) { Save(); }\n*/\nimport \"C\"\n")]
     g.case "C in a Go file, and no file of C" do
@@ -189,6 +189,13 @@ def outline_ : Suite where
       let r ← b.run ["ask", "used", "--direct"]; r.silent "called as a value"
       let r ← b.run ["ask", "two", "--to", "used", "--json"]; r.silent "\"leads\": \"no\""
       let r ← b.run ["ask", "three", "--to", "used", "--json"]; r.says ["\"leads\": \"no\""]
+    -- As in redis: make writes a file that it includes, also if it only has to say what it would do.
+    let w ← c.project "selfmade" [("Makefile", "all: main.o\nmain.o: main.c\n\tcc -c main.c\nMakefile.dep:\n\trm -f Makefile.dep; date +%N > Makefile.was; printf '\\043 %s\\n' \"$$(cat Makefile.was)\" > Makefile.dep\n-include Makefile.dep\n"),
+      ("Makefile.dep", "# mine\n"), ("main.c", "void step(void) {}\nint main(void) { step(); return 0; }\n")]
+    w.case "a question does not change the files of make" do
+      let r ← w.run ["ask", "main", "--to", "step"]; r.code? 0; r.says ["yes"]
+      let r ← w.run ["uses", "step"]; r.code? 0; r.says ["missing: none"]
+      expectEq "the file is as it was" (← IO.FS.readFile (w.dir / "Makefile.dep")) "# mine\n"
     let lean := [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"), ("lakefile.toml", "name = \"toy\"\ndefaultTargets = [\"T\"]\n[[lean_lib]]\nname = \"T\"\n"),
       ("T.lean", "import T.A\nimport T.B\nimport T.C\nimport T.D\n"), ("T/A.lean", "def two : Nat := 2\n"), ("T/B.lean", "import T.A\ntheorem is : two = 2 := rfl\n"), ("T/C.lean", "def A.said := 1\nnamespace A\ndef near := said\nend A\ndef far (said : Nat) :=\n  said +\n  A.said + said\n"), ("T/D.lean", "def third := 1\n")]
     let l ← c.project "stale" lean

@@ -7,3 +7,4 @@ void other() { b = [](const char *) { target(); }; b(""); }
 == case
 form: two std::function of two types
 true: no
+note: all instances of a template have one name, and std::function is one. So each call of one leads to what any other holds

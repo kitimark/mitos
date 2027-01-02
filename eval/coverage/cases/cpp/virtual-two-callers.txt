@@ -7,3 +7,4 @@ void other() { B b; run(b); }
 == case
 form: a virtual call, the sibling that only another function builds
 true: no
+note: one function gets both objects. Only who called it tells them apart

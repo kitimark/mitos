@@ -7,3 +7,4 @@ void start(void) { run(a); run(target); }
 == case
 form: a function that is only compared
 true: no
+note: what runs there depends on the if before it. No value says that, only the order of what runs
