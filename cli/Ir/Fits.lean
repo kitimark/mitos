@@ -68,7 +68,7 @@ def given (us : List Unit) : Ref → List Ref :=
 def join (us : List Unit) : List Unit :=
   let given := given us
   let new := (pairs us).map fun (m, n) => ({ src := m, dst := n, how := "can-be", at' := "" } : Ref)
-  (us.map fun u => { u with refs := (u.refs.filter fun r => r.how != "has" && r.how != "asks").flatMap given }).zipIdx.map fun (u, i) => if i == 0 then { u with refs := new ++ u.refs } else u
+  (us.map fun u => { u with refs := (u.refs.filter fun r => r.how != "has" && r.how != "asks" && r.how != "form").flatMap given }).zipIdx.map fun (u, i) => if i == 0 then { u with refs := new ++ u.refs } else u
 
 /-! ### What code outside can call
 
