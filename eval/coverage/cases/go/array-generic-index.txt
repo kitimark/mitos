@@ -1,0 +1,10 @@
+== a.go
+package main
+type pair [2]func()
+func at[T ~[2]func()](a *T, i int) func() { return (*a)[i] }
+func start() { p := pair{target, target}; at(&p, 1)() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: an array of a type parameter, where a generic function takes an element by a variable
+true: yes
