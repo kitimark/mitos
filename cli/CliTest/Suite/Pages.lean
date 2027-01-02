@@ -49,7 +49,7 @@ private def compare (found : Found) (code : String → String) (seen : List (Str
   let holes := found.holes.filter fun h => h.rel == "sends"
   let known (k : String) := unique ((sends.filter fun l => pageOf l.src == some k).map (·.dst))
   let covers (k op : String) := holes.any fun h => h.src.name?.any (pageOf · == some k) && match h.dst with
-    | .group g => g == "operations of HTTP" || g == (op.splitOn " ").head! ++ " operations of HTTP"
+    | .group g => g == "ts: operations of HTTP" || g == s!"ts: {(op.splitOn " ").head!} operations of HTTP"
     | .any => true
     | .name n => fits n op
   let pages := unique (seen.map (·.1) ++ sends.filterMap (pageOf ·.src))

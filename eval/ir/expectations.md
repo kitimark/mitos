@@ -98,3 +98,4 @@ What each caller leads to was compared with what Go runs.
 | `uses b.e` has `runAll` under "the same signature" | `uses b.e --signature` has it as a user | It calls `e` out of a list. That is a call that has to change, and no function of the same kind |
 | The function without a name in `ctx.tshd.getApp = () => 2` is a thing with the same signature | `story.Story` is a user, with this line | It is the same line |
 | What only code outside can do counts as a reason that opens an answer | It stands after "unless" | No edit of this repository follows from it |
+| A route that no code names ends with "it is not known if anything is named so" | It has an answer: no code that was read serves it, and why something can be missing | The reason is the same, and an agent sees what to look at |
