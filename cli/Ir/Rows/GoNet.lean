@@ -255,19 +255,34 @@ def connect2 : List Row :=
   -- What is written into these only the rows above read.
   ["Spec", "Method"].map fun t => { callee := s!"set {P}{t}", word := "", body := [] }
 
+/-- The exporters of OpenTelemetry with gRPC. Who makes one sends, later and by itself, to this one operation. The options of the connection can have code of the project.
+An option without a row, such as `WithTLSCredentials`, gives what it gets to the library. -/
+def otlp : List Row :=
+  let fields := ["client unary", "client stats"]
+  let on (f : String) (more : List Do) : List Do := at' (l "f") (v "d") s!" {f}" :: more
+  [("trace/otlptracegrpc", "trace.v1.TraceService"), ("metric/otlpmetricgrpc", "metrics.v1.MetricsService"), ("log/otlploggrpc", "logs.v1.LogsService")].flatMap fun (p, service) =>
+    let P := s!"go.opentelemetry.io/otel/exporters/otlp/otlp{p}."
+    let option (n : String) (d : List Do) : Row := row (P ++ n) (.make out "option" :: d ++ fields.flatMap fun f => on f [to out s!" {f}" (v "f")])
+    let sends (n : String) (i : Nat) : Row := { row (P ++ n) ([.text (l "op") s!"/opentelemetry.proto.collector.{service}/Export", .make (l "conn") "peer", at' (l "d") (a i) "[*]", .put (l "d") (a i), .tell "sends gRPC" [v "conn", v "op"],
+        .foreign (l "lib"), .give (l "go on") "go on"] ++ on "client unary" [run (v "f") [v "lib", v "op", v "lib", v "lib", v "lib", v "go on", no] []] ++ on "client stats" [run (v "f") [] []])
+      [{ name := "go on", params := 7, outs := 2, body := [.foreign (.res "go on" 0)] }] with results := i + 1 }
+    [option "WithDialOption" [at' (l "d") (a 0) "[*]", .put (l "d") (a 0)], option "WithGRPCConn" [.put (l "d") (a 0)], sends "New" 1] ++
+    ["WithInsecure", "WithEndpoint", "WithEndpointURL", "WithReconnectionPeriod", "WithCompressor", "WithHeaders", "WithMaxRequestSize", "WithServiceConfig", "WithTimeout", "WithRetry"].map (fun n => row (P ++ n) [.make out "option"]) ++
+    if p.startsWith "trace" then [sends "NewClient" 0, sends "NewUnstarted" 0] else []
+
 /-- Packages that use gRPC and are written by hand, but what they do is known: they send nothing themselves, and serve only what a row says. Any other one that is not read is an
 open place where it is called. -/
 def known : List String := ["google.golang.org/grpc/credentials", "google.golang.org/grpc/metadata", "google.golang.org/grpc/status", "google.golang.org/grpc/codes", "google.golang.org/grpc/peer", "google.golang.org/grpc/keepalive",
   "google.golang.org/grpc/encoding", "google.golang.org/grpc/connectivity", "google.golang.org/grpc/stats", "google.golang.org/grpc/tap", "google.golang.org/grpc/resolver", "google.golang.org/grpc/balancer", "google.golang.org/grpc/backoff",
   "google.golang.org/grpc/mem", "google.golang.org/grpc/grpclog", "google.golang.org/grpc/test/bufconn", "google.golang.org/grpc/health", "google.golang.org/grpc/reflection", "google.golang.org/genproto",
   "github.com/grpc-ecosystem/grpc-gateway/runtime", "github.com/grpc-ecosystem/go-grpc-middleware", "github.com/grpc-ecosystem/go-grpc-prometheus", "go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc",
-  "github.com/soheilhy/cmux"]
+  "github.com/soheilhy/cmux", "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc", "go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc", "go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc"]
 def isKnown (u : String) : Bool := known.any fun k => u == k || u.startsWith (k ++ "/")
 #guard isKnown "github.com/grpc-ecosystem/grpc-gateway/runtime" && isKnown "google.golang.org/grpc/credentials/insecure" && !isKnown "google.golang.org/grpc/healthy"
 
 /-- gRPC asks a server for its health by itself if the program has the package for it and a configuration says so (`Project.watched`). -/
 def around : List Row := [row "google.golang.org/grpc.WithDefaultServiceConfig" [.make out "option", .tell "asks for health" [a 0]]]
 
-def net : List Row := netServer ++ netClient ++ chi ++ chiNew ++ prometheus ++ gorilla ++ gin ++ echo ++ gateway ++ grpc ++ connect ++ connect2 ++ around
+def net : List Row := netServer ++ netClient ++ chi ++ chiNew ++ prometheus ++ gorilla ++ gin ++ echo ++ gateway ++ grpc ++ connect ++ connect2 ++ otlp ++ around
 
 end Ir.Rows.Go
