@@ -37,10 +37,15 @@ structure Reach where
   /-- It can use a library that sends or serves. -/
   net : Bool
   text : String
+  /-- The words of the text. Who uses a function or a method of Go by its name writes it as a word of its own. -/
+  words : HashSet String := .ofList ((text.split fun c => !(c.isAlphanum || c == '_' || c.val ≥ 128)).toList.map (·.copy))
+  /-- The names after a `go:linkname`. The linker takes each one. -/
+  links : HashSet String := .ofList ((text.splitOn "\n").flatMap fun l => if l.contains "go:linkname" then (l.split Char.isWhitespace).toList.map (·.copy) else [])
 
 /-- `text` is the text of a package that nobody could read, if it is known, with the modules of the project that its go.mod leads to, and the packages that it imports and that are there. `handed`: whether other
-code gives this one something that nobody knows, and the packages of the functions and types that it gives. -/
-def reach (text : String → Option (String × List String × List String)) (units : HashMap String Unit) (handed : String → Bool × List String) (u : Unit) : Option Reach := do
+code gives this one something that nobody knows, and the packages of the functions and types that it gives. `imported`: what `importsOf` says of these texts, since each of many
+broken packages comes through the same ones. -/
+def reach (imported : HashMap String (List String)) (text : String → Option (String × List String × List String)) (units : HashMap String Unit) (handed : String → Bool × List String) (u : Unit) : Option Reach := do
   let (own, _, _) ← text u.name
   let places : List String := u.decls.map (·.file) ++ u.gaps.filterMap fun (g : Gap) => match g.at'.splitOn ":" with | f :: _ :: _ => some f | _ => none
   guard (places.all fun f => f == "" || f.endsWith ".go" || f.endsWith "go.mod")
@@ -61,7 +66,7 @@ def reach (text : String → Option (String × List String × List String)) (uni
         let some (t, modules, there) := text x | wide := true; gone := true; net := true; continue
         -- A name that the package does not have stands in a file that is not there, such as one that a generator makes. That one is taken to import what the others do.
         if v.gaps.any fun g => match g.why.splitOn "undefined: " with | _ :: n :: _ => !((n.splitOn " ").headD "").contains '.' | _ => false then gone := true
-        for p in importsOf t do
+        for p in (imported[x]?).getD (importsOf t) do
           if units.contains p then todo := p :: todo; continue
           let of (q m : String) : Bool := q == m || q.startsWith (m ++ "/")
           let elsewhere := ((p.splitOn "/").headD "").contains '.'
@@ -77,11 +82,9 @@ def reach (text : String → Option (String × List String × List String)) (uni
 /-- Whether this code can come to a function in one step. `valued`: it is somewhere as a value. What it writes as a method can be one of a type that it does not know, behind an
 interface. -/
 def Reach.has (r : Reach) (valued : Bool) (f : Name) (method : Bool) : Bool :=
-  f.unit == r.unit || method && r.text.contains f.word ||
-    -- The linker takes each name.
-    r.text.contains "go:linkname" && r.text.contains f.text ||
+  f.unit == r.unit || method && r.words.contains f.word || r.links.contains f.text ||
     (r.wide || r.packages.contains f.unit) &&
-      (valued || f.word == "init" || ((f.word.toList.head?.any (·.isUpper)) && (method || r.gone || r.text.contains f.word)))
+      (valued || f.word == "init" || ((f.word.toList.head?.any (·.isUpper)) && (method || r.gone || r.words.contains f.word)))
 
 /-- Whether this code can have a type with the method: it writes one, or it puts another type into one of its own. -/
 def Reach.makes (r : Reach) (method : String) : Bool := [s!") {method}(", "struct {", "struct{"].any fun (t : String) => r.text.contains t
