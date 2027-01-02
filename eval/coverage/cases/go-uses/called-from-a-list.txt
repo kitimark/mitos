@@ -18,5 +18,4 @@ func main() { start() }
 form: a function is called from a list that another function gives back, and no line of the call has its name
 true: yes
 truth: hand
-cause: uses-only
-note: with one more parameter in target, pick does not compile, and then the call in start does not either. mitos asks with --signature
+note: with one more parameter in target, pick does not compile, and then the call in start does not either. mitos is asked with --signature from both ends

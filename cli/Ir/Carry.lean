@@ -110,7 +110,6 @@ theorem kept_map {A : List Cli.Fact} {g : Cli.Fact → Cli.Fact} (h : ∀ f ∈ 
   (h f hf).mono fun _ hx => List.mem_map.2 ⟨f, hf, (List.mem_singleton.1 hx).symm⟩
 
 theorem Kept.left {A B : List Cli.Fact} (C) (h : Kept A B) : Kept A (C ++ B) := fun f hf => (h f hf).mono fun _ => List.mem_append_right _
-theorem Kept.right {A B : List Cli.Fact} (C) (h : Kept A B) : Kept A (B ++ C) := fun f hf => (h f hf).mono fun _ => List.mem_append_left _
 
 /-- A hole that has another end, another unit or another reason is the same hole for a walk. -/
 theorem says_hole {u u' : String} {h h' : Hole} (r : h'.rel = h.rel) (s : h'.src = h.src) : Says [.hole u' h'] (.hole u h) := fun _ => ⟨_, _, List.mem_cons_self, r, .inl s⟩
@@ -406,6 +405,7 @@ theorem take_ok {s : Taken} (h : s.Ok) (f : Cli.Fact) : (take s f).Ok ∧ (∀ x
     · exact add _
   | _ => exact add _
 
+/-- To keep one of many links that say the same loses none of what was said. -/
 theorem onePerBox_kept {facts} : Kept facts (onePerBox facts) := by
   suffices ∀ (fs : List Cli.Fact) (s : Taken), s.Ok → (∀ x ∈ s.1, x ∈ (fs.foldl take s).1) ∧ Kept fs (fs.foldl take s).1 from (this facts ([], ∅) fun _ _ _ h => by simp at h).2
   intro fs
