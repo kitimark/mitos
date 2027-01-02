@@ -190,6 +190,7 @@ def Doubt.sorted (far : String → Nat) (d : Doubt) : Doubt :=
   let rows := d.reasons.map fun r => (far r, r)
   { d with reasons := (rows.mergeSort fun a b => a.1 ≤ b.1).map (·.2) }
 
+/-- Another order of the reasons has the same reasons. -/
 theorem Doubt.sorted_mem {far : String → Nat} {d : Doubt} {r : String} : r ∈ (d.sorted far).reasons ↔ r ∈ d.reasons := by
   simp [Doubt.sorted, List.mem_mergeSort]
 

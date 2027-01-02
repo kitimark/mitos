@@ -42,6 +42,19 @@ def groupOf (samples : Std.HashSet String) (name : String) (d : Decl) (line : St
 #guard groupOf ∅ "a" { name := "a", file := "A.lean", first := 1, last := 1 } "private theorem a : b" == "theorems" && groupOf ∅ "a" { name := "a", file := "a.go", first := 1, last := 1 } "func a()" == ""
 #guard groupOf (.ofList ["a"]) "a" { name := "a", file := "A.lean", first := 1, last := 1 } "def a := 1" == "only an example, a `#guard` or a command uses them"
 
+/-- What stands before the name without the comment in front, such as `@[simp] theorem a`. A word of a comment is no word of the code. -/
+def behindComment (text : String) : String :=
+  let t := text.trimAsciiStart.copy
+  if t.startsWith "/--" then "-/".intercalate ((t.splitOn "-/").drop 1) else t
+
+#guard behindComment "/-- Each instance. -/\n@[simp] def a" == "\n@[simp] def a" && behindComment "@[simp]\ndef a" == "@[simp]\ndef a"
+
+/-- A theorem with a comment of its own (`/-- … -/`) is a promise to a reader, and not a step to another theorem. So it is a start, whatever else is named. `first` is the first line with the comment. -/
+def isPromise (file head first : String) : Bool :=
+  file.endsWith ".lean" && first.trimAsciiStart.startsWith "/--" && (head.splitOn " ").any ["theorem", "lemma"].contains
+
+#guard isPromise "a.lean" "private theorem a : b" "/-- It holds. -/" && !isPromise "a.lean" "theorem a : b" "theorem a : b := c" && !isPromise "a.lean" "def a := 1" "/-- For the theorem. -/"
+
 def unused (args : List String) : IO UInt32 := do
   let o ← options "unused" args
   if o.names.isEmpty then throw (.userError "unused takes folders or files")
@@ -55,14 +68,17 @@ def unused (args : List String) : IO UInt32 := do
   let w ← wired root (wiringsOf read) (direct := true) (only := read)
   unless w.lost.isEmpty do throw (.userError s!"not read: {reasons (w.lost.map (·.2))}")
   let (ps, unread) ← parse root (known.filter fun f => read.any (codeFor · f))
-  let all := ps.flatMap fun p => (p.decls.filter (·.kind == .named)).map fun d => (d, (Head.of d.file false d.first ((p.text.extract (d.first - 1) d.last).toList)).text ++ " " ++ (p.text.getD (d.first - 1) ""))
+  let all := ps.flatMap fun p => (p.decls.filter (·.kind == .named)).map fun d => 
+      let h := Head.of d.file false d.first (p.text.extract (d.first - 1) d.last).toList
+      (d, h.text ++ " " ++ if d.file.endsWith ".lean" then behindComment ("\n".intercalate (p.text.extract (d.first - 1) h.line).toList) else p.text.getD (d.first - 1) "")
+  let promises := (ps.flatMap fun p => (p.decls.filter (·.kind == .named)).filter fun d => isPromise d.file (Head.of d.file false d.first (p.text.extract (d.first - 1) d.last).toList).text (p.text.getD (d.first - 1) ""))
   let programs := Std.HashSet.ofList (all.filterMap fun (d, _) => if d.file.endsWith ".go" && lastPart d.name == "main" then some (folderOf d.file) else none)
   let k := Known.of w
   let (nameOf, whole) := (k.nameOf, k.whole)
   let starts ← if o.from_.isEmpty then pure ((all.filter fun (d, l) => isStart programs d l).map (nameOf ·.1) ++
       -- What a file does by itself: a `#guard` of Lean, and the code of a module of TypeScript at its margin, with what it imports.
       w.files ++ (w.files.filter (codeFor "ts")).map fun f => ".".intercalate (f.splitOn ".").dropLast) else
-    pure (← o.from_.mapM fun n => do
+    pure <| promises.map (nameOf ·) ++ (← o.from_.mapM fun n => do
       -- A pattern, such as `Cli.Proofs.*_complete`.
       if n.contains '*' then
         let ds := (all.map fun (d, _) => nameOf d).filter (globMatch n ·)
@@ -91,9 +107,10 @@ def unused (args : List String) : IO UInt32 := do
   let (quiet, lone) := alone.partition fun (d, l) => if d.file.endsWith ".go" then l.startsWith "func (" else codeFor "ts" d.file && owners.contains (owner d)
   let open_ := unique (seen.holes.map (·.why))
   let text := s!"{lone.length} of {many there.length "name"} in {", ".intercalate o.names}: nobody was found who comes to them from {if o.from_.isEmpty then "a main, a test, a theorem, or what Go exports" else ", ".intercalate o.from_}"
+  let promised := if o.from_.isEmpty then [] else promises.filter fun d => inFolders folders d.file && !inTest d.file
   if o.json then
     IO.println (Lean.Json.mkObj [("result", text), ("unused", .arr (lone.map fun (d, l) => Lean.Json.mkObj ([("name", Lean.Json.str d.name), ("at", .str (Commands.placeOf d)), ("lines", .num (d.last + 1 - d.first))] ++ if groupOf d l == "" then [] else [("group", .str (groupOf d l))])).toArray), ("only_by_a_value", .arr (quiet.map fun (d, _) => Lean.Json.mkObj [("name", d.name), ("at", s!"{d.file}:{d.first}")]).toArray), ("not_known", .arr (dark.map fun (d, _) => Lean.Json.str d.name).toArray),
-      ("open_because", .arr ((unread ++ open_).map Lean.Json.str).toArray)]).pretty
+      ("promises", .arr (promised.map fun d => Lean.Json.mkObj [("name", .str d.name), ("at", .str (Commands.placeOf d))]).toArray), ("open_because", .arr ((unread ++ open_).map Lean.Json.str).toArray)]).pretty
     return 0
   IO.println text
   let groups := (lone.map fun (d, l) => groupOf d l).eraseDups.mergeSort
@@ -105,6 +122,9 @@ def unused (args : List String) : IO UInt32 := do
     IO.println s!"{many quiet.length "more name"} that only an interface or a value can come to, such as a method of an interface that nobody calls:"
     for l in cutTo (if o.all then 1000000 else 10) (rowsByFolder o.all (quiet.map (·.1))) do IO.println l
   if max lone.length quiet.length > 40 && !o.all then IO.println "Each name: --all, or ask about one folder."
+  unless promised.isEmpty do
+    IO.println s!"{many promised.length "theorem"} with a doc comment {if promised.length == 1 then "counts" else "count"} as used{if o.all then ":" else ". --all names them"}"
+    if o.all then for l in rowsByFolder true promised do IO.println l
   unless dark.isEmpty do IO.println s!"Not known, since no reader has them: {many dark.length "name"}, such as {", ".intercalate ((dark.take 3).map (·.1.name))}"
   unless open_.isEmpty do IO.println s!"Something can still come to them, at {many open_.length "place"}: {(open_.headD "")}"
   IO.println "Not seen: a use by a name that only a run knows, by a library that asks for a method, or by code outside. Ask `mitos uses` before you delete one."

@@ -16,4 +16,3 @@ func main() { start(U{}) }
 form: a struct is made from one of another type with the same fields
 true: yes
 target: T.target
-cause: uses-only

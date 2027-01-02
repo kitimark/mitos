@@ -25,5 +25,4 @@ true: yes
 truth: hand
 target: A.target
 start: B.target
-cause: uses-only
 note: with one more parameter in A.target alone, pick does not compile until the interface and B.target have it too
