@@ -25,7 +25,7 @@ private def servers := ends "serves"
 
 /-- Requests, each with the operation that it is for: the path in a program has parameters, and the one of a request has not. The program of the project
 says who answers a request, and `links` who does so by an answer of `mitos` about the operation. -/
-private def compare (p : Project) (links : Json → String → IO (List String)) (ask : String → List String) (requests : List (String × String)) : CheckM Unit := do
+private def compare (p : Project) (links : Json → String → IO (List String)) (ask : String → List String) (requests : List (String × String)) (also : List (String × String) := []) : CheckM Unit := do
   let said := (← must p.dir "go" (#["run", "."] ++ (requests.map (·.1)).toArray)).splitOn "\n"
   for (request, op) in requests do
     let some who := said.findSome? fun l => (l.dropPrefix? (request ++ "\t")).map (·.copy) | throw (.userError s!"nobody answered {request}: {said}")
@@ -33,7 +33,8 @@ private def compare (p : Project) (links : Json → String → IO (List String))
     let .ok j := Json.parse r.out | throw (.userError r.show)
     -- `newHandler` gives the function that answers, which has its name from there: `newHandler.func1`.
     let makers := (who.dropSuffix? ".func1").toList.map (·.copy)
-    expectEq s!"{op} for {request}" ((← links j op).filter (!makers.contains ·)) [who]
+    -- `also` is listed today and does not answer.
+    expectEq s!"{op} for {request}" ((← links j op).filter (!makers.contains ·)).mergeSort (who :: (also.filter (·.1 == op)).map (·.2)).mergeSort
 
 /-- A `HEAD` has no text, so it is not here. -/
 private def ofOthers : List (String × String) := [
@@ -60,7 +61,7 @@ private def ofValues : List (String × String) :=
   ["/here", "/v1/one", "/v1/two", "/v2/one", "/index/one", "/index/two", "/map/one", "/map/two", "/part/a", "/part/b", "/late/one", "/late/two"].map fun p => ("GET " ++ p, "* " ++ p)
 
 private def ofGo : List (String × String) := [
-  ("GET /web/home", "* /web/home"), ("GET /web/about", "* /web/about"), ("GET /exact/", "* /exact"), ("GET /page", "* /page"), ("PUT /made", "* /made"),
+  ("GET /web/home", "* /web/home"), ("GET /web/about", "* /web/about"), ("GET /exact/", "* /exact/"), ("GET /page", "* /page"), ("PUT /made", "* /made"),
   ("GET /table/a", "* /table/a"), ("GET /table/b", "* /table/b"), ("GET /inner/x", "* /inner/x"), ("GET /v2/b", "* /v2/b"),
   ("GET /static/a/b", "* /static/{**}"), ("GET /static/", "* /static"),
   ("GET /api/v1/items", "GET /api/v1/items"), ("POST /api/v1/items", "POST /api/v1/items"), ("GET /api/v1/items/7", "GET /api/v1/items/{}"),
@@ -93,9 +94,11 @@ def routes : Suite where
     let d ← c.copy "direct" (c.cli / "CliTest/testdata/direct")
     d.case "a path and a handler that stand at the call" do
       compare d servers ask direct
-      openFor (← d.answer 3 (ask "shop.other" ["--back"])) "main.go:23 serves a path in a router that is not known"
+      openFor (← d.answer 3 (ask "shop.other" ["--back"])) "main.go:23 serves a path that is computed"
     let v ← c.copy "values" (c.cli / "CliTest/testdata/values")
-    v.case "a path and a handler that come from somewhere else" do compare v servers ask ofValues
+    v.case "a path and a handler that come from somewhere else" do
+      -- Two calls of one helper, each with a table of its own, and a map: keys and values are at one place, and each goes with each.
+      compare v servers ask ofValues [("* /v1/one", "shop.three"), ("* /v2/one", "shop.one"), ("* /map/one", "shop.two"), ("* /map/two", "shop.one")]
     let k ← c.copy "makers" (c.cli / "CliTest/testdata/makers")
     k.case "a function that gives the handler" do
       -- The code at the route calls `planHandler(s)`, and that is the name that people ask about.
@@ -169,8 +172,13 @@ def routes : Suite where
       let j ← q.answer 0 (ask "GET /chi/health"); reaches j "code:shop.log.func1"; expectEq "who serves" (← servers j "GET /chi/health") ["shop.health"]
     q.case "a router that is not known where the path is registered" do
       q.write "late.go" "package main\n\nimport (\n\t\"net/http\"\n\n\t\"github.com/go-chi/chi/v5\"\n)\n\nfunc late(http.ResponseWriter, *http.Request) {}\n\nfunc Late(r chi.Router) { r.Get(\"/late\", late) }\n"
-      openFor (← q.answer 3 (ask "shop.late" ["--back"])) "late.go:11 serves a path in a router that is not known"
+      -- Only code outside of the project can give the router, so this is no open place: the operation says that something stands in front, and the answer that somebody else calls it.
+      let j ← q.answer 0 (ask "shop.late" ["--back"]); reaches j "operation:GET /{prefix}/late"
+      expect "who else can call it" ((← texts j "unless").contains "late.go:11 nothing that was read calls this") s!"{← texts j "unless"}"
     let mods := c.cli / "CliTest/testdata/routers"
+    let e ← c.project "inside" [("go.mod", ← IO.FS.readFile (mods / "go.mod")), ("go.sum", ← IO.FS.readFile (mods / "go.sum")),
+      ("main.go", ← IO.FS.readFile (c.cli / "CliTest/testdata/inside/main.go"))]
+    e.case "a router inside a struct, and a route that is registered by an interface on it" do compare e servers ask [("GET /in/a", "* /in/a"), ("GET /c/b", "GET /c/b")]
     let reader := (c.cli / ".lake/build/bin/mitos-rows").toString
     let shapes := (c.tmp / "shapes").toString
     discard <| must (c.cli / "CliTest/testdata/shapes") "go" #["build", "-o", shapes, "shapes.go"]
