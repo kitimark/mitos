@@ -139,5 +139,46 @@ def leanRuns : Suite where
     h.case "what the compiler makes of a function is that function" do
       let all := (← reached (← h.answer 0 ["ask", "declaration:target", "--back"])).filter (·.any fun c => c == '#')
       expectEq "no other name" all []
+    -- C finds a function of Lean by a name that only the run makes. The hole starts at code, and it can end at a declaration.
+    let n ← c.project "by-name" [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"), ("mitos.toml", "use = [\"lean\", \"grpc\"]\n"),
+      ("lakefile.toml", "name = \"h\"\ndefaultTargets = [\"H\"]\n[[lean_lib]]\nname = \"H\"\n"),
+      ("H.lean", "@[export l_target] def target (n : UInt32) : UInt32 := n + 41\n@[extern \"c_run\"] opaque run (n : UInt32) : UInt32\ndef main : IO Unit := IO.println (run 1)\n"),
+      ("h.c", "#define _GNU_SOURCE\n#include <dlfcn.h>\ntypedef unsigned (*fn)(unsigned);\nunsigned c_run(unsigned n) { char s[9] = \"l_targe\"; s[7] = 't'; fn f = (fn)dlsym(RTLD_DEFAULT, s); return f ? f(n) : 7; }\n"),
+      ("compile_commands.json", "[{\"directory\": \".\", \"file\": \"h.c\", \"command\": \"clang -c h.c\"}]\n")]
+    discard <| must n.dir "lake" #["build"]
+    n.case "what is not known in C can be a declaration of Lean" do
+      let why := "h.c:4 calls something that is not known: a function by its name"
+      openFor (← n.answer 3 ["ask", "declaration:target", "--back"]) why
+      openFor (← n.answer 3 ["ask", "declaration:main", "--to", "declaration:target"]) why
+    -- C keeps what Lean hands to it, and gives it back or calls it. `#include` of Lean needs its folder, and the reader reads the command as it stands.
+    let inc := (← must n.dir "lean" #["--print-prefix"]).trimAscii.copy ++ "/include"
+    let k ← c.project "kept" [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"), ("mitos.toml", "use = [\"lean\", \"grpc\"]\n"),
+      ("lakefile.toml", "name = \"h\"\ndefaultTargets = [\"H\"]\n[[lean_lib]]\nname = \"H\"\n"),
+      ("H.lean", "@[noinline] def target (n : Nat) : Nat := n + 41\n@[extern \"c_keep\"] opaque keep (f : Nat → Nat) : BaseIO Unit\n@[extern \"c_kept\"] opaque kept : BaseIO (Nat → Nat)\n" ++
+        "@[extern \"c_apply\"] opaque apply (f : @& (Nat → Nat)) (n : Nat) : Nat\n@[noinline] def back (n : Nat) : BaseIO Nat := do let f ← kept; return f n\n" ++
+        "@[noinline] def there (f : Nat → Nat) (n : Nat) : Nat := apply f n\ndef main : IO Unit := do keep target; IO.println (← back 1); IO.println (there target 1)\n"),
+      ("h.c", "#include <lean/lean.h>\nstatic lean_object *held;\nlean_obj_res c_keep(lean_obj_arg f) { lean_mark_persistent(f); held = f; return lean_box(0); }\nlean_obj_res c_kept(void) { return held; }\n" ++
+        "lean_obj_res c_apply(b_lean_obj_arg f, lean_obj_arg n) { lean_inc(f); return lean_apply_1(f, n); }\n"),
+      ("compile_commands.json", s!"[\{\"directory\": \".\", \"file\": \"h.c\", \"command\": \"clang -I{inc} -c h.c\"}]\n")]
+    discard <| must k.dir "lake" #["build"]
+    k.case "a function that goes through C" do
+      for f in ["back", "there"] do
+        let r ← k.run ["ask", s!"declaration:{f}", "--to", "declaration:target"]
+        r.code? (if has r.out "? yes" then 0 else 3); expect f (has r.out "? yes") r.show
+    -- Three packages with a module `Main`, and two with modules below `Shared` that have a name in common. Lake never loads them together.
+    let chain ← IO.FS.readFile (c.cli / "lean-toolchain")
+    let exe (name root more : String) := s!"name = \"{name}\"\ndefaultTargets = [\"{root.takeWhile (· != '.')}\", \"{name}1\"]\n{more}[[lean_lib]]\nname = \"{root.takeWhile (· != '.')}\"\nroots = [\"{root}\"]\n[[lean_exe]]\nname = \"{name}1\"\nroot = \"Main\"\n"
+    let main (module what uses : String) := s!"import {module}\ndef {what} : Nat := {uses}\ndef main : IO Unit := IO.println {what}\n"
+    let s ← c.project "packages" [("lean-toolchain", chain), ("one/lean-toolchain", chain), ("two/lean-toolchain", chain), (".gitignore", ".lake/\nlake-manifest.json\n"), ("mitos.toml", "use = [\"lean\"]\n"),
+      ("lakefile.toml", exe "top" "Top" "[[require]]\nname = \"one\"\npath = \"one\"\n"), ("one/lakefile.toml", exe "one" "Shared.A" ""), ("two/lakefile.toml", exe "two" "Shared.B" ""),
+      ("one/Shared/A.lean", "def Shared.scope : Nat := 1\ndef Shared.inOne : Nat := scope + 1\n"), ("two/Shared/B.lean", "def Shared.scope : Nat := 2\ndef Shared.inTwo : Nat := scope + 2\n"),
+      ("Top.lean", "import Shared.A\ndef top : Nat := Shared.inOne\n"), ("Main.lean", main "Top" "ofTop" "top"), ("one/Main.lean", main "Shared.A" "ofOne" "Shared.inOne"),
+      ("two/Main.lean", main "Shared.B" "ofTwo" "Shared.inTwo")]
+    for d in [".", "one", "two"] do discard <| must (s.dir / d) "lake" #["build"]
+    s.case "packages with modules of one name" do
+      for (file, want) in [("Main.lean", ["ofTop", "top", "Shared.inOne", "one/Shared/A.lean/Shared.scope"]), ("one/Main.lean", ["ofOne", "Shared.inOne", "one/Shared/A.lean/Shared.scope"]),
+          ("two/Main.lean", ["ofTwo", "Shared.inTwo", "two/Shared/B.lean/Shared.scope"])] do
+        let j ← s.answer 0 ["ask", s!"{file}/main"]
+        expectEq file (← (← items j "reached").mapM (text · "name")) want
 
 end CliTest.Suite
