@@ -119,9 +119,9 @@ def outline_ : Suite where
       let r ← q.run ["uses", "twice", "--lang", "c"]; r.code? 0 "of C"; r.says ["missing: can be", "main.go:10  func twice() int { return int(C.twice(2)) }"]
       let r ← q.run ["uses", "once", "--lang", "c"]; r.code? 0 "nobody"; r.says ["nobody", "missing: none"]
       -- C that stands in the comment before `import "C"`, with a function that only Go calls.
-      q.write "own.go" "package main\n\n/*\n#cgo CFLAGS: -DN=1\nextern void Save(void);\nvoid keep(void) { Save(); }\nstatic int half(int x) {\n  return x / 2;\n}\n*/\nimport \"C\"\n\nfunc own() int { C.keep(); return int(C.half(2)) }\n"
-      let r ← q.run ["ask", "app.own", "--to", "app.Save", "--use", "grpc"]; r.code? 0 "through a comment"; r.says ["yes, in", "own.go:6"]
-      let r ← q.run ["uses", "half", "--lang", "c"]; r.code? 0 "a static one"; r.says ["own.go:13"]
+      q.write "own.go" "package main\n\n/*\n#cgo CFLAGS: -DN=1\n#cgo nocallback half\nextern void Save(void);\nvoid keep(void) { Save(); }\nstatic int half(int x) {\n  return x / 2;\n}\n*/\nimport \"C\"\n\nfunc own() int { C.keep(); return int(C.half(2)) }\n"
+      let r ← q.run ["ask", "app.own", "--to", "app.Save", "--use", "grpc"]; r.code? 0 "through a comment"; r.says ["yes, in", "own.go:7"]
+      let r ← q.run ["uses", "half", "--lang", "c"]; r.code? 0 "a static one"; r.says ["own.go:14"]
     let g ← c.project "onlyGo" [("go.mod", "module x.test/app\n\ngo 1.25\n"), ("a.go", "package main\n\n/*\nvoid run(void);\n*/\nimport \"C\"\n\n//export Save\nfunc Save() {}\n\nfunc start() { C.run() }\n\nfunc main() { start() }\n"),
       ("c.go", "package main\n\n/*\nextern void Save(void);\nvoid run(void) { Save(); }\n*/\nimport \"C\"\n")]
     g.case "C in a Go file, and no file of C" do

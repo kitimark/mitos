@@ -14,6 +14,7 @@ var goHasC = []string{"git", "grep", "--untracked", "-l", "-E", `^import "C"`, "
 
 var preamble = regexp.MustCompile(`(?ms)^(/\*(?:[^*]|\*[^/])*\*/|(?://[^\n]*\n)+)[ \t]*\n?import "C"`)
 var cgoLine = regexp.MustCompile(`(?m)^[ \t]*#cgo([^:\n]*):([^\n]*)$`)
+var cgoSays = regexp.MustCompile(`(?m)^[ \t]*#cgo[ \t]+(noescape|nocallback)[ \t][^\n]*$`) // a promise to Go, and no C
 
 // inGo gives the C of a Go file, with an empty line for each line that is Go, and the flags that it asks for. Without code there is nothing to read.
 func inGo(text, dir string) (c string, flags []string) {
@@ -36,7 +37,7 @@ func inGo(text, dir string) (c string, flags []string) {
 			flags = append(flags, p...)
 		}
 	}
-	s = cgoLine.ReplaceAllString(s, "")
+	s = cgoSays.ReplaceAllString(cgoLine.ReplaceAllString(s, ""), "")
 	if !strings.Contains(s, "{") {
 		return "", nil
 	}
