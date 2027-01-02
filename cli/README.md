@@ -111,7 +111,18 @@ It runs the `lake`, `lean` and `go` of your project, like any build. So run it o
 
 ## What is proved
 
-**If the readers told the truth and the rules are right, `missing: none` lacks nothing.** That is proved in parts. That a reader tells the truth is not proved, only tested.
+**If `missing: none` stands in an answer, nothing is missing, as long as the readers and the rules are right, and but for the gaps that stand under "Not proved".**
+
+- **Proved**, with each step checked by a computer: if your code can get from `a` to `b`, then `ask a` lists `b`, or the answer says that something can be missing, and why. `ask b --back` lists `a` in
+  the same way. Once the links of your code are known, `uses` and a `no` of `--to` are right too.
+- **Only tested:** that a reader sees all that your code does, and that the rules about languages and libraries are right. More than a thousand small programs try that, and most of them really run
+  ([`eval/coverage`](../eval/coverage/README.md)). This is where a wrong answer most likely comes from.
+- **Not proved:** the way of a function that is handed on through several others, and for `--back` also where an open place can lead. That the program does with files and with the printed text what it
+  should. And `impact`, `unused` and `rules`.
+- **Taken for granted:** a value gets from Go, C or Lean to TypeScript only over HTTP, gRPC or a `[[link]]` that you write. Lean can take some names without a trace, and the answer says so then.
+
+For who wants to check it, here are the theorems. [`Cli/Claims.lean`](Cli/Claims.lean) begins with what every answer rests on, [`Ir/Whole.lean`](Ir/Whole.lean) says the same of the way from the
+readers to the answer, and [`proofs/`](proofs) goes on with Mathlib and CSLib.
 
 | Part | The theorem | It says |
 |---|---|---|
@@ -124,23 +135,6 @@ It runs the `lake`, `lean` and `go` of your project, like any build. So run it o
 | Routes | [`Cli/Proofs/Route.lean`](Cli/Proofs/Route.lean) | A route is left out exactly if it takes no request that the page can send |
 | `checks` and `run` | [`Cli/Kept.lean`](Cli/Kept.lean), [`Cli/Run/Truth.lean`](Cli/Run/Truth.lean) | A check is left out only for one that does as much. `PASSED` is said only of exactly these files |
 | `show` | [`Cli/Declared.lean`](Cli/Declared.lean), [`Cli/Commands/Show/Window.lean`](Cli/Commands/Show/Window.lean) | What is shown is exactly the lines of the file, and what is cut is counted |
-
-**Not proved:**
-
-- That a reader, a rule or `mitos.toml` is right. Cases and programs that really run test them ([`eval/coverage`](../eval/coverage/README.md)).
-- That one side is enough. Go, C and Lean are read as one program and TypeScript as another one, and a walk reads only the side that it comes to. That is right if a value never goes from one
-  side to the other one, but only an operation (HTTP, gRPC) or a `[[link]]`. Nothing looks for a program that does it in another way, such as Go that runs JavaScript in its own process.
-- That `solved` in `Ir/Run.lean` and `readOne` in `Cli/Reader.lean` only do what [`carried`](Ir/Whole.lean) is about. [`whole`](Ir/Whole.lean) says: if a run leads from `a` to `b`, `ask` about
-  `a` lists `b` or says why something can be missing. Each change that is made to the facts on the way is a function in [`Ir/Carry.lean`](Ir/Carry.lean), with a theorem that nothing is lost by it. But
-  these two are programs with IO, so that they call these functions, and add facts and take none away besides, is to be read there.
-- Where a hole leads. `whole_back` needs it, since a walk from the end stands behind the hole, and `Ir/Run.lean` says more of some holes than the IR does. `whole` needs it not.
-- That a function that a caller hands over is followed right in the middle of a way (`Ir/Handed.lean`). `whole` has such a step only at the start. Tests check the rest.
-- The way from the list to the text that is printed.
-- `impact`, `unused`, `rules`, and the order of an answer.
-- Two sentences that an answer can have: "the code hands it on as data" and "Lean takes it by itself". No reader looks for such links. [The reader for
-  Lean](readers/lean/README.md) lists the ways that it follows, and those that it does not see.
-
-To review what is claimed, read [`Cli/Claims.lean`](Cli/Claims.lean): it begins with what every answer rests on (`Honest`). [`proofs/`](proofs) goes on with Mathlib and CSLib.
 
 ## What it does not see
 

@@ -4,7 +4,7 @@ import ts from "typescript"
 import { type Files } from "./files.ts"
 import { isTest } from "./names.ts"
 import { Behind, behindWord, digest } from "./behind.ts"
-import { shape, spot } from "./shape.ts"
+import { objects, shape, spot } from "./shape.ts"
 
 const K = ts.SyntaxKind
 /** A part by a text, `=run`, or by a name that stands for a text somewhere, `?KEY`. */
@@ -333,7 +333,7 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
     ts.forEachChild(n, go)
   }
   go(f)
-  out.shape = digest(shape(f), ...[...out.sets].sort())
+  out.shape = digest(shape(f), ...[...out.sets].sort(), "", ...[...objects(f)].sort())
   out.refers = [...f.referencedFiles.map(r => ({ is: "path" as const, text: r.fileName })), ...f.typeReferenceDirectives.map(r => ({ is: "types" as const, text: r.fileName }))]
   for (const e of out.exports) name(`=${e.name}`)
   // What a file in CommonJS gives can have the word of each thing in it.

@@ -155,6 +155,7 @@ theorem facts_open (closed : Only.closed P.rules (.of P.units) P.ans P.units = t
       fun unit => by simp only [ofWay, ite_true]; exact List.mem_flatMap.2 ⟨r, hr, by simp only [n, t]; exact List.mem_map.2 ⟨f, hf, rfl⟩⟩
     exact ⟨u, _, h⟩
 
+/-- A way to something that is not known always has an end, so it is never without a hole or a link. -/
 theorem ends_some (T : Sites) (a w : String) : ends T a w ≠ [] := by unfold ends; split <;> simp_all
 
 /-! ### What a reader could not say -/

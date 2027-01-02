@@ -41,6 +41,7 @@ def Chain (q : Query) (L : Ledger) : State → List (State × Link) → State �
   | s, [], t => s = t
   | s, (u, l) :: r, t => l ∈ L.links ∧ Takes q s u l ∧ Chain q L u r t
 
+/-- So where they lead is reached, in as many links more. -/
 theorem Chain.reachIn {q L starts} : ∀ {r s t n}, ReachIn q (· ∈ L.links) starts n s → Chain q L s r t →
     ReachIn q (· ∈ L.links) starts (n + r.length) t
   | [], _, _, _, h, hc => by cases hc; exact h

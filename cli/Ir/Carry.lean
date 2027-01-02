@@ -80,8 +80,6 @@ theorem Says.mono {A B : List Cli.Fact} {f} (s : ∀ x ∈ A, x ∈ B) (h : Says
   · obtain ⟨u, l, hl, e⟩ := h ‹_›; exact ⟨u, l, s _ hl, e⟩
   · obtain ⟨o, hl⟩ := h _ _ _ ‹_›; exact ⟨o, s _ hl⟩
 
-theorem Kept.of_mem {A B : List Cli.Fact} (h : ∀ f ∈ A, f ∈ B) : Kept A B := fun f hf => says_mem (h f hf)
-
 theorem Kept.says {B C : List Cli.Fact} {f} (k : Kept B C) (h : Says B f) : Says C f := by
   cases f <;> simp only [Says] at * <;> intros
   · rename_i r
@@ -294,6 +292,7 @@ theorem first_kept {words quiet : Std.HashSet String} {relays : Std.HashMap Stri
 /-- Without the line of a name that stands for something else from now on. -/
 def unlisted (names : Std.HashSet String) (facts : List Cli.Fact) : List Cli.Fact := facts.filter fun | .name _ _ n none .. => !names.contains n | _ => true
 
+/-- No link, no hole and no group goes with a name. -/
 theorem unlisted_kept {names facts} : Kept facts (unlisted names facts) := by
   intro f hf
   cases f with
@@ -316,6 +315,7 @@ def fromLibrary (theirs : Std.HashMap String (String × Bool)) (lent : Std.HashM
       | _, _ => [.hole u h]
     | f => [f]
 
+/-- Each hole is still at its place, for another reason. -/
 theorem fromLibrary_kept {theirs lent shown fits facts} : Kept facts (fromLibrary theirs lent shown fits facts) := by
   refine Kept.left _ (kept_flatMap fun f _ => ?_)
   split
@@ -330,6 +330,7 @@ theorem fromLibrary_kept {theirs lent shown fits facts} : Kept facts (fromLibrar
 def byTag (tagged : String → Bool) (group : String) (facts : List Cli.Fact) : List Cli.Fact :=
   facts.map fun | .hole u h => if tagged h.why then .hole u { h with dst := .group group } else .hole u h | f => f
 
+/-- Each hole is still at its place, and leads to less. -/
 theorem byTag_kept {tagged group facts} : Kept facts (byTag tagged group facts) := by
   refine kept_map fun f _ => ?_
   split
@@ -344,6 +345,7 @@ def onlyOurs (facts : List Cli.Fact) : List Cli.Fact := .group { name := ours, o
   | .group g => .group { g with own := true }
   | f => f
 
+/-- A hole that is anywhere is at each name of these languages from now on. -/
 theorem onlyOurs_kept {facts} : Kept facts (onlyOurs facts) := by
   refine Kept.left [_] (kept_map fun f m => ?_)
   clear m
@@ -361,6 +363,7 @@ def placedAt (facts : List Cli.Fact) : List Cli.Fact := facts.map fun
   | .link u l => if l.at_ == "" || l.at_.contains ':' then .link u l else .link u { l with at_ := "" }
   | f => f
 
+/-- Only the place of a link changes. -/
 theorem placedAt_kept {facts} : Kept facts (placedAt facts) := by
   refine kept_map fun f _ => ?_
   split
@@ -421,6 +424,7 @@ def aimed (to : String → Hole → Option Region) (facts : List Cli.Fact) : Lis
     | none => if h.rel = "serves" ∨ h.rel = "sends" then none else some (.hole u h)
   | f => some f
 
+/-- Each hole of a call is still at its place. -/
 theorem aimed_kept {to facts} : Kept facts (aimed to facts) := by
   intro f hf
   cases f with

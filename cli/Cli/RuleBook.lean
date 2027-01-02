@@ -105,7 +105,11 @@ def asksHttp (name : String) : Bool :=
 
 /-! The rules of holes. A reader gives a reason in words and no rule yet, so `signs` are the words by which a reason is known. The first that fits counts. -/
 
+/-- What is said of a part of a project whose values nobody could follow to the end. -/
+def tooMany : String := "this part of the project has too many values to follow"
+
 private def opened : List (List String × Rule) := [
+  ([tooMany], ⟨"too-large", "a part of the project is too large to follow", .opens, "ask `mitos uses`, which needs no values, or let it go on for longer with MITOS_FACTS=<number> if there is memory for it"⟩),
   ([" failed: "], ⟨"reader-failed", "a reader did not run", .opens, "repair what the reader misses (`mitos doctor`), then ask again"⟩),
   (["could not be loaded"], ⟨"not-loaded", "a part of the code could not be loaded", .opens, "make that part load, or read it yourself"⟩),
   (["is not built", "changed since it was built", "was built before"], ⟨"not-built", "a file is not built", .opens, "build the project, then ask again"⟩),
