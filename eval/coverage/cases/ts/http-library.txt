@@ -25,3 +25,5 @@ export function hit(op) {
 form: a function of a library that hands on to fetch what it gets
 true: yes
 target: PUT /users
+cause: http-client
+note: the library is not read. It gets the address and could ask for it, so the answer is open at that line

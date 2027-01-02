@@ -194,6 +194,11 @@ def Project.runWith (p : Project) (env : Array (String × Option String)) (args 
   let out ← IO.Process.output { cmd := p.mitos.toString, args := args.toArray, cwd := some p.dir, env }
   return { code := out.exitCode, out := out.stdout, err := out.stderr, command := "mitos " ++ " ".intercalate args }
 
+/-- The same with this on standard input. -/
+def Project.runGiven (p : Project) (input : String) (args : List String) : IO Ran := do
+  let out ← IO.Process.output { cmd := p.mitos.toString, args := args.toArray, cwd := some p.dir } (some input)
+  return { code := out.exitCode, out := out.stdout, err := out.stderr, command := "mitos " ++ " ".intercalate args }
+
 /-- Run with `--json`, and give the answer. `code` is 0 if nothing can be missing, and 3 if something can be. `mitos checks` ends with it. `ask` and `uses` end with 0
 for each answer, and say it in the answer. -/
 def Project.answer (p : Project) (code : UInt32) (args : List String) : CheckM Json := do

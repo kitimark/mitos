@@ -22,3 +22,4 @@ form: the same, and the address that the object had before
 true: no
 target: GET /old
 cause: http-computed
+note: each address that the object had counts, also one that was replaced before the request

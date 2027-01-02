@@ -1,4 +1,4 @@
-# cli-252c05b18ab7
+# cli-6ef443ed918b
 # question	name	result
 Raft.setState --back --direct	COMPLETE	open
 Raft.setState --back --direct	raft.NewRaft	reached
@@ -49,5 +49,5 @@ raft.raftState.getLastIndex --back --direct	raft.Raft.startStopReplication	reach
 raft.RaftState.String --back --direct	COMPLETE	open
 raft.RaftState.String --back --direct	raft.Raft.Stats	reached
 raft.RaftState.String --back --direct	raft.Raft.String	too-wide
-raft.RaftState.String --back --direct	raft.Raft.setState	too-wide
+raft.RaftState.String --back --direct	raft.Raft.setState	open
 raft.RaftState.String --back --direct	raft.cluster.GetInState	too-wide

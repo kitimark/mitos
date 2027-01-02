@@ -89,7 +89,7 @@ def kindsOf (rule : String → Book.Rule) (whys : List String) : List Book.Doubt
   (unique (whys.map rule)).map fun r => ⟨r, whys.filter (rule · == r)⟩
 
 /-- A reader that did not run resolved nothing. -/
-def resolvedNothing (rule : String → Book.Rule) (why : String) : Bool := ["reader-failed", "nobody-read"].contains (rule why).id
+def resolvedNothing (rule : String → Book.Rule) (why : String) : Bool := ["reader-failed", "too-slow", "nobody-read"].contains (rule why).id
 
 /-- The line "missing" of an answer with these holes. `also` are sentences that the answer needs whatever the walk met. -/
 def lacks (ruleOf : String → Book.Rule) (hs : List Hole) (also : List Book.Rule := []) (by_ : List String := []) : Book.Lacks :=

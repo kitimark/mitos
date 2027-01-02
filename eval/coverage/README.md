@@ -101,11 +101,12 @@ that forgets its questions, which has to be found.
 
 ## When `mitos` changes
 
-The suite `Coverage` of `lake --dir cli test` runs all cases with the `mitos` of the checkout. It fails if a result differs from `today.tsv`, also if it is
+The suites `CoverageTs`, `CoverageGo`, `CoverageC` and `CoverageLean` of `lake --dir cli test` run all cases with the `mitos` of the checkout, and `Coverage` those of any other language.
+CI gives them a job of their own (`--part cases`). One fails if a result differs from `today.tsv`, also if it is
 better, so the diff of a change shows what it does to these results. If the change is meant, write them again:
 
 ```bash
-lake --dir cli build mitos
+lake --dir cli build mitos      # `lake exe mitos-coverage` asks the mitos that was built last, and builds none
 lake --dir cli exe mitos-coverage run --save <version>
 ```
 

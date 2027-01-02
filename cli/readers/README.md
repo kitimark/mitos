@@ -314,6 +314,7 @@ A line has six parts with a tab between them: kind, name, the number of the file
 | `named` | A declaration. Its lines have its comment and its attributes |
 | `part` | A field or a method of an interface. Only a question with its name means it. A line in it means what it is a part of |
 | `unnamed` | A group such as `const (…)`, a test or a command. Only a question with a line means it |
+| `inner` | A function or a class inside of a function, in TypeScript and Go. Its name has its place at the end, as in `a.make.check@3:3`. A question with its name means it, and one with a line if the function around it is long |
 | `unread` | A file that cannot be read |
 
 The names are those of the reader for the same language. For TypeScript the two have their own rules for it, [`ts/names.ts`](ts/names.ts) and [`show/ts/names.ts`](show/ts/names.ts), which differ in one thing: `show` also gives a constructor its name.
