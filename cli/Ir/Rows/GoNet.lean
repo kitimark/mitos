@@ -201,6 +201,9 @@ def intercept (i : Nat) : Made :=
   { name := n, params := 4, outs := 2
     body := [at' (l "interceptor") (a 0) " unary", run (v "interceptor") [p n 0, p n 1, p n 2, p n 3] [.res n 0, .res n 1], run (p n 3) [p n 0, p n 1] [.res n 0, .res n 1]] }
 
+/-- What gRPC runs of something that looks on. Each is called by its name: a function of the project without arguments is no such one, also if code outside gives the connection. -/
+def watched (x : At) : List Do := ["TagRPC", "HandleRPC", "TagConn", "HandleConn"].map fun m => .method x m [x, v "lib", v "lib"] []
+
 def grpc : List Row :=
   let G := "google.golang.org/grpc."
   let conn := ["client unary", "client stream", "client stats"]
@@ -212,13 +215,12 @@ def grpc : List Row :=
   let sendBy (callee : String) (conn ctx op : At) (message : List At) (more : Bool) : Row :=
     let field := if message.length == 1 then "client stream" else "client unary"
     { row callee ([.tell "sends gRPC" [conn, op], at' (l "interceptor") conn s!" {field}", .give (l "go on") "go on", .foreign (l "lib"),
-          run (v "interceptor") ((if message.length == 1 then [ctx] ++ message ++ [v "lib", op] else [ctx, op] ++ message ++ [v "lib"]) ++ [v "go on", no]) [], at' (l "stats") conn " client stats", run (v "stats") [] []])
+          run (v "interceptor") ((if message.length == 1 then [ctx] ++ message ++ [v "lib", op] else [ctx, op] ++ message ++ [v "lib"]) ++ [v "go on", no]) [], at' (l "stats") conn " client stats"] ++ watched (v "stats"))
       [{ name := "go on", params := 7, outs := 2, body := [.foreign (.res "go on" 0)] }] with more, results := 2 }
   let send (callee : String) (op : Nat) (field : String) (more : Bool) : Row := sendBy callee (a 0) (a 1) (a op) (if field == "client unary" then [a 3, a 4] else [a 2]) more
   [option "UnaryInterceptor" "unary" false, option "ChainUnaryInterceptor" "unary" true, option "StreamInterceptor" "stream" false, option "ChainStreamInterceptor" "stream" true, option "StatsHandler" "stats" false,
    option "WithUnaryInterceptor" "client unary" false, option "WithChainUnaryInterceptor" "client unary" true, option "WithStreamInterceptor" "client stream" false, option "WithChainStreamInterceptor" "client stream" true,
-   row s!"{G}WithStatsHandler" [.make out "option", .give (l "stats") "stats", to out " client stats" (v "stats")]
-     [{ name := "stats", params := 0, outs := 0, body := .foreign (l "lib") :: ["TagRPC", "HandleRPC", "TagConn", "HandleConn"].map fun m => .method (a 0) m [a 0, v "lib", v "lib"] [] }],
+   row s!"{G}WithStatsHandler" [.make out "option", to out " client stats" (a 0)],
    row s!"{G}NewServer" (built 0 serv), { row s!"{G}NewClient" (built 1 conn) with results := 2 }, { row s!"{G}Dial" (built 1 conn) with results := 2 }, { row s!"{G}DialContext" (built 2 conn) with results := 2 }] ++
   ["WithTransportCredentials", "WithInsecure", "WithPerRPCCredentials", "WithDefaultCallOptions", "WithKeepaliveParams", "WithResolvers", "WithBlock", "WithUserAgent", "WithAuthority", "WithMaxMsgSize", "WithInitialWindowSize",
    "WithInitialConnWindowSize", "WithReturnConnectionError", "Creds", "MaxRecvMsgSize", "MaxSendMsgSize", "MaxConcurrentStreams", "KeepaliveParams", "KeepaliveEnforcementPolicy", "ConnectionTimeout", "NumStreamWorkers", "ReadBufferSize", "WriteBufferSize",
@@ -264,7 +266,7 @@ def otlp : List Row :=
     let P := s!"go.opentelemetry.io/otel/exporters/otlp/otlp{p}."
     let option (n : String) (d : List Do) : Row := row (P ++ n) (.make out "option" :: d ++ fields.flatMap fun f => on f [to out s!" {f}" (v "f")])
     let sends (n : String) (i : Nat) : Row := { row (P ++ n) ([.text (l "op") s!"/opentelemetry.proto.collector.{service}/Export", .make (l "conn") "peer", at' (l "d") (a i) "[*]", .put (l "d") (a i), .tell "sends gRPC" [v "conn", v "op"],
-        .foreign (l "lib"), .give (l "go on") "go on"] ++ on "client unary" [run (v "f") [v "lib", v "op", v "lib", v "lib", v "lib", v "go on", no] []] ++ on "client stats" [run (v "f") [] []])
+        .foreign (l "lib"), .give (l "go on") "go on"] ++ on "client unary" [run (v "f") [v "lib", v "op", v "lib", v "lib", v "lib", v "go on", no] []] ++ on "client stats" (watched (v "f")))
       [{ name := "go on", params := 7, outs := 2, body := [.foreign (.res "go on" 0)] }] with results := i + 1 }
     [option "WithDialOption" [at' (l "d") (a 0) "[*]", .put (l "d") (a 0)], option "WithGRPCConn" [.put (l "d") (a 0)], sends "New" 1] ++
     ["WithInsecure", "WithEndpoint", "WithEndpointURL", "WithReconnectionPeriod", "WithCompressor", "WithHeaders", "WithMaxRequestSize", "WithServiceConfig", "WithTimeout", "WithRetry"].map (fun n => row (P ++ n) [.make out "option"]) ++
