@@ -38,9 +38,6 @@ def script : Only.Rules := { plain with
   -- What `Object.assign`, a prototype and `Object.defineProperty` gave to an object of this program (`besides` in Ir/Rows/Script.lean). The handler of a proxy is no such part: a
   -- library can make a proxy with a handler of the project.
   slot := fun f => f == " parts" || f.startsWith " desc" }
-/-- C and C++: `typed` is not promised. -/
-def c : Only.Rules := plain
-
 /-- After these calls each value can be anywhere. -/
 def wild (f : String) : Bool := ["(reflect.Value).Set", "(reflect.Value).SetPointer", "(reflect.Value).SetMapIndex", "(reflect.Value).Call"].contains f
 
