@@ -470,6 +470,19 @@ export function given(x: any) { return x.get(\"a\")(); }\n")]
       for n in ["web/top.t", "web/src/low.l"] do
         let r ← back n; r.code? 0 n; r.says ["unless code outside of the project gives a function something else than what is given here, as at web/a.ts:4"]
 
+    -- Files that nothing connects are solved apart, and only large ones, so each of these has enough steps.
+    p.case "two programs in one repository" do
+      let much := String.join ((List.range 1200).map fun i => s!"export const k{i} = same({i}, [{i}]);\n")
+      let same := "function same(n: number, l: number[]) { return l.concat(n); }\n"
+      let q ← c.project "two" [("mitos.toml", "use = [\"grpc\"]\n"), ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"module\": \"esnext\", \"moduleResolution\": \"bundler\" } }\n"),
+        ("one/a.ts", "import { go } from \"./b\";\nexport function start() { go(hit); }\nfunction hit() {}\n" ++ same ++ much), ("one/b.ts", "export function go(f: () => void) { f(); }\n"),
+        ("two/a.ts", "import { go } from \"./b\";\nexport function start() { go(hit); }\nfunction hit() {}\n" ++ same ++ much), ("two/b.ts", "export function go(f: () => void) { f(); }\n"),
+        ("gives.ts", "(globalThis as any).hook = () => given();\nexport function given() {}\n" ++ same ++ much), ("takes.ts", "declare const hook: () => void;\nexport function take() { hook(); }\n")]
+      let j ← q.answer 0 ["ask", "one/b.go"]; reaches j "code:one/a.hit"; noReach j "two/a.hit"
+      let j ← q.answer 0 ["ask", "two/a.hit", "--back"]; reaches j "code:two/b.go"; reaches j "code:two/a.start"; noReach j "one/"
+      -- A part of the global object connects two files.
+      reaches (← q.run ["ask", "takes.take", "--json"] >>= fun r => IO.ofExcept (Lean.Json.parse r.out)) "code:gives.given"
+
     -- Each of these keys is one word, also next to a key with two of them.
     p.case "a key that is no identifier" do
       let q ← c.project "keys" [("mitos.toml", "use = [\"grpc\"]\n"), ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"types\": [] } }\n"),

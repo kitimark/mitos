@@ -1,5 +1,6 @@
 module
 
+public meta import Cli.Found.Line
 public import Cli.GoMod
 public import Cli.Found
 public import Cli.Passed
@@ -328,6 +329,24 @@ private def cInGo (root : String) (onDisk : List String) (fs : List Fact) : IO (
       | none => .hole u h
     | f => f
 
+/-- The facts of parts of a project that were solved apart. A group of names with one name in two of them has the names of both, so what leads to it leads to more and never to less. -/
+def solvedTogether (parts : List (List Fact)) : Except String (List Fact) := do
+  let all := parts.flatten
+  let groups ← all.foldlM (init := (∅ : Std.HashMap String GroupLine)) fun m f => match f with
+    | .group g => match m[g.name]? with
+      | none => return m.insert g.name g
+      | some h => if h == g then return m else match h.names, g.names with
+        | some a, some b => if { h with names := none } == { g with names := none } then return m.insert g.name { h with names := some (unique (a ++ b)) } else throw s!"the group {g.name} is described in two ways"
+        | _, _ => throw s!"the group {g.name} is described in two ways"
+    | _ => return m
+  return (all.foldl (init := (#[], (∅ : Std.HashSet String))) fun (out, seen) f => match f with
+    | .group g => if seen.contains g.name then (out, seen) else (out.push (.group (groups.getD g.name g)), seen.insert g.name)
+    | f => (out.push f, seen)).1.toList
+
+#guard let set (n : String) : Fact := .group { name := "g", names := some [n] }; let both := solvedTogether [[set "a", .program "p" [] []], [set "b"]]
+  (both.toOption.getD []).filterMap (fun | .group g => g.names | _ => none) == [["a", "b"]] && (both.toOption.getD []).length == 2
+#guard (solvedTogether [[.group { name := "g", under := some ["a/"] }], [.group { name := "g", under := some ["b/"] }]]).toOption.isNone
+
 /-- What these found, solved as one program. A value can go from one language to another one. `direct`: with the tests. `names`: about who names what. `alone`: nobody else
 is read, so what is not known can be anything. -/
 private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool) (root : String) (onDisk calls : List String) (direct names : Bool) : IO (List String × Found) := do
@@ -370,23 +389,35 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
         let by_ := if rs.any (·.name == "ts") then some "TypeScript" else none
         return Ir.forTests shown others read ++ Ir.placed us (Ir.named shown rels who directRefs by_ us) ++ Ir.callsFor calls shown (fun _ => []) (fun _ => []) (fun _ => []) us
       let disk := Std.HashSet.ofList onDisk
-      let blind ← unreadable root onDisk (us.filter fun u => u.gaps.any (·.src.text == ""))
-      let paths := blind.flatMap (·.2.2)
-      let blind := Std.HashMap.ofList (blind.map fun (u, t, _) => (u, t))
-      let s ← Ir.solved alone disk.contains (fun u => (blind[u]?).join) (fun u => paths.any fun p => u == p || u.startsWith (p ++ "/")) shown (rels ++ Ir.Program.libraryRels) who walkRefs us
-      unless s.ok do throw (.userError "the check refuses the answer")
-      -- What `It.At(of int)` can be, `It.At` can be too.
-      -- A name of another language can begin in the same way.
-      let programs := if rs.length == 1 then Ir.programs shown (["uses", "can-be", "takes"] ++ Ir.Program.libraryRels) us else []
-      let of (f : String → Bool) := Std.HashSet.ofList (us.flatMap fun u => u.decls.filterMap fun d => if f d.file then some (shown d.name.text) else none)
-      let (lean, other) := if rs.any (·.name == "lean") then (of (·.endsWith ".lean"), of fun f => f != "" && !f.endsWith ".lean") else (∅, ∅)
-      let facts ← cInGo root onDisk s.facts
-      let found := if lean.isEmpty then facts else facts.flatMap (kinds lean.contains other.contains)
+      -- **Files of TypeScript that nothing connects are no one program**, and each group is solved by itself. What gets from one to another one goes through code outside, and the answer
+      -- says what that can do. So two programs in one repository do not cost more than each one alone. Small ones are solved together.
+      let parts := if rs.all (·.name == "ts") then (match Ir.Rows.apart us with | [] => [us] | ps => ps) else [us]
+      let here (us : List Ir.Unit) := Std.HashSet.ofList (us.flatMap fun u => u.decls.map fun d => shown d.name.text)
+      let has (names : Std.HashSet String) (w : String) : Bool := names.any fun n => n == w || n.endsWith ("." ++ w) || n.endsWith ("/" ++ w)
+      let everywhere := here us
+      let one (us : List Ir.Unit) : IO (List Fact) := do
+        let names := if calls.isEmpty then ∅ else here us
+        -- A part without this name can have no call of it, unless nobody here has it.
+        let calls := calls.filter fun w => parts.length < 2 || has names w || !has everywhere w
+        let blind ← unreadable root onDisk (us.filter fun u => u.gaps.any (·.src.text == ""))
+        let paths := blind.flatMap (·.2.2)
+        let blind := Std.HashMap.ofList (blind.map fun (u, t, _) => (u, t))
+        let s ← Ir.solved alone disk.contains (fun u => (blind[u]?).join) (fun u => paths.any fun p => u == p || u.startsWith (p ++ "/")) shown (rels ++ Ir.Program.libraryRels) who walkRefs us
+        unless s.ok do throw (.userError "the check refuses the answer")
+        -- What `It.At(of int)` can be, `It.At` can be too.
+        -- A name of another language can begin in the same way.
+        let programs := if rs.length == 1 then Ir.programs shown (["uses", "can-be", "takes"] ++ Ir.Program.libraryRels) us else []
+        let of (f : String → Bool) := Std.HashSet.ofList (us.flatMap fun u => u.decls.filterMap fun d => if f d.file then some (shown d.name.text) else none)
+        let (lean, other) := if rs.any (·.name == "lean") then (of (·.endsWith ".lean"), of fun f => f != "" && !f.endsWith ".lean") else (∅, ∅)
+        let facts ← cInGo root onDisk s.facts
+        let found := if lean.isEmpty then facts else facts.flatMap (kinds lean.contains other.contains)
+        return found ++ programs ++ Ir.callsFor calls shown s.vals s.lent s.fits us ++ found.filterMap fun
+          | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
+          | .hole u h => if h.rel == "takes" then (h.src.name?.bind genericOf).map fun g => .hole u { h with src := .name g } else none
+          | _ => none
+      let solved ← (← parts.mapM fun us => IO.asTask (prio := .dedicated) (one us)).mapM fun t => do IO.ofExcept (← IO.wait t)
       let alone := (us.filter (·.alone)).map (·.name)
-      return (if alone.length < 2 then [] else [.alone ["uses", "can-be", "takes"] alone]) ++ found ++ Ir.forTests shown others read ++ programs ++ Ir.callsFor calls shown s.vals s.lent s.fits us ++ found.filterMap fun
-        | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
-        | .hole u h => if h.rel == "takes" then (h.src.name?.bind genericOf).map fun g => .hole u { h with src := .name g } else none
-        | _ => none
+      return (if alone.length < 2 then [] else [.alone ["uses", "can-be", "takes"] alone]) ++ (← IO.ofExcept (solvedTogether solved)) ++ Ir.forTests shown others read
     -- It is no word about a unit, so it is not kept with the facts.
     let moved := kept.flatMap (·.moved)
     let holes : List Fact := if moved.isEmpty then [] else
