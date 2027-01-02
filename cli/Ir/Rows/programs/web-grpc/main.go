@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/keepalive"
@@ -77,6 +79,27 @@ func handlePut(srv any, ctx context.Context, dec func(any) error, intercept grpc
 	})
 }
 
+// The service that an exporter of OpenTelemetry sends to.
+type Collector interface {
+	Export(context.Context, *emptypb.Empty) (*emptypb.Empty, error)
+}
+
+var collectorDesc = grpc.ServiceDesc{
+	ServiceName: "opentelemetry.proto.collector.trace.v1.TraceService",
+	HandlerType: (*Collector)(nil),
+	Methods:     []grpc.MethodDesc{{MethodName: "Export", Handler: handleExport}},
+}
+
+func handleExport(srv any, ctx context.Context, dec func(any) error, intercept grpc.UnaryServerInterceptor) (any, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	return intercept(ctx, in, &grpc.UnaryServerInfo{Server: srv, FullMethod: "/opentelemetry.proto.collector.trace.v1.TraceService/Export"}, func(ctx context.Context, req any) (any, error) {
+		return srv.(Collector).Export(ctx, req.(*emptypb.Empty))
+	})
+}
+
 func handleWatch(srv any, s grpc.ServerStream) error { return srv.(Shop).Watch(s) }
 
 // What a person writes.
@@ -93,6 +116,14 @@ func (shop) Put(context.Context, *emptypb.Empty) (*emptypb.Empty, error) {
 }
 func (shop) Watch(grpc.ServerStream) error { onWatch(); return nil }
 
+type collector struct{}
+
+func (collector) Export(context.Context, *emptypb.Empty) (*emptypb.Empty, error) {
+	onExport()
+	return &emptypb.Empty{}, nil
+}
+
+func onExport()      { note("onExport") }
 func onGet()         { note("onGet") }
 func onPut()         { note("onPut") }
 func onWatch()       { note("onWatch") }
@@ -138,6 +169,7 @@ func server() *grpc.Server {
 		grpc.KeepaliveParams(keepalive.ServerParameters{}), grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{}), grpc.MaxConcurrentStreams(9), grpc.MaxRecvMsgSize(1<<20), grpc.MaxSendMsgSize(1<<20), grpc.Creds(insecure.NewCredentials()),
 	)
 	s.RegisterService(&shopDesc, shop{})
+	s.RegisterService(&collectorDesc, collector{})
 	return s
 }
 
@@ -238,13 +270,35 @@ func askOld() {
 	must(c.Invoke(ctx, "/shop.Shop/Put", new(emptypb.Empty), new(emptypb.Empty)))
 }
 
+func export(o ...otlptracegrpc.Option) {
+	ctx := context.Background()
+	e, err := otlptracegrpc.New(ctx, append(o, otlptracegrpc.WithInsecure(), otlptracegrpc.WithEndpoint("passthrough:///shop"))...)
+	must(err)
+	must(e.ExportSpans(ctx, tracetest.SpanStubs{{Name: "a"}}.Snapshots()))
+	must(e.Shutdown(ctx))
+}
+func askExport() {
+	export(otlptracegrpc.WithDialOption(to(), grpc.WithStatsHandler(watcher{clientStats}), grpc.WithUnaryInterceptor(func(ctx context.Context, m string, req, out any, c *grpc.ClientConn, next grpc.UnaryInvoker, o ...grpc.CallOption) error {
+		clientUnary()
+		return next(ctx, m, req, out, c, o...)
+	})))
+}
+func askExportBy() {
+	c := dial(grpc.WithChainUnaryInterceptor(func(ctx context.Context, m string, req, out any, c *grpc.ClientConn, next grpc.UnaryInvoker, o ...grpc.CallOption) error {
+		clientChained()
+		return next(ctx, m, req, out, c, o...)
+	}))
+	defer c.Close()
+	export(otlptracegrpc.WithGRPCConn(c))
+}
+
 func main() {
 	s := server()
 	go s.Serve(line)
 	for _, t := range []struct {
 		name string
 		f    func()
-	}{{"askGet", askGet}, {"askPut", askPut}, {"askWatch", askWatch}, {"askWatchBehind", askWatchBehind}, {"askUnary", askUnary}, {"askStream", askStream}, {"askStats", askStats}, {"askOld", askOld}} {
+	}{{"askGet", askGet}, {"askPut", askPut}, {"askWatch", askWatch}, {"askWatchBehind", askWatchBehind}, {"askUnary", askUnary}, {"askStream", askStream}, {"askStats", askStats}, {"askOld", askOld}, {"askExport", askExport}, {"askExportBy", askExportBy}} {
 		ran = nil
 		t.f()
 		fmt.Printf("%s\t%s\n", t.name, strings.Join(ran, " "))
