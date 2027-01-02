@@ -359,12 +359,13 @@ def operations (out : HashSet String) (shown : String → String) (S : Only.Ans)
     let (relays, keeps) := (P.interceptors D).partition (·.2)
     { relays := HashMap.ofList (relays.map fun (f, _) => (shown f, ((P.inside D).handed f true).map shown)), keeps := keeps.map (shown ·.1) })
 
-/-- All that middleware leads to besides the handlers, for each operation that goes through it. -/
+/-- All that middleware leads to besides the handlers, for each operation that goes through it. That one can stand around another one of its kind says nothing new, and as a step
+of its own a walk would go on from there to the handlers of all. -/
 def beside (ps : List Passed) (facts : List Cli.Fact) : List Cli.Fact :=
   let by_ := group (·.middleware) ps
   let rel (r : String) : String := if r == "can-be" then "can run first" else if r == "gives" then "gives first" else "runs first"
   if ps.isEmpty then [] else facts.flatMap fun
-    | .link u l => if l.rel == "takes" then [] else ((by_.getD l.src []).filter fun p => !p.handed.contains l.dst).map fun p => .link u { l with src := p.op, rel := rel l.rel }
+    | .link u l => if l.rel == "takes" then [] else ((by_.getD l.src []).filter fun p => l.dst != l.src && !p.handed.contains l.dst).map fun p => .link u { l with src := p.op, rel := rel l.rel }
     | .hole u h => if h.rel == "takes" then [] else ((h.src.name?.map (by_.getD · [])).getD []).map fun p => .hole u { h with src := .name p.op, rel := rel h.rel }
     | _ => []
 
