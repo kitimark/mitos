@@ -47,7 +47,7 @@ def Inside.of (D : Ways) (us : List Unit) (serve : String → List String) : Ins
   { ways := D, outs := HashMap.ofList (fns.map fun F => (F.name.text, F.outs)), params := HashMap.ofList (fns.map fun F => (F.name.text, F.params))
     calls := group (·.site.word) (us.flatMap fun u => u.steps.filterMap fun | .call c => some c | _ => none), serve
     arity := HashMap.ofList (fns.map fun F => (F.name.text, F.params.length - if F.method then 1 else 0))
-    names := (group (·.1) (us.flatMap fun u => u.refs.map fun r => (r.src.text, r.dst.text))).map fun _ xs => xs.map (·.2) }
+    names := (group (·.1) (us.flatMap fun u => u.refs.filterMap fun r => if r.how == "form" then none else some (r.src.text, r.dst.text))).map fun _ xs => xs.map (·.2) }
 
 def Frame.find (f : String) : List Frame → Option (List Name × List Frame)
   | [] => none

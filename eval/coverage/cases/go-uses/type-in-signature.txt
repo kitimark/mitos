@@ -9,4 +9,3 @@ func main() { start(nil) }
 == case
 form: a type that only a signature names
 true: yes
-cause: uses-only
