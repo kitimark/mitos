@@ -126,6 +126,11 @@ def outline_ : Suite where
       let r ← b.run ["ask", "shut", "--to", "timer"]; r.says ["no, unless"]
       -- The address of `t` goes to the system, and `t` has the function. Nobody can read whether it runs that.
       let r ← b.run ["ask", "info", "--to", "timer"]; r.says ["yes, only if a library runs what it was given, in 1 step"]
+      -- Only this file can set `mine`, and it does not. What a library gets the address of is open. `realloc` behind a pointer keeps nothing.
+      b.write "null.c" "#include <stdlib.h>\nextern void fill(void *);\nstatic void (*mine)(void);\nstatic void (*theirs)(void);\nstatic void *(*more)(void *, size_t) = realloc;\nvoid used(void) {}\nvoid give(void *p) { fill((void *)used); fill(&theirs); more(&theirs, 8); }\nvoid one(void) { if (mine) mine(); }\nvoid two(void) { if (theirs) theirs(); }\nvoid three(void *p) { more(p, 8); }\n"
+      let r ← b.run ["ask", "one", "--to", "used", "--json"]; r.says ["\"leads\": \"no\""]
+      let r ← b.run ["ask", "two", "--to", "used", "--json"]; r.silent "\"leads\": \"no\""
+      let r ← b.run ["ask", "three", "--to", "used", "--json"]; r.says ["\"leads\": \"no\""]
     let lean := [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"), ("lakefile.toml", "name = \"toy\"\ndefaultTargets = [\"T\"]\n[[lean_lib]]\nname = \"T\"\n"),
       ("T.lean", "import T.A\nimport T.B\nimport T.C\nimport T.D\n"), ("T/A.lean", "def two : Nat := 2\n"), ("T/B.lean", "import T.A\ntheorem is : two = 2 := rfl\n"), ("T/C.lean", "def A.said := 1\nnamespace A\ndef near := said\nend A\ndef far (said : Nat) :=\n  said +\n  A.said + said\n"), ("T/D.lean", "def third := 1\n")]
     let l ← c.project "stale" lean

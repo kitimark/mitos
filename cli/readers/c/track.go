@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 )
 
 // Memory by object, where the reader can follow a pointer back to all places where it is made: through variables that only hold it, plain calls and what
@@ -358,4 +360,83 @@ func (w *writer) through(a addr) (in, out Name, ok bool) {
 		}
 	}
 	return
+}
+
+// unset says that only code of this project can set the variable that this value comes from: it is a local one or a static one, and no other code gets its
+// address. So if nobody here sets it, it is null. Without this, code outside could have put something there.
+func (w *writer) unset(v value) bool {
+	x := w.regs[v.name]
+	if v.kind != 'r' || x == nil || x.op != "load" {
+		return false
+	}
+	return w.mine(x.args[0], 0)
+}
+
+// mine says this of each variable that an address can be.
+func (w *writer) mine(p value, deep int) bool {
+	if p.kind == 'g' {
+		g := w.m.globals[p.name]
+		if g == nil || !g.local {
+			return false
+		}
+		_, ok := w.r.held(w, p.name)
+		return ok
+	}
+	x := w.regs[p.name]
+	if p.kind != 'r' || x == nil || deep > 5 {
+		return false
+	}
+	switch x.op {
+	case "alloca":
+		return w.stays(p.name, 0)
+	case "load": // a local pointer. All that it gets has to be such an address, or nothing
+		q := x.args[0]
+		if y := w.regs[q.name]; q.kind != 'r' || y == nil || y.op != "alloca" || !w.stays(q.name, 0) {
+			return false
+		}
+		for _, v := range w.stores()[q.name] {
+			if v.kind != 'c' && !w.mine(v, deep+1) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// stays says that an address is only read and written at, and kept in local variables of which the same holds.
+func (w *writer) stays(reg string, deep int) bool {
+	if deep > 5 {
+		return false
+	}
+	var in func(v value) bool
+	in = func(v value) bool { return v.kind == 'r' && v.name == reg || slices.ContainsFunc(v.sub, in) }
+	for i := range w.f.code {
+		x := &w.f.code[i]
+		if in(x.fn) {
+			return false
+		}
+		for j, a := range x.args {
+			switch {
+			case !in(a):
+			case a.kind != 'r':
+				return false
+			case x.op == "load" && j == 0 || x.op == "store" && j == 1 || x.op == "icmp":
+			case x.op == "call" && x.fn.kind == 'g' && (strings.HasPrefix(x.fn.name, "llvm.dbg") || strings.HasPrefix(x.fn.name, "llvm.lifetime")):
+			case x.op == "store" && j == 0 && x.args[1].kind == 'r' && w.regs[x.args[1].name] != nil && w.regs[x.args[1].name].op == "alloca":
+				q := x.args[1].name
+				if !w.stays(q, deep+1) {
+					return false
+				}
+				for k := range w.f.code { // who reads the address from there
+					if y := &w.f.code[k]; y.op == "load" && y.args[0].kind == 'r' && y.args[0].name == q && !w.stays(y.out, deep+1) {
+						return false
+					}
+				}
+			default:
+				return false
+			}
+		}
+	}
+	return true
 }

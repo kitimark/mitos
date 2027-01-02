@@ -1928,7 +1928,14 @@ func (w *writer) callees(v value, deep int) []Callee {
 			}
 		}
 	}
-	return []Callee{{IsCallee: CalleeValue, Value: w.val(v)}}
+	n := w.val(v)
+	if w.unset(v) { // a call through nothing does not happen
+		d := w.fresh()
+		w.copy(d, n)
+		w.is(d, Val{IsVal: ValInst, Inst: "null"})
+		n = d
+	}
+	return []Callee{{IsCallee: CalleeValue, Value: n}}
 }
 
 // moves says if the program copies bytes between two objects of which the code says no type.

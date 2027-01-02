@@ -88,6 +88,8 @@ def quiet : List Row :=
     "uv_os_free_group", "uv_os_free_passwd", "uv_freeaddrinfo"] ++ calm |>.map fun f => row f []) ++
   -- New memory, and the same memory at another place.
   (["mmap", "mmap64"].map fun f => row f [.make out "memory"]) ++ [row "mremap" [.put out (a 0)]] ++
+  -- The reader knows a plain call of these. A program can also have them in a struct of functions, and then the row says it.
+  (["malloc", "calloc", "aligned_alloc", "memalign", "valloc"].map fun f => row f [.make out "memory"]) ++ (["realloc", "reallocarray"].map fun f => row f [.make out "memory", .put out (a 0)]) ++
   -- They give back a place in what they got.
   (["strcpy", "strncpy", "strcat", "strncat", "strchr", "strrchr", "strstr", "strpbrk", "strtok", "memchr", "fgets", "getcwd"].map fun f => row f [.put out (a 0)])
 
