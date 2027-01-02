@@ -173,6 +173,8 @@ def once {α : Type} [BEq α] [Hashable α] (xs : List α) : List α :=
 
 /-- The places that were looked at, and those among them that keep all their values, so that it does not matter what leads there. -/
 structure Trail where
+  /-- How many places were looked at. -/
+  steps : Nat := 0
   at' : List Name := []
   all : List Name := []
   /-- What was found, by the place, the call and the rows of tables. -/
@@ -196,6 +198,9 @@ def Ways.idle (D : Ways) (p : Name) : List Name :=
         a :: (D.defs.getD a []).filterMap fun | .copy b => if b == p then none else some b | _ => none else []
     | _ => []
 
+/-- A last stop: after so many places, each of them looked up once, the search keeps all values, which is right too. A way in a program that somebody wrote by hand needs a few dozen. -/
+def lookedAtMost : Nat := 20000
+
 /-- Looks a place up once. `on`: what is being looked up already, from the inside. -/
 def Ways.keep (p : Name) (key : Name × Nat × List (String × String)) (n : Nat) (on : List Name) (look : StateM Trail (List Val)) : StateM Trail (List Val) := do
   let t ← get
@@ -215,8 +220,9 @@ def Ways.eval (D : Ways) (w : Way) (site : String) : Nat → List Name → Nat �
   | 0, _, _, p => do modify fun t => { t with deep := true }; D.all p
   | n + 1, on, level, p => do
     if p.text == "" then return [] else if on.contains p then modify fun t => { t with circles := p :: t.circles }; return [unknown] else
+    if (← get).steps > lookedAtMost then D.all p else
     Ways.keep p (p, level, w.rows) n on do
-    modify fun t => { t with at' := p :: t.at' }
+    modify fun t => { t with at' := p :: t.at', steps := t.steps + 1 }
     match D.params[p]? with
     | some (f, i) => if f != w.fn site level then D.all p else match w.frames[level]? with
       | some c => match c.args[i]? with | some a => D.eval w site n (p :: on) (level + 1) a | none => return []
@@ -265,6 +271,7 @@ def Ways.eval (D : Ways) (w : Way) (site : String) : Nat → List Name → Nat �
 
 /-- What a place rests on, on this way: parameters that no call is known for yet, types whose rows are not chosen, objects that are loaded from, and the functions that gave it. -/
 structure Rests where
+  steps : Nat := 0
   /-- The places that were looked at, each with how deep the search could still go from there. To look again finds the same. -/
   seen : HashMap (Name × Nat × List (String × String)) Nat := ∅
   params : List (Name × Nat) := []
@@ -275,8 +282,8 @@ structure Rests where
 def Ways.rests (D : Ways) (w : Way) (site : String) : Nat → List Name → Nat → Name → Rests → Rests
   | 0, _, _, _, r => r
   | n + 1, on, level, p, r =>
-    if p.text == "" || on.contains p || (r.seen[(p, level, w.rows)]?).any (n ≤ ·) then r else
-    let r := { r with seen := r.seen.insert (p, level, w.rows) n }
+    if p.text == "" || on.contains p || (r.seen[(p, level, w.rows)]?).any (n ≤ ·) || r.steps > lookedAtMost then r else
+    let r := { r with steps := r.steps + 1, seen := r.seen.insert (p, level, w.rows) n }
     match D.params[p]? with
     | some (f, i) => if f != w.fn site level then r else match w.frames[level]? with
       | some c => match c.args[i]? with | some a => D.rests w site n (p :: on) (level + 1) a r | none => r
