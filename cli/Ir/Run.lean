@@ -222,6 +222,9 @@ partial def beyond (next : HashMap String (List String)) (todo : List String) (s
   | t :: todo => if seen.contains t then beyond next todo seen out else
     if Program.isBox t then beyond next (next.getD t [] ++ todo) (seen.insert t) out else beyond next todo (seen.insert t) (t :: out)
 
+/-- From code to a function of a library that it calls. -/
+def callsOut : String := "calls out"
+
 /-- A handler that nobody here makes. -/
 def givenOutside : String := "what code outside of the project gives"
 
@@ -842,6 +845,23 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
       | some r => if h.dst != .any && h.dst != .group ours || h.src.name?.any (fun n => (shownHome[n]?).any (· != u)) then some (.hole u h) else
         if h.rel == "serves" || h.rel == "sends" then (if r.wide then some (.hole u h) else if r.net then some (.hole u { h with dst := .group (canServe u) }) else none) else some (.hole u { h with dst := .group (canCall u) })
     | f => some f
+  -- **Who calls a function of a library.** No way goes on from there, and a question can start or end at one.
+  -- The reader for TypeScript writes `library util.inspect`.
+  let bareName (f : String) : String := let t := shown f; ((t.dropPrefix? "library ").map (·.copy)).getD t
+  let outward := if !rels.contains callsOut then [] else source.flatMap fun u =>
+    let calls := HashSet.ofList (u.steps.filterMap fun
+      | .call { callee, site, .. } => match callee with
+        | .known f | .method _ f => if f.text == "" || f.unit == "" || own.contains f.unit || defined.contains f.text || Program.isBox f.text || Program.isBox site.word then none else some (site.word, f.text, site.text)
+        | .value _ => none
+      | _ => none)
+    -- Who has it as a value can call it without its name. Only a question about the function wants to hear of that, so the place at the other end is no name of the code.
+    let values := HashSet.ofList (u.steps.filterMap fun
+      | .is _ (.func f) => if f.text.contains '.' && f.unit != "" && !own.contains f.unit && !defined.contains f.text && !Program.isBox f.text then some f.text else none
+      | _ => none)
+    calls.toList.map (fun (a, f, at') => Told.link u.name callsOut (shown a) (bareName f) at') ++
+      values.toList.map fun f => Told.hole u.name callsOut (.name s!"a value of {u.name}") (.name (bareName f)) s!"{u.name} has {bareName f} as a value"
+  let called := outward.foldl (init := (∅ : HashSet String)) fun m f => match f with | .link _ l => m.insert l.dst | _ => m
+  let facts := if called.isEmpty then facts else facts.filter fun | .name _ _ n none .. => !called.contains n | _ => true
   let sets := (if symbols.isEmpty then [] else [Told.set bySymbols (us.flatMap (fun u => u.symbols.map (shown ·.2.text)) ++ handedOver.filterMap fun | .func f => some (shown f.text) | _ => none)]) ++
     reaches.toList.map (fun (u, r) => Told.set (canServe u) (operations.filter (serves r))) ++ reaches.toList.map fun (u, r) => Told.set (canCall u) (us.flatMap fun v => (v.fns.map (fun F => (F.name, F.method)) ++ v.decls.filterMap fun d => if d.kind == "func" || d.kind == "method" then some (d.name, d.kind == "method") else none).filterMap fun (f, method) =>
         if r.has (valued.contains f.text) f method then some (shown f.text) else none)
@@ -872,7 +892,7 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
     | .link _ l => if l.src.startsWith Program.boxHead || l.dst.startsWith Program.boxHead then
         if seen.contains (l.src, l.rel, l.dst) then (out, seen) else (f :: out, seen.insert (l.src, l.rel, l.dst)) else (f :: out, seen)
     | _ => (f :: out, seen)
-  return { facts := sets ++ narrow (facts ++ ops ++ calls ++ behind ++ reads ++ unknown), vals, lent, fits := (maybe.getD · []), ok }
+  return { facts := sets ++ narrow (facts ++ ops ++ calls ++ behind ++ reads ++ unknown ++ outward), vals, lent, fits := (maybe.getD · []), ok }
 
 /-- The names of a unit are in its files, so a gap of it says nothing of another folder. -/
 def placed (us : List Unit) (facts : List Cli.Fact) : List Cli.Fact :=

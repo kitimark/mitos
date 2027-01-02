@@ -334,6 +334,37 @@ type locks struct{ *sync.Mutex }
 func (l locks) Lock() { hit(); l.Mutex.Lock() }
 
 func hclog_value() { hclog.New(&hclog.LoggerOptions{Output: io.Discard}).Info("a", "b", shown{hit}) }
+
+type closes struct{}
+
+func (closes) Close() error   { hit(); return nil }
+func (closes) String() string { return "" }
+
+type holds struct{ X any }
+
+func fmt_Println()         { fmt.Fprintln(io.Discard, shown{hit}) }
+func fmt_Println_no()      { fmt.Fprintln(io.Discard, closes{}, shown{other}) }
+func fmt_Printf()          { fmt.Fprintf(io.Discard, "%v", failed{hit}) }
+func fmt_Sprint()          { _ = fmt.Sprint(shown{hit}) }
+func fmt_Sprint_no()       { _ = fmt.Sprint(closes{}) }
+func fmt_Sprintf()         { _ = fmt.Sprintf("%s", shown{hit}) }
+func fmt_Sprintf_field()   { _ = fmt.Sprintf("%v", holds{shown{hit}}) }
+func fmt_Sprintf_deep_no() { _ = fmt.Sprintf("%v", []holds{{map[string]any{"a": &holds{shown{hit}}}}}) }
+func fmt_Sprintf_flat()    { _ = fmt.Sprintf("%v", []holds{{map[string]any{"a": holds{[]shown{{hit}}}}}}) }
+func fmt_Sprintf_key()     { _ = fmt.Sprintf("%v", map[*named]int{{}: 1}) }
+func fmt_Fprint()          { fmt.Fprint(writes{}, "a") }
+func fmt_Format()          { _ = fmt.Sprintf("%d", formats{}) }
+func fmt_all(x ...any)     { _ = fmt.Sprintln(x...) }
+func fmt_Sprintln()        { fmt_all("a", shown{hit}) }
+
+type named struct{}
+
+func (*named) String() string { hit(); return "" }
+
+type formats struct{}
+
+func (formats) Format(s fmt.State, _ rune) { hit(); s.Write([]byte("a")) }
+
 func hclog_value_no() {
 	hclog.New(&hclog.LoggerOptions{Output: io.Discard}).Info("a", "b", shown{other})
 }
@@ -424,6 +455,19 @@ func main() {
 		{"strings_Map", strings_Map},
 		{"strings_FieldsFunc", strings_FieldsFunc},
 		{"time_AfterFunc", time_AfterFunc},
+		{"fmt_Println", fmt_Println},
+		{"fmt_Println_no", fmt_Println_no},
+		{"fmt_Printf", fmt_Printf},
+		{"fmt_Sprint", fmt_Sprint},
+		{"fmt_Sprint_no", fmt_Sprint_no},
+		{"fmt_Sprintf", fmt_Sprintf},
+		{"fmt_Sprintf_field", fmt_Sprintf_field},
+		{"fmt_Sprintf_deep_no", fmt_Sprintf_deep_no},
+		{"fmt_Sprintf_flat", fmt_Sprintf_flat},
+		{"fmt_Sprintf_key", fmt_Sprintf_key},
+		{"fmt_Fprint", fmt_Fprint},
+		{"fmt_Format", fmt_Format},
+		{"fmt_Sprintln", fmt_Sprintln},
 		{"context_AfterFunc", context_AfterFunc},
 		{"context_WithValue", context_WithValue},
 		{"context_under", context_under},

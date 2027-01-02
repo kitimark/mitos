@@ -1,0 +1,17 @@
+# cli-3ec382f4
+# question	name	result
+raft.Step --all	COMPLETE	reached
+raft.Step --all	v3.raft.becomeFollower	reached
+raft.Step --all	v3.raft.hup	reached
+raft.Step --all	v3.raft.send	reached
+raft.Step --all	v3.raftLog.isUpToDate	reached
+raft.Step --all	v3.raftLog.stableTo	reached
+raft.Step --all	AT MOST	apart
+v3.raft.send --back --all	COMPLETE	open
+v3.raft.send --back --all	v3.raft.Step	reached
+v3.raft.send --back --all	v3.raft.maybeSendAppend	reached
+v3.raft.send --back --all	v3.raft.sendHeartbeat	reached
+v3.raft.send --back --all	v3.raft.sendTimeoutNow	reached
+v3.raft.send --back --all	v3.raft.handleHeartbeat	reached
+v3.raft.send --back --all	v3.RawNode.Campaign	reached
+v3.raft.send --back --all	AT MOST	apart
