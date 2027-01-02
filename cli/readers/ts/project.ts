@@ -6,6 +6,7 @@ import { Runners } from "./alone.ts"
 import { Said, bare, loads } from "./facts.ts"
 import { type Conf, Files } from "./files.ts"
 import { Names, stem } from "./names.ts"
+import { spot } from "./shape.ts"
 import type { Name } from "./pen.ts"
 
 const K = ts.SyntaxKind, F = ts.SymbolFlags, T = ts.TypeFlags
@@ -118,11 +119,10 @@ export class Project {
   private names(f: ts.SourceFile, u: string) {
     const used = new Set<string>(), all = new Map<ts.Node, Name>()
     const go = (n: ts.Node, at: string) => {
-      const line = () => f.getLineAndCharacterOfPosition(n.getStart(f)).line + 1
       if (isFn(n) || ts.isClassLike(n)) {
         const word = nameIn(n)
         let t = `${at}.${word || "function"}`
-        if (!word || used.has(t)) t = `${at}.${line()}:${n.getStart(f)}.${word || "function"}`
+        if (!word || used.has(t)) t = `${at}.${spot(f, n)}.${word || "function"}`
         used.add(t)
         all.set(n, { unit: u, word: word || `default ${u}`, text: t })
         at = t
@@ -158,7 +158,7 @@ export class Project {
     if (d && ts.isEnumMember(d)) { const v = this.checker.getConstantValue(d); if (v !== undefined) return keyed(String(v)) }
     return { numeric: !!(t.flags & T.NumberLike) }
   }
-  private at(n: ts.Node) { return `${this.unitOf(n.getSourceFile())}:${n.getStart()}` }
+  private at(n: ts.Node) { return `${this.unitOf(n.getSourceFile())}:${spot(n.getSourceFile(), n)}` }
 
   /** What a name means, through imports, and through a description to the code next to it. */
   symbol(n: ts.Node): ts.Symbol | undefined {

@@ -6,6 +6,7 @@ import { declare, gaps } from "./refs.ts"
 import { less } from "./less.ts"
 import { isTest } from "./names.ts"
 import { type FnNode, type Key, type Project, isFn } from "./project.ts"
+import { spot } from "./shape.ts"
 
 const K = ts.SyntaxKind, F = ts.SymbolFlags, T = ts.TypeFlags
 const none: Name = { unit: "", word: "", text: "" }
@@ -31,7 +32,7 @@ const given = new Set(w.unit.fns.flatMap(f => [...f.params, ...f.outs]).map(n =>
   w.unit.gaps = gaps(p, unit, f)
   const specs = p.said.of(unit).specs
   w.unit.asked = p.files.asked(unit, specs)
-  w.unit.rests = [...p.rests].sort()
+  w.unit.rests = [...p.rests, p.said.behind.word(unit)].sort()
   w.unit.imports = [...new Set([...specs].flatMap(s => { const t = p.said.target(unit, s), c = t && p.files.beside(t); return [t, c].filter(x => !!x && x !== unit) as string[] }))]
   w.unit.test = isTest(unit, specs)
   const alone = p.runners.alone(unit)
@@ -151,7 +152,7 @@ class Writer {
   place(d: ts.Node): Name {
     const u = this.p.unitOf(d.getSourceFile()) ?? ""
     const n = (d as ts.NamedDeclaration).name
-    return { unit: u, word: "", text: `${u} ${n && ts.isIdentifier(n) ? n.text : ""}@${d.getStart()}` }
+    return { unit: u, word: "", text: `${u} ${n && ts.isIdentifier(n) ? n.text : ""}@${spot(d.getSourceFile(), d)}` }
   }
   /** A parameter that keeps what the caller gives is that place itself. So it is seen that a function only calls what it gets. */
   passed(d: ts.Node): Name | undefined {
