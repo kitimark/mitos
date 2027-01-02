@@ -291,6 +291,9 @@ def unloaded : List Unloaded := [
     edit := (·.append "app/go.mod" nowhere)
     -- Links in both directions, through a dot import, `replace`, and next to a file that no build has.
     closed := far ++ [["lib.Help", "--back"], ["app.Start"], ["app.Start", "--back"], ["user.Use"], ["lib.Each"], ["app.Job.Run", "--back"]] },
+  { name := "a page that the code embeds, and that a build has to make first"
+    edit := (·.write "app/page.go" "package app\nimport _ \"embed\"\n\n//go:embed gone.js\nvar page string\n")
+    closed := far ++ [["lib.Help", "--back"], ["app.Start"], ["app.Start", "--back"], ["user.Use"]] },
   { name := "an old go.mod that has no go.sum"
     edit := fun p => do p.edit "app/go.mod" "go 1.25" "go 1.16"; p.append "app/go.mod" "\nrequire nowhere.test/none v1.0.0\n"
     closed := far ++ [["lib.Help", "--back"], ["app.Start"]] },

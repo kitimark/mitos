@@ -34,6 +34,9 @@ def impact_ : Suite where
       p.append "app/app.go" "\nfunc later() {}\n"
       let r ← p.run ["impact", "HEAD~1..HEAD", "--json"]; r.code? 0; r.says ["\"app.load\"", "1 file is not as in HEAD here"]
       let r ← p.run ["impact", "nowhere..HEAD"]; r.code? 1
+    p.case "no commit yet" do
+      discard <| must p.dir "git" #["checkout", "-q", "--orphan", "first"]
+      let r ← p.run ["impact"]; r.code? 1; r.says ["no commit yet", "`mitos uses <name>`"]; r.silent "fatal"
     let q ← c.project "ts" [("tsconfig.json", "{\"compilerOptions\": {\"strict\": true, \"target\": \"es2022\", \"module\": \"preserve\", \"noEmit\": true}}"), ("a.ts", "export function load() { return 1; }\nexport function other() { return 2; }\n"),
       ("b.ts", "import { load } from \"./a\";\nexport const run = () => load();\n"), ("b.test.ts", "import { run } from \"./b\";\nrun();\n"), ("c.test.ts", "import { other } from \"./a\";\nother();\n")]
     q.case "a file of tests in TypeScript" do

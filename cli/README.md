@@ -18,6 +18,9 @@ This is an experiment. Names, files and answers change without notice.
 | A change in Lean | `mitos checks`, then `mitos run`, which runs them |
 | A folder to clean up | `mitos unused app`. It is no proof |
 
+If the tests start the program, as those of `cli/` do, `impact` names every suite. Then it is good for the theorems and checks of a change. Its short list of tests that call the change is not
+enough to skip another one.
+
 `mitos <command> --help` has the options. `show`, `outline` and `at` only parse, so they need no build and read a file that does not compile.
 
 ```bash

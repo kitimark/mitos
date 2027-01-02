@@ -307,10 +307,15 @@ private def Asking.throughMade (a : Asking) (w : Wired) (d : Direct) : IO Direct
   let made := Std.HashSet.ofList (made.map (·.name))
   return d.withStandIns parts (made.contains ·.name)
 
-/-- With a new signature each call has to change, also one of a value that can be this function. -/
+/-- With a new signature each call has to change, also one of a value that can be this function. From the other end it is the same: each function that a value can be where the start calls it,
+and what needs the signature of the start. -/
 private def Asking.throughValues (a : Asking) (d : Direct) : IO Direct := do
-  if !d.back || !d.signature || !["code", "declaration"].contains d.start.point then return d
+  if !d.signature || !["code", "declaration"].contains d.start.point then return d
   let w ← a.byValue
+  if !d.back then
+    let alike ← a.w.direct a.root d.start true true a.scope
+    let parts ← if (w.look d.start.name).isEmpty then pure [] else pure [← w.direct a.root d.start false false a.scope]
+    return { d.withCallers parts with same := alike.same }
   -- What needs the same signature is called in the same way. Of a long list the names have to be enough.
   let group := d.start :: (d.same.map (·.1)).take 50
   let parts ← (group.filter fun s => !(w.look s.name).isEmpty).mapM fun s => w.direct a.root s true false a.scope
@@ -506,13 +511,13 @@ def spelled (n : String) : Bool :=
 /-- `mitos uses` is `mitos ask --back --direct`. -/
 partial def askNamed (command : String) (args : List String) : IO UInt32 := do
   let uses := command == "uses"
-  let o ← options command args { back := uses, direct := uses } (also := if uses then ["--back", "--direct", "--to"] else ["--signature"])
+  let o ← options command args { back := uses, direct := uses } (also := if uses then ["--back", "--direct", "--to"] else [])
   if o.names.isEmpty then throw (.userError s!"{command} takes a name")
   noEmpty command (o.names ++ o.to.toList)
   let root ← root
   let o := { o with names := ← o.names.mapM (named root), to := ← o.to.mapM (named root) }
   if o.to.isSome && (o.direct || !o.within.isEmpty) then throw (.userError "--to asks about each way, so --direct and --in do not go with it")
-  if o.signature && !(o.back && o.direct) then throw (.userError "--signature belongs to `mitos uses`")
+  if o.signature && !o.direct then throw (.userError "--signature belongs to `mitos uses`, or to --direct")
   let folders := (← o.within.mapM (fromRoot root)).eraseDups
   let found ← (unique ((o.names ++ o.to.toList).map fun n => word (withDots (tidy ((n.splitOn ":").getLastD ""))))).mapM fun x => return (x, ← IO.asTask (having root x []) .dedicated)
   let took ← tookAt root o.use fun f => folders.any fun d => (⟨d, false⟩ : Area).hasFile f

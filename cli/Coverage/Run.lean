@@ -158,8 +158,9 @@ def runCase (mitos : String) (c : Case) : IO Tried := IO.FS.withTempDir fun tmp 
   let ((to, why), (back, whyBack)) ← match c.language.judge with
     | .run _ => pure (← ask #["ask", c.start, "--to", c.target] (saidTo files), ← ask #["ask", c.target, "--back", "--all"] (saidIn files ["reached"] [c.start]))
     | .edit .. => do
-      let signature := if !c.byName && ((← call mitos #["--help"]).out.splitOn "--signature").length > 1 then #["--signature"] else #[]
-      pure (← ask #["ask", c.start, "--direct"] (saidIn files both (c.target :: c.same.toList)), ← ask (#["uses", c.target] ++ signature) (saidIn files both [c.start]))
+      let help ← if c.byName then pure "" else (·.out) <$> call mitos #["--help"]
+      let signature (has : String) := if (help.splitOn has).length > 1 then #["--signature"] else #[]
+      pure (← ask (#["ask", c.start, "--direct"] ++ signature "--direct [--signature]") (saidIn files both (c.target :: c.same.toList)), ← ask (#["uses", c.target] ++ signature "--signature") (saidIn files both [c.start]))
   return { name := c.name, form := c.form, results := .ok ⟨to, back⟩, why := why ++ whyBack, gets }
 
 /-! ### All cases -/

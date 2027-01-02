@@ -35,7 +35,7 @@ def commands : List Command := [
       --json has more, and with --all each step and each file too. `missing: none` means that no use is missing, so a search for the word adds nothing. A name can also be a place, a.go:12.
       It reads only the language that declares the name. --lang says which one.
       -o name and -o line (file:line:text) are for other programs: what can be missing is on standard error.")] },
-  { name := "ask", rows := [("mitos ask <name>... [--back] [--direct] [--in <folder>]... [--lang go|typescript|lean|c] [--use grpc] [--json] [--all]",
+  { name := "ask", rows := [("mitos ask <name>... [--back] [--direct [--signature]] [--in <folder>]... [--lang go|typescript|lean|c] [--use grpc] [--json] [--all]",
 "      What a function, an operation or another named thing reaches, step by step. With --back: what reaches it.
       What it comes to only if a library runs what it was given stands apart: ten names at most, or how many there are. --all lists them.
       --direct stops after one step. --in shows only what is in a folder or file, and several show what is in any of them.
@@ -50,7 +50,7 @@ def commands : List Command := [
       It says what it does not know, and never that a test can be left out.")] },
   { name := "unused", rows := [("mitos unused <folder or file>... [--from <name>]... [--lang go|typescript|lean|c] [--json] [--all]",
 "      The names that nobody was found to come to, from each main, test, theorem and exported name of Go, or from the names after --from. That can be a
-      pattern, such as 'Cli.*_complete'. In Lean the theorems, and what only a #guard uses, then stand apart. It is no proof:
+      pattern, such as 'Cli.*_complete'. In Lean a theorem with a doc comment is then used too, and --all names those. The other theorems, and what only a #guard uses, stand apart. It is no proof:
       it says what it cannot see. An experiment.")] },
   { name := "checks", rows := [("mitos checks [<file>...] [--base <branch>] [--json] [--all]",
 "      The checks that the given files can affect. Without files: all that changed since the main branch.")] },

@@ -110,6 +110,8 @@ def tooMany : String := "this part of the project has too many values to follow"
 
 private def opened : List (List String × Rule) := [
   ([tooMany], ⟨"too-large", "a part of the project is too large to follow", .opens, "ask `mitos uses`, which needs no values, or let it go on for longer with MITOS_FACTS=<number> if there is memory for it"⟩),
+  -- Nothing is to be repaired there. The reason itself says how to wait for it.
+  (["did not end in time"], ⟨"too-slow", "a reader needs longer", .opens, ""⟩),
   ([" failed: "], ⟨"reader-failed", "a reader did not run", .opens, "repair what the reader misses (`mitos doctor`), then ask again"⟩),
   (["could not be loaded"], ⟨"not-loaded", "a part of the code could not be loaded", .opens, "make that part load, or read it yourself"⟩),
   (["is not built", "changed since it was built", "was built before"], ⟨"not-built", "a file is not built", .opens, "build the project, then ask again"⟩),
@@ -194,6 +196,7 @@ def Doubt.sorted (far : String → Nat) (d : Doubt) : Doubt :=
   let rows := d.reasons.map fun r => (far r, r)
   { d with reasons := (rows.mergeSort fun a b => a.1 ≤ b.1).map (·.2) }
 
+/-- Another order of the reasons has the same reasons. -/
 theorem Doubt.sorted_mem {far : String → Nat} {d : Doubt} {r : String} : r ∈ (d.sorted far).reasons ↔ r ∈ d.reasons := by
   simp [Doubt.sorted, List.mem_mergeSort]
 
