@@ -203,7 +203,11 @@ def aloneLine (back : Bool) (line : String) (opens rest : Nat) : String :=
 def Report.body (r : Report) (all : Bool) : List String :=
   let reasons (all : Bool) := match r.first with
     | none => []
-    | some l => if r.sorts && !all then cutTo 5 ((bySort (l.opens.flatMap (·.reasons))).map ("  ? " ++ sortLine ·)) else cutTo (if all then 100000 else 5) (((if all then id else alike) (l.opens.flatMap (·.reasons))).map ("  ? " ++ brief all ·))
+    | some l =>
+      -- What opens most stands first. Among thousands of places nobody would see it.
+      let (large, rest) := (l.opens.partition (·.rule.id == "too-large")) |>.map (·.flatMap (·.reasons)) (·.flatMap (·.reasons))
+      cutTo (if all then 100000 else 5) (large.map ("  ? " ++ ·) ++
+        if r.sorts && !all then (bySort rest).map ("  ? " ++ sortLine ·) else ((if all then id else alike) rest).map ("  ? " ++ brief all ·))
   -- One line for each kind, with its nearest place. `--all` has all of them.
   let kind := fun (all : Bool) (d : Book.Doubt) => match d.reasons with
     | [] => [s!"  ? {d.rule.says}"]
@@ -242,6 +246,11 @@ def Report.nextLines (r : Report) : List String := (r.next.take 3).map ("next: "
 def Report.basisLines (r : Report) : List String := if r.basis.isEmpty then [] else ["basis: " ++ "; ".intercalate r.basis]
 
 def Report.text (r : Report) (all : Bool) : String := "\n".intercalate (readable all 1 (r.body all) ++ r.nextLines ++ r.basisLines)
+
+-- A reason with few words of its own would stand behind hundreds of places.
+#guard let large := s!"{Book.tooMany} (stopped after 9)"
+  let r : Report := { asks := .reaches, head := "", lacks := some { word := .canBe, opens := [⟨Book.place, ["a 1", "b 2", "c 3", "d 4", "e 5", "f 6"]⟩, ⟨Book.ofReason large, [large]⟩] }, basis := [] }
+  ((r.body false).filter (·.startsWith "  ? ")).head? == some s!"  ? {large}"
 
 /-- The one list that all of these are, if they are the same. -/
 def common : List (List String) → Option (List String)
