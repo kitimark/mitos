@@ -1210,6 +1210,14 @@ func (w *writer) object(v value) *typ {
 	}
 	return nil
 }
+
+// said gives the struct if the type of a pointer says all about what is behind it, so that nothing has to go along.
+func (w *writer) said(v value) *typ {
+	if t := w.object(v); t != nil && !w.m.foreign(t) {
+		return t
+	}
+	return nil
+}
 func (m *module) signature(f *fun, i int) *typ {
 	l := m.info[m.info[m.info[f.dbg].base].base].list
 	if i < len(l) && len(l) >= len(f.params)+1 {
@@ -1576,12 +1584,12 @@ func (w *writer) instr(x *instr, d Fn) {
 			if v.slot != "" {
 				w.is(to, anyVal) // for who does not call it at once
 			}
-		} else if has && (x.typ.kind != 'p' || w.object(value{kind: 'r', name: x.out}) == nil) {
+		} else if has && (x.typ.kind != 'p' || w.said(value{kind: 'r', name: x.out}) == nil) {
 			w.load(to, w.addr(x.args[0]), x.typ)
 		}
 	case "store":
 		a := w.addr(x.args[1])
-		if t := w.object(x.args[0]); x.args[0].typ.kind == 'p' && t != nil && x.args[0].kind == 'r' && w.typed(x.args[1]) {
+		if t := w.said(x.args[0]); x.args[0].typ.kind == 'p' && t != nil && x.args[0].kind == 'r' && w.typed(x.args[1]) {
 			w.val(x.args[0])
 			return // both say their type, so nothing has to go along
 		}
@@ -1805,12 +1813,12 @@ func (w *writer) calls(x *instr, to Name, has bool) {
 	}
 	c := Call{Site: w.site(x)}
 	outs := []Name{w.nowhere()}
-	if has && (x.typ.kind != 'p' || w.object(value{kind: 'r', name: x.out}) == nil) {
+	if has && (x.typ.kind != 'p' || w.said(value{kind: 'r', name: x.out}) == nil) {
 		outs[0] = to
 	}
 	for i, a := range x.args {
 		n := Name{}
-		if f := w.m.funcs[x.fn.name]; x.fn.kind == 'g' && f != nil && f.body && a.kind == 'r' && w.object(a) != nil && w.m.object(w.m.sign(f, i+1)) != nil {
+		if f := w.m.funcs[x.fn.name]; x.fn.kind == 'g' && f != nil && f.body && a.kind == 'r' && w.said(a) != nil && w.m.object(w.m.sign(f, i+1)) != nil {
 			w.val(a) // both say their type, so nothing goes along. But others have the address now
 		} else if a.typ.lay().pointers() && a.kind != 'c' {
 			n = w.val(a)
