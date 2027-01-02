@@ -37,10 +37,12 @@ type unit struct {
 
 // module is a folder where Go is asked. A module that Go refuses is asked once more with a copy of its go.mod, which Go may change.
 type module struct {
-	dir    string
-	flags  []string
-	around []string // what says where each package comes from, and which version
-	local  []local  // the modules that are in a folder of this computer, by a `replace`
+	dir       string
+	flags     []string
+	env       []string
+	around    []string // what says where each package comes from, and which version
+	temporary string   // a folder with its copy of a go.mod or a go.work
+	local     []local  // the modules that are in a folder of this computer, by a `replace`
 }
 
 type local struct{ path, dir string }
@@ -111,15 +113,38 @@ func (m *module) places(path string) []string {
 
 func (m *module) config(mode packages.LoadMode) *packages.Config {
 	c := &packages.Config{Dir: m.dir, Mode: mode | packages.NeedName | packages.NeedModule, BuildFlags: m.flags}
-	if m.flags != nil {
-		c.Env = append(os.Environ(), "GOWORK=off")
+	if m.env != nil {
+		c.Env = append(os.Environ(), m.env...)
 	}
 	return c
 }
 
-// repaired is this module with a go.mod of its own, which can lack what the real one lacks. No file of the project changes.
-func (m *module) repaired() (*module, error) {
-	src, err := os.ReadFile(filepath.Join(m.dir, "go.mod"))
+// offline takes what is in the cache of Go, and asks nobody for a sum.
+var offline = []string{"GOPROXY=off", "GOSUMDB=off", "GONOSUMDB=*"}
+
+// copied gives a new folder with a copy of a file that Go may change, and the one with the sums.
+func copied(file string, src []byte, sums string) (string, error) {
+	dir, err := os.MkdirTemp("", "mitos-go")
+	if err != nil {
+		return "", err
+	}
+	if sum, err := os.ReadFile(filepath.Join(filepath.Dir(file), sums)); err == nil {
+		os.WriteFile(filepath.Join(dir, sums), sum, 0o600)
+	}
+	return dir, os.WriteFile(filepath.Join(dir, filepath.Base(file)), src, 0o600)
+}
+
+// newer gives the version of Go that runs here if this one is a newer one.
+func newer(v string) (string, bool) {
+	own := strings.TrimPrefix(runtime.Version(), "go")
+	return own, version.Compare("go"+v, "go"+own) > 0
+}
+
+// repaired is this module with a go.mod of its own, which can lack what the real one lacks. No file of the project changes. `without` are requirements that nobody can get:
+// then only who imports one does not compile.
+func (m *module) repaired(env, without []string) (*module, error) {
+	file := filepath.Join(m.dir, "go.mod")
+	src, err := os.ReadFile(file)
 	if err != nil {
 		return nil, err
 	}
@@ -127,11 +152,13 @@ func (m *module) repaired() (*module, error) {
 	if err != nil {
 		return nil, err
 	}
-	if v := strings.TrimPrefix(runtime.Version(), "go"); f.Go != nil && version.Compare("go"+f.Go.Version, "go"+v) > 0 {
-		f.AddGoStmt(v)
-		f.DropToolchainStmt()
+	if f.Go != nil {
+		if v, ok := newer(f.Go.Version); ok {
+			f.AddGoStmt(v)
+			f.DropToolchainStmt()
+		}
 	}
-	for _, r := range f.Replace { // a folder that is not there: then only who imports it does not compile
+	for _, r := range f.Replace { // a folder that is not there
 		p := r.New.Path
 		if !filepath.IsAbs(p) {
 			p = filepath.Join(m.dir, p)
@@ -142,20 +169,65 @@ func (m *module) repaired() (*module, error) {
 			f.DropRequire(old.Path)
 		}
 	}
-	dir, err := os.MkdirTemp("", "mitos-go")
-	if err != nil {
-		return nil, err
+	for _, p := range without {
+		f.DropRequire(p)
 	}
+	f.Cleanup()
 	if src, err = f.Format(); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), src, 0o600); err != nil {
+	dir, err := copied(file, src, "go.sum")
+	return &module{dir: m.dir, flags: []string{"-mod=mod", "-modfile=" + filepath.Join(dir, "go.mod")}, env: append([]string{"GOWORK=off"}, env...),
+		temporary: dir, around: m.around, local: m.local}, err
+}
+
+// together is a workspace with a go.work of its own, for the case that one of its modules asks for a newer Go than the real one does.
+func (m *module) together() (*module, error) {
+	file := filepath.Join(m.dir, "go.work")
+	src, err := os.ReadFile(file)
+	if err != nil {
 		return nil, err
 	}
-	if sum, err := os.ReadFile(filepath.Join(m.dir, "go.sum")); err == nil {
-		os.WriteFile(filepath.Join(dir, "go.sum"), sum, 0o600)
+	any := func(_, v string) (string, error) { return v, nil }
+	f, err := modfile.ParseWork(file, src, any)
+	if err != nil {
+		return nil, err
 	}
-	return &module{m.dir, []string{"-mod=mod", "-modfile=" + filepath.Join(dir, "go.mod")}, m.around, m.local}, nil
+	abs := func(p string) string {
+		if filepath.IsAbs(p) {
+			return p
+		}
+		return filepath.Join(m.dir, p)
+	}
+	most := "1.18"
+	if f.Go != nil {
+		most = f.Go.Version
+	}
+	for _, u := range slices.Clone(f.Use) {
+		p := abs(u.Path)
+		f.DropUse(u.Path)
+		if src, err := os.ReadFile(filepath.Join(p, "go.mod")); err == nil {
+			f.AddUse(p, "")
+			if g, err := modfile.Parse("go.mod", src, any); err == nil && g.Go != nil && version.Compare("go"+g.Go.Version, "go"+most) > 0 {
+				most = g.Go.Version
+			}
+		}
+	}
+	if v, ok := newer(most); ok {
+		most = v
+	}
+	f.AddGoStmt(most)
+	f.DropToolchainStmt()
+	for _, r := range slices.Clone(f.Replace) {
+		if r.New.Version == "" {
+			old, to := r.Old, abs(r.New.Path)
+			f.DropReplace(old.Path, old.Version)
+			f.AddReplace(old.Path, old.Version, to, "")
+		}
+	}
+	f.Cleanup()
+	dir, err := copied(file, modfile.Format(f.Syntax), "go.work.sum")
+	return &module{dir: m.dir, env: []string{"GOWORK=" + filepath.Join(dir, "go.work")}, temporary: dir, around: m.around, local: m.local}, err
 }
 
 // modules gives the folders of the modules of the repository. Those of a go.work are read together.
@@ -228,18 +300,81 @@ func (r *reader) walked(dirs []string) {
 
 func folder(dir string) Folder { return Folder{dir, append([]string{"go.mod"}, built...)} }
 
+// noSum: a package has no go.sum entry, so Go reads nothing of it, also if it is in the cache. Or it is for this reason that Go has no package.
+func noSum(ps []*packages.Package, why string) (found bool) {
+	packages.Visit(ps, nil, func(p *packages.Package) {
+		for _, e := range p.Errors {
+			found = found || strings.Contains(e.Msg, nothing) || strings.Contains(e.Msg, why)
+		}
+	})
+	return
+}
+
+// again tries a module with a copy of its go.mod: with what is in the cache, then as Go does it by itself, and then without each requirement that Go cannot get.
+func (r *reader) again(m *module, list func(*module, string) ([]*packages.Package, error), take func(*module, []*packages.Package) error) bool {
+	var why error
+	try := func(env, without []string) bool {
+		c, err := m.repaired(env, without)
+		if err != nil {
+			why = nil
+			return false
+		}
+		ps, err := list(c, "./...")
+		unless := nothing
+		if env != nil && without == nil {
+			unless = "disabled by GOPROXY=off" // it can be that somebody has it
+		}
+		if err == nil && !noSum(ps, unless) {
+			err = take(c, ps)
+			if err == nil {
+				return true
+			}
+		}
+		why = err
+		return false
+	}
+	if try(offline, nil) || try(nil, nil) {
+		return true
+	}
+	var without []string
+	for range 20 {
+		if why == nil {
+			return false
+		}
+		n := len(without)
+		for _, x := range versioned.FindAllStringSubmatch(why.Error(), -1) {
+			if !slices.Contains(without, x[1]) {
+				without = append(without, x[1])
+			}
+		}
+		if len(without) == n {
+			return false
+		}
+		if try(offline, without) {
+			return true
+		}
+	}
+	return false
+}
+
+const nothing = "missing go.sum entry"
+
+var versioned = regexp.MustCompile(`([\w.~/-]+)@v\d[\w.+-]*`)
+
 // index names the packages of the project, and those of others that import one of these. No type is checked.
 func (r *reader) index(through []string) ([]string, error) {
 	r.units, r.folders, r.words, r.libraries = map[string]*unit{}, map[string]string{}, map[string]map[string]bool{}, map[string]*library{}
 	dirs, work := r.modules()
 	done := map[string]bool{}
-	load := func(m *module, what string) error {
+	list := func(m *module, what string) ([]*packages.Package, error) {
+		if m.temporary != "" {
+			r.temporary = append(r.temporary, m)
+		}
 		c := m.config(packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports | packages.NeedDeps | packages.NeedForTest)
 		c.Tests = true
-		ps, err := packages.Load(c, what)
-		if err != nil {
-			return err
-		}
+		return packages.Load(c, what)
+	}
+	take := func(m *module, ps []*packages.Package) error {
 		if !r.packages(m, ps, through, dirs, done) { // Go has only errors for it, or the module has no package
 			for _, p := range ps {
 				for _, e := range p.Errors {
@@ -249,22 +384,41 @@ func (r *reader) index(through []string) ([]string, error) {
 		}
 		return nil
 	}
-	if work && load(r.module(r.root, true, dirs), "work") != nil { // each module of the workspace
-		done = map[string]bool{}
+	if work {
+		m := r.module(r.root, true, dirs)
+		ps, err := list(m, "work")
+		if err == nil {
+			err = take(m, ps)
+		}
+		if err != nil {
+			if again, e := m.together(); e == nil {
+				if ps, err = list(again, "work"); err == nil {
+					err = take(again, ps)
+				}
+			}
+		}
+		if err != nil { // each module of the workspace
+			done = map[string]bool{}
+		}
 	}
 	for _, d := range dirs {
 		if done[d] {
 			continue
 		}
 		m := r.module(d, false, nil)
-		err := load(m, "./...")
-		if err != nil {
-			if again, e := m.repaired(); e == nil {
-				r.temporary = append(r.temporary, again)
-				if load(again, "./...") == nil {
-					continue
-				}
+		ps, err := list(m, "./...")
+		if err == nil && !noSum(ps, nothing) {
+			if err = take(m, ps); err == nil {
+				continue
 			}
+		}
+		if again := r.again(m, list, take); again {
+			continue
+		}
+		if err == nil { // better than nothing
+			err = take(m, ps)
+		}
+		if err != nil {
 			mod := r.rel(filepath.Join(d, "go.mod"))
 			why, _, _ := strings.Cut(err.Error(), "; to add:\n") // what Go says next is a command, and often not the right one
 			r.units[mod] = &unit{mod: m, module: []string{filepath.Join(d, "go.mod")}, failed: mod + " could not be loaded: " + strings.TrimSpace(why)}
