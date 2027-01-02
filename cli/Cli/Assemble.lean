@@ -65,10 +65,13 @@ def byHand := "mitos.toml"
 def kindsAt (wires : List Wire) (rel : String) (e : End) : List String :=
   (wires.filter (·.rel == rel)).map fun w => onePoint (if (e == .src) == w.back then w.target else w.source)
 
+/-- Whether a name is there. A person can write a link to a function of a library too. -/
+def isThere (known : Std.HashSet (String × String)) (kind name : String) : Bool := known.contains (kind, name) || known.contains (library, name)
+
 /-- Look up both ends of a link that no reader of code found. A kind of thing that nobody lists cannot be checked. -/
 def slip (wires : List Wire) (listed : Std.HashSet String) (known : Std.HashSet (String × String))
     (row : Link → Place) (l : Link) : Option Hole :=
-  let lost (e : End) := (kindsAt wires l.rel e).filter fun k => listed.contains k && !known.contains (k, l.near e)
+  let lost (e : End) := (kindsAt wires l.rel e).filter fun k => listed.contains k && !isThere known k (l.near e)
   let named := [End.src, .dst].filterMap fun e => (lost e).head?.map fun k => s!"names {k} {l.near e}, which is not there"
   l.slip (fun e _ => (lost e).isEmpty) s!"{(row l).text} {" and ".intercalate named}"
 
@@ -192,7 +195,7 @@ def mine (K := G.known) : List Part :=
   let (listed, known) := K
   -- A question can also start at a name that is not there. Nobody knows what it leads to.
   let lost := (G.hand ++ G.wrote.flatMap (·.2.links)).flatMap fun l => [End.src, .dst].flatMap fun e =>
-    ((kindsAt c.wires l.rel e).map (·, l.near e)).filter fun x => listed.contains x.1 && !known.contains x
+    ((kindsAt c.wires l.rel e).map (·, l.near e)).filter fun x => listed.contains x.1 && !isThere known x.1 x.2
   let lostHoles := (unique lost).flatMap fun (k, n) => (c.wires.filter (·.source == k)).map fun w =>
     let why := s!"no {k} is named {n}"
     (if w.back then { rel := w.rel, dst := .name n, why } else { rel := w.rel, src := .name n, why } : Hole)

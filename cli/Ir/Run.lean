@@ -846,12 +846,12 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
         if h.rel == "serves" || h.rel == "sends" then (if r.wide then some (.hole u h) else if r.net then some (.hole u { h with dst := .group (canServe u) }) else none) else some (.hole u { h with dst := .group (canCall u) })
     | f => some f
   -- **Who calls a function of a library.** No way goes on from there, and a question can start or end at one.
-  -- The reader for TypeScript writes `library util.inspect`.
+  -- The reader for TypeScript writes `library util.inspect`. A literal of a struct stands as a call of `set T`, and that is no function.
   let bareName (f : String) : String := let t := shown f; ((t.dropPrefix? "library ").map (·.copy)).getD t
   let outward := if !rels.contains callsOut then [] else source.flatMap fun u =>
     let calls := HashSet.ofList (u.steps.filterMap fun
       | .call { callee, site, .. } => match callee with
-        | .known f | .method _ f => if f.text == "" || f.unit == "" || own.contains f.unit || defined.contains f.text || Program.isBox f.text || Program.isBox site.word then none else some (site.word, f.text, site.text)
+        | .known f | .method _ f => if f.text == "" || f.unit == "" || f.text.startsWith "set " || own.contains f.unit || defined.contains f.text || Program.isBox f.text || Program.isBox site.word then none else some (site.word, f.text, site.text)
         | .value _ => none
       | _ => none)
     -- Who has it as a value can call it without its name. Only a question about the function wants to hear of that, so the place at the other end is no name of the code.
