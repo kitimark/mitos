@@ -38,6 +38,8 @@ end of a name is enough.** What you copy also works: `(*Server).Get`, `Server#Ge
 
 An operation of gRPC is `shop.Orders/Get`, and one of HTTP `GET /api/users/{}`. `{}` is one part that only a run knows, `{**}` one or more. A question can have `/api/users/5` too.
 
+A function of a library can be asked for too: `ask fmt.Println --back` and `uses fmt.Println` say who calls it. No other answer lists one, and what it runs is not read.
+
 A name of two or three things is answered for each. Of more the answer is a list. A name that is not there gets the nearest ones.
 
 ## What an answer says
