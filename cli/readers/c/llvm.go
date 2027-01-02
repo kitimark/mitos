@@ -69,6 +69,7 @@ type fun struct {
 	types  map[string]*typ // what an object without a type is used as
 }
 type global struct {
+	section string // where the linker puts it
 	name    string
 	typ     *typ
 	init    *value
@@ -87,6 +88,7 @@ type alias struct {
 	typ                *typ
 }
 type module struct {
+	hash    string // of the text of Clang
 	name    string
 	types   map[string]*typ
 	funcs   map[string]*fun
@@ -533,7 +535,7 @@ func linkage(c *cursor) (local, weak, odr, outside bool) {
 		case "internal", "private":
 			local = true
 		case "weak", "weak_odr", "linkonce", "linkonce_odr", "common":
-			weak, odr = true, strings.HasSuffix(w, "_odr")
+			weak, odr = true, strings.HasSuffix(w, "_odr") || w == "common"
 		case "external", "extern_weak", "available_externally":
 			outside = true
 		case "dso_local", "dso_preemptable", "hidden", "protected", "default", "unnamed_addr", "local_unnamed_addr", "thread_local", "addrspace", "appending", "externally_initialized", "dllimport", "dllexport", "fastcc", "ccc", "coldcc":
@@ -566,6 +568,9 @@ func (m *module) global(c *cursor) {
 		if !outside {
 			v := c.value(g.typ)
 			g.init = &v
+		}
+		if _, d, ok := strings.Cut(c.s, ", section \""); ok {
+			g.section, _, _ = strings.Cut(d, "\"")
 		}
 		if _, d, ok := strings.Cut(c.s, ", !dbg "); ok {
 			g.dbg = strings.Trim(strings.Fields(d)[0], ",")

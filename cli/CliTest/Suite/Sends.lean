@@ -19,6 +19,20 @@ export const own = (name: string) => fetch(name);\n")]
 def sends : Suite where
   name := "Sends"
   run c := do
+    let h ← c.project "hono" [("tsconfig.json", "{\"compilerOptions\": {\"strict\": true, \"skipLibCheck\": true, \"module\": \"nodenext\", \"target\": \"es2022\"}, \"include\": [\"*.ts\"]}\n"), ("package.json", "{\"name\": \"shop\", \"type\": \"module\"}\n"),
+      (".gitignore", "node_modules/\n"), ("node_modules/hono/package.json", "{\"name\": \"hono\", \"type\": \"module\", \"version\": \"4.0.0\", \"types\": \"index.d.ts\"}\n"),
+      ("node_modules/hono/index.d.ts", "type Next = () => Promise<void>;\ntype H = (c: any, next: Next) => unknown;\nexport declare class Hono {\n  get(path: string, ...h: H[]): this;\n  on(m: string[], p: string[], ...h: H[]): this;\n" ++
+        "  use(path: string, ...h: H[]): this; use(h: H): this;\n  route(path: string, app: Hono): this;\n  basePath(path: string): Hono;\n}\n"),
+      ("serve.ts", "import { Hono } from \"hono\";\nfunction a() {}\nfunction b() {}\nfunction d() {}\nfunction all(_c: unknown, next: () => Promise<void>) { return next(); }\nfunction admin() {}\n" ++
+        "const app = new Hono();\napp.use(all);\napp.use(\"/admin/*\", admin);\nconst sub = new Hono();\nsub.get(\"/\", a).get(\"/:id\", b);\napp.route(\"/p\", sub);\n" ++
+        "const based = new Hono().basePath(\"/v1\");\nbased.on([\"PUT\"], [\"/x\", \"/y\"], d);\napp.route(\"/api\", based);\nexport default app;\n")]
+    -- `Ir/Rows/programs/web-js` has the real library and runs it.
+    h.case "the routes of hono" do
+      for (op, own) in [("GET /p", "a"), ("GET /p/{}", "b"), ("PUT /api/v1/x", "d"), ("PUT /api/v1/y", "d")] do
+        let j ← h.answer 0 ["ask", op]; reaches j s!"code:serve.{own}"; reaches j "code:serve.all"; noReach j "code:serve.admin"
+        for f in ["a", "b", "d"] do if f != own then noReach j s!"code:serve.{f}\""
+      reaches (← h.answer 0 ["ask", "* /admin/{**}"]) "code:serve.admin"
+      let r ← h.run ["ask", "PUT /v1/x"]; r.code? 1
     let p ← c.project "web" webFiles
     p.case "the caller that makes the address known sends it" do
       let j ← p.answer 0 ["ask", "api.user"]
@@ -110,7 +124,7 @@ def sends : Suite where
       reaches (← p.answer 0 ["ask", "GET /api/users/1", "--back"]) "code:page.default.mounted"
       p.remove "page.vue"
       p.write "bad.ts" "export function broken( { fetch('/api/users/1') }\n"
-      openFor (← p.answer 3 users) "bad.ts:1 an error"
+      openFor (← p.answer 3 users) "bad.ts:1 does not compile: ',' expected."
     -- Nothing else here sends, so the whole project is one page and a library that gets the address.
     let alone ← c.project "alone" [("package.json", "{\"type\": \"module\"}\n"), ("tsconfig.json", "{\"compilerOptions\": {\"strict\": true, \"target\": \"es2022\", \"module\": \"nodenext\", \"noEmit\": true}}\n"),
       ("node_modules/sends/index.d.ts", "export declare function load(u: string): Promise<Response>;\n"), ("node_modules/sends/index.js", "export const load = u => fetch(u)\n"),

@@ -342,6 +342,22 @@ export function callN() { s.i.n(); }\n")]
       reaches (← q.answer 0 ["ask", "v.callN"]) "code:v.kept"
       reaches (← q.answer 0 ["ask", "v.kept", "--back"]) "code:v.callN"
 
+    p.case "what fetch gives" do
+      let f ← c.project "fetched" [("mitos.toml", "use = [\"http\"]\n"), ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"types\": [], \"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"target\": \"es2022\", \"lib\": [\"es2022\", \"dom\"] } }\n"),
+        ("page.ts", "export async function show(id: string) { return (await fetch(`/api/users/${id}`)).json(); }
+export async function plain() { const r = await fetch(\"/a\"); if (!r.ok) throw new Error(r.statusText); return r.text(); }
+export async function names() { const r = await fetch(\"/b\"); const d = await r.json(); return d.items.filter((x: any) => keep(x)).map((x: any) => x.name); }
+function keep(x: any) { return !!x; }
+export function load() {}
+export function parsed(t: string) { const d = JSON.parse(t); return d.list[0].name; }
+export function given(x: any) { return x.get(\"a\")(); }\n")]
+      for name in ["show", "plain", "parsed"] do f.case name do let r ← f.run ["ask", s!"page.{name}"]; r.code? 0; r.says ["missing: none\n"]
+      -- A list without a type is a list all the same.
+      f.case "names" do reaches (← f.answer 0 ["ask", "page.names"]) "code:page.keep"
+      -- A page that asks opens no answer about another function. Only what `given` gets from outside can lead there.
+      let r ← f.run ["ask", "page.load", "--back"]; r.code? 0; r.says ["missing: none in the code that was read"]; r.silent "json"
+      -- What somebody outside gives can run what it has.
+      let r ← f.run ["ask", "page.given"]; r.says ["unless code outside of the project gives a function"]
     -- `testdata/protobuf-ts` has what protobuf-ts 2.11.1 makes of one `.proto` file, as source (k.v1) and as declarations (k.v2), and what
     -- 1.0.13 makes of it (k.v0). The packages are small copies with the names only, so nothing is downloaded.
     let q ← c.copy "protobuf" (c.cli / "CliTest/testdata/protobuf-ts") fun q => do
@@ -352,8 +368,8 @@ export function callN() { s.i.n(); }\n")]
     let app := "src/app.ts"
     let sends (op : String) : List String := ["uses", s!"operation:{op}"]
     let whoSends (op : String) : CheckM (List String) := do
-      -- The description of the service has the name of each method as a text, and that is a place.
-      return (← (← items (← q.answer 3 (sends op)) "uses").mapM (text · "name")).eraseDups.mergeSort
+      -- Who has a client has its type, and the comment of each member says which operation it is. So nothing is open.
+      return (← (← items (← q.answer 0 (sends op)) "uses").mapM (text · "name")).eraseDups.mergeSort
     q.case "who calls an operation through a client of protobuf-ts" do
       for (op, client, users) in [
         -- By the class, and by a type that is made from its interface.
@@ -361,14 +377,15 @@ export function callN() { s.i.n(); }\n")]
         -- Server streaming, client streaming and both.
         ("k.v1.Keys/list_all_keys", "keys/keys.client.KeysClient.listAllKeys", ["app.byInterface"]),
         ("k.v1.Keys/Upload2_part", "keys/keys.client.KeysClient.upload2Part", ["app.upload"]),
-        ("k.v1.Keys/Sync", "keys/keys.client.KeysClient.sync", ["app.Page.sync", "app.later"]),
+        ("k.v1.Keys/Sync", "keys/keys.client.KeysClient.sync", ["app.Page.sync", "app.later.func@27:48"]),
         -- Names that the generator changes.
         ("k.v1.Keys/toString", "keys/keys.client.KeysClient.toString$", ["app.renamed"]),
         ("k.v1.Keys/Methods", "keys/keys.client.KeysClient.methods$", ["app.renamed"]),
         ("k.v1.Keys/delete", "keys/keys.client.KeysClient.delete", ["app.taken"]),
         ("k.v0.Keys/delete", "first/keys.KeysClient.delete", ["app.byVersionOne"]),
-        ("k.v2.Keys/GetAPIKey", "made/keys.client.KeysClient.getAPIKey", ["app.byDeclaration"])] do
-        expectEq op (← whoSends op) (s!"gen/{client}" :: users.map ("src/" ++ ·))
+        -- Only declared, so the class has no code that sends. Who calls it does, by the comment of the member.
+        ("k.v2.Keys/GetAPIKey", "", ["app.byDeclaration"])] do
+        expectEq op (← whoSends op) ((if client == "" then [] else [s!"gen/{client}"]) ++ users.map ("src/" ++ ·))
       step (← q.answer 0 ["ask", "server.load", "--back"]) "src/app.Page.open" "src/app.ts:23"
       reaches (← q.answer 0 ["ask", "app.Page.open"]) "operation:k.v1.Keys/GetAPIKey"
       -- The class is asked for as before. The double implements a type that is made from the interface.
@@ -380,29 +397,31 @@ export function callN() { s.i.n(); }\n")]
       expect "the double has the same signature" ((← (← items j "same_signature").mapM (text · "name")).contains "src/app.Double.getAPIKey") j.compress
     q.case "what a client of protobuf-ts can send without showing it" do
       let ask := sends "k.v1.Keys/Sync"
-      for (says, code, why) in [
-        ("a transport", "export function raw(m: any) { return transport.unary(m, {}, {}); }", "sends with unary of protobuf-ts, and it is not known for which operation"),
-        ("the description of a service", "import { Keys as K } from \"../gen/keys/keys\";\nexport function all(f: (s: object) => void) { f(K); }", "hands on the description of k.v1.Keys"),
-        ("the list of a client", "export function list(c: KeysClient) { return c.methods; }", "hands on the description of KeysClient"),
-        ("a method whose name is computed", "export function any(c: IKeysClient, m: string) { return (c as any)[m]({}); }", "takes a member whose name is computed: m"),
-        ("an interceptor", "import type { RpcInterceptor } from \"@protobuf-ts/runtime-rpc\";\nexport const other: RpcInterceptor = {};", "uses @protobuf-ts/runtime-rpc, and this client of gRPC is not read"),
-        ("the whole package", "import * as rpc from \"@protobuf-ts/runtime-rpc\";\nexport const s = rpc.stackIntercept;", "uses @protobuf-ts/runtime-rpc, and this client of gRPC is not read")] do
-        let old ← q.read app
-        q.append app (code ++ "\n")
-        group says do openFor (← q.answer 3 ask) why
-        q.write app old
-      -- Another service is not in the hands of who has this one.
-      q.append app "import { Keys as K } from \"../gen/keys/keys\";\nexport const kept = [K, K.typeName];\n"
-      discard <| q.answer 3 (sends "k.v2.Keys/Sync")
+      let old ← q.read app
+      q.append app "export function raw(m: any) { return transport.unary(m, {}, {}); }\n"
+      group "a transport" do openFor (← q.answer 3 ask) "sends, and it is not known for which operation"
+      -- A computed name can be each member of the client, also behind a cast.
+      q.write app (old ++ "export function any(c: IKeysClient, m: string) { return (c as any)[m]({}); }\n")
+      group "a method whose name is computed" do expect "it can be each one" ((← whoSends "k.v1.Keys/Sync").contains "src/app.any") "src/app.any"
+      -- Who only hands a description to code outside sends nothing here. What that code does with it is its own.
+      for (says, code) in [
+        ("the description of a service", "import { Keys as K } from \"../gen/keys/keys\";\nexport function all(f: (s: object) => void) { f(K); }"),
+        ("the list of a client", "export function list(c: KeysClient) { return c.methods; }"),
+        ("an interceptor", "import type { RpcInterceptor } from \"@protobuf-ts/runtime-rpc\";\nexport const other: RpcInterceptor = {};"),
+        ("the whole package", "import * as rpc from \"@protobuf-ts/runtime-rpc\";\nexport const s = rpc.stackIntercept;")] do
+        q.write app (old ++ code ++ "\n")
+        group says do discard <| q.answer 0 ask
+      q.write app old
     q.case "a generated client that is not understood" do
       q.edit "gen/keys/keys.client.ts" "methods = Keys.methods;" "methods = [...Keys.methods];"
       expectEq "by the comments" (← whoSends "k.v1.Keys/Upload2_part") ["gen/keys/keys.client.KeysClient.upload2Part", "src/app.upload"]
       q.write "gen/keys/keys.client.ts" ((← q.read "gen/keys/keys.client.ts").replace "@generated from protobuf rpc" "from")
-      openFor (← q.answer 3 (sends "k.v0.Keys/Sync")) "sends an operation whose name is not found"
-      openFor (← q.answer 3 ["ask", "app.upload"]) "sends an operation whose name is not found"
+      -- Without the comments the list of the class still says which operations there are, and each method can be each of them.
+      (← q.run ["ask", "gen/keys/keys.client.KeysClient.upload2Part", "--to", "operation:k.v1.Keys/Upload2_part"]).says ["? yes"]
     q.case "without the packages of protobuf-ts" do
       IO.FS.removeDirAll (q.dir / "node_modules")
-      openFor (← q.answer 3 (sends "k.v1.Keys/Sync")) "uses @protobuf-ts/runtime-rpc, and this client of gRPC is not read"
+      let j ← q.answer 3 (sends "k.v1.Keys/Sync"); openFor j "calls sync of a value that nobody knows"
+      expect "who calls it, by the comments" ((← (← items j "uses").mapM (text · "name")).contains "src/app.Page.sync") j.compress
 
     -- `sends` and `serves` of code that nobody knows count only where a client can be.
     p.case "a word that is no library" do

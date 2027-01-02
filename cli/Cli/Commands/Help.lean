@@ -37,6 +37,7 @@ def commands : List Command := [
       -o name and -o line (file:line:text) are for other programs: what can be missing is on standard error.")] },
   { name := "ask", rows := [("mitos ask <name>... [--back] [--direct] [--in <folder>]... [--lang go|typescript|lean|c] [--use grpc] [--json] [--all]",
 "      What a function, an operation or another named thing reaches, step by step. With --back: what reaches it.
+      What it comes to only if a library runs what it was given stands apart: ten names at most, or how many there are. --all lists them.
       --direct stops after one step. --in shows only what is in a folder or file, and several show what is in any of them.
       If neither mitos.toml nor --use says what to read, it takes the languages that are here and says which. For --use, `grpc`, `go`, `typescript` and
       `javascript` are the same one, with or without gRPC. `lean` is for Lean."),

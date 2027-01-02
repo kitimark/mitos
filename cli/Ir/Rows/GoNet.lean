@@ -44,9 +44,9 @@ def serverOf (h : At) : List Do :=
 /-- A request that comes through this router, by this path. It stands between the two like a router. -/
 def through (self : At) (path : Option At) : List Do := .make (l "request") "request" :: below (v "request") self path
 
-/-- The fact of a route. `runs` is what a request starts, and `handler` the part of it that is for this route alone. -/
+/-- The fact of a route. Who registers it leads to the handler: requests come because of that. `runs` is what a request starts, and `handler` the part of it that is for this route alone. -/
 def route (dialect : String) (self : At) (method path handler : At) (runs : List Do) : List Do × List Made :=
-  ([.text (l "dialect") dialect, .give (l "route") "route", .tell "serves HTTP" [v "dialect", method, path, v "route", self, handler]] ++
+  ([.text (l "dialect") dialect, .give (l "route") "route", .tell "serves HTTP" [v "dialect", method, path, v "route", self, handler], run (v "route") []] ++
     line self ++ [to (v "line") " routes" (v "route")],
    [{ name := "route", params := 0, outs := 0, body := .foreign (l "w") :: runs }])
 
@@ -223,13 +223,13 @@ def grpc : List Row :=
   -- What generated code writes into these is only read there, and the rows above say what the server does with it.
   ["ServiceDesc", "MethodDesc", "StreamDesc", "UnaryServerInfo", "StreamServerInfo"].map (fun t => { callee := s!"set {G}{t}", word := "", body := [] }) ++
   ["Serve", "Stop", "GracefulStop", "GetServiceInfo", "ServeHTTP"].map (fun m => row s!"(*{G}Server).{m}" []) ++ ["Close", "Connect", "GetState", "Target"].map (fun m => row s!"(*{G}ClientConn).{m}" []) ++
-  [(s!"({G}ServiceRegistrar).RegisterService", true), (s!"(*{G}Server).RegisterService", false)].map fun (c, more) => { row c ([.tell "serves gRPC" [a 0, a 1, a 2], .give (l "serve") "serve"]) (serve :: (List.range methodsAtMost).map intercept ++ [{ name := "dec", params := 1, body := [] }]) with more }
+  [(s!"({G}ServiceRegistrar).RegisterService", true), (s!"(*{G}Server).RegisterService", false)].map fun (c, more) => { row c ([.tell "serves gRPC" [a 0, a 1, a 2], .give (l "serve") "serve", run (v "serve") []]) (serve :: (List.range methodsAtMost).map intercept ++ [{ name := "dec", params := 1, body := [] }]) with more }
 
 /-- Connect, version 1. A client is made for one operation, with its address. -/
 def connect : List Row :=
   let P := "connectrpc.com/connect."
   let C (n : String) := row s!"(*{P}Client[Req, Res]).{n}" [at' (l "op") (a 0) " op", .tell "sends gRPC" [a 0, v "op"]]
-  let H (n : String) : Row := row s!"{P}{n}" [.give (l "serve") "serve", .tell "serves one gRPC" [a 0, v "serve"], .make out "handler"] [{ name := "serve", params := 0, outs := 0, body := [.foreign (l "w"), run (a 1) [v "w", v "w", v "w"]] }]
+  let H (n : String) : Row := row s!"{P}{n}" [.give (l "serve") "serve", .tell "serves one gRPC" [a 0, v "serve"], run (v "serve") [], .make out "handler"] [{ name := "serve", params := 0, outs := 0, body := [.foreign (l "w"), run (a 1) [v "w", v "w", v "w"]] }]
   row s!"{P}NewClient" [.make out "client", to out " op" (a 1)] :: ["CallUnary", "CallClientStream", "CallServerStream", "CallBidiStream", "CallClientStreamSimple", "CallBidiStreamSimple"].map (fun n => { C n with results := 2 }) ++
   ["NewUnaryHandler", "NewUnaryHandlerSimple", "NewClientStreamHandler", "NewClientStreamHandlerSimple", "NewServerStreamHandler", "NewServerStreamHandlerSimple", "NewBidiStreamHandler"].map H
 

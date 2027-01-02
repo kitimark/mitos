@@ -30,6 +30,8 @@ structure Ways where
   /-- The function of a parameter, and its number. -/
   params : HashMap Name (String × Nat)
   callers : HashMap String (List Call)
+  /-- The methods of a type. -/
+  impls : HashMap String (List Impl)
   back : Array (List Nat)
   /-- The texts that a text is made of. -/
   pieces : Array (List Nat)
@@ -52,6 +54,11 @@ def fieldOf (p : Name) : Option (String × String) :=
 
 /-- `shop.t3` of `shop.t3.shop.row.p`, if it is this field of this type. -/
 def structOf (t f : String) (a : Name) : Option String := (a.text.dropSuffix? ("." ++ t ++ f)).map (·.copy)
+
+/-- `b.c` and `c` of `a`, `b`, `c`. -/
+def ends : List String → List String
+  | [] | [_] => []
+  | _ :: t => ".".intercalate t :: ends t
 
 /-- The options that a row makes in a call. Each call makes new ones, so what one puts there no other one finds. -/
 def eachCall (o : Name) : Bool := o.text.startsWith "‹" && o.text.endsWith "› config"
@@ -99,13 +106,22 @@ def Ways.of (units : List Unit) (W : Words) : Ways := Id.run do
     match (d.text.splitOn ".").reverse with
     | _ :: rest =>
       let front := ".".intercalate rest.reverse
-      for t in types do if front.endsWith ("." ++ t) then
+      -- Each end of the name that is a type.
+      for t in ends rest.reverse do if types.contains t then
         let x := (front.dropEnd (t.length + 1)).copy
         unless (rows.getD t []).contains x do rows := rows.insert t (x :: rows.getD t [])
     | [] => pure ()
   let named := HashMap.ofList (defs.toList.map fun (d, _) => (d.text, d))
   let fields := group (fun d => ((fieldOf d).map (·.1)).getD "") (defs.toList.filterMap fun (d, _) => if (fieldOf d).isSome then some d else none)
-  return { words := W, defs, params, callers, back, pieces, plain, rows, named, fields }
+  return { words := W, defs, params, callers, impls, back, pieces, plain, rows, named, fields }
+
+/-- The methods with this name of a type of the project. -/
+def Ways.methods (D : Ways) (t word : String) : List String := (D.impls.getD t []).filterMap fun i => if i.word == word then some i.fn.text else none
+/-- The functions that a call surely or perhaps runs, if it says which ones. -/
+def Ways.made (D : Ways) (c : Call) : List String := match c.callee with
+  | .known f => [f.text]
+  | .method q m => ((D.words.others q).flatMap fun | .inst t => D.methods t m.word | _ => []).eraseDups
+  | .value _ => []
 
 /-- One way to a call: the calls that lead there, from the inside, and which row of a table is meant. -/
 structure Way where
@@ -230,14 +246,14 @@ def Ways.rests (D : Ways) (w : Way) (site : String) : Nat → List Name → Nat 
           | .copy a => if (fieldOf a).isSome then r else match (fieldOf p).bind fun (t, f) => (structOf t f a).map (t, ·) with
             | some x => D.rests { w with rows := x :: w.rows } site n on level p r
             | none => D.rests w site n (p :: on) level a r
-          | .out c => match c.callee.static with | some f => { r with makers := f :: r.makers } | none => r
+          | .out c => { r with makers := D.made c ++ r.makers }
           | _ => r) r
         | none => { r with types := t :: r.types }
       | none => (D.defs.getD p []).foldl (fun r d => match d with
         | .copy a => D.rests w site n (p :: on) level a r
         | .load b _ => D.rests w site n (p :: on) level b { r with loads := b :: r.loads }
         | .join a b => D.rests w site n (p :: on) level b (D.rests w site n (p :: on) level a r)
-        | .out c => match c.callee.static with | some f => { r with makers := f :: r.makers } | none => r
+        | .out c => { r with makers := D.made c ++ r.makers }
         | _ => r) r
 
 /-- More ways than this to one call are not told apart. -/

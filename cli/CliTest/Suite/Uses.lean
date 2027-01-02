@@ -103,13 +103,17 @@ def uses : Suite where
       (".gitignore", ".lake/\nlake-manifest.json\n"),
       ("mitos.toml", "[[check]]\nrun = \"lake build\"\nwhen = \"every push\"\n"),
       ("W/Loop.lean", "def loop (n : Nat) : Nat := go n + 1\n  where\n  go : Nat → Nat\n    | 0 => 7\n    | n + 1 => go n\ndef loop.apart : Nat := 1\n"),
-      ("W/Spec.lean", "import W.Loop\ntheorem go_zero : loop.go 0 = loop.go 0 := rfl\n"), ("W/Deep.lean", "def deep : Nat := 3\n"), ("W/Around.lean", "import W.Deep\ndef around : Nat := go\n  where\n  go :=\n    deep\n"), ("W/Turn.lean", "partial def turn (n : Nat) : Nat := go n\n  where\n  go (n : Nat) : Nat := if n = 0 then 0 else\n    turn (n - 1)\nstructure Plain where\n  one : Nat\n"), ("W/Caller.lean", "import W.Loop\ndef caller : Nat := loop 3\n"), ("W/Apart.lean", "import W.Loop\ndef far : Nat := loop.apart\n")]
+      ("W/Spec.lean", "import W.Loop\ntheorem go_zero : loop.go 0 = loop.go 0 := rfl\n"), ("W/Hid.lean", "private def twin : Nat := 3\ndef shower : Nat := twin\n"), ("W/Open.lean", "def twin : Nat := 4\n"), ("W/Deep.lean", "def deep : Nat := 3\n"), ("W/Around.lean", "import W.Deep\ndef around : Nat := go\n  where\n  go :=\n    deep\n"), ("W/Turn.lean", "partial def turn (n : Nat) : Nat := go n\n  where\n  go (n : Nat) : Nat := if n = 0 then 0 else\n    turn (n - 1)\nstructure Plain where\n  one : Nat\n"), ("W/Caller.lean", "import W.Loop\ndef caller : Nat := loop 3\n"), ("W/Apart.lean", "import W.Loop\ndef far : Nat := loop.apart\n")]
     discard <| must w.dir "lake" #["build"]
     let using_ : CheckM (List String) := do
       return (← (← items (← w.answer 0 ["checks"]) "checks").mapM fun c => return (← texts c "uses") ++ (← texts c "may_use")).flatten.mergeSort
     w.case "a function after `where` that uses the one around it" do
       expectEq "turn" ((← items (← w.answer 0 ["uses", "turn", "--use", "lean"]) "itself").length) 1
       expectEq "Plain" ((← items (← w.answer 0 ["uses", "Plain", "--use", "lean"]) "itself").length) 0
+    w.case "a place means the declaration there, also if another file has the name" do
+      (← w.run ["uses", "W/Hid.lean:1", "--use", "lean"]).says ["(W/Hid.lean:1), who uses it: 1 user", "shower  W/Hid.lean:2"]
+      (← w.run ["ask", "W/Hid.lean:1", "--back", "--use", "lean"]).says ["(W/Hid.lean:1), what reaches it: 1 declaration"]
+      (← w.run ["uses", "W/Open.lean:1", "--use", "lean"]).says ["(W/Open.lean:1), who uses it: nobody"]
     w.case "a use in a function after `where` says so" do
       (← w.run ["uses", "deep", "--use", "lean"]).says ["  around  W/Around.lean:5  in its go   deep"]
     w.case "an edit in a function after `where`, which a theorem speaks of" do

@@ -18,7 +18,7 @@ for lang in only or [x for x in ("js", "go", "c", "cpp") if readers.get(x)]:
     d = f"{here}/{lang}"
     ran = dict(l.split("\t") for l in out(runs[lang], cwd=d).strip().split("\n"))
     to, holes = collections.defaultdict(set), collections.defaultdict(set)
-    for l in out([ir, "reach", readers[lang], d, "--links", "x"], env={**os.environ, "EXACT": "1"}).split("\n"):
+    for l in out([ir, "reach", readers[lang], d, "--links", "x"]).split("\n"):
         f = l.split("\t")
         if len(f) == 3: (holes[f[0]].add(f[2]) if f[1] == "?" else to[f[0]].add(f[1]))
     last = lambda n: n.split("/")[-1].split(".")[-1]

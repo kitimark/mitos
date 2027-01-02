@@ -127,7 +127,8 @@ def grpc : Suite where
     feed "such a type with another shape" "" (wrap "" "method, a, r" ++ asks "Conn") do
       reaches (← p.answer 0 ["ask", "checkout.asks", "--use", "grpc"]) "operation:f.Feed/Get"
     -- `proxy.Open` starts a server of its own. gRPC gives its interceptor the handler of the operation that is called. If the interceptor keeps it,
-    -- nobody knows any more of which one it is, so it can be each.
+    -- nobody knows any more of which one it is, so it can be each. But nothing is registered on that server, and it is dropped. So no request comes to it, and the interceptor
+    -- never runs: `Open` leads to no other handler.
     let proxy (option code : String) := "package main\nimport (\n\t\"context\"\n\t\"google.golang.org/grpc\"\n)\n" ++ "
 type ProxyServer interface{ Open() }
 type proxy struct{}
@@ -144,10 +145,8 @@ func (proxy) Open() { grpc.NewServer(" ++ option ++ ") }\n" ++ code
       p.write s!"{program}/proxy.go" code
       let args := ["ask", target, "--back", "--use", "grpc"]
       let j ← p.answer 0 args
-      reaches j s!"operation:{own}"; reaches j "operation:p.Proxy/Open"
-      expectEq "only one is apart" (← (← items (← key j "apart") "names").mapM (text · "name")) ["p.Proxy/Open"]
-      (← p.run args).says ["missing: none", "1 operation of these only through an interceptor of gRPC", "operation p.Proxy/Open"]
-      (← p.run ["ask", "p.Proxy/Open", "--to", target, "--use", "grpc"]).says ["? yes, in ", "This way goes through an interceptor of gRPC"]
+      reaches j s!"operation:{own}"; noReach j "p.Proxy/Open"
+      (← p.run ["ask", "p.Proxy/Open", "--to", target, "--use", "grpc"]).says ["? no"]
       (← p.run ["ask", own, "--to", target, "--use", "grpc"]).silent "This way goes through"
     only "an operation that an interceptor leads to" "handler.Status.Check" "mitos.status.v1.Status/Check" (proxy "grpc.UnaryInterceptor(logs)" unary) "status/cmd/north"
     p.case "an interceptor in a program that does not have the handler" do
@@ -169,12 +168,33 @@ func serveWatch(s *grpc.Server) { s.RegisterService(&watchDesc, watch{}) }\n")
       p.write "status/cmd/north/proxy.go" only
       let j ← p.answer 0 ["ask", "handler.Status.Check", "--back", "--use", "grpc"]
       reaches j "operation:mitos.status.v1.Status/Check"; noReach j "p.Proxy/Open"
-      -- Who asks about the interceptor itself gets what it hands on to.
-      reaches (← p.answer 0 ["ask", "north.logs", "--use", "grpc"]) "code:status/internal/handler.Status.Check"
-      -- `north` has a server with this service too, and which of the two gets an interceptor is not followed. `checkout` has only the proxy.
+      -- `north` has a server with this service too, and that one has no interceptor.
+      let j ← p.answer 0 ["ask", "north.logs", "--use", "grpc"]; reaches j "code:status/cmd/north.seen"; noReach j "handler.Status.Check"
       p.write "checkout/cmd/checkout/proxy.go" only
       let j ← p.answer 0 ["ask", "checkout.seen", "--back", "--use", "grpc"]
-      reaches j "operation:p.Proxy/Open"; noReach j "Status/Check"
+      noReach j "p.Proxy/Open"; noReach j "Status/Check"
+    p.case "an interceptor of a server with many operations" do
+      let code ← IO.FS.readFile (c.cli / "CliTest/testdata/interceptors/main.go")
+      let here := "checkout/cmd/around/main.go"
+      p.write here code
+      let all := ["got", "put", "watched", "saw", "done"]
+      let leads (op : String) (fs : List String) : CheckM Unit := do
+        let j ← p.answer 0 ["ask", op, "--use", "grpc"]
+        for f in fs do reaches j s!"code:checkout/cmd/around.{f}"
+        for f in all do unless fs.contains f do noReach j s!"cmd/around.{f}"
+      -- Each operation goes through the interceptor to its own handler, and the second server has none.
+      for (op, fs) in [("f.Feed/Get", ["got", "seen"]), ("f.Feed/Put", ["put", "seen"]), ("f.Feed/Watch", ["watched", "streamed"]), ("f.Feed/See", ["saw", "streamed"]), ("o.Other/Do", ["done"])] do leads op fs
+      let r ← p.run ["ask", "f.Feed/Get", "--use", "grpc"]; r.silent "interceptor of gRPC"
+      -- Who asks about the interceptor itself gets what it hands on to.
+      let j ← p.answer 0 ["ask", "around.logs", "--use", "grpc"]; for f in ["got", "put", "seen"] do reaches j s!"code:checkout/cmd/around.{f}"
+      -- One that keeps the handler can have the one of another operation of its server, and the answer says by what.
+      for (kind, old, type, op, other) in [("unary", "return h(ctx, req)", "grpc.UnaryHandler", "f.Feed/Get", "put"), ("stream", "return h(srv, s)", "grpc.StreamHandler", "f.Feed/Watch", "saw")] do
+        group kind do
+          p.write here (code.replace old ("kept = h\n\t" ++ old.replace "h(" "kept(") ++ s!"\nvar kept {type}\n")
+          let j ← p.answer 0 ["ask", op, "--use", "grpc"]; reaches j s!"code:checkout/cmd/around.{other}"; noReach j "cmd/around.done"
+          (← p.run ["ask", op, "--use", "grpc"]).says ["of these only through an interceptor of gRPC"]
+          (← p.run ["ask", op, "--to", s!"around.{other}", "--use", "grpc"]).says ["? yes, in ", "This way goes through an interceptor of gRPC"]
+          leads "o.Other/Do" ["done"]
     p.case "an operation that also has another way" do
       p.write "checkout/cmd/checkout/proxy.go" (proxy "grpc.UnaryInterceptor(logs)); (serves{}).Check(nil, nil" (unary ++
         "type serves struct { statusv1.UnimplementedStatusServer }\nfunc (serves) Check(context.Context, *statusv1.CheckRequest) (*statusv1.CheckResponse, error) { return nil, nil }\n"))
@@ -233,7 +253,7 @@ func serveWatch(s *grpc.Server) { s.RegisterService(&watchDesc, watch{}) }\n")
       let r ← p.run ["ask", "Status.Chek", "--use", "grpc"]; r.code? 1; r.says ["nothing is named Status.Chek"]
     p.case "wirings" do
       let r ← p.run ["ask", "checkout.main"]; r.code? 0 "none"; r.says ["no mitos.toml says what to read, so this took Go (`use = [\"grpc\"]`)"]
-      let r ← p.run ["ask", "main", "--use", "soap"]; r.code? 1 "an unknown one"; r.says ["Mitos has `grpc` for Go, TypeScript, JavaScript (with or without gRPC) and `http` for Go, TypeScript, JavaScript and `lean` for Lean"]
+      let r ← p.run ["ask", "main", "--use", "soap"]; r.code? 1 "an unknown one"; r.says ["Mitos has `grpc` for Go, TypeScript, JavaScript, C, C++ (with or without gRPC) and `http` for Go, TypeScript, JavaScript and `lean` for Lean"]
       for u in ["go", "typescript", "JavaScript"] do
         let r ← p.run ["ask", "checkout.main", "--to", "Status/Check", "--use", u]; r.code? 0 u; r.says ["? yes"]
     -- A client that a person wrote, in a library: its code is not read, so what it sends is not known, and a function of it that cannot send is no open place.

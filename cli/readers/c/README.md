@@ -28,7 +28,23 @@ macros, overloads, templates, conversions and layouts. Mitos builds the reader w
   miss one.
 - **What a lambda names** is named by the function that it is written in.
 - **`extern "C"` in C++** is there for other languages, so anybody can call it, also in a program with a `main`.
-- **A file that does not compile is a gap** with the error, and a symbol that it may have is open.
+- **A file that does not compile is a gap** with the error. Its functions and what they call come from its text, so a question can still start there, and each of them is open.
+- **A file that is compiled more than once** is read once if Clang makes the same text of it, as for a library that is built shared and static.
+
+## In a fresh clone
+
+Nothing has to be set up. The first question builds the reader and reads the project, the next ones take seconds. On 4 processors, one run each:
+
+| Project | First `ask` before | Now | What is not read before a build |
+|---|---|---|---|
+| libuv | 118 s | 41 s | nothing |
+| redis | no answer: it failed after more than 5 minutes | 119 s | 100 of 261 files: `make` has not put the headers of jemalloc there |
+| sqlite3 without `ext/wasm` | 34 s, and it did not know where `sqlite3_step` is | 40 s | 160 of 325 files: the build makes `parse.h` |
+
+- `outline` and `show` read only text and answer in less than 2 s. `uses` takes 3 to 45 s.
+- If a header is missing, the answer says so, and that the build of the project can make it. After one build the files are read.
+- Who wants only a part, such as a library without its tests, gives a `compile_commands.json` with only these files.
+- With `ext/wasm` the first `ask` in sqlite3 gave no answer in 9 minutes. That is its JavaScript, and not this reader.
 
 ## Names
 
@@ -78,7 +94,7 @@ what it hands over, which Go and TypeScript had before (`Ir/Handed.lean`).
 | The same: a way too many | 83.5% | 57.3% |
 | Programs by chance in C that get there: missed | 0 of 2,007 | 0 of 2,709 |
 | sqlite3: links between functions | 19,872 | 19,872 |
-| Lean's kernel and runtime: the same | 29,552 | 29,596 |
+| Lean's kernel and runtime: the same | 29,552 | 29,552 |
 | libuv with its tests: the same | 37,418 | 36,788 |
 | Programs by chance in C++ that do not get there: a plain no | 0 of 479 | 0 of 321 |
 | Calls that really ran, in sqlite3, Lean, libuv and LLVM | 37,187 right | 37,187 right |
@@ -88,7 +104,8 @@ The programs are of other seeds before and after. On the same 400 the plain no w
 
 - **On real code it changes little.** libuv has 1.7% fewer links. In sqlite3 a pointer can be followed at 947 of 17,198 places, and no link goes. Of 12 questions about functions of
   sqlite3, each had the same number of names before and after.
-- **The 44 links more in Lean** all lead to `segv_handler`. They are too many, and why they come is not known.
+- **44 links too many in Lean**, all to `segv_handler`, came up with it. The cause was an older guess: a class that no code seems to make can be any object behind a `void *`. Now a class
+  whose constructor is here counts as made, and the links are gone.
 - **In C++ the programs by chance gain nothing**, and two cases of 123 do. Each `std::function` goes through one function of the library, and that gets all of them. Only who knows which object called it could tell them apart.
 - **What is left in C**: functions that a library calls back, arguments without a name (`...`), and pointers in fields and lists.
 

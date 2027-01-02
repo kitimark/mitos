@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"go/token"
 	"go/types"
 	"os"
 	"regexp"
@@ -38,7 +39,8 @@ func (w *writer) elsewhere(f *ssa.Function, d Fn) {
 	any := w.fresh(nil)
 	w.dark(any, "what assembly gives to a function")
 	for _, m := range a.names {
-		n := w.remote(m)
+		n := w.remote(m.name)
+		w.uses(nameOf(f), n, m.at)
 		args := make([]Name, 12)
 		for i := range args {
 			args[i] = any
@@ -52,6 +54,13 @@ func (w *writer) elsewhere(f *ssa.Function, d Fn) {
 			}
 		}
 		w.calls(Call{Site: w.site(f.Pos()), Callee: Callee{IsCallee: CalleeValue, Value: any}, Args: d.Params})
+	}
+}
+
+// uses is for a place that names a function or a variable of the project, and that is no expression of Go.
+func (w *writer) uses(from, to Name, at string) {
+	if w.r.units[to.Unit] != nil {
+		w.unit.Refs = append(w.unit.Refs, Ref{from, to, "uses", at})
 	}
 }
 
@@ -72,33 +81,44 @@ func (w *writer) remote(s string) Name {
 	return Name{pkg, rest, pkg + "." + rest}
 }
 
+type link struct {
+	local, other string
+	at           token.Pos
+}
+
 // linked reads each `//go:linkname local remote`. It gives a body to a function, here or there, or makes one variable of two.
 func (w *writer) linked() {
 	w.pulls = map[string]string{}
 	for _, l := range linknames(w.src.Syntax) {
-		local, other := l[0], l[1]
+		local, other := l.local, l.other
+		to := w.remote(other)
 		switch o := w.src.Types.Scope().Lookup(local).(type) {
 		case *types.Var:
-			a, b := Name{w.unit.Name, local, w.unit.Name + "." + local}, w.remote(other)
+			a, b := Name{w.unit.Name, local, w.unit.Name + "." + local}, to
 			if w.r.units[b.Unit] == nil {
 				w.dark(a, "a variable of a library, by go:linkname")
 			} else {
 				w.copy(a, b)
 				w.copy(b, a)
+				w.uses(a, b, w.at(l.at))
 			}
 		case *types.Func:
 			if f := w.prog.FuncValue(o); f != nil && f.Syntax() != nil && f.Blocks != nil {
 				w.unit.Symbols = append(w.unit.Symbols, Symbol{other, funcName(o)})
+				w.uses(to, funcName(o), w.at(l.at))
 			} else {
 				w.pulls[local] = other
+				w.uses(funcName(o), to, w.at(l.at))
 			}
 		}
 	}
 }
 
+type asmUse struct{ name, at string }
+
 // asm is a function in assembly.
 type asm struct {
-	names []string // of the functions that its text has
+	names []asmUse // the functions that its text has
 	jumps bool     // it calls what is in a register
 }
 
@@ -131,7 +151,9 @@ func (w *writer) asms() map[string]*asm {
 			return pkg + "." + name
 		}
 		texts, in, macro := map[string]*asm{"": {}}, "", false
+		line := 0
 		for l := range strings.Lines(string(src)) {
+			line++
 			l, _, _ = strings.Cut(strings.TrimRight(l, "\n"), "//")
 			found := asmName.FindAllStringSubmatch(l, -1)
 			if fs := strings.Fields(l); len(found) > 0 && !macro && slices.Contains([]string{"TEXT", "DATA", "GLOBL"}, fs[0]) {
@@ -146,7 +168,7 @@ func (w *writer) asms() map[string]*asm {
 			}
 			for _, m := range found {
 				if k := key(m); k != "" && k != in {
-					at.names = append(at.names, k)
+					at.names = append(at.names, asmUse{k, fmt.Sprintf("%s:%d", w.r.rel(file), line)})
 				}
 			}
 			at.jumps = at.jumps || asmJump.MatchString(l)
@@ -164,13 +186,13 @@ func (w *writer) asms() map[string]*asm {
 				todo = todo[1:]
 				all.jumps = all.jumps || a.jumps
 				for _, n := range a.names {
-					if seen[n] {
+					if seen[n.name] {
 						continue
 					}
-					seen[n] = true
-					if strings.HasSuffix(n, "(SB)") {
-						if texts[n] != nil {
-							todo = append(todo, texts[n])
+					seen[n.name] = true
+					if strings.HasSuffix(n.name, "(SB)") {
+						if texts[n.name] != nil {
+							todo = append(todo, texts[n.name])
 						}
 					} else {
 						all.names = append(all.names, n)

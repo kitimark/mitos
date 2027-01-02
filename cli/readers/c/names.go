@@ -293,8 +293,13 @@ func (w *writer) stands(id string) {
 			continue
 		}
 		s, file := w.symbol(f.link)[0], r.path(m, f.file)
-		if len(r.defs[f.link]) == 0 && own(file) && !w.names.out[s.Text] {
+		if r.codeless(f) && own(file) && !w.names.out[s.Text] {
 			w.names.out[s.Text] = true
+			if c := m.info[id].id; c != "" && len(m.above(id, f, 0)) == 0 { // who calls it gets to what an object has there
+				slot := fmt.Sprintf("%s+%d", c, 8*f.virtual)
+				w.unit.Fns = append(w.unit.Fns, Fn{Name: s, Line: place(file, f.line)})
+				w.call(Call{Site: Name{m.name, s.Text, place(file, f.line)}, Callee: Callee{IsCallee: CalleeMethod, Method: Method{vptr(c), Name{"", slot, slot}}}})
+			}
 			w.unit.Decls = append(w.unit.Decls, Decl{Name: s, Shown: r.spoken(f.link), File: file, First: f.line, Last: f.line, Kind: "method"})
 		}
 		for _, b := range m.above(id, f, 0) {
@@ -516,7 +521,9 @@ func (w *writer) gaps() {
 	gap := func(why, at string) { w.unit.Gaps = append(w.unit.Gaps, Gap{Src: all, Why: why, At: at}) }
 	if m.failed != "" {
 		why := "it does not compile: " + m.failed
-		if w.r.guess != "" {
+		if strings.Contains(m.failed, "file not found") {
+			why += ". If the build of the project makes this file, build it once"
+		} else if w.r.guess != "" {
 			why += ". " + w.r.guess
 		}
 		gap(why, m.name+":1")

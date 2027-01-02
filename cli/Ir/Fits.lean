@@ -57,10 +57,18 @@ def pairs (us : List Unit) : List (Name × Name) := Id.run do
       if found.all Option.isSome then out := out.insertMany (found.filterMap id)
   return out.toList.filter fun (m, n) => m != n
 
+/-- A place that `gives` a type to a library, as references to those of its methods that a library asks for. -/
+def given (us : List Unit) : Ref → List Ref :=
+  let (has, want) := (table us "has", group (·.1) (us.flatMap (·.asks)))
+  fun r => match if r.how == "gives" then has[r.dst]? else none with
+    | none => [r]
+    | some ms => (ms.filter fun (m, s) => (want.getD m.word []).any fun (_, a) => same a s).map fun (m, _) => { r with dst := m }
+
 /-- The pairs as references, in place of what they are made of. They are in the first unit: a pair is of no single one. -/
 def join (us : List Unit) : List Unit :=
+  let given := given us
   let new := (pairs us).map fun (m, n) => ({ src := m, dst := n, how := "can-be", at' := "" } : Ref)
-  (us.map fun u => { u with refs := u.refs.filter fun r => r.how != "has" && r.how != "asks" }).zipIdx.map fun (u, i) => if i == 0 then { u with refs := new ++ u.refs } else u
+  (us.map fun u => { u with refs := (u.refs.filter fun r => r.how != "has" && r.how != "asks").flatMap given }).zipIdx.map fun (u, i) => if i == 0 then { u with refs := new ++ u.refs } else u
 
 /-! ### What code outside can call
 
@@ -78,7 +86,53 @@ def outside (us : List Unit) : (Impl → Bool) × (Name → Bool) × (Impl → B
     let form : HashMap Name String := us.foldl (init := ∅) fun t u => u.refs.foldl (init := t) fun t r => if r.how == "has" then t.insert r.dst r.at' else t
     (fun i => match form[i.fn]? with | some h => (want.getD i.word []).any fun (_, a) => same a h | none => true, find, fun i => i.word.toList.head?.any Char.isUpper)
 
+/-- Whether the reader says that it has each type of this unit, with each of its methods. If a package does not compile or a module could not be loaded, it says that something
+can be anywhere in the unit, and then a type that nobody saw can be there. In Go a package that imports a broken one is broken too. -/
+def whole (u : Unit) : Bool := u.gaps.all (·.src.text != "")
+
+/-- The pairs that `Rules.stands` rules out, from what each interface `asks` for: the method of an interface, and a function that is never behind it. Go lets a value
+stand at an interface only if its type has each of these methods. The method of an interface has the name of the interface that declares it, `(io.Writer).Write`. If no
+unit says what that one asks for, or the signature of a method is not known, nothing is ruled out. A type inside of a function is declared with its place,
+`p.I@a.go:3:7`, and its methods have no place, `(p.I).Run`. So nobody knows here which `p.I` has that method, and a name that is also declared inside of a function
+rules nothing out either. And each unit has to be `whole`: a type that nobody saw can have a method of any type that it embeds, and fit. -/
+def never (us : List Unit) : HashSet (Name × Name) := if !us.all whole then ∅ else
+  let form : HashMap Name String := us.foldl (init := ∅) fun t u => u.refs.foldl (init := t) fun t r => if r.how == "has" then t.insert r.dst r.at' else t
+  let said := table us "asks"
+  let inside := said.fold (init := (∅ : HashSet String)) fun m i _ => match i.text.splitOn "@" with
+    | [_] => m
+    | ps => m.insertMany ((List.range ps.length).map fun n => "@".intercalate (ps.take n))
+  let asks : HashMap String (List (String × String)) := said.fold (init := ∅) fun t i ms => if inside.contains i.text then t else t.insert i.text (ms.map fun (m, s) => (m.word, s))
+  let impls := us.flatMap (·.impls)
+  let has := group (·.type) impls
+  let types := group (·.fn) impls
+  let fits (want : List (String × String)) (t : String) : Bool :=
+    let ms := has.getD t []
+    want.all fun (w, s) => ms.any fun i => i.word == w && (form[i.fn]?.map (same s)).getD true
+  -- Each pair that can be asked for, once.
+  let asked := HashSet.ofList (us.flatMap fun u => u.steps.filterMap fun | .call { callee := .method _ m, .. } => some m | _ => none)
+  let byWord := group (·.word) impls
+  asked.fold (init := ∅) fun no m =>
+    match asks[((m.text.dropPrefix "(").dropSuffix s!").{m.word}").copy]? with
+    | none => no
+    | some want =>
+      let (_, no) := (byWord.getD m.word []).foldl (init := ((∅ : HashMap String Bool), no)) fun (known, no) i =>
+        if no.contains (m, i.fn) then (known, no) else
+        let (known, yes) := (types.getD i.fn []).foldl (init := (known, false)) fun (known, yes) j =>
+          if yes then (known, yes) else match known[j.type]? with
+            | some b => (known, b)
+            | none => let b := fits want j.type; (known.insert j.type b, b)
+        (known, if yes then no else no.insert (m, i.fn))
+      no
+
 /-- These rules know what code outside can call. -/
-def _root_.Ir.Only.Rules.with' (L : Only.Rules) (us : List Unit) : Only.Rules := let (asks, finds, shows) := outside us; { L with asks, finds, shows, unasked := fun i => !asks i }
+def _root_.Ir.Only.Rules.with' (L : Only.Rules) (us : List Unit) : Only.Rules := let (asks, finds, shows) := outside us; let no := never us; { L with asks, finds, shows, unasked := fun i => !asks i, stands := fun m f => !no.contains (m, f) }
+
+/-- **Code that was not read whole rules nothing out**: with one such unit each method can stand behind each method of an interface, as if nobody asked for the form. -/
+theorem stands_open {L : Only.Rules} {us : List Unit} {u : Unit} (hu : u ∈ us) (h : whole u = false) (m f : Name) : (L.with' us).stands m f = true := by
+  have : us.all whole = false := List.all_eq_false.2 ⟨u, hu, by simp [h]⟩
+  simp [Only.Rules.with', never, this]
+
+/-- info: 'Ir.Fits.stands_open' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms stands_open
 
 end Ir.Fits

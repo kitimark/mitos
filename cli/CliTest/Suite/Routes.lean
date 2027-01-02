@@ -109,11 +109,10 @@ def routes : Suite where
         let r ← k.run (ask name ["--back", "--json", "--all"])
         let .ok j := Json.parse r.out | throw (.userError r.show)
         reaches j "operation:GET /api/plan"; reaches j "operation:GET /api/wrapped"; reaches j "operation:GET /api/second"
-      -- `main` sends requests to its own server, and which ones is not known.
-      let j ← k.answer 3 (ask "shop.newPage" ["--back"])
-      openFor j "main.go:74 sends an HTTP request with net/http/httptest.NewRequest"
-      noReach j "operation:GET /api/plan"
-      let r ← k.run (ask "shop.check" ["--back"]); r.says ["over HTTP: nothing more. Links can be missing there, for 1 reason"]
+      -- `main` hands each request to its own router. That is followed as code, so it is a way and no open place.
+      let j ← k.answer 0 (ask "shop.newPage" ["--back"])
+      reaches j "code:shop.main"; reaches j "operation:GET /api/page"; noReach j "operation:GET /api/plan"
+      reaches (← k.answer 0 (ask "shop.check" ["--back"])) "code:shop.main"
     let p ← c.copy "shop" (c.cli / "CliTest/testdata/routes")
     p.case "the router of Go says the same" do compare p servers ask ofGo
     p.case "a route that the router around it never reaches" do
@@ -146,7 +145,8 @@ def routes : Suite where
         for (h, out) in handlers do
           let linked := (out.splitOn "\n").any fun l => has (l ++ " ") s!"operation * /{path} "
           let wider := path.startsWith "old/" && has out "operation * /old/{**} "
-          -- Who answers is said, and nobody else is.
+          -- Who answers is said, and nobody else is. This asks for more than before, when most of these paths were only wanted to be not known: Go says who answers, an open
+          -- place is not enough, and each handler that does not answer fails the check.
           if h == who then expect s!"/{path}: Go says {h}" (linked || wider) out
           else expect s!"/{path} and {h}: Go says {who}" (!linked) out
       reaches (← odd.answer 3 (ask "* /self")) "code:odd.h2"
@@ -154,7 +154,7 @@ def routes : Suite where
     q.case "chi, gorilla, gin, echo and the router of Prometheus say the same" do compare q servers ask ofOthers
     q.case "what a router runs around each handler" do
       -- It is a step on the way, and the handler alone serves the operation.
-      let j ← q.answer 3 (ask "GET /chi/health"); reaches j "code:shop.log.func1"; expectEq "who serves" (← servers j "GET /chi/health") ["shop.health"]
+      let j ← q.answer 0 (ask "GET /chi/health"); reaches j "code:shop.log.func1"; expectEq "who serves" (← servers j "GET /chi/health") ["shop.health"]
     q.case "a router that is not known where the path is registered" do
       q.write "late.go" "package main\n\nimport (\n\t\"net/http\"\n\n\t\"github.com/go-chi/chi/v5\"\n)\n\nfunc late(http.ResponseWriter, *http.Request) {}\n\nfunc Late(r chi.Router) { r.Get(\"/late\", late) }\n"
       openFor (← q.answer 3 (ask "shop.late" ["--back"])) "late.go:11 serves a path in a router that is not known"
@@ -170,6 +170,27 @@ def routes : Suite where
     let corners ← project "corners" (← IO.FS.readFile (c.cli / "CliTest/testdata/corners/main.go"))
     corners.case "a known value decides, and what is not followed is a hole" do
       let r ← exec corners.dir shapes (#["check", corners.dir.toString, reader] ++ ofCorners); r.code? 0; r.says ["25 right, "]
+    let around ← project "around" (← IO.FS.readFile (c.cli / "CliTest/testdata/around/main.go"))
+    around.case "one function that stands around the handlers of many routes" do
+      let paths := (List.range 13).map fun i => s!"/{i + 1}"
+      let said := (← must around.dir "go" (#["run", "."] ++ paths.toArray)).splitOn "\n"
+      for (path, i) in paths.zipIdx 1 do
+        let some ran := said.findSome? fun l => (l.dropPrefix? (path ++ " ")).map (·.copy.splitOn " ") | throw (.userError s!"nobody answered {path}: {said}")
+        let j ← around.answer 0 (ask (if i < 12 then s!"* {path}" else s!"GET {path}"))
+        -- All that really ran.
+        for f in ran do reaches j s!"code:shop.{f}"
+        -- No handler of another route, where each call on the way says which one it hands on to. `inner` does it in a closure, `mw` has it in a field, and `keep` in a variable of all.
+        unless [2, 3, 4, 5, 9, 10].contains i do for k in List.range' 1 13 do if k != i then noReach j s!"code:shop.h{if k < 10 then "0" else ""}{k}"
+      let r ← around.run (ask "shop.deny" ["--back", "--all"]); r.says ["operation * /1 ", "operation GET /12 "]; r.silent "operation * /7 "
+    -- The repository of a router, which has its own code and its own pages.
+    let own ← c.project "chi" [("go.mod", "module github.com/go-chi/chi/v5\n\ngo 1.24\n"), ("mux.go", "package chi\n\nimport \"net/http\"\n\ntype Mux struct{ all map[string]http.HandlerFunc }\n\nfunc NewRouter() *Mux { return &Mux{all: map[string]http.HandlerFunc{}} }\n" ++
+      "func (m *Mux) Get(path string, h http.HandlerFunc)  { m.add(path, h) }\nfunc (m *Mux) add(path string, h http.HandlerFunc) { m.all[path] = h; checked() }\nfunc checked()                                      {}\n"),
+      ("pages/pages.go", "package pages\n\nimport (\n\t\"net/http\"\n\n\t\"github.com/go-chi/chi/v5\"\n)\n\nfunc a(http.ResponseWriter, *http.Request) {}\nfunc b(http.ResponseWriter, *http.Request) {}\n\nfunc Pages() { r := chi.NewRouter(); r.Get(\"/a\", a); r.Get(\"/b\", b) }\n")]
+    own.case "the package of a router itself" do
+      let ops := ((← own.run (ask "pages.a" ["--back", "--all"])).out.splitOn "\n").filter (has · "operation GET")
+      expect "only its own path" (ops.length == 1 && ops.all fun l => l.trimAscii.copy.startsWith "operation GET /" && has l "/a ") (toString ops)
+      -- What the row says stands next to the code, and not in its place.
+      reaches (← own.answer 0 (ask "pages.Pages")) "code:v5.checked"
     -- Longer runs are by hand, with other seeds (`testdata/shapes/shapes.go`).
     for seed in ["1", "2"] do
       let p ← project s!"shapes{seed}" (← must c.tmp shapes #["write", seed, "50"])

@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"go/types"
 	"hash/fnv"
+	"os"
 	"reflect"
 	"runtime"
 	"slices"
@@ -39,6 +40,8 @@ type library struct {
 	mod     *module
 	files   []string
 	imports map[string]*packages.Package // as the source writes them
+	edits   []string                     // those of the files that somebody can edit, such as in `vendor`. What Go keeps in its cache and in GOROOT never changes
+	text    string                       // stands for what is in them
 }
 
 // libWord stands for the packages that are in the build now. The unit rests on it, since each import in the project can bring more.
@@ -48,6 +51,19 @@ func (r *reader) libWord() string {
 		fmt.Fprintln(h, p, r.libraries[p].files)
 	}
 	return fmt.Sprintf("libraries %x", h.Sum64())
+}
+
+func (l *library) hash() string {
+	if l.text == "" {
+		h := fnv.New64a()
+		for _, f := range l.edits {
+			b, err := os.ReadFile(f)
+			fmt.Fprintln(h, len(b), err)
+			h.Write(b)
+		}
+		l.text = fmt.Sprintf("%x", h.Sum64())
+	}
+	return l.text
 }
 
 func (r *reader) library(m *module, p *packages.Package) {
@@ -62,6 +78,9 @@ func (r *reader) library(m *module, p *packages.Package) {
 	for _, f := range p.GoFiles { // two modules can have two versions of it
 		if !slices.Contains(l.files, f) {
 			l.files = append(l.files, f)
+			if p.Module != nil && !strings.Contains(f, "/pkg/mod/") {
+				l.edits = append(l.edits, f)
+			}
 		}
 	}
 	for path, i := range p.Imports {
@@ -103,6 +122,11 @@ func (r *reader) libs() Unit {
 	each(func(i int) { libs[i] = all[i].says(alias) })
 	r.reflects(libs)
 	u := Unit{Name: libsUnit, Rests: []string{r.libWord()}, Asked: []Question{goEnv, driver}, Asks: union(libs), Finds: finders(libs)}
+	for _, l := range sorted(r.libraries) {
+		for _, f := range r.libraries[l].edits {
+			u.Asked = append(u.Asked, Question{IsQuestion: QuestionFile, File: r.rel(f)})
+		}
+	}
 	for _, q := range r.list {
 		if q.IsQuestion == QuestionFile && !strings.HasSuffix(q.File, ".go") {
 			u.Asked = append(u.Asked, q)

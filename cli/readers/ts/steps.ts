@@ -1,6 +1,6 @@
 // The steps of a source file. Each expression gives a step, or `any`.
 import ts from "typescript"
-import { bare, isAssign, required, tags, ways } from "./facts.ts"
+import { bare, isAssign, required, tags, tagsIn, ways } from "./facts.ts"
 import type { Callee, Fn, Name, Step, Unit, Val } from "./pen.ts"
 import { declare, gaps } from "./refs.ts"
 import { less } from "./less.ts"
@@ -110,12 +110,13 @@ class Writer {
     this.call(at, { is: "method", p: x, m: { unit: "", word, text: word } }, [x, ...args], out)
   }
   /** `lib`: a description of a library has this part. */
-  read(at: ts.Node, x: Name, k: Key, lib = false): Name {
+  /** `said`: a step beside this one says what the language does with a part of this name. */
+  read(at: ts.Node, x: Name, k: Key, lib = false, said = false): Name {
     if (!x.text) return none
     const d = this.fresh()
     this.part(d, x, k, lib)
     // A list or a function of the project has this from the language, and no step says what it does. Any other part that no code makes is not there.
-    if (!lib && "name" in k && !this.p.makes(k.name) && this.p.ofLanguage(k.name)) {
+    if (!lib && !said && "name" in k && !this.p.makes(k.name) && this.p.ofLanguage(k.name)) {
       const part: Name = this.p.any("way", ways.tag) ? { unit: this.u, word: "", text: `${this.line(this.here)} has .${k.name}` } : d // the rows look for this name, see `withTags`
       this.is(part, outside); if (part !== d) this.copy(d, part)
     }
@@ -817,12 +818,15 @@ class Writer {
       if (inProject(g) && this.namesModule(b.expression) && !ts.isClassLike(g.parent) && !ts.isObjectLiteralExpression(g.parent) && !this.p.writes(word) && !ts.isBinaryExpression(g.parent)) { this.expr(b.expression); return known(g, none) } // of a namespace
       const x = this.expr(b.expression)
       if (ts.isElementAccessExpression(b)) this.text(b.argumentExpression)
-      for (const [what, name] of this.told(s)) this.call(b, { is: "known", f: { unit: "library", word: "", text: `library doc ${what}` } }, [x, this.value({ is: "text", text: name }), ...args])
+      // A name that only a run knows can be the one of each member, also if the code has a cast there.
+      const each = !("name" in k) && this.p.any("way", ways.tag) ? this.c.getPropertiesOfType(this.type(bare(b.expression) as ts.Expression)) : []
+      for (const [what, name] of each.length ? each.flatMap(s => this.told(s)) : this.told(s)) this.call(b, { is: "known", f: { unit: "library", word: "", text: `library doc ${what}` } }, [x, this.value({ is: "text", text: name }), ...args]) // a class has its code too
       const l = s ? this.isLibrary(s) ? this.outer(s, s.name) : undefined : this.unknownLibrary(b)
       if (l) {
         if (!this.ofLibrary(b.expression) && x.text && this.p.makes(word)) this.own(b, x, word, args)
         return [{ is: "known", f: l }, [x, ...args]]
       }
+      if (x.text && this.byLanguage(b).length) return [{ is: "value", p: this.read(b, x, k, false, true) }, [x, ...args]]
       const f = this.read(b, x, k)
       // A value without a type can be a list or a map, also if something of the project has a method with this name.
       if (x.text && "name" in k && this.type(b.expression).flags & (T.Any | T.Unknown) && this.p.ofLanguage(k.name)) return [{ is: "value", p: this.both(f, this.other()) }, [x, ...args]]
@@ -830,13 +834,18 @@ class Writer {
     }
     return [{ is: "value", p: this.expr(e) }, [none, ...args]]
   }
-  /** What a comment says of a member that only a type describes, as a generator writes it. A row can know what a call of it does. */
+  /** The types of the language that a value without a type can be here, if it is asked for a method of them. */
+  byLanguage(b: ts.Node): string[] {
+    return ts.isPropertyAccessExpression(b) && this.type(b.expression).flags & (T.Any | T.Unknown) ? this.p.languageTypes(b.name.text) : []
+  }
+  /** What a comment says of a member, as a generator writes it. A row can know what a call of it does. */
   told(s: ts.Symbol | undefined): [string, string][] {
     if (!s || !this.p.any("way", ways.tag)) return []
     return (s.declarations ?? []).flatMap(d => {
-      if (!ts.isTypeElement(d) || this.p.outside(d)) return []
-      const text = d.getSourceFile().text
-      return (ts.getLeadingCommentRanges(text, d.pos) ?? []).flatMap(c => tags(text.slice(c.pos, c.end)))
+      if (!ts.isTypeElement(d) && !ts.isMethodDeclaration(d) || this.p.outside(d)) return []
+      const text = d.getSourceFile().text, comments = (n: ts.Node) => (ts.getLeadingCommentRanges(text, n.pos) ?? []).map(c => text.slice(c.pos, c.end))
+      const own = comments(d), around = ts.isInterfaceDeclaration(d.parent) || ts.isClassDeclaration(d.parent) ? comments(d.parent) : []
+      return own.flatMap(c => [...ts.isTypeElement(d) ? tags(c) : [], ...around.flatMap(a => tagsIn(a, c))])
     })
   }
   /** Such a member as a value: a function that makes this call. */
@@ -897,6 +906,8 @@ class Writer {
     const [as, s] = this.args(e.arguments)
     if (ts.isIdentifier(b) && b.text === "eval" && this.isLibrary(this.p.symbol(b))) return this.call(e, { is: "value", p: this.any("eval") }, as, out) // runs a text here
     const [c, xs] = this.callee(e.expression, as, s)
+    // `data.items.map(f)` runs `f` if that is a list, and nobody has to know a type for it.
+    if (c.is === "value" && xs[0]?.text) for (const t of this.byLanguage(b)) { const word = (b as ts.PropertyAccessExpression).name.text; this.call(e, { is: "known", f: { unit: "library", word, text: `library js.${t}.${word}` } }, xs, out) }
     return this.ran(e, c, xs, out)
   }
   /** Does this begin at something that nothing here declares, as `client` in `client.of(x).list`? */
@@ -911,7 +922,8 @@ class Writer {
   }
   /** The call, and what it gives. Of a library only the type is known here, and that stands beside the result. */
   ran(e: ts.Expression, c: Callee, args: Name[], out: Name): Name {
-    if (c.is === "value" && out.text && this.type(e).flags & T.Any && this.fromNowhere(e)) this.strange(out)
+    // What a method of the language gives is said by the calls beside this one, as for `data.items.filter(f)`.
+    if (c.is === "value" && out.text && this.type(e).flags & T.Any && !(ts.isCallExpression(e) && this.byLanguage(bare(e.expression)).length) && this.fromNowhere(e)) this.strange(out)
     if (c.is !== "known" || this.p.files.has.has(c.f.unit)) return this.call(e, c, args, out)
     const v = this.given(this.type(e))
     if (!v.text) return this.call(e, c, args)

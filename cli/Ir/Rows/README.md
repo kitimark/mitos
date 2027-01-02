@@ -5,8 +5,8 @@ for all projects. `Unit.withRows` puts the steps of the row in place of each cal
 
 | File | What is in it |
 |---|---|
-| `Basic.lean` | The language of rows, and `Promise.withRows`: the rows keep what a reader promises, so `found` holds with them |
-| `Script.lean`, `ScriptNet.lean` | JavaScript: the language and Node; then clients and servers of HTTP, protobuf-ts, Connect |
+| `Basic.lean` | The language of rows, and how the steps of a row get into a unit. The exact rule then covers them like the code of the project |
+| `Script.lean`, `ScriptNet.lean` | JavaScript: the language and Node; then clients and servers of HTTP (express, fastify, hono), protobuf-ts, Connect |
 | `Go.lean`, `GoNet.lean` | Go: the library and hclog; then `net/http`, chi, gorilla, gin, echo, grpc-go, connect-go |
 | `C.lean` | C: what runs a function that it gets, and the list of what does not. Of C++ only the streams: the rest is in headers, and the reader has their steps |
 | `All.lean` | Which row a name has, and the methods of a library that a value of an interface has |
@@ -15,7 +15,7 @@ for all projects. `Unit.withRows` puts the steps of the row in place of each cal
 | `Protocol.lean`, `Operations.lean` | What the facts of a protocol mean, and who sends and serves. The bridge asks `Operations.lean` |
 | `Ways.lean` | One request or one route at a time. A helper `add(path, handler)` is followed to each of its calls, and a table to each of its rows, so a path gets only its own handler. What a helper sends for its callers is at `get(…)`. No theorem is about this: it leaves something out only where every way into a parameter is one of the calls that it follows |
 | `Format.lean` | The texts of `fmt.Sprintf` and `path.Join`, and the texts that `json.Unmarshal` puts into a struct |
-| `Whole.lean` | No name has two rows, and the rows keep to the words of the protocols |
+| `Whole.lean` | No name has two rows |
 
 ## How to write one
 
@@ -32,7 +32,10 @@ row "WeakRef"   (born "ref" ++ [to self " value" (a 1)])        -- a constructor
 - `Made` is a function that the library makes and hands out, such as `resolve` of a promise or `cancel` of a context.
 - `tell` is a fact of a protocol: `sends HTTP`, `serves HTTP`, `sends gRPC`, `serves gRPC`, `serves one gRPC`. `GoNet.lean` has their arguments.
 - `Inside.lean` finds the handler inside its middleware, `m.Handle("/a", wrap(newPage(s)))`: it follows the value at the route into the calls that made it. If a part of that is
-  not known, the route keeps what the whole program says. What runs before the handler has the relation `runs first`, from the operation.
+  not known, the route keeps what the whole program says. What runs before the handler has the relation `runs first`, from the operation. Middleware that is known to hand on to this
+  handler only has `goes through`, and no walk goes on from there, since it stands around other handlers too. What it runs besides has links from the operation.
+- **A package asked about itself** has its own code and no row in its place. Only the rows of a package that serves or sends stand next to its code, since no code says which operation a route is.
+- Middleware with a path, `app.use("/admin/*", login)`, tells `can serve HTTP`: it is an operation if the project wrote it, and routes that its path never meets leave it out.
 - A call into a library that can get to gRPC and is not read is an open place for the operations, unless `Go.known` lists its package. The reader for Go finds these functions by name
   (`readers/go/speaks.go`), so some of them may send nothing.
 - `since` and `before` are versions. No row has one today, since the major version is in the import path. Nothing reads them before a reader gives the version of a package.
@@ -54,7 +57,8 @@ mitos-rows unused <readers> <folders>                                           
 
 ## What the rows cannot say
 
-- **Who calls a closure.** A value has no caller, so what middleware or a wrapper runs is the handler of each route that it stands around. A plain helper is followed (`Ways.lean`).
+- **Who calls a closure.** A value has no caller. A handler behind middleware is followed if each function on the way is made at the route (`Inside.lean`), and a plain helper too (`Ways.lean`).
+  Middleware that has the next handler in a field of a struct, or that runs it in one more closure, still leads to the handler of each route that it stands around.
 - **What comes first.** A variable that is set twice has both values, so a request can be said to go to an address that was overwritten.
 - **That two conditions belong together**, as for a method and an address that depend on the same one.
 - A store into an object that nobody knows.

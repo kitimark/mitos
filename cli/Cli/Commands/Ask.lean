@@ -55,7 +55,7 @@ def nothing (w : Wired) (root name : String) (missed : List (String × String)) 
   let asked : String := (w.part (withDots (tidy name))).2
   let line : Bool := (name.splitOn ":").getLast?.any (·.isNat)
   let far (s : Mitos.State) : Nat := (far? asked s.name).getD asked.length
-  let same := (w.near name).mergeSort fun a b => far a ≤ far b
+  let same := ((w.near name).filter (·.point != library)).mergeSort fun a b => far a ≤ far b
   let spots := w.spots.filter (·.1 != library)
   let within := if line then [] else inside asked spots
   let near : List Mitos.State := if line then same else unique (same ++ (nearestNames 5 asked spots).map fun (k, n) => ⟨k, n⟩)
@@ -371,7 +371,8 @@ def named (root n : String) : IO String := do
   let f := (← (fromRoot root f).toBaseIO).toOption.getD f
   unless a == b && showers.any (·.reads f) && (← System.FilePath.pathExists s!"{root}/{f}") do return n
   match Decl.around (← declsOf root [f]).decls a with
-  | some d => return if d.kind == .named then d.name else n
+  -- With its file, since another one can have the same name.
+  | some d => return if d.kind == .named then s!"{f}:{d.name}" else n
   | none => return n
 
 /-- `mitos uses` is `mitos ask --back --direct`. -/
@@ -389,8 +390,10 @@ partial def askNamed (command : String) (args : List String) : IO UInt32 := do
   let took ← tookAt root o.use fun f => folders.any fun d => (⟨d, false⟩ : Area).hasFile f
   let asked ← readersOf o.lang
   let names := o.names ++ o.to.toList
-  let wide (only : List String) := wired root (took.elim o.use (·.uses)) (direct := o.direct && o.back) (names := o.direct) (only := only)
-  let guessed ← if !asked.isEmpty || !uses then pure none else do
+  -- Only the values say who sends an operation: no source names one.
+  let calls := o.direct && !names.any (·.startsWith "operation:")
+  let wide (only : List String) := wired root (took.elim o.use (·.uses)) (direct := o.direct && o.back) (names := calls) (only := only)
+  let guessed ← if !asked.isEmpty || !uses || o.direct != calls then pure none else do
     let text ← if ← System.FilePath.pathExists s!"{root}/mitos.toml" then IO.FS.readFile s!"{root}/mitos.toml" else pure ""
     let own ← Config.load "mitos.toml" text (took.elim o.use (·.uses))
     if own.extensions.isEmpty then declaredIn root (if took.isSome then [] else own.readers) folders names else pure none
@@ -411,7 +414,7 @@ partial def askNamed (command : String) (args : List String) : IO UInt32 := do
   let more := more || seen.isNone
   let took := if more then took.map (·.all) else took
   let use := took.elim o.use (·.uses)
-  let w ← if more then wired root use (direct := o.direct && o.back) (names := o.direct) else pure w
+  let w ← if more then wired root use (direct := o.direct && o.back) (names := calls) else pure w
   -- What a test uses is a fair question too, and only then its facts are needed.
   -- `mitos.toml` names some languages, and the name can be one of another one. To read that costs less than to ask again.
   let lost := (o.names ++ o.to.toList).filter fun n => !n.contains '*' && (w.look n).isEmpty && (w.hidden n).isEmpty
@@ -422,9 +425,9 @@ partial def askNamed (command : String) (args : List String) : IO UInt32 := do
       | none => return false
   let use := use ++ unread.map (·.2.2) |>.eraseDups
   let only := if unread.isEmpty then only else []
-  let w ← if unread.isEmpty then pure w else wired root use (direct := o.direct && o.back) (names := o.direct)
+  let w ← if unread.isEmpty then pure w else wired root use (direct := o.direct && o.back) (names := calls)
   let inTests := !(o.direct && o.back) && (o.names ++ o.to.toList).any fun n => !n.contains '*' && (w.look n).isEmpty
-  let w ← if inTests then wired root use (direct := true) (names := o.direct) (only := only) else pure w
+  let w ← if inTests then wired root use (direct := true) (names := calls) (only := only) else pure w
   if let some t := took then IO.eprintln s!"mitos: {t.said w (seen.getD [])}"
   else unless w.lost.isEmpty do IO.eprintln s!"mitos: Not read: {reasons (w.lost.map (·.2))}"
   -- The word is in code of a language that was not read. No use is missing for that, and the name can be another one that was meant. A word without a declaration says so
@@ -445,17 +448,17 @@ partial def askNamed (command : String) (args : List String) : IO UInt32 := do
         let fs ← fs.filterM fun f => return (← textOf s!"{root}/{f}").any fun t => !isXml f t && writes f t x
         if let f :: more := fs then said := said ++ [says f s!"has the word {x}" more.length]
     unless said.isEmpty do IO.eprintln s!"mitos: not in this answer: {"; ".intercalate said}"
-  -- A variable or a type is no step of a run, so a walk does not have it. Who uses it is what was asked for.
-  if !uses && o.back && !o.direct && o.to.isNone && !took.any (!·.rest.isEmpty) then if let [n] := o.names then
-    if (w.look n).isEmpty && (w.hidden n).isEmpty && (inside (w.part (withDots (tidy n))).2 w.spots).isEmpty then
-      -- Only of a language that was read it is known that the name is no function.
-      if let some (langs, _) ← declaredIn root w.config.readers folders [n] then if w.failed.isEmpty && langs.all w.config.readers.contains then
-        IO.eprintln s!"mitos: {n} is no function, so nothing runs it. This is who uses it, as `mitos uses {n}`"
-        return ← askNamed "uses" (args.filter (· != "--back"))
   let folders := folders.map fun f => { at_ := f, isFile := w.files.contains f : Area }
   for f in folders do unless w.files.any f.hasFile do throw (.userError s!"no file of this repository is in {f.at_}")
   let scope := Scope.of folders
   let asking : Asking := { o, w, root, scope, homes := w.homes root, unsaid := took.isSome, reading := w.reading, found, tests := o.direct && o.back || inTests, apart := !only.isEmpty }
+  -- A variable or a type is no step of a run, so a walk does not have it. Who uses it is what was asked for.
+  if !uses && o.back && !o.direct && o.to.isNone && !took.any (!·.rest.isEmpty) then if let [n] := o.names then
+    if (w.hidden n).isEmpty && (← asking.named n).1.isEmpty && (inside (w.part (withDots (tidy n))).2 w.spots).isEmpty then
+      -- Only of a language that was read it is known that the name is no function.
+      if let some (langs, _) ← declaredIn root w.config.readers (folders.map (·.at_)) [n] then if w.failed.isEmpty && langs.all w.config.readers.contains then
+        IO.eprintln s!"mitos: {n} is no function, so nothing runs it. This is who uses it, as `mitos uses {n}`"
+        return ← askNamed "uses" (args.filter (· != "--back"))
   -- What an answer always rests on is for `--all`. "missing" stays, and "wrong" if something is unsure.
   let short (r : Report) : Report := let r := if o.all then r else gathered r; let r := { r with groups := r.groups.map fun g => { g with lines := onceEach g.lines } }; if !uses || o.all then r else { r with basis := [], weak := r.weak.filter fun (w, _) => w.fits + w.wide > 0 }
   let mut (means, heads) := ([], [])

@@ -1,0 +1,15 @@
+== a.go
+package main
+import "errors"
+type E struct{ f func() }
+func (E) Error() string { return "" }
+func fail() error { return E{target} }
+func start() {
+	var e E
+	if errors.As(fail(), &e) { e.f() }
+}
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: errors.As puts an error that is a struct into a variable, and a field of it is called
+true: yes
