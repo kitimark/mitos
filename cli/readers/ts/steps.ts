@@ -5,8 +5,8 @@ import type { Callee, Fn, Name, Step, Unit, Val } from "./pen.ts"
 import { declare, gaps } from "./refs.ts"
 import { less } from "./less.ts"
 import { isTest } from "./names.ts"
-import { type FnNode, type Key, type Project, isFn } from "./project.ts"
-import { spot } from "./shape.ts"
+import { type FnNode, type Key, type Project, isFn, nameIn } from "./project.ts"
+import { objects, spot } from "./shape.ts"
 
 const K = ts.SyntaxKind, F = ts.SymbolFlags, T = ts.TypeFlags
 const none: Name = { unit: "", word: "", text: "" }
@@ -224,7 +224,12 @@ class Writer {
     if (this.p.any("way", ways.part) || this.p.any("way", ways.merged)) this.is(d, { is: "obj", at: this.objectOf(g), size: 0 })
     return d
   }
-  objectOf(g: FnNode): Name { const n = this.fn(g); return { ...n, text: `${n.text} object` } }
+  /** A function that its file never takes a part of by its name, nor makes an object with, shares this object with the others of the file. A store into one of them is then one into
+   * each. There are many such functions, and each would be two more values wherever functions meet. */
+  objectOf(g: FnNode): Name {
+    const n = this.fn(g), w = nameIn(g), f = g.getSourceFile()
+    return w && objects(f).has(w) ? { ...n, text: `${n.text} object` } : { unit: n.unit, word: "", text: `${n.unit} functions object` }
+  }
   ambient(d: ts.Node): boolean { return d.getSourceFile().isDeclarationFile || !!(ts.getCombinedModifierFlags(d as ts.Declaration) & ts.ModifierFlags.Ambient) || !!ts.findAncestor(d, n => ts.isModuleDeclaration(n) && !!ts.getModifiers(n)?.some(m => m.kind === K.DeclareKeyword)) }
   fromLibrary(s: ts.Symbol, at: ts.Node): Name {
     const t = this.c.getTypeOfSymbolAtLocation(s, at)
@@ -904,6 +909,8 @@ class Writer {
         return this.both(out, this.any("import of a text that is not known"))
       }
     }
+    const made = this.assigned(e, b)
+    if (made) return made
     const [as, s] = this.args(e.arguments)
     if (ts.isIdentifier(b) && b.text === "eval" && this.isLibrary(this.p.symbol(b))) return this.call(e, { is: "value", p: this.any("eval") }, as, out) // runs a text here
     const [c, xs] = this.callee(e.expression, as, s)
@@ -1095,6 +1102,16 @@ class Writer {
     return this.both(this.far(`.${e.text}`, e.text), this.strange())
   }
 
+  /** `Object.assign({ … }, x, y)` makes a new object as `{ …, ...x, ...y }` does, if no setter of it can run. So nobody has to look for what it brings at each read of a part. */
+  assigned(e: ts.CallExpression, b: ts.Node): Name | undefined {
+    const [to, ...from] = e.arguments
+    if (!to || !ts.isPropertyAccessExpression(b) || b.name.text !== "assign" || !ts.isIdentifier(b.expression) || b.expression.text !== "Object" || !this.isLibrary(this.p.symbol(b.expression))) return
+    const o = bare(to)
+    if (!ts.isObjectLiteralExpression(o) || o.properties.some(p => ts.isAccessor(p) || p.name && (ts.isComputedPropertyName(p.name) || p.name.getText().includes("__proto__"))) || from.some(x => ts.isSpreadElement(x))) return
+    const d = this.both(this.objectLiteral(o))
+    for (const x of from) { const v = this.expr(x); this.accessor(x, "get", v, { numeric: false }, [], this.sub(this.literal(o), "{?}")); this.copy(d, v) }
+    return d
+  }
   objectLiteral(e: ts.ObjectLiteralExpression): Name {
     const o = this.literal(e), d = { ...o, text: `${o.text} value` }
     this.is(d, { is: "obj", at: o, size: 0 })

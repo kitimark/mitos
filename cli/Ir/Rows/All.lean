@@ -173,23 +173,45 @@ def holds (s : Step) : Step := match s with
 /-- Is an object kept beside another one here? Then each read of a part in the code has more steps. -/
 def heavy (k : Script.Kept) : Bool := k.parts || k.proxies || k.descriptions "*"
 
-/-- The units in groups: two are in one if one of them names something of the other one, or if one writes a part of the global object, or of an object of a library, that the other one
-reads. An object of one group gets to another one only through code outside, and what comes from there is `outside` and not that object. What is thrown is left out, or each file with a
-`catch` would be in one group: an object with a handler or a prototype of its own that is thrown through a library into a program that does not know it has too few steps. -/
+/-- **What connects two files**: one names something of the other one or imports it, one writes a part of the global object that the other one names, or one puts something into a
+part of an object of a library that the other one reads there, such as `console.log`. An object gets from one group to another one only through code outside, and what comes from there is `outside` and not that object. What is
+thrown is left out, or each file with a `catch` would be in one group: an object with a handler or a prototype of its own that is thrown through a library into a program that does not know
+it has too few steps. An object of a library that a call gives, as `make()`, has no name, and it is another one in each file. -/
 def joins (us : List Unit) : List (String × String) := Id.run do
   let units : Std.HashSet String := .ofList (us.map (·.name))
   let isGlobal (n : Name) : Bool := n.unit == "" && n.text.startsWith "far ."
-  -- `set library js.URL.search` with a value writes a part `.search`. A text is no object.
-  let objects := us.map fun u => (u, Std.HashSet.ofList (u.steps.flatMap fun (s : Step) => match s with | .is d (.text _) | .is d (.mix _) | .join d _ _ => if d.unit == u.name then [] else [d.text] | .is d _ | .copy d _ | .load d _ _ | .dark d _ => [d.text] | .call c => c.outs.map (·.text) | .store .. => []))
-  let given (objects : Std.HashSet String) (s : Step) : Option String := match s with
-    | .call { callee := .known f, args := _ :: v :: _, .. } => if f.text.startsWith "set library " && v.text != "" && (v.unit == "" || v.word != "" || objects.contains v.text) then some ("." ++ (f.text.splitOn ".").getLast!) else none
-    | _ => none
-  let written : Std.HashSet String := objects.foldl (init := ∅) fun m (u, os) => u.steps.foldl (init := m) fun m s => match s with
-    | .copy d _ => if isGlobal d then m.insert d.text else m
-    | s => (given os s).elim m m.insert
+  -- Where an object of a library with a name gets to, by the names and the calls of functions that are known.
+  let params := group (·.1) (us.flatMap fun u => u.fns.map fun F => (F.name.text, F.params))
+  let ways := group (·.1) (us.flatMap fun u => u.steps.flatMap fun (s : Step) => match s with
+    | .copy d s => [(s.text, d.text)]
+    | .call { callee := .known f, args, .. } => (params.getD f.text []).flatMap fun (_, ps) => (args.zip ps).filterMap fun (a, p) => if a.text == "" || p.text == "" then none else some (a.text, p.text)
+    | _ => [])
+  let isShared (o : Name) : Bool := o.unit == "library" && o.text.startsWith "library "
+  let mut at' : Std.HashMap String (List String) := ∅
+  let mut todo := us.flatMap fun u => u.steps.filterMap fun | .is d (.obj o _) => if isShared o then some (d.text, o.text) else none | _ => none
+  repeat
+    let (p, o) :: rest := todo | break
+    todo := rest
+    unless (at'.getD p []).contains o do
+      at' := at'.insert p (o :: at'.getD p [])
+      todo := ((ways.getD p []).map fun (_, d) => (d, o)) ++ todo
+  let mut written : Std.HashSet String := ∅
+  for u in us do
+    -- A text is no object.
+    let objects : Std.HashSet String := .ofList (u.steps.flatMap fun (s : Step) => match s with | .is _ (.text _) | .is _ (.mix _) | .join .. | .store .. => [] | .is d _ | .copy d _ | .load d _ _ | .dark d _ => [d.text] | .call c => c.outs.map (·.text))
+    let isOne (v : Name) : Bool := v.text != "" && (v.unit != u.name || v.word != "" || objects.contains v.text)
+    for s in u.steps do match s with
+      | .copy d s =>
+        if isGlobal d then written := written.insert d.text
+        -- `console.log = f` writes the place by its name.
+        if d.unit == "library" && isOne s then
+          written := written.insert s!"object {d.text}"
+      | .store p f v => if isOne v then for o in at'.getD p.text [] do written := written.insert s!"object {o}{f}"
+      | _ => pure ()
   let mut out := []
-  for (u, os) in objects do
-    let named (n : Name) : Option String := if n.unit == u.name then none else if units.contains n.unit then some n.unit else if isGlobal n && written.contains n.text then some n.text else none
+  for u in us do
+    let named (n : Name) : Option String := if n.unit == u.name then none else if units.contains n.unit then some n.unit else if isGlobal n && written.contains n.text then some n.text
+      else if n.unit == "library" && written.contains s!"object {n.text}" then some s!"object {n.text}" else none
     let names (s : Step) : List Name := match s with
       | .copy d s => [d, s] | .load d p _ => [d, p] | .store p _ s => [p, s] | .join d a b => [d, a, b] | .dark d _ => [d]
       | .is d v => d :: (match v with | .func f => [f] | .obj o _ => [o] | _ => [])
@@ -197,7 +219,9 @@ def joins (us : List Unit) : List (String × String) := Id.run do
     let mut to : Std.HashSet String := .ofList (u.imports.filter units.contains)
     for s in u.steps do
       for n in names s do if let some x := named n then to := to.insert x
-      if let some x := (match s with | .load _ _ f => if written.contains f then some f else none | s => given os s) then to := to.insert x
+      -- A part with its name is written and read by that name, and one without it at a place for all of them, so the same path meets.
+      if let (some p, f) := (match s with | .load _ p f | .store p f _ => (some p, f) | _ => (none, "")) then
+        for o in at'.getD p.text [] do if written.contains s!"object {o}{f}" then to := to.insert s!"object {o}{f}"
     for x in to do out := (u.name, x) :: out
   return out
 
