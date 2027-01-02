@@ -256,6 +256,22 @@ def Wired.direct (w : Wired) (root : String) (start : State) (back signature : B
   let some d := w.directOf (← w.homes root) texts.toList start back signature scope | throw (.userError "the search did not pass its check")
   return d
 
+/-- The same answer with who calls a value that can be this function. No line there has its name, so who only asks for its users does not hear of them. But a new signature breaks the call. -/
+@[expose] def Direct.withCallers (d : Direct) (parts : List Direct) : Direct :=
+  -- What only code outside can do is no matter here: no edit of this repository follows from it.
+  let parts : List Direct := parts.map fun e => { e with holes := e.holes.filter fun h => (e.ruleOf h.why).effect != Book.Effect.unless }
+  let key (h : Hop) := (h.after.name, h.link.place)
+  -- What needs the same signature stands in a list of its own.
+  let alike := Std.HashSet.ofList (d.start.name :: d.same.map (·.1.name))
+  let have_ := Std.HashSet.ofList (d.hops.map key)
+  let more := (parts.flatMap (·.hops)).filter fun h => h.after.point != library && !alike.contains h.after.name && !have_.contains (key h)
+  let more := (more.foldl (init := ((∅ : Std.HashSet (Name × Place)), (#[] : Array Hop))) fun (seen, out) h => if seen.contains (key h) then (seen, out) else (seen.insert (key h), out.push h)).2.toList
+  { d with
+    hops := d.hops ++ more, holes := d.holes ++ parts.flatMap (·.holes), blind := unique (d.blind ++ parts.flatMap (·.blind)), given := unique (d.given ++ parts.flatMap (·.given))
+    note := if parts.all (·.holes.isEmpty) then d.note else none
+    ruleOf := let theirs := Std.HashMap.ofList (parts.flatMap fun e => e.holes.map fun h => (h.why, e.ruleOf h.why)); fun why => (theirs[why]?).getD (d.ruleOf why)
+    grades := fun writes => more.foldl (fun m h => m.insertIfNew h.link .fits) (d.grades writes) }
+
 /-- **The users of an operation are those of the generated code that stands for it.** `d` is the answer about the operation, and each of `parts` is one about a thing that stands for it. A use
 that is lacking lies behind a hole of one of them, since each has its own holes. -/
 @[expose] def Direct.withStandIns (d : Direct) (parts : List Direct) (made : State → Bool) : Direct :=
@@ -264,8 +280,9 @@ that is lacking lies behind a hole of one of them, since each has its own holes.
   let hops := (others [] (all.flatMap (·.hops))).filter fun h => !made h.after
   let hops := (hops.foldl (init := ((∅ : Std.HashSet (State × String)), (#[] : Array Hop))) fun (seen, out) h => if seen.contains h.key then (seen, out) else (seen.insert h.key, out.push h)).2.toList
   { d with
-    hops, standsIn := parts.map (·.start), holes := all.flatMap (·.holes), blind := unique (all.flatMap (·.blind)), given := unique (all.flatMap (·.given)), resolves := unique (all.flatMap (·.resolves))
+    hops, standsIn := (parts.foldl (init := ((∅ : Std.HashSet Name), (#[] : Array State))) fun (seen, out) e => if seen.contains e.start.name then (seen, out) else (seen.insert e.start.name, out.push e.start)).2.toList, holes := all.flatMap (·.holes), blind := unique (all.flatMap (·.blind)), given := unique (all.flatMap (·.given)), resolves := unique (all.flatMap (·.resolves))
     itself := [], note := if parts.all (·.note.isSome) then d.note else none
+    ruleOf := let theirs := Std.HashMap.ofList (parts.flatMap fun e => e.holes.map fun h => (h.why, e.ruleOf h.why)); fun why => (theirs[why]?).getD (d.ruleOf why)
     grades := fun writes => all.foldl (fun m e => (e.grades writes).fold (·.insertIfNew · ·) m) ∅
     member := fun s => if parts.any (·.start == s) then .written else (all.map (·.member s)).foldl (fun a b => if a == .written || b == .written then .written else if a == .fits || b == .fits then .fits else .wide) .wide }
 

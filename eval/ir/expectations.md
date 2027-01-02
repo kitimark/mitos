@@ -68,6 +68,7 @@ What each caller leads to was compared with what Go runs.
 |---|---|---|
 | A question with a name that two or three things have ends with "Which one?" | It answers for each | Nobody has to ask again. With `--to` it still asks back |
 | `uses` starts each reader | It starts the reader of the language that declares the name, and says where else the word is | No code of one language names a thing of another one. A walk still needs all |
+| A walk in TypeScript says that it "took Go, TypeScript or JavaScript", and why Lean is not read | The basis says "no code of Go, since this comes to no operation" | TypeScript meets the other languages only at an operation, a topic or a [[link]]. A walk that comes to none does not read them |
 | With `--in` a folder of another language, `uses` says "can be" | "none" | The same |
 
 ## Acme, Holes, GoBroken
@@ -77,7 +78,7 @@ What each caller leads to was compared with what Go runs.
 | `kept.New`, which names a publisher, is open | It does not lead to the topic | It does not call it |
 | `fmt.Println(v.pub)` opens an answer | It does not. A hook of `net/http/httptrace` does | `fmt` prints a function and never calls it |
 | A server whose start is handed on is open | The operation leads to the handler | The value is followed |
-| `healthClient.Check`, code of a library, is in the answer | `north.healthy`, which calls it, is | Code of a library is no name to ask for |
+| `healthClient.Check`, code of a library, is in the answer | `north.healthy`, which calls it, is | An answer lists no code of a library. A question can be about one: `ask fmt.Println --back` |
 | "is complete" and "leads to" ask for the exit code 0 | They read the answer | An open answer ends with 0 too, so the checks had looked at nothing. 98 of 608 were red by it |
 | An import that is not found opens each answer of its module | It opens what the package with that import can come to | Nobody else imports it. `Programs` asks for it |
 | `p.main` to a function of `far`, which does not compile and which `p` does not import, is open | "no". A program that imports `far` is open | Go runs no package that the program does not import |
@@ -88,4 +89,12 @@ What each caller leads to was compared with what Go runs.
 | Before | Now | Why |
 |---|---|---|
 | `uses operation:X` lists the generated client next to its callers | The callers. The generated client has a line of its own | Nobody edits generated code. Who calls it is what a person wants to know |
-| `k.v1.Keys/GetAPIKey` does not list `app.setsDouble` | It does | It writes the method of the client, as `uses` of that method says too |
+
+## TypeScript
+
+| Before | Now | Why |
+|---|---|---|
+| `value.loose`, which nobody calls, reaches each function that is a value somewhere | It has the sentence about what code outside can give it | Each function is as likely as any other. A list of them says nothing |
+| `uses b.e` has `runAll` under "the same signature" | `uses b.e --signature` has it as a user | It calls `e` out of a list. That is a call that has to change, and no function of the same kind |
+| The function without a name in `ctx.tshd.getApp = () => 2` is a thing with the same signature | `story.Story` is a user, with this line | It is the same line |
+| What only code outside can do counts as a reason that opens an answer | It stands after "unless" | No edit of this repository follows from it |

@@ -106,11 +106,12 @@ def Led.plain (l : Led) : Led := match l.result with
   | .way t steps =>
     let worse (a b : Link) : Link := let rank (k : Link) : Nat := (l.grade k).rank
       if rank b > rank a || rank b == rank a && a.at_ == "" then b else a
-    let (out, _, _) := steps.foldl (init := (([] : List (State × Link)), (none : Option Link), "")) fun (out, open_, got) (s, l) =>
+    let (out, last, _) := steps.foldl (init := (([] : List (State × Link)), (none : Option Link), "")) fun (out, open_, got) (s, l) =>
       let k := (open_.map (worse · l)).getD l
       let got := if l.rel == "gives" && l.at_ != "" then l.at_ else got
       if s.point == library then (out, some k, got) else ((s, if ofLibrary k && got != "" then { k with at_ := got } else k) :: out, none, "")
-    { l with result := .way t out.reverse }
+    -- The end itself can be a function of a library.
+    { l with result := .way t ((last.map fun k => (t, k)).toList ++ out).reverse }
   | _ => l
 
 /-- The surest way in place of the shortest one: one of links that the code writes if there is any, else one without a step to one of many. `Mitos.Answer.strong_way`
