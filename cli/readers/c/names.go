@@ -405,7 +405,7 @@ func (w *writer) decl(f *fun) {
 		c := &f.code[i]
 		at := here
 		if l := m.spots[c.dbg].line; l != "" {
-			at = file + ":" + l
+			at = r.fileAt(m, c.dbg, file) + ":" + l
 		}
 		var see func(v value)
 		see = func(v value) {
@@ -637,6 +637,23 @@ func (m *module) last(f *fun) int {
 		}
 	}
 	return last
+}
+
+// fileAt gives the file of an instruction. The value that a field has in its class stands in the header, and the code for it is in the constructor.
+func (r *reader) fileAt(m *module, dbg, file string) string {
+	if f := m.fileOf(dbg); f != "" {
+		p, ok := m.paths[f]
+		if !ok {
+			if p = r.path(m, f); m.paths == nil {
+				m.paths = map[string]string{}
+			}
+			m.paths[f] = p
+		}
+		if p != "." {
+			return p
+		}
+	}
+	return file
 }
 
 func (m *module) fileOf(dbg string) string {
