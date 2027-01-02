@@ -18,3 +18,4 @@ func main() { setup(); start() }
 form: a field set by reflection
 true: yes
 cause: go-reflect
+note: after (reflect.Value).Set each variable can have anything, so the answer is open

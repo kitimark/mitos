@@ -345,7 +345,7 @@ go/args-tuple-any	reached	reached
 go/array-any	reached	reached
 go/array-pointer-range	reached	reached
 go/asks-behind-error	reached	reached
-go/asks-behind-string-apart	apart	apart
+go/asks-behind-string-apart	too-wide	too-wide
 go/asks-behind-writer	reached	reached
 go/asks-big-word-writer	reached	reached
 go/asks-bufio-reader-from	reached	reached
@@ -417,7 +417,7 @@ go/generic-core-call	reached	reached
 go/generic-dictionary	reached	reached
 go/generic-fmt	reached	reached
 go/generic-fmt-kept	reached	reached
-go/generic-fmt-other-caller-apart	apart	apart
+go/generic-fmt-other-caller-apart	too-wide	too-wide
 go/generic-fmt-through	reached	reached
 go/generic-fmt-type	reached	reached
 go/generic-library-constraint	reached	reached
@@ -461,7 +461,7 @@ go/json-unmarshal-list	reached	reached
 go/json-unmarshal-map	reached	reached
 go/json-v2	reached	reached
 go/library-callback	reached	reached
-go/library-field-called-apart	apart	apart
+go/library-field-called-apart	too-wide	too-wide
 go/library-field-given-back	reached	reached
 go/linkname	reached	reached
 go/linkname-method	reached	reached
@@ -495,7 +495,7 @@ go/name-generic-other-shape-apart	apart	apart
 go/named-result	reached	reached
 go/named-result-defer	reached	reached
 go/net-rpc	reached	reached
-go/net-rpc-other-apart	apart	apart
+go/net-rpc-other-apart	too-wide	too-wide
 go/new-function	reached	reached
 go/not-called-apart	too-wide	too-wide
 go/once	reached	reached
@@ -526,9 +526,9 @@ go/reflect-method-constant	reached	reached
 go/reflect-method-index	reached	reached
 go/reflect-method-interface	reached	reached
 go/reflect-method-type	reached	reached
-go/reflect-new-library	reached	reached
-go/reflect-parameter-type	reached	reached
-go/reflect-type-in-map	reached	reached
+go/reflect-new-library	open	open
+go/reflect-parameter-type	open	open
+go/reflect-type-in-map	open	open
 go/reflect-value-interface	reached	reached
 go/return-any	reached	reached
 go/return-tuple-any	reached	reached
@@ -565,8 +565,8 @@ go/stored-pool-other-apart	apart	apart
 go/stored-pool-pointer	reached	reached
 go/stored-pool-pointer-variable	reached	reached
 go/stored-pool-variables-apart	apart	apart
-go/stored-reflect-make-func	reached	reached
-go/stored-reflect-set	reached	reached
+go/stored-reflect-make-func	open	open
+go/stored-reflect-set	open	open
 go/stored-sync-map	reached	reached
 go/stored-unsafe	open	open
 go/stringer-other-type	too-wide	too-wide

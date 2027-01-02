@@ -31,3 +31,5 @@ gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405/go.mod h1:Co6ibVJAznAaIkqp8
 == case
 form: a library only calls a function in a field, and gives back other functions of its type
 true: no
+cause: go-library-not-read
+note: cobra has no row, so each later call of it can run what one command got

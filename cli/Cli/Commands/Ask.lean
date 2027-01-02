@@ -39,7 +39,8 @@ def nothing (w : Wired) (root name : String) (missed : List (String × String)) 
   let mut doubts := []
   let holes := w.graph.ledger.parts.flatMap (·.holes)
   -- The file says more than a group with its names.
-  let filed := Std.HashSet.ofList (holes.filterMap fun h => h.src.name?.map fun _ => h.why)
+  let files := Std.HashSet.ofList w.files
+  let filed := Std.HashSet.ofList (holes.filterMap fun h => (h.src.name?.filter files.contains).map fun _ => h.why)
   -- A file can have thousands of holes, and it is looked at once.
   let mut looked : Std.HashMap String (Option Bool) := {}
   for h in holes.filter fun h => h.src.name?.isSome || !filed.contains h.why do

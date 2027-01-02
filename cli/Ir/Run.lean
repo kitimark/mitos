@@ -797,10 +797,39 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
   let blind := us.filter fun u => own.contains u.name && u.gaps.any fun g => g.src.text == ""
   let spells (u w : String) : Bool := (textOf u).all (·.1.contains w)
   let units := if blind.isEmpty then ∅ else HashMap.ofList (us.map fun u => (u.name, u))
-  let into := if blind.isEmpty then ∅ else us.foldl (init := (∅ : HashSet String)) fun m v => v.steps.foldl (init := m) fun m s => match s with
-    | .call { callee := .known f, .. } => if f.unit == v.name then m else m.insert f.unit
+  -- Who calls it with a number, or only reads what it has, hands it nothing that runs.
+  let runs (x : Name) : Bool := (valsOf S x).any fun | .func _ | .obj .. | .inst _ | .any => true | _ => false
+  let blinds := HashSet.ofList (blind.map (·.name))
+  let into : HashMap String (List Name) := if blind.isEmpty then ∅ else us.foldl (init := ∅) fun m v => v.steps.foldl (init := m) fun m s =>
+    let hand (u : String) (xs : List Name) := if u == v.name || !blinds.contains u then m else match xs.filter runs with | [] => m | xs => m.insert u (xs ++ m.getD u [])
+    match s with
+    | .call { callee := .known f, args, .. } => hand f.unit args
+    | .copy d _ | .is d _ => hand d.unit [d]
     | _ => m
-  let reaches := HashMap.ofList (blind.filterMap fun u => (Blind.reach textOf units into.contains u).map (u.name, ·))
+  let ofType := if blind.isEmpty then ∅ else us.foldl (init := (∅ : HashMap String (List String))) fun m u => u.impls.foldl (fun m i => m.alter i.type fun o => some (Told.once (i.fn.unit :: o.getD []))) m
+  -- A function has its package, and so has a type with each of its methods. An object has what is in its parts.
+  let parts (o : Name) : List Val := S.place.toList.flatMap fun (q, _) => if q != o && q.text.startsWith o.text then valsOf S q else []
+  let handed (u : String) : Bool × List String := Id.run do
+    let mut seen : HashSet String := ∅
+    let mut wide := false
+    let mut ps : List String := []
+    let mut todo : List Val := ((into.getD u []).flatMap (valsOf S)).eraseDups
+    repeat
+      let x :: rest := todo | break
+      todo := rest
+      match x with
+      | .func f => ps := f.unit :: ps
+      | .inst t => ps := ofType.getD t [] ++ ps
+      | .any => wide := true
+      | .obj o _ =>
+        if o == Only.outside || seen.contains o.text then continue
+        seen := seen.insert o.text
+        -- A few are followed. One with more in it can have anything.
+        if seen.size > 20 then wide := true; break
+        todo := (parts o ++ valsOf S o).eraseDups ++ todo
+      | _ => pure ()
+    return (wide, Told.once ps)
+  let reaches := HashMap.ofList (blind.filterMap fun u => (Blind.reach textOf units handed u).map (u.name, ·))
   let homeOf := if blind.isEmpty then ∅ else HashMap.ofList (us.flatMap fun u => u.fns.flatMap fun F => [(F.name.text, F.name.unit), (shown F.name.text, F.name.unit)])
   let canCall (u : String) := s!"what {u} can call"
   let (blank, more') := if blind.isEmpty then ([], []) else
