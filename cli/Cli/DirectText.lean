@@ -20,6 +20,23 @@ def Direct.doubts (d : Direct) : List String := unique (d.holes.map (·.why))
 /-- An answer about code that only a type checker resolves is never complete. -/
 def Direct.complete (d : Direct) : Bool := d.holes.isEmpty && d.resolves.isEmpty
 
+/-- **An answer about an operation is complete only if each answer about generated code that stands for it is.** So `uses_complete` holds for each of these parts, and a use that the whole does
+not list is one of none of them. -/
+theorem Direct.withStandIns_complete {d : Direct} {parts : List Direct} {made : State → Bool} (h : (d.withStandIns parts made).complete = true) :
+    d.complete = true ∧ ∀ e ∈ parts, e.complete = true := by
+  unfold Direct.withStandIns at h
+  split at h
+  · next he => exact ⟨h, fun e he' => by simp_all⟩
+  · simp only [Direct.complete, Bool.and_eq_true, List.isEmpty_iff] at h
+    obtain ⟨h1, h2⟩ := h
+    have h1 := List.flatMap_eq_nil_iff.1 h1
+    have h2 : ∀ e ∈ d :: parts, e.resolves = [] := fun e he => List.eq_nil_iff_forall_not_mem.2 fun x hx => by
+      have := mem_unique.2 (List.mem_flatMap.2 ⟨e, he, hx⟩)
+      rw [h2] at this
+      cases this
+    have all : ∀ e ∈ d :: parts, e.complete = true := fun e he => by simp [Direct.complete, h1 e he, h2 e he]
+    exact ⟨all d List.mem_cons_self, fun e he => all e (List.mem_cons_of_mem _ he)⟩
+
 def Direct.words (d : Direct) : List String := unique ((d.start :: d.through).map (word ·.name))
 
 def Direct.code (d : Direct) (w : Wired) (root : String) : IO Code := do
@@ -140,13 +157,14 @@ def Direct.report (d : Direct) (conf : Config) (c : Code) (all : Bool) : Report 
     | none | some [] => []
     | some ps => "Found as text in files that open the answer:" :: (ps.take 5).map (fun (p, line) => s!"  {p.text}  {line}") ++
         cutTo (if all then 100000 else 8) (perFile ((ps.drop 5).map fun (p, _) => ("", p)))
+  let callers := if d.standsIn.isEmpty then [] else [s!"Through generated code: {", ".intercalate ((d.standsIn.take 5).map fun s => at_ s ⟨"", 0⟩)}{if d.standsIn.length > 5 then s!" and {d.standsIn.length - 5} more" else ""}"]
   let n := rows.length
   let countOf (what : String) := Book.counts rowsShown written.length (fits.length + wide.length) (many own.length what) (many written.length what) (many (fits.length + wide.length) what)
   let weak : Book.Weak := { by_ := Book.sureBy conf.readers, of_ := n, fits := count .fits, wide := count .wide, library := d.hops.any (ofLibrary ·.link), routes := d.hops.any fun h => h.link.rel == meets && grade h == .fits }
   { asks := d.asks, head := s!"{d.start.name}{place}, {d.asks.text}{here}: {if n == 0 then (if d.back then "nobody" else "nothing") else if !d.back && tests.isEmpty then countOf "name" else if !d.back then many n "name" else if tests.isEmpty then countOf "user" else if own.isEmpty then s!"nobody but {many n "test"}" else s!"{countOf "user"}, and {tests.length} in tests"}"
     lacks := some ((lacks d.ruleOf d.holes (if d.note.isSome then [Book.noTrace] else []) d.resolves).sorted (c.far d.words)), weak := if n == 0 then none else some (weak, weak.text)
     groups := group .written written (room (roomOf fits.length wide.length)) ++ group .fits fits (room (roomLeft written.length wide.length)) ++ wideGroup ++ testGroup
-    more := itself ++ notHere ++ anywhere ++ same ++ beyond ++ siblings ++ text, basis := Book.basis (said d.given (d.start.point :: (d.hops ++ d.anywhere).flatMap fun h => [h.before.point, h.after.point]) ((d.hops ++ d.anywhere).flatMap (Place.all ·.link.at_)) (d.doubts.map placeOf)) false }
+    more := itself ++ notHere ++ anywhere ++ same ++ beyond ++ siblings ++ callers ++ text, basis := Book.basis (said d.given (d.start.point :: (d.hops ++ d.anywhere).flatMap fun h => [h.before.point, h.after.point]) ((d.hops ++ d.anywhere).flatMap (Place.all ·.link.at_)) (d.doubts.map placeOf)) false }
 
 def Direct.json (d : Direct) (c : Code) (r : Report) : Lean.Json :=
   let grades := d.grades c.writes
@@ -160,6 +178,6 @@ def Direct.json (d : Direct) (c : Code) (r : Report) : Lean.Json :=
     ("direct", true), ("in", match d.scope.folders with | [f] => .str f.at_ | fs => strs (fs.map (·.at_))), ("itself", .arr (d.itself.map fun p => .mkObj (s d.start ++ [("at", .str p.text)])).toArray), ("same_signature", .arr (d.same.map fun (x, p) => .mkObj (s x ++ [("at", .str p.text)])).toArray),
     ("not_listed", .arr (d.beyond.map fun (x, n) => .mkObj (s x ++ [("uses", (n : Lean.Json))])).toArray),
     ("uses", .arr (rows (fun h => [("grade", .str (grade h).word)]) (d.hops ++ d.anywhere)).toArray),
-    ("only_same_signature", .arr (rows (fun _ => []) d.siblings).toArray)] : List (String × Lean.Json)))
+    ("through", .arr (d.standsIn.map fun t => .mkObj (s t)).toArray), ("only_same_signature", .arr (rows (fun _ => []) d.siblings).toArray)] : List (String × Lean.Json)))
 
 end Cli

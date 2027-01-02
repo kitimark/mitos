@@ -164,10 +164,16 @@ structure Sites where
 /-- Why it is not known where a way leads. -/
 @[expose] def says (a w : String) : String := w ++ match P.cause a w with | some w => ": " ++ w | none => ""
 
+/-- What the reader for Go says of such a file, before the tag. -/
+@[expose] def leftOut : String := " is left out by the build tag "
+/-- Only a file that the build leaves out can put something there. Then the answer has to name the tag, and no function is a link. -/
+@[expose] def unbuilt (a w : String) : Bool := ((P.says a w).splitOn leftOut).length > 1
+
 /-- Two functions with one name are one thing for a person. That is no link, unless a function really calls itself. -/
 @[expose] def ofWay (N : HashMap String (List String)) (T : Sites) (unit a b w : String) : List Cli.Fact :=
   if b = dark then (ends T a w).flatMap fun r => match nearOf N r with
-    | some fs => fs.map fun f => link unit (how P.rels a f lent) (P.name a) (P.name f) (P.place a f)
+    | some fs => if P.unbuilt a w then [hole unit (rel a b) (.name (P.name a)) r (P.says a w)] else
+        fs.map fun f => link unit (how P.rels a f lent) (P.name a) (P.name f) (P.place a f)
     | none => [hole unit (rel a b) (.name (P.name a)) r (P.says a w)]
   else if P.name a = P.name b ∧ a ≠ b then [] else [link unit (how P.rels a b w) (P.name a) (P.name b) (P.place a b)]
 
