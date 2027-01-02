@@ -74,6 +74,7 @@ import CliTest.Suite.Yaml
     lake --dir cli test -- Grpc Holes         only these
     lake --dir cli test -- --list             their names
     lake --dir cli test -- --jobs 2           two at a time. The default is 4
+    lake --dir cli test -- --part cases       only the suites that run the cases of `eval/coverage`, and with `--part rest` all others. CI has a job for each
 
 It needs Lean, Git, Go, Node with npm, Clang, and Python with PyYAML. A tool that is missing is a failure, never a skip.
 -/
@@ -81,7 +82,7 @@ It needs Lean, Git, Go, Node with npm, Clang, and Python with PyYAML. A tool tha
 namespace CliTest
 
 -- The longest comes first, so that it does not run alone at the end.
-def suites : List Suite := [
+def suites : List Suite := Suite.coverageSuites ++ [
   Suite.coverage, Suite.acme, Suite.agents, Suite.before, Suite.callers, Suite.madeUpCase, Suite.cheats, Suite.checks, Suite.config, Suite.connect, Suite.contract, Suite.direct, Suite.ends, Suite.first, Suite.forms, Suite.get,
   Suite.goBroken, Suite.grpc, Suite.hidden, Suite.holes, Suite.impact_, Suite.imports, Suite.kit, Suite.lean, Suite.leanActs, Suite.leanRan, Suite.leanUnfolds, Suite.library,
   Suite.lines, Suite.names, Suite.outline_, Suite.pages, Suite.programs, Suite.testsAlone, Suite.projects, Suite.reader, Suite.reads_, Suite.routes, Suite.runs, Suite.scripts, Suite.sends, Suite.show_, Suite.stale, Suite.skills, Suite.standsIn, Suite.swaps, Suite.targets, Suite.still, Suite.redChecks, Suite.leanRuns, Suite.random, Suite.spelled, Suite.ran, Suite.requests_, Suite.meets_,
@@ -91,6 +92,15 @@ structure Options where
   names : List String := []
   jobs : Nat := 4
   list : Bool := false
+  part : Option Bool := none
+
+/-- Whether this suite runs cases of `eval/coverage`. Each other one is in the rest, also a new one, so **each suite is in exactly one of the two parts**. -/
+def hasCases (s : Suite) : Bool := (Suite.coverageParts.map (·.1)).contains s.name
+
+def Options.picks (o : Options) (s : Suite) : Bool := (o.names.isEmpty || o.names.contains s.name) && o.part.all (· == hasCases s)
+
+theorem parts_whole (s : Suite) : ({ part := some true : Options }.picks s != { part := some false : Options }.picks s) = true := by
+  cases h : hasCases s <;> simp [Options.picks, h]
 
 def options : List String → Options → Except String Options
   | [], o => .ok o
@@ -98,6 +108,10 @@ def options : List String → Options → Except String Options
   | "--jobs" :: n :: as, o => match n.toNat? with
     | some (k + 1) => options as { o with jobs := k + 1 }
     | _ => .error s!"--jobs needs a number above 0, and not {n}"
+  | "--part" :: p :: as, o => match p with
+    | "cases" => options as { o with part := some true }
+    | "rest" => options as { o with part := some false }
+    | _ => .error s!"--part takes cases or rest, and not {p}"
   | a :: as, o => if (suites.map (·.name)).contains a then options as { o with names := o.names ++ [a] } else .error s!"no suite or option {a}"
 
 structure Done where
@@ -114,7 +128,7 @@ def one (cli : System.FilePath) (s : Suite) : IO Done := do
   return ⟨s.name, checks, (← IO.monoMsNow) - t⟩
 
 /-- How long a suite can take, in minutes. The one that asks each case of `eval/coverage` takes longer than all others. -/
-def limit (s : Suite) : Nat := if s.name == "Coverage" then 60 else 10
+def limit (s : Suite) : Nat := if hasCases s then 60 else 10
 
 /-- One that waits for ever would say nothing at all, and nobody would know which one it is. What it started ends with this program. -/
 def within (cli : System.FilePath) (s : Suite) : IO Done := do
@@ -158,7 +172,7 @@ public def main (args : List String) : IO UInt32 := do
   let o ← match options args {} with
     | .ok o => pure o
     | .error e => IO.eprintln e; return 2
-  if o.list then for s in suites do IO.println s.name
+  if o.list then for s in suites.filter o.picks do IO.println s.name
                  return 0
   -- `<cli>/.lake/build/bin/mitos-cli-test`
   let some cli := ((((← IO.appPath).parent >>= (·.parent)) >>= (·.parent)) >>= (·.parent)) | IO.eprintln "the driver is not in a Lake package"; return 2
@@ -166,7 +180,7 @@ public def main (args : List String) : IO UInt32 := do
   let onDisk := (← (cli / "CliTest" / "Suite").readDir).toList.filterMap fun e => (e.fileName.dropSuffix? ".lean").map (·.copy)
   let lost := onDisk.filter fun f => !(suites.map (·.name)).contains f
   unless lost.isEmpty do IO.eprintln s!"not in `suites` of CliTest/Main.lean: {lost}"; return 2
-  let todo := suites.filter fun s => o.names.isEmpty || o.names.contains s.name
+  let todo := suites.filter o.picks
   let done := (← all cli todo o.jobs).mergeSort fun a b => a.suite ≤ b.suite
   for d in done do IO.println d.text
   let failed := done.filter (·.checks.any (!·.ok))
