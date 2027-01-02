@@ -1,6 +1,7 @@
 module
 
 public import Cli.Commands.Known
+public meta import Cli.Declared
 
 public section
 
@@ -31,6 +32,16 @@ def rowsByFolder (all : Bool) (ds : List Decl) : List String :=
       let shown := if ds.length ≤ 6 then ds else ds.take 3
       s!"  {ds.length} in {if f == "" then "." else f}: {", ".intercalate (shown.map fun d => s!"{shortName d} {(d.file.splitOn "/").getLastD ""}:{d.first}")}{if ds.length > shown.length then ", …" else ""}"
 
+/-- What a person looks at together. With names after `--from` a theorem of Lean is no start, so many are in the list, and somebody can want to keep them as what they say. -/
+def groupOf (samples : Std.HashSet String) (name : String) (d : Decl) (line : String) : String :=
+  if !d.file.endsWith ".lean" then "" else
+    let words := line.splitOn " "
+    if words.any ["theorem", "lemma"].contains then "theorems" else if samples.contains name then "only an example, a `#guard` or a command uses them" else
+      if words.contains "instance" then "instances, which Lean can take by itself" else "the rest"
+
+#guard groupOf ∅ "a" { name := "a", file := "A.lean", first := 1, last := 1 } "private theorem a : b" == "theorems" && groupOf ∅ "a" { name := "a", file := "a.go", first := 1, last := 1 } "func a()" == ""
+#guard groupOf (.ofList ["a"]) "a" { name := "a", file := "A.lean", first := 1, last := 1 } "def a := 1" == "only an example, a `#guard` or a command uses them"
+
 def unused (args : List String) : IO UInt32 := do
   let o ← options "unused" args
   if o.names.isEmpty then throw (.userError "unused takes folders or files")
@@ -51,12 +62,23 @@ def unused (args : List String) : IO UInt32 := do
   let starts ← if o.from_.isEmpty then pure ((all.filter fun (d, l) => isStart programs d l).map (nameOf ·.1) ++
       -- What a file does by itself: a `#guard` of Lean, and the code of a module of TypeScript at its margin, with what it imports.
       w.files ++ (w.files.filter (codeFor "ts")).map fun f => ".".intercalate (f.splitOn ".").dropLast) else
-    pure (← o.from_.mapM fun n => do match w.look n with | [] => throw (.userError s!"nothing is named {n}") | ss => pure (ss.map (whole ·.name))).flatten
+    pure (← o.from_.mapM fun n => do
+      -- A pattern, such as `Cli.Proofs.*_complete`.
+      if n.contains '*' then
+        let ds := (all.map fun (d, _) => nameOf d).filter (globMatch n ·)
+        if ds.isEmpty then throw (.userError s!"no name fits {n}")
+        return ds
+      match w.look n with | [] => throw (.userError s!"nothing is named {n}") | ss => pure (ss.map (whole ·.name))).flatten
   let some seen := Mitos.ask w.graph { wires := w.config.wires } (k.states starts) | throw (.userError "the search did not pass its check")
   -- One part of a thing that is used uses the thing, and the rest of it is named there too.
-  let come := (starts ++ seen.states.map (whole ·.name)).foldl (init := (∅ : Std.HashSet String)) fun s n =>
+  let wholes (ns : List String) := ns.foldl (init := (∅ : Std.HashSet String)) fun s n =>
     let ps := n.splitOn "."
     (List.range ps.length).foldl (fun s k => s.insert (".".intercalate (ps.take (k + 1)))) s
+  let come := wholes (starts ++ seen.states.map (whole ·.name))
+  let samples ← if o.from_.isEmpty then pure ∅ else
+    let some s := Mitos.ask w.graph { wires := w.config.wires } (k.states (w.files.filter (·.endsWith ".lean"))) | throw (.userError "the search did not pass its check")
+    pure (wholes (s.states.map (whole ·.name)))
+  let groupOf (d : Decl) (l : String) := if o.from_.isEmpty then "" else groupOf samples (nameOf d) d l
   let mine := all.filter fun (d, _) => inFolders folders d.file && !inTest d.file
   let (there, dark) := mine.partition fun (d, _) => k.listed.contains (nameOf d)
   let lone := there.filter fun (d, _) => !come.contains (nameOf d)
@@ -70,11 +92,15 @@ def unused (args : List String) : IO UInt32 := do
   let open_ := unique (seen.holes.map (·.why))
   let text := s!"{lone.length} of {many there.length "name"} in {", ".intercalate o.names}: nobody was found who comes to them from {if o.from_.isEmpty then "a main, a test, a theorem, or what Go exports" else ", ".intercalate o.from_}"
   if o.json then
-    IO.println (Lean.Json.mkObj [("result", text), ("unused", .arr (lone.map fun (d, _) => Lean.Json.mkObj [("name", d.name), ("at", Commands.placeOf d), ("lines", (d.last + 1 - d.first : Nat))]).toArray), ("only_by_a_value", .arr (quiet.map fun (d, _) => Lean.Json.mkObj [("name", d.name), ("at", s!"{d.file}:{d.first}")]).toArray), ("not_known", .arr (dark.map fun (d, _) => Lean.Json.str d.name).toArray),
+    IO.println (Lean.Json.mkObj [("result", text), ("unused", .arr (lone.map fun (d, l) => Lean.Json.mkObj ([("name", Lean.Json.str d.name), ("at", .str (Commands.placeOf d)), ("lines", .num (d.last + 1 - d.first))] ++ if groupOf d l == "" then [] else [("group", .str (groupOf d l))])).toArray), ("only_by_a_value", .arr (quiet.map fun (d, _) => Lean.Json.mkObj [("name", d.name), ("at", s!"{d.file}:{d.first}")]).toArray), ("not_known", .arr (dark.map fun (d, _) => Lean.Json.str d.name).toArray),
       ("open_because", .arr ((unread ++ open_).map Lean.Json.str).toArray)]).pretty
     return 0
   IO.println text
-  for l in cutTo (if o.all then 1000000 else 60) (rowsByFolder o.all (lone.map (·.1))) do IO.println l
+  let groups := (lone.map fun (d, l) => groupOf d l).eraseDups.mergeSort
+  for g in groups do
+    let mine := (lone.filter fun (d, l) => groupOf d l == g).map (·.1)
+    unless g == "" do IO.println s!"{many mine.length "name"}, {many ((mine.map fun d => d.last + 1 - d.first).sum) "line"}: {g}"
+    for l in cutTo (if o.all then 1000000 else max 15 (60 / groups.length)) (rowsByFolder o.all mine) do IO.println l
   unless quiet.isEmpty do
     IO.println s!"{many quiet.length "more name"} that only an interface or a value can come to, such as a method of an interface that nobody calls:"
     for l in cutTo (if o.all then 1000000 else 10) (rowsByFolder o.all (quiet.map (·.1))) do IO.println l

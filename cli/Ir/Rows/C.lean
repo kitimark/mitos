@@ -75,9 +75,14 @@ def calm : List String :=
     "execve", "execv", "execvp", "poll", "ppoll", "select", "pselect", "ctime_r", "asctime_r", "tzset", "setitimer", "timer_gettime", "timer_settime", "openlog",
     "closelog", "syslog", "clearenv", "pthread_setcancelstate", "pthread_setcanceltype", "pthread_attr_getstacksize", "sched_setaffinity",
     "__libc_current_sigrtmin", "__libc_current_sigrtmax", "malloc_usable_size", "je_malloc_usable_size", "je_free", "je_sdallocx", "je_dallocx", "je_nallocx",
-    "je_sallocx", "je_free_with_usize", "regcomp", "regexec"]
+    "je_sallocx", "je_free_with_usize", "regcomp", "regexec",
+    "alarm", "getsid", "sched_get_priority_min", "sched_get_priority_max", "gnu_get_libc_version", "gnu_dev_makedev", "posix_spawn", "posix_spawnp",
+    "posix_spawnattr_init", "posix_spawnattr_destroy", "posix_spawnattr_setflags", "posix_spawnattr_setsigmask", "posix_spawnattr_setsigdefault",
+    "posix_spawn_file_actions_init", "posix_spawn_file_actions_destroy", "posix_spawn_file_actions_adddup2", "posix_spawn_file_actions_addopen",
+    "posix_spawn_file_actions_addclose", "sendfile", "sendfile64", "openpty", "freeifaddrs", "putenv", "getchar", "strerror_r", "strsignal",
+    "pthread_getattr_np", "pthread_key_delete", "mi_free", "mi_free_size", "logl", "nextafterf", "wmemset"]
 
-/-- They call nothing that they get, and hand it to nobody. `write` and `read` are not here: what one of them gives away can come back by the other one. -/
+/-- They call nothing that they get, and hand it to nobody. `write` and `read` are in `bytes`. -/
 def quiet : List Row :=
   (["free", "memset", "memcmp", "strlen", "strnlen", "strcmp", "strncmp", "strcasecmp", "strncasecmp", "strspn", "strcspn", "strtol", "strtoul", "strtoll", "strtoull", "strtod", "strerror", "atoi", "atol", "atof", "getenv",
     "printf", "fprintf", "sprintf", "snprintf", "vprintf", "vfprintf", "vsprintf", "vsnprintf", "puts", "fputs", "fputc", "putc", "putchar", "perror", "fclose", "fgetc", "getc", "fseek", "ftell", "rewind", "fflush", "feof", "ferror", "fileno",
@@ -88,8 +93,19 @@ def quiet : List Row :=
     "uv_os_free_group", "uv_os_free_passwd", "uv_freeaddrinfo"] ++ calm |>.map fun f => row f []) ++
   -- New memory, and the same memory at another place.
   (["mmap", "mmap64"].map fun f => row f [.make out "memory"]) ++ [row "mremap" [.put out (a 0)]] ++
+  -- The reader knows a plain call of these. A program can also have them in a struct of functions, and then the row says it.
+  (["malloc", "calloc", "aligned_alloc", "memalign", "valloc", "strdup", "strndup", "mi_malloc", "mi_calloc", "mi_zalloc", "mi_new", "mi_new_n", "opendir", "fdopendir", "readdir", "readdir64", "popen", "fdopen", "tmpfile", "tmpfile64", "getpwuid", "getpwnam", "getgrgid", "getgrnam", "localtime", "gmtime"].map fun f => row f [.make out "memory"]) ++ (["realloc", "reallocarray", "mi_realloc"].map fun f => row f [.make out "memory", .put out (a 0)]) ++
   -- They give back a place in what they got.
   (["strcpy", "strncpy", "strcat", "strncat", "strchr", "strrchr", "strstr", "strpbrk", "strtok", "memchr", "fgets", "getcwd"].map fun f => row f [.put out (a 0)])
+
+/-- Bytes that go out of the program, and come back from a pipe or a file. What was in those that go can be in each place that others fill, and a file can also have bytes that nobody
+here wrote. None of these runs anything. `writev` and the others with a list of buffers have no row, so what they give back stays open. -/
+def bytes : List Row :=
+  let io : Do := .shared (l "io") "bytes of files"
+  let fill : List Do := [io, .load (l "came") (v "io") (.fix " bytes"), .dark (l "came") "it comes out of a file or a pipe"] ++ (List.range 8).map fun i => .put (.out (i + 1)) (v "came")
+  ([("write", 1), ("pwrite", 1), ("pwrite64", 1), ("send", 1), ("sendto", 1), ("fwrite", 0), ("fwrite_unlocked", 0)].map fun (f, i) =>
+    row f [io, .load (l "went") (a i) (.fix "[*]"), .store (v "io") (.fix " bytes") (v "went")]) ++
+  (["read", "pread", "pread64", "recv", "recvfrom", "fread", "fread_unlocked"].map (row · fill))
 
 /-! ### The library of C++
 
@@ -130,6 +146,6 @@ def threads : List Row :=
 /-- It finds a function by a name that only the run knows. -/
 def byName : List Row := ["dlsym", "dlvsym"].map fun f => row f [.dark out byItsName]
 
-def all : List Row := row "std::plain" [] :: calls ++ quiet ++ streams ++ threads ++ byName ++ (["dlopen", "dlerror", "dlclose"].map fun f => row f [])
+def all : List Row := row "std::plain" [] :: calls ++ quiet ++ bytes ++ streams ++ threads ++ byName ++ (["dlopen", "dlerror", "dlclose"].map fun f => row f [])
 
 end Ir.Rows.C

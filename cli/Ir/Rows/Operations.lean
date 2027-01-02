@@ -102,7 +102,16 @@ def Told.reason (t : Told) (sends : Bool) : String := if t.why != "" then t.why 
   | false, true => "sends, and it is not known for which operation"
   | false, false => "serves an operation that is not known"
 
-def Project.calls (P : Project) : List Call := P.units.flatMap fun u => u.steps.filterMap fun | .call c => if P.idle c then none else some c | _ => none
+/-- The methods that somebody calls where the values say whose it is. -/
+def Project.asked (P : Project) : HashSet String := .ofList (P.units.flatMap fun u => u.steps.filterMap fun | .call { callee := .method _ m, site, .. } => if site.text == "" then none else some ((m.word.dropSuffix? (ofProject "")).map (·.copy) |>.getD m.word) | _ => none)
+/-- This is in a function that Go makes for a method of something inside a struct, such as `app.Handle` of `struct{ *http.ServeMux }`, and nobody calls one with this name by an
+interface. A call that names it goes to the router itself, so a route here is none. -/
+def unasked (asked : HashSet String) (c : Call) : Bool := c.site.text == "" && match c.site.word.dropSuffix? " (by its field)" with
+  | some f => !asked.contains ((f.copy.splitOn ".").getLastD "")
+  | none => false
+def Project.calls (P : Project) : List Call :=
+  let asked := P.asked
+  P.units.flatMap fun u => u.steps.filterMap fun | .call c => if P.idle c || unasked asked c then none else some c | _ => none
 
 /-- The functions that run if somebody runs a value of these. -/
 def handlersOf (P : Project) (vs : List Val) (deep : Bool := false) : List String :=
@@ -214,8 +223,40 @@ def Project.sentAll (P : Project) (D : Ways) : List Told :=
     let addressed := c.args.any fun a => urls.contains (spot P.words.ans a) || (P.words.vals a).any isAddress
     if other && addressed && !servers.contains (c.site.word, c.site.text) then [{ op := none, who := c.site.word, at' := c.site.text, http := true }] else []
 
+/-- **A request that `httptest.NewRequest` makes is no doubt if it only gets to routers and handlers that are followed.** No client can send one, so it comes to what somebody hands it
+to. The values say what that is. If a router that nobody reads gets it, as in `app.Test(r)`, each operation can be meant. A handler hands its request to many functions of libraries
+that only read it, such as `mux.Vars(r)`, and that is none of these, unless it is `ServeHTTP`. Not seen: a request in a struct that goes to a library as a whole. -/
+def Project.madeRequests (P : Project) : List Told :=
+  let made := P.calls.filterMap fun c => if told c "makes a request" then some (c, (c.args.flatMap P.words.others).filterMap fun | .obj o _ => if o.text.endsWith "› request" then some o else none | _ => none) else none
+  if made.isEmpty then [] else
+  let ours : HashSet Name := .ofList (made.flatMap (·.2))
+  let own : HashMap String Fn := .ofList (P.units.flatMap fun u => u.fns.map fun F => (F.name.text, F))
+  let followed (f : String) : Bool := f.startsWith "‹" || own.contains f
+  let serve := group (·.type) (P.units.flatMap fun u => u.impls.filter (·.word == "ServeHTTP"))
+  let requests (a : Name) : List Name := (P.words.others a).filterMap fun | .obj o _ => if ours.contains o then some o else none | _ => none
+  -- All that can be there serves in a way that is followed.
+  let known (h : Name) : Bool := let vs := P.words.others h
+    !vs.isEmpty && vs.all fun
+      | .func f => followed f.text
+      | .inst t => (serve.getD t []).any fun i => followed i.fn.text || i.fn.unit == factUnit
+      | .obj o _ => o.text.startsWith "‹" || o.word == Only.viewWord || !(o == Only.outside || Only.Name.isBox o)
+      | .any => false
+      | _ => true
+  let strange (q : Name) : Bool := let vs := P.words.others q; vs.isEmpty || vs.any fun | .any => true | .obj o _ => o == Only.outside || Only.Name.isBox o | .func f => !followed f.text | _ => false
+  let bad : HashSet Name := .ofList (P.calls.flatMap fun c =>
+    let rs := c.args.flatMap requests
+    if rs.isEmpty then [] else
+    let handler := match own[c.site.word]? with | some F => F.params.length == (if F.method then 3 else 2) && F.params.getLast?.any (fun p => !(requests p).isEmpty) | none => false
+    if told c "serves each HTTP" then if c.args.head?.any known then [] else rs else
+    match c.callee with
+    | .known f => if f.unit == factUnit || followed f.text || f.unit.startsWith "net/http" || handler && !f.text.endsWith ".ServeHTTP" then [] else rs
+    | .method q m => if m.word.endsWith (ofProject "") || !strange q || (handler || m.unit.startsWith "net/http") && m.word != "ServeHTTP" then [] else rs
+    | .value q => if c.site.word.startsWith "‹" || handler || !strange q then [] else rs)
+  made.flatMap fun (c, os) => if !os.isEmpty && !os.any bad.contains then [] else
+    [{ op := none, who := c.site.word, at' := c.site.text, http := true, why := s!"{c.site.text} makes a request with httptest.NewRequest, and what serves it is not known" }]
+
 def Project.sent (P : Project) (D : Ways) : List Told :=
-  let all := P.sentAll D ++ P.spoken D false ++ P.watched D
+  let all := P.sentAll D ++ P.madeRequests ++ P.spoken D false ++ P.watched D
   -- At a call that says its operation, the client itself knows no more.
   -- A member that is taken off the client has a function of its own, so the calls of that one say it too.
   let known : HashSet (String × String) := .ofList (all.flatMap fun t => if t.http || t.op.isNone then [] else
@@ -304,6 +345,32 @@ def Project.servedUnread (P : Project) : List Told := P.units.flatMap fun u =>
   let uses := u.steps.filterMap fun | .call c => c.callee.static.bind fun f => if f.startsWith "get " || f.startsWith "set " then none else (Script.unreadServer f).map fun p => (p, c) | _ => none
   (uses.take 1).map fun (p, c) => { op := none, who := c.site.word, at' := c.site.text, http := true, not := [""], why := s!"{c.site.text} has {p}, and what it serves is not read" }
 
+/-- **In JavaScript a value that nobody knows can be a router**, as in `r.get("/a", list)` or `r.service(Orders, { get })` if `r` has no type. Which operation it is needs the
+place of the router, so these handlers serve one that is not known. Only a call that looks like it counts: an address, or `request` for an event, and then a function of the project. -/
+def Project.servedAny (P : Project) : List Told := P.units.flatMap fun u => if !isScript u.name then [] else
+  let words := Script.verbs ++ ["all", "use", "route", "on", "handle", "service", "rpc"]
+  let taken : HashMap Name (String × Name) := .ofList (u.steps.filterMap fun | .load d p f => if f.startsWith "." && words.contains (f.drop 1).copy then some (d, (f.drop 1).copy, p) else none | _ => none)
+  if taken.isEmpty then [] else
+  let members := u.steps.foldl (init := taken) fun m x => match x with | .copy d s => (taken[s]?).elim m fun t => m.insertIfNew d t | _ => m
+  u.steps.flatMap fun
+    | .call { callee := .value d, site, args, .. } => match members[d]? with
+      | none => []
+      | some (w, p) =>
+        let vs := P.words.others p
+        if !(vs.isEmpty || vs.any fun | .any => true | .obj o _ => o == Only.outside || o.text == "a value without a type" | _ => false) then [] else
+        let told (http : Bool) (what : String) (given : List Name) : List Told :=
+          let vs := given.flatMap P.words.vals
+          -- What is in any part of an object that is written out, `{ get }`.
+          let fs := (handlersOf P (vs ++ vs.flatMap fun | .obj o _ => P.words.others (o.sub "{*}") | _ => []) true).eraseDups
+          let why := s!"{site.text} calls {w} of a value that nobody knows, and that can register {what}"
+          if fs.isEmpty then [] else [{ op := none, who := site.word, at' := site.text, http, not := [""], handlers := fs, why }]
+        let first := (args[1]?.map P.words.vals).getD []
+        if w == "service" || w == "rpc" then told false "a service" (args.drop 2)
+        else if w == "on" then if first.contains (.text "request") then told true "a server" (args.drop 2) else []
+        else if w == "use" || w == "route" then told true "a route" (args.drop 1)
+        else if first.any isAddress then told true "a route" (args.drop 2) else []
+    | _ => []
+
 /-- As an interface, a router is also what reflection finds in its type, and that is one object for all of this type. A row made the router itself, and its routes are there. -/
 def made (V : Name → List Val) (p : Name) : List Val :=
   let vs := V p
@@ -358,7 +425,7 @@ def Project.pathed (P : Project) (routes : List Told) : List Told :=
 
 def Project.served (P : Project) (D : Ways) : List Told :=
   let routes := P.pathed (servedRoutes P D)
-  routes ++ P.servedWhole D (routes.map (·.who)) ++ P.servedUnread ++ P.spoken D true
+  routes ++ P.servedWhole D (routes.map (·.who)) ++ P.servedUnread ++ P.servedAny ++ P.spoken D true
 where servedRoutes (P : Project) (D : Ways) : List Told :=
   let inside := P.inside D
   let unused := P.unusedServers

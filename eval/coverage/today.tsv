@@ -97,6 +97,7 @@ c/strdup-copy	apart	apart
 c/strings	apart	apart
 c/subclass	reached	reached
 c/swap-tables	too-wide	too-wide
+c/system-table-apart	apart	apart
 c/table	reached	reached
 c/table-const	apart	apart
 c/table-structs	reached	reached
@@ -121,6 +122,7 @@ c/unused-static-other	apart	apart
 c/user-data	reached	reached
 c/va-list	reached	reached
 c/variadic	reached	reached
+c/variadic-other-apart	apart	apart
 c/vector	reached	reached
 c/void-array	reached	reached
 c/weak	reached	reached
@@ -367,7 +369,7 @@ go/atomic-value	reached	reached
 go/bufio-wraps	reached	reached
 go/build-tag-goflags	open	open
 go/capture-assign	reached	reached
-go/cgo-export	reached	reached
+go/cgo-export	open	open
 go/chan-function	reached	reached
 go/channel	reached	reached
 go/cleanup	reached	reached

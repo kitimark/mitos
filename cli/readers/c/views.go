@@ -66,17 +66,44 @@ func (r *reader) view(m *module, t *typ) *view {
 }
 
 // makes notes each struct in this type.
-func (w *writer) makes(t *typ) {
+func (w *writer) makes(t *typ) { w.makesOf(w.m, t) }
+
+// makesOf is the same for a type of another file, which has its notes.
+func (w *writer) makesOf(m *module, t *typ) {
 	for t.kind == 'a' {
 		t = t.elem
 	}
 	if !w.r.first || t.kind != 's' {
 		return
 	}
-	if v := w.r.view(w.m, t); !v.made {
+	if v := w.r.view(m, t); !v.made {
 		v.made = true
 		for _, f := range t.fields {
-			w.makes(f)
+			w.makesOf(m, f)
+		}
+	}
+}
+
+// putIn notes what a new object is that goes into a struct of which Clang says nothing in this file.
+func (w *writer) putIn(at, v value) {
+	d := w.addr(at)
+	if !w.r.first || v.kind != 'r' || d.root == nil || d.root.note != "" || d.some || d.whole || w.kept(v, 0) {
+		return
+	}
+	for _, p := range d.root.all() {
+		if p.off != d.off || p.key[0] == '*' || w.m.members(p.key)[0] != "" {
+			continue
+		}
+		if o := w.r.whoSays(p.key); o != nil {
+			for _, f := range o.members(p.key) {
+				// That file can have only the name of this struct, and who makes one has all of it.
+				k := "struct." + strings.TrimPrefix(o.leads(f), "*")
+				if t := w.m.named[k]; len(t) > 0 {
+					w.makes(t[0])
+				} else if t := o.object(f); t != nil {
+					w.makesOf(o, t)
+				}
+			}
 		}
 	}
 }

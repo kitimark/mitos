@@ -36,6 +36,11 @@ macros, overloads, templates, conversions and layouts. Mitos builds the reader w
 - **A header that comes later** can change what a file says. So each folder in which Clang can look for one of its headers is asked for its names. In 1,400 edits by chance no old
   answer stayed (`mitos-coverage stale c`).
 - **A Clang without its own headers** (`stddef.h`), as with a copied program, gets those of another Clang or of GCC, if one is here. If not, the answer says which package to install.
+- **A variable that only this project can set**, a local or a static one whose address goes nowhere else, is null if nobody sets it. So a call through it does not happen. Any other
+  one can get something from outside, and stays open.
+- **A variable that is only declared in a file** (`extern struct server s;`) has no type in Clang's notes there. The notes of another file say it. Without them each field would be joined with
+  all places whose type nobody knows.
+- **An argument without a name** (`va_arg`) is one of those that the calls of this function have, and nothing else in memory.
 - **C in a Go file** is read if the C reader runs. It starts for a file that ends in `.c`, `.cc`, `.cpp` or `.cxx`, so a project whose only C stands in such comments stays open.
 
 ## In a fresh clone
@@ -44,7 +49,7 @@ Nothing has to be set up. The first question builds the reader and reads the pro
 
 | Project | First `ask` before | Now | What is not read before a build |
 |---|---|---|---|
-| libuv | 118 s | 41 s | nothing |
+| libuv | 118 s | 19 s | nothing |
 | redis | no answer: it failed after more than 5 minutes | 119 s | 100 of 261 files: `make` has not put the headers of jemalloc there |
 | sqlite3 without `ext/wasm` | 34 s, and it did not know where `sqlite3_step` is | 40 s | 160 of 325 files: the build makes `parse.h` |
 

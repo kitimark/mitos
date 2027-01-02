@@ -1,0 +1,11 @@
+== a.c
+#include "head.h"
+#include <unistd.h>
+struct call { const char *name; long (*now)(int, void *, unsigned long); };
+static struct call table[] = { { "write", (long (*)(int, void *, unsigned long))write }, { "read", (long (*)(int, void *, unsigned long))read } };
+struct job { int n; void (*f)(void); };
+void other(void) { struct job j = { 1, target }; table[0].now(2, &j, 0); j.f(); }
+void start(void) { char c = 'x'; table[0].now(2, &c, 0); }
+== case
+form: a table of system calls, and another caller hands over an object with a function
+true: no
