@@ -39,6 +39,8 @@ structure Reader where
   rels : List String
   /-- The program that it needs, and how to ask for its version. It is asked in the project, which can choose one. -/
   tool : Option (String × String) := none
+  /-- The reader looks for that program itself and says its version, so the answer names the one that was used. -/
+  saysTool : Bool := false
   /-- What is built is another program for another version of it. -/
   compiled : Bool := true
   source : List (String × String)
@@ -73,7 +75,7 @@ def readers : List Reader := [
     build := ("go", ["build", "-o", "reader", "."]) },
   -- Clang says what each file does, and the reader is a program in Go that reads that. A project in C without Clang has no answer.
   { name := "c", file := "compile_commands.json", endings := [".c", ".cc", ".cpp", ".cxx"], rels := ["uses", "can-be", "takes"] ++ crossing
-    tool := some ("clang", "--version"), compiled := false
+    saysTool := true, compiled := false
     -- A few files of C next to a program in Go must not need Clang: Go says itself which symbols it needs, and those stay open. So a failure opens nothing else.
     meets := some "import \"C\""
     source := [("asked.go", include_str ".." / "readers" / "c" / "asked.go"),
@@ -235,6 +237,7 @@ def Reader.says (r : Reader) (version : String) (tests : Bool) : String :=
 private def unitsOfAll (rs : List Reader) (root : String) (onDisk : List String) (tests : Bool) : IO (List (Reader × String × KeptUnits) × List (List String × Found)) := do
   let running ← rs.mapM fun r => IO.asTask (prio := .dedicated) do
     let version ← match r.tool with | some (c, version) => sh c #[version] root | none => pure ""
+    let version ← if r.saysTool then sh (← built r root version onDisk).toString #["--version"] root else pure version
     return (r, r.says version tests, ← unitsOf root s!"{r.name}-{hash (r.source, version, contract, Ir.through)}" do Ir.start (← built r root version onDisk).toString [root] root)
   let mut units := []
   let mut failed := []
