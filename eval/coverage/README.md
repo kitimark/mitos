@@ -105,7 +105,7 @@ The suite `Coverage` of `lake --dir cli test` runs all cases with the `mitos` of
 better, so the diff of a change shows what it does to these results. If the change is meant, write them again:
 
 ```bash
-lake --dir cli build mitos
+lake --dir cli build mitos      # `lake exe mitos-coverage` asks the mitos that was built last, and builds none
 lake --dir cli exe mitos-coverage run --save <version>
 ```
 
