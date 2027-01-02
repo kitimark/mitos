@@ -130,6 +130,10 @@ def libraryHead := "what a library got: "
 
 /-- The relation of a function with itself where it calls a value. No search asks for it. -/
 def callsValue := "calls a value"
+
+/-- How a function is inside of another one, which the code gives a name or not. Each use belongs to the nearest function. No search goes along these. -/
+def encloses := "encloses"
+def enclosesNameless := "encloses, without a name"
 /-- Whether this is code of a library of which nobody knows what it runs. What a row says of one is known, and its name has this sign after the head. -/
 @[expose] def unknownLibrary (n : Name) : Bool := n.startsWith libraryHead && !n.startsWith (libraryHead ++ "‹")
 /-- Whether only a library can take this step, with what it was given. -/

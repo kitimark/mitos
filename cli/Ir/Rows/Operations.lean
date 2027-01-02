@@ -115,13 +115,24 @@ def Project.calls (P : Project) : List Call :=
   let asked := P.asked
   P.units.flatMap fun u => u.steps.filterMap fun | .call c => if P.idle c || unasked asked c then none else some c | _ => none
 
-/-- The functions that run if somebody runs a value of these. -/
+/-- All functions that stand somewhere as a value. -/
+def Project.values (P : Project) : List String := (P.units.foldl (init := (∅ : HashSet String)) fun m u => u.steps.foldl (init := m) fun m s => match s with | .is _ (.func f) => m.insert f.text | _ => m).toList
+
+private def single {α : Type} [BEq α] [Hashable α] (xs : List α) : List α := (HashSet.ofList xs).toList
+
+/-- The functions that run if somebody runs a value of these. Where a crowd comes, it can be each function that is a value: to look into each object of each object would take minutes,
+and would find about all of them. -/
 def handlersOf (P : Project) (vs : List Val) (deep : Bool := false) : List String :=
+  let isObj : Val → Bool := fun | .obj .. => true | _ => false
+  let vs := single vs
+  if (vs.filter isObj).length > crowd then P.values else
   -- In JavaScript what is in a list of a list, too: `get(path, [login, [show]])`.
   let inner (v : Val) : List Val := match v with
-    | .obj o n => ((parts "[*]" n).flatMap fun x => P.words.others (o.sub x)).filter fun | .obj .. => true | _ => false
+    | .obj o n => ((parts "[*]" n).flatMap fun x => P.words.others (o.sub x)).filter isObj
     | _ => []
-  (if deep then vs ++ vs.flatMap inner else vs).flatMap fun
+  let all := if deep then single (vs ++ vs.flatMap inner) else vs
+  if (all.filter isObj).length > crowd then P.values else
+  single <| all.flatMap fun
   | .func f => [f.text]
   | .inst t => P.units.flatMap fun u => u.impls.filterMap fun i => if i.type == t && i.word == "ServeHTTP" then some i.fn.text else none
   | .obj o n => (parts "[*]" n).flatMap fun x => (P.words.others (o.sub x)).filterMap fun | .func f => some f.text | _ => none
@@ -343,7 +354,7 @@ def Project.servedWhole (P : Project) (D : Ways) (routes : List String) : List T
   let handlers := P.calls.flatMap fun c => if !told c "serves each HTTP" then [] else
     -- A server or a test made this request. The one that a route hands on says nothing of the root.
     let byHand := match c.args with | [_, q] => (P.words.others q).any (fun | .obj o _ => (P.words.vals (o.sub " root")).any (fun | .text _ => true | _ => false) | _ => false) | _ => true
-    if !byHand then [] else ((handlersOf P ((c.args[0]?.map P.words.vals).getD [])).eraseDups.filter fun f => own.contains f && !f.startsWith "‹").map (c, ·)
+    if !byHand then [] else ((handlersOf P ((c.args[0]?.map P.words.vals).getD [])).filter fun f => own.contains f && !f.startsWith "‹").map (c, ·)
   let from' := if handlers.isEmpty then ∅ else turned to'
   let ends := from'.toList.filterMap fun (g, _) => if g.endsWith "› route" || g.endsWith ".ServeHTTP" then some g else none
   let (hands, sees) := (leadHere from' ends, leadHere from' looks)
@@ -377,7 +388,7 @@ def Project.servedAny (P : Project) : List Told := P.units.flatMap fun u => if !
         let told (http : Bool) (what : String) (given : List Name) : List Told :=
           let vs := given.flatMap P.words.vals
           -- What is in any part of an object that is written out, `{ get }`.
-          let fs := (handlersOf P (vs ++ vs.flatMap fun | .obj o _ => P.words.others (o.sub "{*}") | _ => []) true).eraseDups
+          let fs := if vs.length > crowd then P.values else handlersOf P (vs ++ vs.flatMap fun | .obj o _ => P.words.others (o.sub "{*}") | _ => []) true
           let why := s!"{site.text} calls {w} of a value that nobody knows, and that can register {what}"
           if fs.isEmpty then [] else [{ op := none, who := site.word, at' := site.text, http, not := [""], handlers := fs, why }]
         let first := (args[1]?.map P.words.vals).getD []

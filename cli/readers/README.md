@@ -84,9 +84,10 @@ makes an answer wrong.
 - The folder is the path of the file from the root without its ending, then the symbol: `web/src/orders.OrderPage.submit`. If two
   files differ only in the ending, both keep it: `web/src/orders.tsx.OrderPage`.
 - **Not exported:** the same name. A module cannot have two things with one name at its top, so nothing tells them apart.
-- **No name:** `export default () => …` is `web/src/orders.default`. `export default function Page()` is `Page`. A callback, a
-  function inside of a function, or one in an object that has no name, belongs to the named thing around it.
-- **No name of its own:** a function inside of `Story` is `story.Story.func@7:12`, by its line and its column, or `story.Story.helper@7:12` if the code gives it a name.
+- **No name:** `export default () => …` is `web/src/orders.default`. `export default function Page()` is `Page`. What a callback or another
+  function without a name uses is listed for the nearest named thing around it.
+- **No name of its own:** a function inside of `Story` is `story.Story.func@7:12`, by its line and its column, or `story.Story.helper@7:12` if it or its variable has a name.
+  What it uses is listed for it, and `ask story.Story --direct` has what is inside of `Story` too. The reader writes a reference `encloses` for that, and no search goes along it.
 - **Members with a name of their own:** methods, accessors and fields that can hold a function, of a class at the top of a file, and
   such properties of a constant object, as in `web/src/server.orders.get`. A constructor and fields with plain values belong to the
   class. A static member has the name that one of an object would have. `[Symbol.iterator]` is `@@iterator`.
