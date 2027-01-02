@@ -89,8 +89,44 @@ Beside the table: `ask is_def_eq_core --to instantiate_rev` in Lean gave a way o
 - `--in <file>` lets through what has no place, such as functions of the C++ library: 974 names in `type_checker.cpp`, and 72 of them are of the kernel.
 - `uses` of a field does not mark who writes it.
 - A walk over Go's compiler takes 7 GB and more, so two at once do not fit into 16 GB.
+- Of the 48 stored questions about Go, each `--direct` one that was printed (28) named all that it should. 16 of them are open now and were complete before, for the same few files that the reader
+  cannot read. The first two walks gave nothing in 10 minutes and took up to 11.4 GB.
 - When `mitos` is stopped, a reader in Node that is busy goes on. Three of them ran for an hour here.
 - `rg -n word <one file>` writes no file name, and `mitos at` refuses it. It says what to do (`rg -nH`).
 
 **Repaired on the way:** a method of C++ with an overload was not found by its name ("nothing is named T.check. Named alike: T.check"). A direct call of one was graded as if it went through an
 interface. And the value of a field in its class was put at that line of the wrong file.
+
+# Can `mitos impact` say which suites to run again?
+
+2 January 2027, one run each. Five real changes, and for each the suites that are known to have turned red by it. Two narrow changes with a fault put in on purpose, to see what turns red: the reader for C answers
+nothing, and the rows of JavaScript are gone. All 61 suites take 59 minutes one after the other, 19 of them `Coverage`.
+
+| Change | Red | `impact` names | Of these it calls directly tested | With a record: suites | minutes | red ones lacking |
+|---|---|---|---|---|---|---|
+| 05db09ff, `Cli/Names.lean` and more | GoBroken, Names | 60 | 2, none of the red | 39 | 51 | 0 |
+| eee41d31, `Ir/Carry.lean` | Pages | 60 | 8, with Pages | 52 | 58 | 0 |
+| 018267b2, `Ir/Only.lean` | Programs | 60 | 4, none of the red | 42 | 56 | 0 |
+| bbc9ebe1, `Ir/Solved.lean` | Sends, Pages, GoBroken, First | 60 | 4, with Pages | 42 | 56 | 0 |
+| f13f0a02, `Ir/Run.lean` | First | 60 | 6, none of the red | 51 | 58 | 0 |
+| only `readers/c` | 6 suites, by the fault | all but a few | 6 | 11 | 30 | 0 |
+| only `Rows/Script.lean` | 4 suites, by the fault | all but a few | 4 | 18 | 38 | 0 |
+
+**Today: run all.** Each red suite is in the list, but so is nearly every other one, so it saves no minute. That is right for what `impact` knows: a suite starts `mitos` as a program, and the
+one link in `mitos.toml` says that each such suite can come to all of `main`. The short list, what a test calls in its own process, has 2 of the 9 red suites. Nobody should run only that.
+
+**With a record** of what each suite asks: its commands, whether something was walked or only named, and the languages that were read. A small program in the place of `mitos` wrote it down in one run of
+the suites. A suite is then needed if it uses a command that the change reaches, and the kind and the language fit. That leaves out 9 to 22 suites for a change in the core, and they are the quick
+ones: 1 to 8 minutes of 59. For one language it is about half.
+
+**What it does not show.** The record is from one state and the changes are from others. I said by hand which change is of one language or only of walks. The faults are coarse: a small one can turn other
+suites red. `Coverage` was not run with the faults.
+
+**What would bring more, in this order**
+
+1. **`Coverage` in parts, one for each language.** It is a third of all minutes, and of its 1,641 cases 268 are C and C++. A change in `readers/c` would then need about 14 minutes and not 30 (an estimate from the
+   number of cases).
+2. **The record, made by the suites themselves**, with each run of CI. A suite that is new or changed has none and always runs. `impact` reads it in place of the `[[link]]`.
+3. **Which functions ran in each suite.** Only that can help for the solver, and perhaps little: nearly each walk runs all of it. Lean has no such record for compiled code, so somebody would have to build it.
+
+Until then the whole run before a merge stays, and a shorter one is only for the first look.

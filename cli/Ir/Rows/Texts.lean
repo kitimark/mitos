@@ -47,11 +47,6 @@ abbrev Table := Spot → Option (List Val)
   | _ => false
 @[expose] def covered (us : List Val) (v : Val) : Bool := us.contains unknown || us.any (coversB · v)
 
-theorem lang_first {p ps s} (h : Lang (p :: ps) s) : ∃ r, s.toList = p.toList ++ r := by
-  obtain ⟨_, _, e, ⟨rfl, rfl⟩ | ⟨x, t, h, rfl⟩⟩ := h.inv <;> cases e
-  · exact ⟨[], by simp⟩
-  · exact ⟨(x ++ t).toList, by simp⟩
-
 theorem lang_last {ps s b} (h : Lang ps s) (e : ps.getLast? = some b) : ∃ r, s.toList = r ++ b.toList := by
   induction h with
   | one => simp at e; subst e; exact ⟨[], by simp⟩
@@ -351,6 +346,7 @@ def words (X : Only.Ans) (us : List Unit) (seeds : List Name) : Words :=
 def Words.others (W : Words) (p : Name) : List Val := match W.ans.place[p]? with | some i => (Only.at' W.ans.vals i).list.filterMap (W.ans.val[·]?) | none => []
 /-- The same texts, and a text or a mix in any case. -/
 @[expose] def tidy (v : Val) : Val := match v.pieces with | [s] => .text s | ps => .mix ps
+/-- It has the same pieces as before. -/
 theorem tidy_pieces (v : Val) : (tidy v).pieces = v.pieces := by
   obtain ⟨p, ps, e⟩ := List.exists_cons_of_ne_nil v.pieces_ne
   cases ps <;> (unfold tidy; rw [e]; rfl)

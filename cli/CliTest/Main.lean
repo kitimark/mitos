@@ -17,6 +17,7 @@ import CliTest.Suite.Config
 import CliTest.Suite.Connect
 import CliTest.Suite.Contract
 import CliTest.Suite.Coverage
+import CliTest.Suite.Cut
 import CliTest.Suite.Direct
 import CliTest.Suite.Ends
 import CliTest.Suite.First
@@ -83,7 +84,7 @@ namespace CliTest
 -- The longest comes first, so that it does not run alone at the end.
 def suites : List Suite := [
   Suite.coverage, Suite.acme, Suite.agents, Suite.before, Suite.callers, Suite.madeUpCase, Suite.cheats, Suite.checks, Suite.config, Suite.connect, Suite.contract, Suite.direct, Suite.ends, Suite.first, Suite.forms, Suite.get,
-  Suite.goBroken, Suite.grpc, Suite.hidden, Suite.holes, Suite.impact_, Suite.imports, Suite.kit, Suite.lean, Suite.leanActs, Suite.leanRan, Suite.leanUnfolds, Suite.library,
+  Suite.cut_, Suite.goBroken, Suite.grpc, Suite.hidden, Suite.holes, Suite.impact_, Suite.imports, Suite.kit, Suite.lean, Suite.leanActs, Suite.leanRan, Suite.leanUnfolds, Suite.library,
   Suite.lines, Suite.names, Suite.outline_, Suite.pages, Suite.programs, Suite.testsAlone, Suite.projects, Suite.reader, Suite.reads_, Suite.routes, Suite.runs, Suite.scripts, Suite.sends, Suite.show_, Suite.stale, Suite.skills, Suite.standsIn, Suite.swaps, Suite.targets, Suite.still, Suite.redChecks, Suite.leanRuns, Suite.random, Suite.spelled, Suite.ran, Suite.requests_, Suite.meets_,
   Suite.typescript, Suite.keptUnits, Suite.uses, Suite.values, Suite.written, Suite.yaml_]
 

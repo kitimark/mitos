@@ -23,7 +23,8 @@ setter or a row can answer it.
 `far .x` is a part of the global object. `far thrown` is what `throw` gives to each `catch`.
 
 A call of `client.get(x)`, where only a type describes `get` and its comment is `@generated from rpc shop.Orders.Get`, is also a call of `library doc @generated from rpc` with the client, the
-text `shop.Orders.Get` and the arguments. An object that gives such a member, as a server does, calls `library doc given @generated from rpc` with nobody, the text and the function.
+text `shop.Orders.Get` and the arguments. Where such a client is given to a type without these comments, as in `new Repo(client)`, each of these members is a function that
+makes the call, with a name such as `load.get`. An object that gives such a member, as a server does, calls `library doc given @generated from rpc` with nobody, the text and the function. A method of a generated class that has the comment calls `library doc own …` with nobody and the text.
 A row can say what they do.
 
 ## What a unit rests on

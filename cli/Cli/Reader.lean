@@ -8,6 +8,7 @@ public import Cli.Store
 public import Cli.Found.Kept
 public import Cli.Units
 public import Ir.Carry
+public import Ir.Cut
 -- The reader for Lean has the text of these, so a change of one has to build this file again.
 import Cli.Registered.Needs
 import Cli.Registered.Runs
@@ -195,8 +196,8 @@ def built (r : Reader) (root version : String) (onDisk : List String) : IO Syste
     return exe
 
 /-- What it means that a reader did not run. A few files of JavaScript next to a program in Go must not need Node. -/
-private def Reader.failed (r : Reader) (root why : String) : IO Found := do
-  let all := Found.fail "reader" r.name r.rels why
+private def Reader.failed (r : Reader) (root why : String) (what := "reader") : IO Found := do
+  let all := Found.fail what r.name r.rels why
   let some pattern := r.meets | return all
   let grep (args : Array String) := IO.Process.output { cmd := "git", cwd := some root, args := #["grep", "--untracked", "-qIE"] ++ args }
   let sources := [".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte", ".astro", ".mdx"].toArray.map ("*" ++ ·)
@@ -208,14 +209,14 @@ private def Reader.failed (r : Reader) (root why : String) : IO Found := do
     return !(code.exitCode == 1 && page.exitCode == 1)
   if ← has pattern #["*package.json", "*package-lock.json", "*yarn.lock", "*pnpm-lock.yaml", "*bun.lock"] then return all
   match r.web with
-  | some web => return if ← has web then .failHttp "reader" r.name r.rels why else { failed := all.failed }
+  | some web => return if ← has web then .failHttp what r.name (r.rels ++ Ir.Program.libraryRels) why else { failed := all.failed }
   | none => return { failed := all.failed }
 
 /-- It changes with each change of the contract. -/
 def contract : UInt64 := hash [include_str ".." / "Ir" / "Basic.lean", include_str "Codec.lean"]
 
 /-- A walk follows what runs, and the values say that. So a name that is only written is no step of one, but for a language without steps. -/
-def walkRefs (how : String) : Option String := if ["has", "asks", "uses", "can-be", "gives", "imports", "type", "written", "text", "markup"].contains how then none else some how
+def walkRefs (how : String) : Option String := if ["has", "asks", "form", "uses", "can-be", "gives", "imports", "type", "written", "text", "markup"].contains how then none else some how
 /-- Who has to change something looks at each place that names it. -/
 def directRefs (how : String) : Option String := if ["gives", "imports", "type", "written", "text", "markup"].contains how then some "uses" else some how
 
@@ -347,9 +348,14 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
   let kept := told.map (·.2.2)
   let rels := unique (rs.flatMap (·.rels))
   let name := " and ".intercalate (rs.map (·.name))
-  let file := s!"{if names then "names" else "walk"}{if direct then "T" else ""}{if alone then "" else "+"}_{"_".intercalate (rs.map (·.name))}"
+  let most := ((← IO.getEnv "MITOS_FACTS").bind String.toNat?).getD Ir.most
+  let file := s!"{if names || most == Ir.most then "" else s!"{most}"}{if names then "names" else "walk"}{if direct then "T" else ""}{if alone then "" else "+"}_{"_".intercalate (rs.map (·.name))}"
   try
-    let facts ← keptFacts root s!"{file}{if calls.isEmpty then "" else s!"-{hash calls}"}" (kept.flatMap (·.keys)) do
+    -- What is asked of the disk here and not by a reader: which code there is, and for Go the text of files that no unit has, and of each go.mod.
+    let ofGo (f : String) : Bool := rs.any (·.name == "go") && (f.endsWith ".go" || ["go.mod", "go.work"].contains (f.splitOn "/").getLast!)
+    let code := onDisk.filter fun f => ofGo f || rs.any (named · f) || [".lean", ".h", ".hpp"].any (f.endsWith ·)
+    let texts ← answers root ((code.filter ofGo).map .file)
+    let facts ← keptFacts root s!"{file}{if calls.isEmpty then "" else s!"-{hash calls}"}" (("", hash (code, texts)) :: kept.flatMap (·.keys)) do
       let all ← told.mapM fun (_, who, k) => return (who, ← k.load)
       let us := all.flatMap (·.2)
       let whose := Std.HashMap.ofList (all.flatMap fun (who, us) => us.map fun u => (u.name, who))
@@ -388,15 +394,17 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
       let here (us : List Ir.Unit) := Std.HashSet.ofList (us.flatMap fun u => u.decls.map fun d => shown d.name.text)
       let has (names : Std.HashSet String) (w : String) : Bool := names.any fun n => n == w || n.endsWith ("." ++ w) || n.endsWith ("/" ++ w)
       let everywhere := here us
-      let one (us : List Ir.Unit) : IO (List Fact) := do
+      -- None if it is too much, and this is not the last word.
+      let one (most : Nat) (last : Bool) (us : List Ir.Unit) : IO (Option (List Fact)) := do
         let names := if calls.isEmpty then ∅ else here us
         -- A part without this name can have no call of it, unless nobody here has it.
         let calls := calls.filter fun w => parts.length < 2 || has names w || !has everywhere w
         let blind ← unreadable root onDisk (us.filter fun u => u.gaps.any (·.src.text == ""))
         let paths := blind.flatMap (·.2.2)
         let blind := Std.HashMap.ofList (blind.map fun (u, t, _) => (u, t))
-        let s ← Ir.solved alone disk.contains (fun u => (blind[u]?).join) (fun u => paths.any fun p => u == p || u.startsWith (p ++ "/")) shown (rels ++ Ir.Program.libraryRels) who walkRefs us
-        unless s.ok do throw (.userError "the check refuses the answer")
+        let s ← Ir.solved most last alone disk.contains (fun u => (blind[u]?).join) (fun u => paths.any fun p => u == p || u.startsWith (p ++ "/")) shown (rels ++ Ir.Program.libraryRels) who walkRefs us
+        if s.cut.isSome && !last then return none
+        unless s.ok || s.cut.isSome do throw (.userError "the check refuses the answer")
         -- What `It.At(of int)` can be, `It.At` can be too.
         -- A name of another language can begin in the same way.
         let programs := if rs.length == 1 then Ir.programs shown (["uses", "can-be", "takes"] ++ Ir.Program.libraryRels) us else []
@@ -404,11 +412,13 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
         let lean := if rs.any (·.name == "lean") then of (·.endsWith ".lean") else ∅
         let facts ← cInGo root onDisk s.facts
         let found := if lean.isEmpty then facts else Ir.Carry.kinds lean.contains facts
-        return found ++ programs ++ Ir.callsFor calls shown s.vals s.lent s.fits us ++ found.filterMap fun
+        return some <| (s.cut.elim [] (Ir.cut rels us)) ++ found ++ programs ++ Ir.callsFor calls shown s.vals s.lent s.fits us ++ found.filterMap fun
           | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
           | .hole u h => if h.rel == "takes" then (h.src.name?.bind genericOf).map fun g => .hole u { h with src := .name g } else none
           | _ => none
-      let solved ← (← parts.mapM fun us => IO.asTask (prio := .dedicated) (one us)).mapM fun t => do IO.ofExcept (← IO.wait t)
+      -- All at once if each is small. One that needs more than its share of the memory gets all of it, and then no other one runs.
+      let first ← (← parts.mapM fun us => return (us, ← IO.asTask (prio := .dedicated) (one (most / parts.length) (parts.length == 1) us))).mapM fun (us, t) => return (us, ← IO.ofExcept (← IO.wait t))
+      let solved ← first.mapM fun (us, fs) => do return (← if fs.isSome then pure fs else one most true us).getD []
       let alone := (us.filter (·.alone)).map (·.name)
       return (if alone.length < 2 then [] else [.alone ["uses", "can-be", "takes"] alone]) ++ (← IO.ofExcept (solvedTogether solved)) ++ Ir.forTests shown others read
     -- It is no word about a unit, so it is not kept with the facts.
@@ -419,12 +429,29 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
     return (rels, ← IO.ofExcept (Found.ofFacts (grounded (Ir.Carry.own name facts) ++ holes)))
   catch e => return (rels, .fail "reader" name rels (((toString e).take 600).copy))
 
+/-- Where a question starts. What cannot be in one program with these readers gets only so many milliseconds. -/
+structure Asker where
+  readers : List String
+  limit : Nat
+
 /-- What all of these found. In a question about names nothing runs, so each language stands for itself. `others`: more languages are here, and the question does not come to them. -/
-def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (direct names : Bool) (others : Bool := false) : IO (List (List String × Found)) := do
+def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (direct names : Bool) (others : Bool := false) (home : Option Asker := none) : IO (List (List String × Found)) := do
   let (told, failed) ← unitsOfAll rs root onDisk direct
   let parts := if names then told.map ([·]) else (islands (told.map (·.1))).map fun rs => told.filter fun t => rs.any (·.name == t.1.name)
-  let running ← parts.mapM fun p => IO.asTask (prio := .dedicated) (readOne p (rs.length == 1 && !others) root onDisk calls direct names)
-  return (← running.mapM fun t => do IO.ofExcept (← IO.wait t)) ++ failed
+  let running ← parts.mapM fun p => return (p, ← IO.asTask (prio := .dedicated) (readOne p (rs.length == 1 && !others) root onDisk calls direct names))
+  let began ← IO.monoMsNow
+  let found ← running.mapM fun (p, t) => do
+    let some h := home.filter fun h => p.all fun (r, _, _) => !h.readers.contains r.name | return [← IO.ofExcept (← IO.wait t)]
+    -- What was too slow once is not waited for again, as long as nothing changed.
+    let mark := System.FilePath.mk root / ".mitos" / s!"slow-{hash (p.flatMap fun (_, who, k) => (who, 0) :: k.keys)}"
+    let limit := if ← mark.pathExists then 3000 else h.limit
+    while !(← IO.hasFinished t) && (← IO.monoMsNow) - began < limit do IO.sleep 20
+    if ← IO.hasFinished t then return [← IO.ofExcept (← IO.wait t)]
+    try IO.FS.writeFile mark "" catch _ => pure ()
+    p.mapM fun (r, _, _) => do
+      let why := s!"it did not end in time, and the question does not start there. To wait for it, ask about its side with --lang {if r.name == "ts" then "typescript" else r.name}"
+      return (r.rels, ← r.failed root why "walk through")
+  return found.flatten ++ failed
 
 /-- What one reader finds for a walk, by itself. -/
 def Reader.found (r : Reader) (root : String) (onDisk : List String) : IO Found := do

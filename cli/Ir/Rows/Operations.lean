@@ -62,7 +62,7 @@ def asksFor (X : Only.Ans) (units : List Unit) : List Name := Id.run do
         todo := more
         if routers.contains o then continue
         routers := routers.insert o
-        out := out ++ #[o.sub " at", o.sub " root", o.sub " up", o.sub " via", o.sub " alone", o.sub " mounted", o.sub " relative"]
+        out := out ++ #[o.sub " at", o.sub " within", o.sub " root", o.sub " up", o.sub " via", o.sub " alone", o.sub " mounted", o.sub " relative"]
         todo := objs (o.sub " up") ++ objs (o.sub " via") ++ todo
   return out.toList
 
@@ -91,6 +91,8 @@ structure Told where
   steps : List String := []
   /-- The methods that an operation without a name can have. Empty: each one. -/
   methods : List String := []
+  /-- The last parts that the path of an operation without a name can have. Empty: each one. -/
+  lasts : List String := []
   /-- Why the operation has no name, if that is not because of a part that nobody knows. -/
   why : String := ""
   deriving Inhabited, BEq
@@ -201,6 +203,16 @@ def Project.byShape (P : Project) (c : Call) : Option Name :=
     if vs.isEmpty || vs.any (fun v => v == .any || v == Only.lib) then (at'.bind (c.args[·]?)).filter fun a => (P.words.texts a).any fun | .text s => s.startsWith "/" && (grpcName s).isSome | _ => false else none
   | _ => none
 
+/-- The operations that this can be, and `none` for one that nobody knows. -/
+def opsAt (op : Name) (V : Name → List Val) : List (Option String) := let vs := V op
+  (if vs.isEmpty then [none] else vs.map fun | .text s => grpcName s | .mix ps => ps.getLast?.bind grpcName | _ => none).eraseDups
+
+/-- The operations that the comment of generated code gives to a method of a client. -/
+def Project.commented (P : Project) (D : Ways) : HashMap String (List String) := group (·.1) (P.calls.flatMap fun c =>
+  if !told c "is for gRPC" then [] else match c.args[1]? with
+    | some op => (sentBy D { c with args := [op] } (opsAt op) false).filterMap fun t => t.op.map (t.who, ·)
+    | none => []) |>.map fun _ xs => (xs.map (·.2)).eraseDups
+
 def Project.sentAll (P : Project) (D : Ways) : List Told :=
   let urls := addresses D
   -- The address in `app.get("/a", f)` is one that it serves.
@@ -210,8 +222,7 @@ def Project.sentAll (P : Project) (D : Ways) : List Told :=
     | [m, _, _, options] => let ms := Web.methods V m options; if ms.all fun m => m.any ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].contains then (ms.filterMap id).eraseDups else []
     | _ => []
   else if let some op := if told c "sends gRPC" then c.args[1]? else P.byShape c then
-    let ops (V : Name → List Val) := let vs := V op
-      (if vs.isEmpty then [none] else vs.map fun | .text s => grpcName s | .mix ps => ps.getLast?.bind grpcName | _ => none).eraseDups
+    let ops := opsAt op
     sentBy D { c with args := if told c "sends gRPC" then c.args.drop 1 else [op] } ops false
   else
     -- A package of somebody else that gets an address can ask for it, and so can what nobody knows.
@@ -223,8 +234,45 @@ def Project.sentAll (P : Project) (D : Ways) : List Told :=
     let addressed := c.args.any fun a => urls.contains (spot P.words.ans a) || (P.words.vals a).any isAddress
     if other && addressed && !servers.contains (c.site.word, c.site.text) then [{ op := none, who := c.site.word, at' := c.site.text, http := true }] else []
 
+/-- **A request that `httptest.NewRequest` makes is no doubt if it only gets to routers and handlers that are followed.** No client can send one, so it comes to what somebody hands it
+to. The values say what that is. If a router that nobody reads gets it, as in `app.Test(r)`, each operation can be meant. A handler hands its request to many functions of libraries
+that only read it, such as `mux.Vars(r)`, and that is none of these, unless it is `ServeHTTP`. Not seen: a request in a struct that goes to a library as a whole. -/
+def Project.madeRequests (P : Project) : List Told :=
+  let made := P.calls.filterMap fun c => if told c "makes a request" then some (c, (c.args.flatMap P.words.others).filterMap fun | .obj o _ => if o.text.endsWith "› request" then some o else none | _ => none) else none
+  if made.isEmpty then [] else
+  let ours : HashSet Name := .ofList (made.flatMap (·.2))
+  let own : HashMap String Fn := .ofList (P.units.flatMap fun u => u.fns.map fun F => (F.name.text, F))
+  let followed (f : String) : Bool := f.startsWith "‹" || own.contains f
+  let serve := group (·.type) (P.units.flatMap fun u => u.impls.filter (·.word == "ServeHTTP"))
+  let requests (a : Name) : List Name := (P.words.others a).filterMap fun | .obj o _ => if ours.contains o then some o else none | _ => none
+  -- All that can be there serves in a way that is followed.
+  let known (h : Name) : Bool := let vs := P.words.others h
+    !vs.isEmpty && vs.all fun
+      | .func f => followed f.text
+      | .inst t => (serve.getD t []).any fun i => followed i.fn.text || i.fn.unit == factUnit
+      | .obj o _ => o.text.startsWith "‹" || o.word == Only.viewWord || !(o == Only.outside || Only.Name.isBox o)
+      | .any => false
+      | _ => true
+  let strange (q : Name) : Bool := let vs := P.words.others q; vs.isEmpty || vs.any fun | .any => true | .obj o _ => o == Only.outside || Only.Name.isBox o | .func f => !followed f.text | _ => false
+  let bad : HashSet Name := .ofList (P.calls.flatMap fun c =>
+    let rs := c.args.flatMap requests
+    if rs.isEmpty then [] else
+    let handler := match own[c.site.word]? with | some F => F.params.length == (if F.method then 3 else 2) && F.params.getLast?.any (fun p => !(requests p).isEmpty) | none => false
+    if told c "serves each HTTP" then if c.args.head?.any known then [] else rs else
+    match c.callee with
+    | .known f => if f.unit == factUnit || followed f.text || f.unit.startsWith "net/http" || handler && !f.text.endsWith ".ServeHTTP" then [] else rs
+    | .method q m => if m.word.endsWith (ofProject "") || !strange q || (handler || m.unit.startsWith "net/http") && m.word != "ServeHTTP" then [] else rs
+    | .value q => if c.site.word.startsWith "‹" || handler || !strange q then [] else rs)
+  made.flatMap fun (c, os) => if !os.isEmpty && !os.any bad.contains then [] else
+    [{ op := none, who := c.site.word, at' := c.site.text, http := true, why := s!"{c.site.text} makes a request with httptest.NewRequest, and what serves it is not known" }]
+
 def Project.sent (P : Project) (D : Ways) : List Told :=
-  let all := P.sentAll D ++ P.spoken D false ++ P.watched D
+  let commented := P.commented D
+  -- Such a method takes its operation out of a list, `this.methods[2]`, and if nobody knows how the list was made, the comment still says which one it is.
+  let sentAll := if commented.isEmpty then P.sentAll D else (P.sentAll D).flatMap (fun t => match commented[t.who]? with
+    | some ops => if t.http then [t] else ops.map fun o => { t with op := some o }
+    | none => [t]) |>.eraseDups
+  let all := sentAll ++ P.madeRequests ++ P.spoken D false ++ P.watched D
   -- At a call that says its operation, the client itself knows no more.
   -- A member that is taken off the client has a function of its own, so the calls of that one say it too.
   let known : HashSet (String × String) := .ofList (all.flatMap fun t => if t.http || t.op.isNone then [] else
@@ -418,7 +466,7 @@ where servedRoutes (P : Project) (D : Ways) : List Told :=
       let (behind, steps) := if router then (none, []) else inside.handlers scope given fs
       let (hs, more) : List String × List String := match behind with | some ms => ((ms.map Served.fn).eraseDups, (ms.flatMap Served.makers).eraseDups) | none => (here, [])
       let makers := if router then [] else if behind.isSome then more else (given.flatMap fun g => (D.rests w c.site.word 24 [] 0 g {}).makers).eraseDups
-      (Web.serves (apart.vals P (made V)) { c with args := c.args.take 5 }).flatMap fun o => fs.map fun f => { op := o.map Web.name, who := f, at' := D.line c w, http := true, not := all.filter (!here.contains ·), makers, handlers := hs, steps }).eraseDups
+      (Web.serves (apart.vals P (made V)) { c with args := c.args.take 5 }).flatMap fun o => fs.map fun f => { op := o.map Web.name, who := f, at' := D.line c w, http := true, not := all.filter (!here.contains ·), makers, handlers := hs, steps, lasts := if o.isSome then [] else Web.lasts (made V) c }).eraseDups
   else if told c "serves one gRPC" then if unused.contains c.site.word then [] else
     let hs := (c.args[1]?.map P.words.vals).getD []
     let fs := hs.filterMap fun | .func f => some f.text | _ => none

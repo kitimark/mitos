@@ -18,6 +18,7 @@ import (
 func (w *writer) function(f *ssa.Function) {
 	w.fn, w.name, w.n = f, nameOf(f), 0
 	d := Fn{Name: w.name, Line: w.at(f.Pos()), Method: f.Signature.Recv() != nil}
+	w.form(w.name, f.Signature, receiver(f.Signature))
 	for i, p := range f.Params {
 		q := ofType(Name{w.name.Unit, w.name.Word, fmt.Sprintf("%s(%d)", w.name.Text, i)}, p.Type())
 		d.Params = append(d.Params, q)
@@ -32,6 +33,11 @@ func (w *writer) function(f *ssa.Function) {
 			o = ofType(o, t)
 		}
 		d.Outs = append(d.Outs, o)
+	}
+	for i := range d.Outs { // who puts it into an interface finds here which function made it
+		if t := f.Signature.Results().At(i).Type(); named(pointed(t)) != nil && !types.IsInterface(t) && !matters(t) && types.NewMethodSet(t).Len() > 0 {
+			w.inst(d.Outs[i], t)
+		}
 	}
 	if d.Method && token.IsExported(f.Name()) { // reflection can call it, and sees the type of what it gives
 		for i := range d.Outs {
@@ -148,6 +154,7 @@ func (w *writer) val(v ssa.Value) Name {
 		if _, ok := under(v.Type()).(*types.Pointer); ok {
 			if c := w.cell(v); c.known {
 				w.meet(c)
+				w.laid(c.at, elemOf(v), true)
 				if c.star != nil && w.unsafe { // with the address of one element it can go to the next one
 					c.at.Text, c.size = strings.TrimSuffix(c.star.Text, "[*]"), c.len
 				}
@@ -321,14 +328,18 @@ func (w *writer) instr(i ssa.Instruction, d Fn, live []bool) {
 			return
 		}
 		for _, how := range []string{"any", "far"} {
-			w.is(to, Val{IsVal: ValObj, Obj: Obj{w.field(c.field, c.of, how).sub(c.sub), 0}})
+			n := w.field(c.field, c.of, how).sub(c.sub)
+			w.is(to, Val{IsVal: ValObj, Obj: Obj{n, 0}})
+			w.laid(n, elemOf(v), false)
 		}
 	case *ssa.IndexAddr:
 		if w.cell(v).known || !matters(v.Type()) {
 			return
 		}
 		if t := elemOf(v); structOf(t) != nil {
-			w.is(to, Val{IsVal: ValObj, Obj: Obj{Name{w.unit.Name, aView, "some " + typeName(t)}, 0}})
+			n := Name{w.unit.Name, aView, "some " + typeName(t)}
+			w.is(to, Val{IsVal: ValObj, Obj: Obj{n, 0}})
+			w.laid(n, t, false)
 		} else {
 			w.copy(to, w.val(i.X))
 		}
@@ -382,6 +393,16 @@ func (w *writer) value(i ssa.Instruction, v ssa.Value, to Name, live []bool) {
 		w.typeParam(to, i.X.Type())
 	case *ssa.MakeInterface:
 		w.copy(to, w.val(i.X))
+		if !matters(i.X.Type()) {
+			switch x := i.X.(type) {
+			case *ssa.Call:
+				w.copy(to, w.here(x).sub(" before it is an interface"))
+			case *ssa.Extract:
+				if c, ok := x.Tuple.(*ssa.Call); ok {
+					w.copy(to, w.one(c, x.Index).sub(" before it is an interface"))
+				}
+			}
+		}
 		w.typeTo(to, i.X.Type())
 		w.has(i.X.Type(), new(w.val(i.X)))
 		w.boxed(to, i.X)
@@ -537,7 +558,9 @@ func counted(x ssa.Value) bool {
 func (w *writer) reinterpret(to Name, t types.Type) {
 	s := structOf(t)
 	if s != nil {
-		w.is(to, Val{IsVal: ValObj, Obj: Obj{Name{w.unit.Name, aView, "some " + typeName(t)}, 0}})
+		n := Name{w.unit.Name, aView, "some " + typeName(t)}
+		w.is(to, Val{IsVal: ValObj, Obj: Obj{n, 0}})
+		w.laid(n, t, false)
 	}
 	for _, o := range w.unsafes() {
 		switch u := structOf(o); {
@@ -556,6 +579,31 @@ func (w *writer) reinterpret(to Name, t types.Type) {
 			w.dark(to, "a conversion with unsafe")
 		}
 	}
+}
+
+// result is the k-th value that a call gives, if the code takes it.
+func result(v ssa.Value, k int) ssa.Value {
+	if _, ok := v.Type().(*types.Tuple); !ok {
+		return v
+	}
+	for _, r := range *v.Referrers() {
+		if e, ok := r.(*ssa.Extract); ok && e.Index == k {
+			return e
+		}
+	}
+	return nil
+}
+
+func intoInterface(v ssa.Value) bool {
+	return slices.ContainsFunc(*v.Referrers(), func(i ssa.Instruction) bool { _, ok := i.(*ssa.MakeInterface); return ok })
+}
+
+// pointed is what a pointer leads to, or the type itself.
+func pointed(t types.Type) types.Type {
+	if p, ok := types.Unalias(t).(*types.Pointer); ok {
+		return p.Elem()
+	}
+	return t
 }
 
 // unsafes are the types of the variables whose address becomes an unsafe.Pointer in this package.
@@ -632,6 +680,16 @@ func (w *writer) closure(i *ssa.MakeClosure, to Name) {
 	})
 }
 
+// reflected says what `reflect.New` can make of this type: a pointer to one. The row of New hands it on, and that what it gives is not known stays as it is.
+func (w *writer) reflected(d Name, t types.Type) {
+	if p, ok := types.Unalias(t).(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	if _, ok := types.Unalias(t).(*types.TypeParam); !ok && !types.IsInterface(t) && w.ownMethod(t) {
+		w.typeTo(d, types.NewPointer(t))
+	}
+}
+
 func (w *writer) call(i ssa.CallInstruction) {
 	c := i.Common()
 	if b, ok := c.Value.(*ssa.Builtin); ok {
@@ -666,6 +724,7 @@ func (w *writer) call(i ssa.CallInstruction) {
 		s.Callee = Callee{IsCallee: CalleeKnown, Known: nameOf(f)}
 	default:
 		s.Callee = Callee{IsCallee: CalleeValue, Value: w.val(c.Value)}
+		w.form(s.Callee.Value, c.Signature(), nil)
 	}
 	for _, a := range args {
 		if t, ok := numbers(a); ok { // nothing leads through a number, and a library can have a text in a list of them
@@ -683,6 +742,13 @@ func (w *writer) call(i ssa.CallInstruction) {
 			s.Args = append(s.Args, d)
 		}
 	}
+	if v := i.Value(); v != nil && f != nil && f.Pkg != nil && f.Pkg.Pkg.Path() == "reflect" && strings.HasPrefix(f.Name(), "TypeOf") {
+		if x, ok := args[0].(*ssa.MakeInterface); ok {
+			w.reflected(w.here(v), x.X.Type())
+		}
+	} else if v != nil && f != nil && f.Origin() != nil && f.Origin().String() == "reflect.TypeFor" && len(f.TypeArgs()) == 1 {
+		w.reflected(w.here(v), f.TypeArgs()[0])
+	}
 	if v := i.Value(); v != nil {
 		n := c.Signature().Results().Len()
 		for k := range n {
@@ -694,7 +760,11 @@ func (w *writer) call(i ssa.CallInstruction) {
 			known := s.Callee.IsCallee == CalleeKnown
 			switch {
 			case !matters(t):
-				o = w.fresh(t) // it holds nothing, and it is not the place of others
+				if r := result(v, k); r != nil && intoInterface(r) {
+					o = o.sub(" before it is an interface") // it holds nothing, and who asks for its maker goes back through it
+				} else {
+					o = w.fresh(t) // it holds nothing, and it is not the place of others
+				}
 			case known && w.r.units[s.Callee.Known.Unit] != nil || carries(t) || sealed(t):
 			case isString(t):
 				x := w.fresh(t)

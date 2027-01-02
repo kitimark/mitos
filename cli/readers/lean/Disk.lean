@@ -79,17 +79,20 @@ def codeFiles (whole : String) : IO (Option (Array System.FilePath)) := do
   return some (← there [whole ++ ".ir.sig", whole ++ ".ir"]).toArray
 
 /-- The files of each module that Lean would not find by itself, for its import. Lean goes by the first part of a name, and only to the first folder that
-has it. A project can have `Lean.Mine`, and Lean's own folder has the rest of `Lean`. -/
+has it. A project can have `Lean.Mine`, and Lean's own folder has the rest of `Lean`. Of two files for one module the first one counts. -/
 def hidden (path : SearchPath) (modules : List (Name × System.FilePath)) : IO (NameMap ImportArtifacts) := do
   let mut out : NameMap ImportArtifacts := {}
   let mut first : Std.HashMap Name System.FilePath := {}
+  let mut seen : NameSet := {}
   for (m, file) in modules do
+    if seen.contains m then continue
+    seen := seen.insert m
     let r := m.getRoot
     let found ← match first[r]? with
       | some d => pure d
       | none => pure ((← path.findWithExt "olean" r).bind (·.parent) |>.getD "")
     first := first.insert r found
-    if out.contains m || (found / System.FilePath.mk s!"{"/".intercalate (m.components.map (·.toString (escape := false)))}.olean") == file then continue
+    if (found / System.FilePath.mk s!"{"/".intercalate (m.components.map (·.toString (escape := false)))}.olean") == file then continue
     let is (e : String) : IO (Array String) := return (← there [file.toString ++ e]).toArray.map (·.toString)
     let ir := ((← codeFiles (file.withExtension "").toString).getD #[]).map (·.toString)
     let oleans := #[file.toString] ++ (← is ".server") ++ (← is ".private")

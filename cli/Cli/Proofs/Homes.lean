@@ -111,8 +111,11 @@ theorem Homes.region_wide {h : Homes} {c : Scope} {file : Name → Path} {real :
 
 /-! **Several folders have exactly what one of them has**: each file, each name and each region. So `--in a --in b` lacks nothing of `a` or `b`, and has no more. -/
 
+/-- Of files, -/
 theorem Scope.hasFile_iff {c : Scope} {f : String} : c.hasFile f = true ↔ ∃ d ∈ c.folders, d.hasFile f = true := List.any_eq_true
+/-- of names, -/
 theorem Homes.inScope_iff {h : Homes} {c : Scope} {n : String} : h.inScope c n = true ↔ ∃ d ∈ c.folders, h.inArea d n = true := List.any_eq_true
+/-- and of regions. -/
 theorem Homes.region_iff {h : Homes} {c : Scope} {r : Region} : h.region c r = true ↔ ∃ d ∈ c.folders, h.regionOf d r = true := List.any_eq_true
 
 /-- **One folder gives what it gave alone.** What a question knows of its scope is in these three. -/

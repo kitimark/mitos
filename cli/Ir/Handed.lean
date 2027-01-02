@@ -19,7 +19,7 @@ namespace Ir.Handed
 open Std
 
 inductive Ask where
-  | run (args : Nat)
+  | run (s : Program.Shape)
   | method (m : Name)
   deriving BEq, Hashable
 
@@ -54,6 +54,8 @@ structure World where
   calls : Array (Call × List String)
   /-- The calls of a function, by their number. -/
   callers : HashMap String (List Nat)
+  /-- `Program.formsOf` -/
+  forms : HashMap Name (List String)
   /-- A place that can outlive a call. -/
   lasting : Name → Bool
 
@@ -116,12 +118,12 @@ def World.of (stands : Name → Name → Bool) (vals : Name → List Val) (us : 
     | .join .. | .store .. | .dark .. => pure ()
   let mut calls : Array (Call × List String) := #[]
   let mut callers : HashMap String (List Nat) := ∅
-  let W : World := { vals, fns, impls, stands, params, defs, calls, callers, lasting := fun n => n.word != "" || strange.contains n.unit || vars.contains ((n.text.splitOn "@").headD "") }
+  let W : World := { vals, fns, impls, stands, params, defs, calls, callers, forms := Program.formsOf us, lasting := fun n => n.word != "" || strange.contains n.unit || vars.contains ((n.text.splitOn "@").headD "") }
   for u in us do for s in u.steps do
     let .call c := s | continue
     let to := match c.callee with
       | .known f => if fns.contains f.text then [f.text] else []
-      | .value p => W.targets (.run 0) (vals p)
+      | .value p => W.targets (.run "") (vals p)
       | .method p m => W.targets (.method m) (vals p)
     for f in to do callers := callers.alter f fun o => some (calls.size :: o.getD [])
     calls := calls.push (c, to)
@@ -172,7 +174,7 @@ def World.ways (W : World) (escapes : HashSet String) : StateM Memo Ways := do
     let (a, at') := (c.site.word, c.site.text)
     let (p, ask) ← match c.callee with
       | .known _ => w := { w with own := put w.own a at' to }; continue
-      | .value p => pure (p, Ask.run c.args.length)
+      | .value p => pure (p, Ask.run (Program.shape W.forms p c.args))
       | .method p m => pure (p, Ask.method m)
     for s in W.trace p [] do match s with
       | .place q path => w := { w with own := put w.own a at' (← W.at ask path q) }

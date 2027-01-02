@@ -101,7 +101,7 @@ func (r *reader) batches(units []string) (out [][]string) {
 
 // broken says that a package does not compile. What the type checker knows of it all the same is used, but nobody knows what it runs.
 func (r *reader) broken(p *packages.Package) (Gap, bool) {
-	if len(p.Errors) == 0 && !p.IllTyped {
+	if len(p.Errors) == 0 && (!p.IllTyped || whole(p)) {
 		return Gap{}, false
 	}
 	why := p.PkgPath + " does not compile"
@@ -118,6 +118,107 @@ func (r *reader) broken(p *packages.Package) (Gap, bool) {
 		}
 	}
 	return Gap{Why: why, At: at}, true
+}
+
+// whole says that the types of a package are all known, though one that it imports does not compile. Then its own code is right, and only what the other one runs is not known.
+func whole(p *packages.Package) bool {
+	if p.TypesInfo == nil || len(p.TypeErrors) > 0 || p.Name == "" {
+		return false
+	}
+	seen := map[types.Type]bool{}
+	var good func(t types.Type) bool
+	good = func(t types.Type) bool {
+		if t == nil || seen[t] {
+			return true
+		}
+		seen[t] = true
+		switch t := t.(type) {
+		case *types.Basic:
+			return t.Kind() != types.Invalid
+		case *types.Alias:
+			return good(types.Unalias(t))
+		case *types.Named:
+			for a := range t.TypeArgs().Types() {
+				if !good(a) {
+					return false
+				}
+			}
+			for m := range t.Methods() {
+				if !good(m.Type()) {
+					return false
+				}
+			}
+			return good(t.Underlying())
+		case *types.Pointer:
+			return good(t.Elem())
+		case *types.Slice:
+			return good(t.Elem())
+		case *types.Array:
+			return good(t.Elem())
+		case *types.Chan:
+			return good(t.Elem())
+		case *types.Map:
+			return good(t.Key()) && good(t.Elem())
+		case *types.Tuple:
+			for v := range t.Variables() {
+				if !good(v.Type()) {
+					return false
+				}
+			}
+		case *types.Signature:
+			return good(t.Params()) && good(t.Results())
+		case *types.Struct:
+			for f := range t.Fields() {
+				if !good(f.Type()) {
+					return false
+				}
+			}
+		case *types.Interface:
+			for m := range t.Methods() {
+				if !good(m.Type()) {
+					return false
+				}
+			}
+		case *types.TypeParam:
+			return good(t.Constraint())
+		}
+		return true
+	}
+	for _, t := range p.TypesInfo.Types {
+		if !good(t.Type) {
+			return false
+		}
+	}
+	for _, o := range p.TypesInfo.Uses {
+		switch o.(type) {
+		case *types.PkgName, *types.Builtin, *types.Nil, *types.Label: // they have no type
+		default:
+			if !good(o.Type()) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// program makes the steps of SSA. `ssautil` makes none for a package that imports one which does not compile.
+func program(p *packages.Package) (*ssa.Program, *ssa.Package) {
+	if !p.IllTyped {
+		prog, sp := ssautil.Packages([]*packages.Package{p}, 0)
+		if sp[0] != nil {
+			sp[0].Build()
+		}
+		return prog, sp[0]
+	}
+	prog := ssa.NewProgram(p.Fset, 0)
+	packages.Visit([]*packages.Package{p}, nil, func(q *packages.Package) {
+		if q.Types != nil && q != p {
+			prog.CreatePackage(q.Types, nil, nil, true)
+		}
+	})
+	sp := prog.CreatePackage(p.Types, p.Syntax, p.TypesInfo, true)
+	sp.Build()
+	return prog, sp
 }
 
 // steps reads the packages, each with an SSA program of its own. So nothing of a package stays when its unit is made.
@@ -155,7 +256,7 @@ func (r *reader) unit(p *packages.Package) Unit {
 	}
 	if g, bad := r.broken(p); bad {
 		u.Gaps = append(u.Gaps, g)
-		w := &writer{r: r, src: p, info: p.TypesInfo, said: map[said]bool{}, unit: u}
+		w := &writer{r: r, src: p, info: p.TypesInfo, said: map[said]bool{}, out: map[Name]bool{}, forms: map[Name]bool{}, impls: map[string]bool{}, unit: u}
 		for _, path := range sorted(p.Imports) {
 			if q := p.Imports[path]; r.units[q.PkgPath] != nil && q.Types != nil {
 				w.unread(q.Types)
@@ -164,20 +265,19 @@ func (r *reader) unit(p *packages.Package) Unit {
 		w.heads()
 		return w.unit
 	}
-	prog, sp := ssautil.Packages([]*packages.Package{p}, 0)
-	if sp[0] == nil {
+	prog, sp := program(p)
+	if sp == nil {
 		u.Gaps = append(u.Gaps, Gap{Why: p.PkgPath + " has no code"})
 		return u
 	}
-	sp[0].Build()
-	w := &writer{r: r, prog: prog, pkg: sp[0], src: p, info: p.TypesInfo, said: map[said]bool{}, unit: u, impls: map[string]bool{}, params: map[*types.TypeParam]Name{},
+	w := &writer{r: r, prog: prog, pkg: sp, src: p, info: p.TypesInfo, said: map[said]bool{}, unit: u, impls: map[string]bool{}, out: map[Name]bool{}, forms: map[Name]bool{}, params: map[*types.TypeParam]Name{},
 		unsafe: p.Imports["unsafe"] != nil, owners: map[types.Object]int{}, numbers: map[ast.Node]number{}}
 	w.spoken(r.units[p.PkgPath].speaks)
 	w.generics()
 	w.linked()
 	w.unnamed()
 	w.all()
-	if init, m := sp[0].Func("init"), sp[0].Func("main"); init != nil && m != nil && p.Name == "main" { // the language calls it first
+	if init, m := sp.Func("init"), sp.Func("main"); init != nil && m != nil && p.Name == "main" { // the language calls it first
 		w.calls(Call{Site: Name{w.unit.Name, nameOf(m).Text, w.at(m.Pos())}, Callee: Callee{IsCallee: CalleeKnown, Known: nameOf(init)}})
 	}
 	w.leftOut()
@@ -215,6 +315,7 @@ func (w *writer) heads() {
 				h.Params = append(h.Params, h.Name.sub(fmt.Sprintf("(%d)", i)))
 			}
 			w.unit.Fns = append(w.unit.Fns, h)
+			w.form(h.Name, f.Signature(), receiver(f.Signature()))
 		}
 	}
 }
@@ -270,6 +371,8 @@ type writer struct {
 	unsafely []types.Type
 	said     map[said]bool
 	impls    map[string]bool
+	forms    map[Name]bool // the functions, and the places that are called, whose type is said
+	out      map[Name]bool // the objects of libraries whose fields are said
 	// the place with the types that a type parameter can be
 	params   map[*types.TypeParam]Name
 	insides  typeutil.Map // what reflection finds in a type
@@ -343,6 +446,23 @@ func (w *writer) dark(d Name, why string) {
 
 func (w *writer) calls(c Call) { w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: c}) }
 
+// form says the type of a function, or of what is called at this place. Go gives a function only to a place that has the same type, but for the name of the type.
+// `recv` is for a method: `T.Run` takes its object first.
+func (w *writer) form(n Name, s *types.Signature, recv types.Type) {
+	if n.Text == "" || w.forms[n] {
+		return
+	}
+	w.forms[n] = true
+	w.unit.Refs = append(w.unit.Refs, Ref{n, n, "form", written(s)})
+	if recv != nil {
+		ps := []*types.Var{types.NewParam(token.NoPos, nil, "", recv)}
+		for p := range s.Params().Variables() {
+			ps = append(ps, p)
+		}
+		w.unit.Refs = append(w.unit.Refs, Ref{n, n, "form", written(types.NewSignatureType(nil, nil, nil, types.NewTuple(ps...), s.Results(), s.Variadic()))})
+	}
+}
+
 func (w *writer) local(s string) Name { return Name{w.unit.Name, "", w.name.Text + s} }
 func (w *writer) fresh(t types.Type) Name {
 	w.n++
@@ -367,6 +487,13 @@ func (w *writer) at(p token.Pos) string {
 	}
 	q := fset.Position(p)
 	return fmt.Sprintf("%s:%d", w.r.rel(q.Filename), q.Line)
+}
+
+func receiver(s *types.Signature) types.Type {
+	if s.Recv() == nil {
+		return nil
+	}
+	return s.Recv().Type()
 }
 
 func nameOf(f *ssa.Function) Name {

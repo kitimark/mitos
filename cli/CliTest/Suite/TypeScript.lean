@@ -58,6 +58,14 @@ export interface Api { get(r: { id: string }): Promise<{ title: string }> }
 const api: Api = ordersClient(null!);
 export const load = () => api.get({ id: \"1\" });\n"
       reaches (← p.answer 0 ["ask", "api.load"]) "operation:shop.orders.v1.Orders/Get"
+      -- A class that gets the client sends what it calls. Who only hands the client on sends nothing.
+      p.write "web/src/repo.ts" "import type { Transport } from \"@connectrpc/connect\";
+import { ordersClient } from \"./client\";
+interface Both { get(r: { id: string }): Promise<unknown>; cancel(r: { id: string }): Promise<unknown> }
+class Repo { constructor(private api: Both) {} one() { return this.api.get({ id: \"1\" }); } }
+export const made = (t: Transport) => new Repo(ordersClient(t));\n"
+      let j ← p.answer 0 ["ask", "Repo.one"]; step j "web/src/repo.made.get" "web/src/repo.ts:4"; reaches j "operation:shop.orders.v1.Orders/Get"
+      noReach (← p.answer 0 ["ask", "repo.made"]) "operation:"
     p.case "a package of the repository that is not built" do
       p.write "kit/package.json" "{ \"name\": \"@shop/kit\", \"exports\": { \"./v2\": { \"types\": \"./dist/v2.d.ts\" } } }\n"
       p.write "kit/src/v2.ts" "export function shout(s: string) { return s + \"!\"; }\n"
@@ -431,7 +439,7 @@ export function given(x: any) { return x.get(\"a\")(); }\n")]
       q.write app old
     q.case "a generated client that is not understood" do
       q.edit "gen/keys/keys.client.ts" "methods = Keys.methods;" "methods = [...Keys.methods];"
-      expectEq "by the comments" (← whoSends "k.v1.Keys/Upload2_part") ["gen/keys/keys.client.KeysClient.upload2Part", "src/app.upload"]
+      expectEq "by the comments" (← whoSends "k.v1.Keys/Upload2_part") ["gen/keys/keys.client.IKeysClient.upload2Part", "gen/keys/keys.client.KeysClient.upload2Part", "src/app.upload"]
       q.write "gen/keys/keys.client.ts" ((← q.read "gen/keys/keys.client.ts").replace "@generated from protobuf rpc" "from")
       -- Without the comments the list of the class still says which operations there are, and each method can be each of them.
       (← q.run ["ask", "gen/keys/keys.client.KeysClient.upload2Part", "--to", "operation:k.v1.Keys/Upload2_part"]).says ["? yes"]
@@ -469,6 +477,75 @@ export function given(x: any) { return x.get(\"a\")(); }\n")]
       -- Nothing but code outside can have these, so the answer says what it rests on.
       for n in ["web/top.t", "web/src/low.l"] do
         let r ← back n; r.code? 0 n; r.says ["unless code outside of the project gives a function something else than what is given here, as at web/a.ts:4"]
+
+    -- Each file has a function that nobody here calls. Code that is not here gets to the first ones through an export, and to the last ones in no way.
+    p.case "what code outside gets to through an export" do
+      let forms : List (String × String) := [
+        ("fn", "export function f() { hit() }"),
+        ("arrow", "export const f = () => hit()"),
+        ("obj", "export const o = { m() { hit() } }"),
+        ("obj_nested", "export const o = { a: { b: { m: () => hit() } } }"),
+        ("cls", "export class C { m() { hit() } }"),
+        ("cls_static", "export class C { static m() { hit() } }"),
+        ("cls_field", "export class C { m = () => hit() }"),
+        ("getter", "export class C { get m() { hit(); return 1 } }"),
+        ("ret_inst", "class K { m() { hit() } }\nexport function make() { return new K() }"),
+        ("ret_clos", "export function make() { return () => hit() }"),
+        ("ret_obj", "export function make() { const o = { m() { hit() } }; return o }"),
+        ("const_inst", "class K { m() { hit() } }\nexport const k = new K()"),
+        ("list", "class K { m() { hit() } }\nexport const l = [new K()]"),
+        ("map", "class K { m() { hit() } }\nexport const l = new Map([['a', new K()]])"),
+        ("set_later", "class K { m() { hit() } }\nexport const l: any = {}\nl.x = new K()"),
+        ("push_later", "class K { m() { hit() } }\nexport const l: any[] = []\nl.push(new K())"),
+        ("field_inst", "class K { m() { hit() } }\nclass B { k = new K() }\nexport const b = new B()"),
+        ("helper", "class K { m() { hit() } }\nfunction mk() { return new K() }\nexport const k = mk()"),
+        ("helper2", "class K { m() { hit() } }\nconst id = <T>(x: T) => x\nexport const k = id(id(new K()))"),
+        ("default_expr", "export default () => hit()"),
+        ("default_obj", "export default { m() { hit() } }"),
+        ("default_id", "function f() { hit() }\nexport default f"),
+        ("as", "function f() { hit() }\nexport { f as g }"),
+        ("async_", "class K { m() { hit() } }\nexport async function make() { return new K() }"),
+        ("promise", "class K { m() { hit() } }\nexport const p = Promise.resolve(new K())"),
+        ("ns", "export namespace N { export function f() { hit() } }"),
+        ("assign", "export const o = {}\nObject.assign(o, { m: () => hit() })"),
+        ("proto", "export class C {}\n;(C.prototype as any).m = () => hit()"),
+        ("base", "class B { m() { hit() } }\nexport class C extends B {}"),
+        ("mixin", "const mix = (B: any) => class extends B { m() { hit() } }\nexport const C = mix(Object)"),
+        ("gen", "class K { m() { hit() } }\nexport function* g() { yield new K() }"),
+        ("iter", "class L { *[Symbol.iterator]() { hit(); yield 1 } }\nexport const l = new L()"),
+        ("param", "class K { m() { hit() } }\nexport function f(cb: (k: any) => void) { cb(new K()) }"),
+        ("param_obj", "class K { m() { hit() } }\nexport function f(o: any) { o.k = new K() }"),
+        ("let_later", "export let f: any\nexport function init() { f = () => hit() }"),
+        ("destr", "const o = { m: () => hit() }\nexport const { m } = o"),
+        ("spread", "const a = { m: () => hit() }\nexport const o = { ...a }"),
+        ("cond", "class K { m() { hit() } }\nexport const k = Math.random() > 2 ? null : new K()"),
+        ("ret_cls", "class K { m() { hit() } }\nexport const get = () => K"),
+        ("static_inst", "class K { m() { hit() } }\nexport class C { static k = new K() }"),
+        ("thrown", "class K { m() { hit() } }\nexport function f() { throw new K() }"),
+        ("closure_state", "class K { m() { hit() } }\nconst all: K[] = [new K()]\nexport const first = () => all[0]"),
+        ("new_fn_field", "function F(this: any) { this.m = () => hit() }\nexport const o = new (F as any)()"),
+        ("tagged", "export const t = (s: any) => hit()"),
+        ("enum_like", "export const E = Object.freeze({ a: () => hit() })"),
+        ("get_obj", "export const o = { get m() { hit(); return 1 } }"),
+        ("private_pub", "export class C { #p() { hit() }\n m() { this.#p() } }"),
+        ("bind", "function f() { hit() }\nexport const g = f.bind(null)"),
+        ("proxy_get", "export const p = new Proxy({}, { get() { hit(); return 1 } })"),
+        ("proxy_ret", "export function make() { return new Proxy(() => 1, { apply() { hit() } }) }"),
+        ("define_get", "export const o = Object.defineProperty({}, 'a', { get() { hit(); return 1 } })"),
+        ("set_proto", "export const o = {}\nObject.setPrototypeOf(o, { m: () => hit() })")]
+      let apart : List (String × String) := [
+        ("dead_fn", "function f() { hit() }\nexport const x = 1"),
+        ("dead_cls", "class K { m() { hit() } }\nexport const x = 1"),
+        ("dead_inst", "class K { m() { hit() } }\nconst k = new K()\nexport const x = 1"),
+        ("dead_method", "class T { then() { hit() } }\nfunction g() { return new T() }\ng()\nexport {}")]
+      let make (name : String) (all : List (String × String)) := c.project name ([("mitos.toml", "use = [\"grpc\"]\n"), ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"target\": \"esnext\", \"lib\": [\"esnext\"], \"module\": \"esnext\", \"moduleResolution\": \"bundler\" } }\n")] ++
+        all.map fun (n, text) => (n ++ ".ts", "function hit() {}\n" ++ text ++ "\n"))
+      let q ← make "exports" forms
+      for (n, _) in forms do
+        let r ← q.run ["ask", s!"{n}.hit", "--back"]; expect s!"{n}: it says that code outside can call it" (CliTest.has r.out "unless" || CliTest.has r.out "missing: can be") r.out
+      -- In the same project with others a line for another file could stand there too.
+      let q ← make "exports-none" apart
+      for (n, _) in apart do (← q.run ["ask", s!"{n}.hit", "--back"]).says ["missing: none\n"]
 
     -- Files that nothing connects are solved apart, and only large ones, so each of these has enough steps.
     p.case "two programs in one repository" do

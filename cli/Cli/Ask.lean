@@ -193,7 +193,7 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) (same : L
   let head := s!"{start.point} {start.name}{place}, {asks.text}{if w.folder == "" then "" else s!" in {w.folder}"}: " ++
     if graded.isEmpty then "nothing" else
       let shownFirst (ss : List State) := let (a, b) := ss.partition fun s => main.contains s.point; count (a ++ b)
-      if !same.isEmpty && Cli.overHttp start.name then s!"{count (shown ++ rest)}, the calls with the same path first" else Book.counts rowsShown sure.length (likely.length + wide.length + given.length) (count (shown ++ rest)) (shownFirst sure) (shownFirst (likely ++ wide))
+      if !same.isEmpty && Cli.overHttp start.name then s!"{count (shown ++ rest)}, the calls with the same path first" else Book.counts rowsShown sure.length (likely.length + wide.length + given.length) (count (shown ++ rest)) (shownFirst sure) (shownFirst (likely ++ wide ++ given))
   let part (g : Book.Grade) (seen : Option Seen) (names : List State) (room : Nat) : List Graded :=
     if names.isEmpty then [] else [{ grade := g, names := names.map (·.name), lines := w.lines code (seen.getD w.answer) (fun l => (w.grade l).rank ≤ g.rank) names room all }]
   -- Of many that fit few are meant, so they have a count, where they come from and three names.
@@ -210,6 +210,7 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) (same : L
     | none => []
     | some (why, ss) => [({ grade := .wide, through := s!"{count ss} of these only through {why}", names := ss.map (·.name), lines := few ss } : Graded)]
   -- Nobody read what a library does with what it gets. A few of these names are shown, and of many the count says enough.
+  let apartNames := given.length
   let given := if given.isEmpty then [] else
     if all || given.length ≤ givenShown then
       let line (s : State) :=
@@ -233,7 +234,7 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) (same : L
   let ends := if w.back then [] else unique <| (first.hops.filter fun h => Book.sendsHttp h.after.name && !sent.contains (h.before, h.link.at_)).map fun h =>
     let p := h.link.place
     (h.before.name, p.text ++ (code.line p).elim "" ("   " ++ short · 100))
-  let weak : Book.Weak := { by_ := Book.sureBy c.readers, of_ := sure.length + likely.length + wide.length, fits := likely.length, wide := wide.length, apart := given.length, routes := w.hops.any fun h => h.link.rel == meets && w.grade h.link == .fits }
+  let weak : Book.Weak := { by_ := Book.sureBy c.readers, of_ := sure.length + likely.length + wide.length, fits := likely.length, wide := wide.length, apart := apartNames, routes := w.hops.any fun h => h.link.rel == meets && w.grade h.link == .fits }
   let lacks := w.lacks
   { asks, head, ends, lacks := some lacks, alone := ByItself.of w.alone.lacks lacks, same, sorts := Cli.overHttp start.name
     weak := if (sure ++ likely ++ wide).isEmpty then none else some (weak, weak.text), about := (code.head start.name).drop 1

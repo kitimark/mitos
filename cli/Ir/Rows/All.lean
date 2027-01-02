@@ -173,23 +173,45 @@ def holds (s : Step) : Step := match s with
 /-- Is an object kept beside another one here? Then each read of a part in the code has more steps. -/
 def heavy (k : Script.Kept) : Bool := k.parts || k.proxies || k.descriptions "*"
 
-/-- The units in groups: two are in one if one of them names something of the other one, or if one writes a part of the global object, or of an object of a library, that the other one
-reads. An object of one group gets to another one only through code outside, and what comes from there is `outside` and not that object. What is thrown is left out, or each file with a
-`catch` would be in one group: an object with a handler or a prototype of its own that is thrown through a library into a program that does not know it has too few steps. -/
-def groups (us : List Unit) : Std.HashMap String Nat := Id.run do
+/-- **What connects two files**: one names something of the other one or imports it, one writes a part of the global object that the other one names, or one puts something into a
+part of an object of a library that the other one reads there, such as `console.log`. An object gets from one group to another one only through code outside, and what comes from there is `outside` and not that object. What is
+thrown is left out, or each file with a `catch` would be in one group: an object with a handler or a prototype of its own that is thrown through a library into a program that does not know
+it has too few steps. An object of a library that a call gives, as `make()`, has no name, and it is another one in each file. -/
+def joins (us : List Unit) : List (String × String) := Id.run do
   let units : Std.HashSet String := .ofList (us.map (·.name))
   let isGlobal (n : Name) : Bool := n.unit == "" && n.text.startsWith "far ."
-  -- `set library js.URL.search` with a value writes a part `.search`. A text is no object.
-  let objects := us.map fun u => (u, Std.HashSet.ofList (u.steps.flatMap fun (s : Step) => match s with | .is d (.text _) | .is d (.mix _) | .join d _ _ => if d.unit == u.name then [] else [d.text] | .is d _ | .copy d _ | .load d _ _ | .dark d _ => [d.text] | .call c => c.outs.map (·.text) | .store .. => []))
-  let given (objects : Std.HashSet String) (s : Step) : Option String := match s with
-    | .call { callee := .known f, args := _ :: v :: _, .. } => if f.text.startsWith "set library " && v.text != "" && (v.unit == "" || v.word != "" || objects.contains v.text) then some ("." ++ (f.text.splitOn ".").getLast!) else none
-    | _ => none
-  let written : Std.HashSet String := objects.foldl (init := ∅) fun m (u, os) => u.steps.foldl (init := m) fun m s => match s with
-    | .copy d _ => if isGlobal d then m.insert d.text else m
-    | s => (given os s).elim m m.insert
-  let mut near : Std.HashMap String (List String) := ∅
-  for (u, os) in objects do
-    let named (n : Name) : Option String := if n.unit == u.name then none else if units.contains n.unit then some n.unit else if isGlobal n && written.contains n.text then some n.text else none
+  -- Where an object of a library with a name gets to, by the names and the calls of functions that are known.
+  let params := group (·.1) (us.flatMap fun u => u.fns.map fun F => (F.name.text, F.params))
+  let ways := group (·.1) (us.flatMap fun u => u.steps.flatMap fun (s : Step) => match s with
+    | .copy d s => [(s.text, d.text)]
+    | .call { callee := .known f, args, .. } => (params.getD f.text []).flatMap fun (_, ps) => (args.zip ps).filterMap fun (a, p) => if a.text == "" || p.text == "" then none else some (a.text, p.text)
+    | _ => [])
+  let isShared (o : Name) : Bool := o.unit == "library" && o.text.startsWith "library "
+  let mut at' : Std.HashMap String (List String) := ∅
+  let mut todo := us.flatMap fun u => u.steps.filterMap fun | .is d (.obj o _) => if isShared o then some (d.text, o.text) else none | _ => none
+  repeat
+    let (p, o) :: rest := todo | break
+    todo := rest
+    unless (at'.getD p []).contains o do
+      at' := at'.insert p (o :: at'.getD p [])
+      todo := ((ways.getD p []).map fun (_, d) => (d, o)) ++ todo
+  let mut written : Std.HashSet String := ∅
+  for u in us do
+    -- A text is no object.
+    let objects : Std.HashSet String := .ofList (u.steps.flatMap fun (s : Step) => match s with | .is _ (.text _) | .is _ (.mix _) | .join .. | .store .. => [] | .is d _ | .copy d _ | .load d _ _ | .dark d _ => [d.text] | .call c => c.outs.map (·.text))
+    let isOne (v : Name) : Bool := v.text != "" && (v.unit != u.name || v.word != "" || objects.contains v.text)
+    for s in u.steps do match s with
+      | .copy d s =>
+        if isGlobal d then written := written.insert d.text
+        -- `console.log = f` writes the place by its name.
+        if d.unit == "library" && isOne s then
+          written := written.insert s!"object {d.text}"
+      | .store p f v => if isOne v then for o in at'.getD p.text [] do written := written.insert s!"object {o}{f}"
+      | _ => pure ()
+  let mut out := []
+  for u in us do
+    let named (n : Name) : Option String := if n.unit == u.name then none else if units.contains n.unit then some n.unit else if isGlobal n && written.contains n.text then some n.text
+      else if n.unit == "library" && written.contains s!"object {n.text}" then some s!"object {n.text}" else none
     let names (s : Step) : List Name := match s with
       | .copy d s => [d, s] | .load d p _ => [d, p] | .store p _ s => [p, s] | .join d a b => [d, a, b] | .dark d _ => [d]
       | .is d v => d :: (match v with | .func f => [f] | .obj o _ => [o] | _ => [])
@@ -197,11 +219,18 @@ def groups (us : List Unit) : Std.HashMap String Nat := Id.run do
     let mut to : Std.HashSet String := .ofList (u.imports.filter units.contains)
     for s in u.steps do
       for n in names s do if let some x := named n then to := to.insert x
-      if let some x := (match s with | .load _ _ f => if written.contains f then some f else none | s => given os s) then to := to.insert x
-    for x in to do near := (near.insert u.name (x :: near.getD u.name [])).insert x (u.name :: near.getD x [])
+      -- A part with its name is written and read by that name, and one without it at a place for all of them, so the same path meets.
+      if let (some p, f) := (match s with | .load _ p f | .store p f _ => (some p, f) | _ => (none, "")) then
+        for o in at'.getD p.text [] do if written.contains s!"object {o}{f}" then to := to.insert s!"object {o}{f}"
+    for x in to do out := (u.name, x) :: out
+  return out
+
+/-- A number for each name, and the same one for two that are joined. It goes from name to name, and nobody trusts it: `groups` looks at each pair. -/
+def numbers (names : List String) (pairs : List (String × String)) : Std.HashMap String Nat := Id.run do
+  let near := pairs.foldl (init := (∅ : Std.HashMap String (List String))) fun m (a, b) => (m.insert a (b :: m.getD a [])).insert b (a :: (m.insert a (b :: m.getD a [])).getD b [])
   let mut of_ : Std.HashMap String Nat := ∅
-  for (u, i) in us.zipIdx do
-    let mut todo := [u.name]
+  for (u, i) in names.zipIdx do
+    let mut todo := [u]
     repeat
       let x :: rest := todo | break
       todo := rest
@@ -210,10 +239,29 @@ def groups (us : List Unit) : Std.HashMap String Nat := Id.run do
         todo := near.getD x [] ++ todo
   return of_
 
+/-- The group of each name. If the numbers were wrong, all would be one group. -/
+def groupsBy (names : List String) (pairs : List (String × String)) : Once String Nat :=
+  let of_ := numbers names pairs
+  if pairs.all fun (a, b) => of_.getD a 0 == of_.getD b 0 then ⟨fun u => of_.getD u 0, 0⟩ else ⟨fun _ => 0, 0⟩
+
+/-- **Two that are joined are in one group.** -/
+theorem groupsBy_joined {names : List String} {pairs : List (String × String)} {a b : String} (h : (a, b) ∈ pairs) : (groupsBy names pairs).ask a = (groupsBy names pairs).ask b := by
+  simp only [groupsBy]
+  split
+  · rename_i ok; simpa using List.all_eq_true.1 ok _ h
+  · rfl
+
+def groups (us : List Unit) : Once String Nat := groupsBy (us.map (·.name)) (joins us)
+
+/-- So a file is in the group of each one that it names, imports, or shares a global name with. -/
+theorem groups_joined {us : List Unit} {a b : String} (h : (a, b) ∈ joins us) : (groups us).ask a = (groups us).ask b := groupsBy_joined h
+
+#guard let g := (groupsBy ["a", "b", "c", "d"] [("a", "far .x"), ("c", "far .x"), ("d", "b")]).ask; g "a" == g "c" && g "b" == g "d" && g "a" != g "b"
+
 /-- The units in parts that can be solved apart, the large groups by themselves and the small ones together. -/
 def apart (us : List Unit) : List (List Unit) :=
   let of_ := groups us
-  let by' := us.foldr (init := (∅ : Std.HashMap Nat (List Unit))) fun u m => let i := of_.getD u.name 0; m.insert i (u :: m.getD i [])
+  let by' := us.foldr (init := (∅ : Std.HashMap Nat (List Unit))) fun u m => let i := of_.ask u.name; m.insert i (u :: m.getD i [])
   let size (us : List Unit) : Nat := us.foldl (fun n u => n + u.steps.length) 0
   let (large, small) := (by'.toList.mergeSort (·.1 ≤ ·.1)).map (·.2) |>.partition (size · > 3000)
   large ++ (if small.isEmpty then [] else [small.flatten])
@@ -223,10 +271,10 @@ def rowsIn (us : List Unit) (own : String → Bool) : List (List Unit × Script.
   let make (us : List Unit) := let kept := keptIn us; (us, kept, find own kept)
   if !heavy (keptIn us) then [make us] else
   let of_ := groups us
-  let by' := us.foldr (init := (∅ : Std.HashMap Nat (List Unit))) fun u m => let i := of_.getD u.name 0; m.insert i (u :: m.getD i [])
+  let by' := us.foldr (init := (∅ : Std.HashMap Nat (List Unit))) fun u m => let i := of_.ask u.name; m.insert i (u :: m.getD i [])
   let sign (us : List Unit) : Nat := let k := keptIn us; (if k.parts then 1 else 0) + (if k.proxies then 2 else 0) + (if k.descriptions "*" then 4 else 0)
   let signs : Std.HashMap Nat Nat := by'.fold (init := ∅) fun m i us => m.insert i (sign us)
-  (List.range 8).filterMap fun k => match us.filter fun u => signs.getD (of_.getD u.name 0) 0 == k with | [] => none | us => some (make us)
+  (List.range 8).filterMap fun k => match us.filter fun u => signs.getD (of_.ask u.name) 0 == k with | [] => none | us => some (make us)
 
 def grown (us : List Unit) (own : String → Bool) : List Unit :=
   let tables := rowsIn us own

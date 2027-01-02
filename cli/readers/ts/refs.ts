@@ -2,6 +2,7 @@
 import { isBuiltin } from "node:module"
 import ts from "typescript"
 import { bare, ways } from "./facts.ts"
+import { isPage } from "./files.ts"
 import { type Named, type Names, isTest, memberName } from "./names.ts"
 import type { Decl, Gap, Name, Ref, Unit } from "./pen.ts"
 import { type Project, isFn } from "./project.ts"
@@ -13,7 +14,10 @@ export function declare(p: Project, u: string, f: ts.SourceFile, unit: Unit): vo
   const at = (n: ts.Node) => f.getLineAndCharacterOfPosition(n.getStart(f)).line + 1
   // What a file has is no part of it for who asks, so the file itself has no lines.
   p.rests.add(`outside ${u}`)
-  const given = !test && p.said.isOutside(u) ? handed(p, f) : new Set<ts.Node>()
+  const exported = handed(p, f), given = !test && p.said.isOutside(u) ? exported : new Set<ts.Node>()
+  // A module that is no library can be imported all the same, by a test or a script that is not here. Nobody outside can name the rest of it. What a page, a script without an export or a
+  // text that is run gets to is not in the exports, so then nothing is said.
+  if (ts.isExternalModule(f) && !isPage(u) && !/\beval\b|\bFunction\s*\(/.test(f.text)) unit.sets.push({ is: importable, names: [...new Map([...names.all.filter(d => exported.has(d.node)).map(d => d.name), ...[...exported].filter(n => isFn(n) || ts.isClassLike(n)).flatMap(n => [p.fn(n), { ...p.fn(n), text: `${p.fn(n).text} call` }])].map(n => [n.text, n])).values()] })
   for (const d of names.all) unit.decls.push({ name: d.name, shown: d.shown, file: u, first: d.node === f ? 0 : at(d.lines), last: d.node === f ? 0 : f.getLineAndCharacterOfPosition(d.lines.end).line + 1, kind: d.kind, test, registered: false, note: "", outside: given.has(d.node) } satisfies Decl)
   const refs = new Refs(p, u, f, unit, names)
   refs.go(f, names.all[0]!, false)
@@ -29,6 +33,7 @@ function handed(p: Project, f: ts.SourceFile): Set<ts.Node> {
     out.add(n)
     if (ts.isClassLike(n)) { for (const m of n.members) if (!(ts.getCombinedModifierFlags(m) & ts.ModifierFlags.Private) && !(m.name && ts.isPrivateIdentifier(m.name))) give(m) }
     else if (ts.isParameter(n)) return
+    else if (ts.isModuleDeclaration(n)) for (const s of c.getSymbolAtLocation(n.name)?.exports?.values() ?? []) named(s)
     else if (isFn(n)) { if (n.body) ts.isBlock(n.body) ? results(n.body) : value(n.body) }
     else if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) give(n.parent) // the left side of `exports.get = …`
     else if (ts.isBinaryExpression(n)) value(n.right)
@@ -48,6 +53,8 @@ function handed(p: Project, f: ts.SourceFile): Set<ts.Node> {
   for (const s of module ? [...c.getExportsOfModule(module), module.exports?.get("export=" as ts.__String)] : []) named(s)
   return out
 }
+/** The name of a set of a unit, which the bridge knows. */
+const importable = "what others can import"
 
 const asset = /\.(css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|json|html|md|txt|wasm|graphql|gql|sql|ya?ml|toml|csv)(\?.*)?$/i
 

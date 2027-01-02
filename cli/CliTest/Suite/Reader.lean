@@ -15,7 +15,9 @@ open Cli Mitos
 /-- A `go` that takes its time and then builds the real reader, in the folder `bin`. While it builds, the program is there and not whole. It writes to `log` that it built, and the
 reader that it did run. `real` is the Go of this computer. -/
 private def slowGo (log bin : System.FilePath) (real : String) : String :=
-  "\n".intercalate ["#!/bin/sh", s!"[ \"$1\" = build ] || exec '{real}' \"$@\"", s!"echo build >> '{log}'",
+  "\n".intercalate ["#!/bin/sh", s!"[ \"$1\" = build ] || exec '{real}' \"$@\"",
+    -- The parser of `mitos show` is another program in Go. It says which language has the name.
+    s!"case $PWD in */show-*) exec env -u GOTOOLCHAIN '{real}' \"$@\" ;; esac", s!"echo build >> '{log}'",
     "printf '#!/bin/sh\\nexit 9\\n' > reader", "chmod +x reader", "sleep 1", s!"env -u GOTOOLCHAIN '{real}' build -o '{bin}/real' . || exit 1",
     "cat > whole <<'END'", "#!/bin/sh", s!"echo read >> '{log}'", "sleep 1", s!"exec '{bin}/real' \"$@\"", "END", "chmod +x whole", "mv whole reader", ""]
 
@@ -452,6 +454,15 @@ def reader : Suite where
       let r ← exec p.dir "env" #[s!"PATH={bin}:{path}", s!"XDG_CACHE_HOME={c.tmp / "cache"}", p.mitos.toString, "ask", "main", "--use", "grpc"]
       r.code? 1; r.says ["it is not known if anything is named main", "the reader go failed", "was stopped by signal 9", "memory runs out"]
       r.silent "nothing is named"; r.silent "half of a line"
+    -- All readers are started in the same way, and this one starts a program itself, as `go list` or Clang is.
+    p.case "a reader goes when mitos is killed" do
+      let path := (← IO.getEnv "PATH").getD ""
+      let pids := c.tmp / "left"
+      IO.FS.writeFile (bin / "go") s!"#!/bin/sh\n[ \"$1\" = build ] || exit 0\nprintf '#!/bin/sh\\nsleep 300 &\\necho $$ $! > {pids}\\nwait\\n' > reader\nchmod +x reader\n"
+      let r ← exec p.dir "sh" #["-c", s!"PATH={bin}:$1 XDG_CACHE_HOME={c.tmp / "left-cache"} {p.mitos} ask main --use grpc >/dev/null 2>&1 & m=$!
+i=0; while [ ! -s {pids} ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; sleep 0.2; kill -0 $(cat {pids}) || exit 7; kill -9 $m; wait $m; sleep 3
+for q in $(cat {pids}); do if kill -0 $q 2>/dev/null; then echo left $q; kill -9 $q; fi; done", "sh", path]
+      expectEq "it ran before" r.code 0; expectEq "nobody is left" r.out ""
     atOnce c
     samePlace c
     sameOrder c

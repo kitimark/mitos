@@ -39,7 +39,8 @@ def nothing (w : Wired) (root name : String) (missed : List (String × String)) 
   let mut doubts := []
   let holes := w.graph.ledger.parts.flatMap (·.holes)
   -- The file says more than a group with its names.
-  let filed := Std.HashSet.ofList (holes.filterMap fun h => h.src.name?.map fun _ => h.why)
+  let files := Std.HashSet.ofList w.files
+  let filed := Std.HashSet.ofList (holes.filterMap fun h => (h.src.name?.filter files.contains).map fun _ => h.why)
   -- A file can have thousands of holes, and it is looked at once.
   let mut looked : Std.HashMap String (Option Bool) := {}
   for h in holes.filter fun h => h.src.name?.isSome || !filed.contains h.why do
@@ -536,7 +537,8 @@ partial def askNamed (command : String) (args : List String) : IO UInt32 := do
   let names := o.names ++ o.to.toList
   -- Only the values say who sends an operation: no source names one.
   let calls := o.direct && !names.any (·.startsWith "operation:")
-  let wide (only : List String) := wired root (took.elim o.use (·.uses)) (direct := o.direct && o.back) (names := calls) (only := only)
+  let home ← IO.mkRef (none : Option Asker)
+  let wide (only : List String) := do wired root (took.elim o.use (·.uses)) (direct := o.direct && o.back) (names := calls) (only := only) (home := ← home.get)
   let guessed ← if !asked.isEmpty || !uses || o.direct != calls then pure none else do
     let text ← if ← System.FilePath.pathExists s!"{root}/mitos.toml" then IO.FS.readFile s!"{root}/mitos.toml" else pure ""
     let own ← Config.load "mitos.toml" text (took.elim o.use (·.uses))
@@ -555,7 +557,13 @@ partial def askNamed (command : String) (args : List String) : IO UInt32 := do
       let side := if langs.all ts.contains then ts else if langs.all rest.contains then rest else []
       if side.isEmpty || side.length == all.length then pure none else do
         let away := (spoken.filter fun (r, _, _) => all.contains r && !side.contains r).map (·.2.1)
+        let began ← IO.monoMsNow
         let w ← wired root use (only := side) (others := true)
+        -- The other side is asked too if the walk comes to it. It can be much larger than this one, such as the pages beside a server.
+        -- The tests say here how many milliseconds more.
+        let more := ((← IO.getEnv "MITOS_OTHER_SIDE_MS").bind (·.toNat?)).getD 60000
+        let took := (← IO.monoMsNow) - began
+        home.set (some { readers := side, limit := if more == 0 then 0 else took + more })
         let found := names.map w.look
         let from_ := if o.to.isSome then found.take 1 else found
         if !w.failed.isEmpty || found.any (·.isEmpty) || (← from_.flatten.anyM (crosses w · o.back)) then pure none else pure (some (side, w, away))

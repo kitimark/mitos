@@ -408,6 +408,93 @@ func slices_plain_no() {
 	_ = F(hit)
 }
 
+func pool_New()   { p := sync.Pool{New: func() any { return F(hit) }}; p.Get().(F)() }
+func pool_makes() { p := sync.Pool{New: func() any { hit(); return 1 }}; p.Get() }
+func pool_Put() {
+	var p sync.Pool
+	p.Put(F(hit))
+	f, _ := p.Get().(F)
+	if f == nil {
+		f = hit
+	}
+	f()
+}
+func pool_New_no() {
+	p, q := sync.Pool{New: func() any { hit(); return 1 }}, sync.Pool{New: func() any { return 1 }}
+	_ = p.New
+	q.Get()
+}
+
+// Each has one method more than the other, since `io` looks for these.
+type reader struct{ read, close F }
+
+func (r reader) Read([]byte) (int, error) { r.read(); return 0, io.EOF }
+func (r reader) Close() error             { r.close(); return nil }
+
+type writer struct{ write, close F }
+
+func (w writer) Write(b []byte) (int, error) { w.write(); return len(b), nil }
+func (w writer) Close() error                { w.close(); return nil }
+
+// Their other method is the one that nobody calls.
+type readOnly struct{}
+
+func (readOnly) Read([]byte) (int, error) { return 0, io.EOF }
+func (readOnly) Close() error             { hit(); return nil }
+
+type writeOnly struct{}
+
+func (writeOnly) Write(b []byte) (int, error) { return len(b), nil }
+func (writeOnly) Close() error                { hit(); return nil }
+
+type readerTo struct {
+	reader
+	to F
+}
+
+func (r readerTo) WriteTo(io.Writer) (int64, error) { r.to(); return 0, nil }
+
+type writerFrom struct {
+	writer
+	from F
+}
+
+func (w writerFrom) ReadFrom(r io.Reader) (int64, error) {
+	w.from()
+	_, err := r.Read(nil)
+	return 0, err
+}
+func (w writerFrom) WriteString(string) (int, error) { w.from(); return 0, nil }
+
+type brokenRead struct{ f F }
+
+func (e brokenRead) Error() string { e.f(); return "" }
+
+type failing struct{ err error }
+
+func (r failing) Read([]byte) (int, error) { return 0, r.err }
+
+func io_ReadAll()         { io.ReadAll(reader{hit, other}) }
+func io_ReadAll_no()      { io.ReadAll(readOnly{}) }
+func io_ReadAll_error()   { _, err := io.ReadAll(failing{brokenRead{hit}}); err.Error() }
+func io_ReadAll_lib()     { io.ReadAll(io.LimitReader(reader{hit, other}, 9)) }
+func io_ReadFull()        { io.ReadFull(reader{hit, other}, make([]byte, 1)) }
+func io_ReadFull_no()     { io.ReadFull(readOnly{}, make([]byte, 1)) }
+func io_ReadAtLeast()     { io.ReadAtLeast(reader{hit, other}, make([]byte, 1), 1) }
+func io_Copy_Read()       { io.Copy(io.Discard, reader{hit, other}) }
+func io_Copy_Write()      { io.Copy(writer{hit, other}, strings.NewReader("x")) }
+func io_Copy_To()         { io.Copy(writer{other, other}, readerTo{reader{other, other}, hit}) }
+func io_Copy_From()       { io.Copy(writerFrom{writer{other, other}, hit}, reader{other, other}) }
+func io_Copy_From_Read()  { io.Copy(writerFrom{writer{other, other}, other}, reader{hit, other}) }
+func io_Copy_no()         { io.Copy(writeOnly{}, readOnly{}) }
+func io_Copy_error()      { _, err := io.Copy(io.Discard, failing{brokenRead{hit}}); err.Error() }
+func io_CopyBuffer()      { io.CopyBuffer(writer{other, other}, reader{hit, other}, make([]byte, 1)) }
+func io_CopyN()           { io.CopyN(writer{other, other}, reader{hit, other}, 1) }
+func io_CopyN_From()      { io.CopyN(writerFrom{writer{other, other}, hit}, reader{other, other}, 1) }
+func io_WriteString()     { io.WriteString(writer{hit, other}, "x") }
+func io_WriteString_own() { io.WriteString(writerFrom{writer{other, other}, hit}, "x") }
+func io_WriteString_no()  { io.WriteString(writeOnly{}, "x") }
+
 func main() {
 	for _, t := range []struct {
 		name string
@@ -532,6 +619,30 @@ func main() {
 		{"http_Timeout", http_Timeout},
 		{"http_Server", http_Server},
 		{"http_Server_no", http_Server_no},
+		{"pool_New", pool_New},
+		{"pool_makes", pool_makes},
+		{"pool_Put", pool_Put},
+		{"pool_New_no", pool_New_no},
+		{"io_ReadAll", io_ReadAll},
+		{"io_ReadAll_no", io_ReadAll_no},
+		{"io_ReadAll_error", io_ReadAll_error},
+		{"io_ReadAll_lib", io_ReadAll_lib},
+		{"io_ReadFull", io_ReadFull},
+		{"io_ReadFull_no", io_ReadFull_no},
+		{"io_ReadAtLeast", io_ReadAtLeast},
+		{"io_Copy_Read", io_Copy_Read},
+		{"io_Copy_Write", io_Copy_Write},
+		{"io_Copy_To", io_Copy_To},
+		{"io_Copy_From", io_Copy_From},
+		{"io_Copy_From_Read", io_Copy_From_Read},
+		{"io_Copy_no", io_Copy_no},
+		{"io_Copy_error", io_Copy_error},
+		{"io_CopyBuffer", io_CopyBuffer},
+		{"io_CopyN", io_CopyN},
+		{"io_CopyN_From", io_CopyN_From},
+		{"io_WriteString", io_WriteString},
+		{"io_WriteString_own", io_WriteString_own},
+		{"io_WriteString_no", io_WriteString_no},
 	} {
 		hits = 0
 		t.f()
