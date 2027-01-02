@@ -192,7 +192,7 @@ func whole(p *packages.Package) bool {
 		return true
 	}
 	for _, t := range p.TypesInfo.Types {
-		if !good(t.Type) {
+		if !t.IsBuiltin() && !good(t.Type) { // the name `len` itself has no type
 			return false
 		}
 	}
