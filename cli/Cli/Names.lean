@@ -31,7 +31,7 @@ def Wired.part (w : Wired) (asked : String) : Option String × String :=
 /-- Whether a question can mean this. What a library got has no name that a person knows. -/
 def Wired.fits (w : Wired) (asked : String) (s : State) : Bool :=
   let (kind, name) := w.part asked
-  s.point != library && kind.all (· == s.point) && names name s.name
+  (s.point != library || !s.name.startsWith libraryHead) && kind.all (· == s.point) && names name s.name
 
 /-- What is listed and fits. An exact name wins over the ends of longer ones. -/
 def Wired.find (w : Wired) (asked : String) : List State :=

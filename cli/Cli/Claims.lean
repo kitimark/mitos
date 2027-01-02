@@ -132,7 +132,7 @@ theorem Honest.wider (h : Honest G real T has) : ∀ p ∈ G.assemble.graph.ledg
 /-- **`mitos ask A`** and **`--back`**. It always answers, and what a `COMPLETE` answer does not list, nothing that runs comes to: it stays in one program until a
 link such as a call of gRPC leaves it (`Mitos.Runs`). If no reader says anything of programs, this is each way through the code (`Reach.runs`). A thing that is
 followed only from the start (`code at the start`) is listed as itself (`shownState`). Backward, the walk begins at the parts of a generic name too, and they are not
-listed (`Wired.withParts`, `isPart`). What a library got (`library`) is walked through and not listed: it is no code of the project. -/
+listed (`Wired.withParts`, `isPart`). What a library got, and a function of a library (both `library`), is walked through and not listed: it is no code of the project. -/
 theorem ask_complete (h : Honest G real T has) (start : State) (back : Bool) : ∃ out : Walked, G.assemble.walk start back = pure out ∧
     (out.answer.complete = true → ∀ t, shownState (shownState t) = shownState t → shownState t ≠ start → (shownState t).point ≠ library → (back = true → isPart start (shownState t) = false) →
       shownState t ∉ out.reached →

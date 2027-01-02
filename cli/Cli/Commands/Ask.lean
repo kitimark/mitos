@@ -256,6 +256,11 @@ private def Asking.orOpen (a : Asking) (n : String) : IO (Bool × String × List
   if (requestOf n).isNone || ((n.dropPrefix? "* ").elim n (·.copy)).contains '*' || a.w.openWire.isEmpty || !(← a.named n).1.isEmpty then return (false, ← a.find n true)
   return (true, n, [⟨"operation", n⟩])
 
+/-- What a function of a library runs is not read, so a question that goes on from one has no answer. -/
+private def refuseLibrary (from_ : List Mitos.State) : IO Unit := do
+  if let some s := from_.find? (·.point == library) then
+    throw (.userError s!"{s.name} is code of a library, which mitos does not read, so nobody knows what it reaches. `mitos ask {s.name} --back` says what reaches it")
+
 /-- Whether a file was made by a generator: the comment at its top says so, as Go asks for and as the plugins of `protoc` write it. -/
 def madeBy (text : String) : Bool :=
   let top := ((text.take 2000).copy.toLower.splitOn "\n").takeWhile fun l => let l := l.trimAscii.copy; l == "" || ["//", "/*", "*", "#", "--"].any (l.startsWith ·)
@@ -318,6 +323,7 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
       else if let [s] := starts then (starts, goals.filter (· != s)) else (starts, goals)
     if let [g] := if o.back then starts else goals then unless (if o.back then name else goal).contains '*' do refuseFile w g
     if starts.isEmpty || goals.isEmpty then throw (.userError s!"{name} and {goal} are the same thing")
+    refuseLibrary (if o.back then goals else starts)
     if let some s := starts.find? goals.contains then
       throw (.userError s!"{name} and {goal} both have {s.name}. Ask about names that only one of them has")
     let done (r : Report) (j : Lean.Json) := a.lacking ([starts, goals].filterMap fun | [s] => some (s.point, s.name) | _ => none) r j
@@ -352,7 +358,7 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
       let have_ := (← match a.found.lookup x with | some t => IO.ofExcept (← IO.wait t) | none => having root x []).map Std.HashSet.ofList
       pure (quiet (w.blind (← a.seam s)) x a.scope.hasFile fun f => have_.all (·.contains f))
     else pure w
-  if o.back then refuseFile w s
+  if o.back then refuseFile w s else refuseLibrary [s]
   let w ← if o.back then a.strays w else pure w
   let full := w
   let w := if overHttp s.name then w else w.butHttp
