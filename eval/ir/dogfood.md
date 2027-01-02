@@ -80,9 +80,9 @@ suites red. `Coverage` was not run with the faults.
 
 **What would bring more, in this order**
 
-1. **`Coverage` in parts, one for each language.** It is a third of all minutes, and of its 1,641 cases 268 are C and C++. A change in `readers/c` would then need about 14 minutes and not 30 (an estimate from the
-   number of cases).
-2. **The record, made by the suites themselves**, with each run of CI. A suite that is new or changed has none and always runs. `impact` reads it in place of the `[[link]]`.
+1. **`Coverage` in parts, one for each language.** This is done: `CoverageTs`, `CoverageGo`, `CoverageC` and `CoverageLean`. One after the other, with four cases at a time, they took 11, 2, 2 and 1 minutes on a
+   machine with 4 processors (one run). So a change in `readers/c` needs one of these 15 minutes. CI runs them beside the other suites, in a lane of their own.
+2. **The record, made by the suites themselves**, is not built: each run of CI would have to keep it, and for a change of the solver it names every suite again.
 3. **Which functions ran in each suite.** Only that can help for the solver, and perhaps little: nearly each walk runs all of it. Lean has no such record for compiled code, so somebody would have to build it.
 
-Until then the whole run before a merge stays, and a shorter one is only for the first look.
+The whole run before a merge stays, and a shorter one is only for the first look.

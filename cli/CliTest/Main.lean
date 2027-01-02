@@ -145,15 +145,37 @@ def within (cli : System.FilePath) (s : Suite) : IO Done := do
     IO.sleep 50
   throw (.userError "unreachable")
 
+/-- The next one of `left`, and what is left then. One that is `big` has four questions at a time itself, so it waits while another big one is `busy`. -/
+def take {α : Type} (big : α → Bool) (busy : Bool) : List α → Option α × List α
+  | [] => (none, [])
+  | a :: as => if busy && big a then let (b, bs) := take big busy as; (b, a :: bs) else (some a, as)
+
+/-- **None is lost.** -/
+theorem take_keeps {α : Type} (big : α → Bool) (busy : Bool) (as : List α) : ((take big busy as).1.toList ++ (take big busy as).2).Perm as := by
+  induction as with
+  | nil => simp [take]
+  | cons a as ih =>
+    unfold take
+    split
+    · exact List.perm_middle.trans (ih.cons a)
+    · simp
+
+/-- **Nobody stops while one can start.** If a worker gets none, all that is left is big, and the worker of the busy one takes it later. -/
+theorem take_none {α : Type} {big : α → Bool} {busy : Bool} {as : List α} (h : (take big busy as).1 = none) : as = [] ∨ busy = true := by
+  cases as with
+  | nil => exact .inl rfl
+  | cons a as => cases busy <;> simp_all [take]
+
 /-- `jobs` workers take the next suite until none is left. -/
 def all (cli : System.FilePath) (todo : List Suite) (jobs : Nat) : IO (List Done) := do
-  let left ← IO.mkRef todo
+  let left ← IO.mkRef (todo, false)
   let worker : IO (List Done) := do
     let mut out := []
     for _ in todo do
-      let next ← left.modifyGet fun | [] => (none, []) | s :: ss => (some s, ss)
+      let next ← left.modifyGet fun (ss, busy) => let (s, ss) := take hasCases busy ss; (s, ss, busy || s.any hasCases)
       let some s := next | break
       out := (← within cli s) :: out
+      if hasCases s then left.modify fun (ss, _) => (ss, false)
     return out
   let tasks ← (List.range (min jobs todo.length)).mapM fun _ => IO.asTask worker .dedicated
   return (← tasks.mapM fun t => do IO.ofExcept t.get).flatten

@@ -40,12 +40,12 @@ def partOf (case : String) : String :=
   let l := baseOf ((case.splitOn "/").headD "")
   ((coverageParts.find? (·.2.contains l)).map (·.1)).getD "Coverage"
 
-/-- Each case of this part has its stored result. Two parts can run side by side, so each takes two cases at a time. -/
+/-- Each case of this part has its stored result. The driver runs one part after the other, each with four cases at a time. -/
 private def sameResults (c : Context) (part : String) : CheckM Unit := do
   let some repo := c.cli.parent | throw (.userError "cli/ has no parent")
   let folder : Folder := ⟨repo / "eval" / "coverage"⟩
   let mine := (← folder.names []).filter (partOf · == part)
-  let ran ← if mine.isEmpty then pure [] else folder.run (c.cli / ".lake" / "build" / "bin" / "mitos").toString mine (jobs := 2)
+  let ran ← if mine.isEmpty then pure [] else folder.run (c.cli / ".lake" / "build" / "bin" / "mitos").toString mine
   let no := wrong (← folder.today.load) ran (partOf · == part)
   expect "each case has its stored result" no.isEmpty ("\n".intercalate (no ++ [hint]))
 
