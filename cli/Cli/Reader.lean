@@ -326,6 +326,14 @@ private def cInGo (root : String) (onDisk : List String) (fs : List Fact) : IO (
       | none => .hole u h
     | f => f
 
+/-- The words that Go and C can both name, for `forC`. None if that is not known, or if there is Lean: C can name each function of Lean. -/
+private def sharedWithC (root : String) (onDisk : List String) : IO (Option (List String)) := do
+  if onDisk.any (·.endsWith ".lean") || !onDisk.any (·.endsWith ".go") then return none
+  -- Files that Git ignores are compiled too, so they count.
+  let out ← IO.Process.output { cmd := "git", cwd := some root, args := #["grep", "--untracked", "--no-exclude-standard", "-ohE", "^//(export|go:linkname|go:cgo_[a-z_]+)[ \t].*|\\bC\\.[A-Za-z_][A-Za-z_0-9]*", "--", "*.go"] }
+  unless out.exitCode == 0 || out.exitCode == 1 && out.stderr.isEmpty do return none
+  return some (symbolsOfGo (out.stdout.map fun c => if c == '\t' || c == '\r' then ' ' else c))
+
 /-- The facts of parts of a project that were solved apart. A group of names with one name in two of them has the names of both, so what leads to it leads to more and never to less. -/
 def solvedTogether (parts : List (List Fact)) : Except String (List Fact) := do
   let all := parts.flatten
@@ -358,7 +366,8 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
     let ofGo (f : String) : Bool := rs.any (·.name == "go") && (f.endsWith ".go" || ["go.mod", "go.work"].contains (f.splitOn "/").getLast!)
     let code := onDisk.filter fun f => ofGo f || rs.any (named · f) || [".lean", ".h", ".hpp"].any (f.endsWith ·)
     let texts ← answers root ((code.filter ofGo).map .file)
-    let facts ← keptFacts root s!"{file}{if calls.isEmpty then "" else s!"-{hash calls}"}" (("", hash (code, texts)) :: kept.flatMap (·.keys)) do
+    let shared ← if names && rs.map (·.name) == ["c"] then sharedWithC root onDisk else pure none
+    let facts ← keptFacts root s!"{file}{if calls.isEmpty then "" else s!"-{hash calls}"}" (("", hash (code, texts, shared)) :: kept.flatMap (·.keys)) do
       let all ← told.mapM fun (_, who, k) => return (who, ← k.load)
       let us := all.flatMap (·.2)
       let whose := Std.HashMap.ofList (all.flatMap fun (who, us) => us.map fun u => (u.name, who))
@@ -391,7 +400,9 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
         let by_ := if rs.any (·.name == "ts") then some "TypeScript" else none
         -- TypeScript says "none that TypeScript resolves", and a call of a method looks there like one of a value. In Lean every function is a value.
         let values := Ir.valueCalls shown who (fun f => ofGo f || rs.any fun r => r.name == "c" && named r f) us
-        return Ir.forTests shown others read ++ Ir.placed us (Ir.named shown rels who directRefs by_ us) ++ values ++ Ir.enclosing shown who us ++ Ir.callsFor calls shown (fun _ => []) (fun _ => []) (fun _ => []) us
+        let facts := Ir.named shown rels who directRefs by_ us
+        let facts := shared.elim facts (forC (fun g => (g.dropPrefix? (Ir.Told.byWord "")).map (·.copy)) · facts)
+        return Ir.forTests shown others read ++ Ir.placed us facts ++ values ++ Ir.enclosing shown who us ++ Ir.callsFor calls shown (fun _ => []) (fun _ => []) (fun _ => []) us
       let disk := Std.HashSet.ofList onDisk
       -- **Files of TypeScript that nothing connects are no one program**, and each group is solved by itself. What gets from one to another one goes through code outside, and the answer
       -- says what that can do. So two programs in one repository do not cost more than each one alone. Small ones are solved together.

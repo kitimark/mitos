@@ -105,8 +105,10 @@ Beside the table: `ask is_def_eq_core --to instantiate_rev` in Lean gave a way o
 - `uses` of a field does not mark who writes it.
 - A walk over Go's compiler takes 7 GB and more, so two at once do not fit into 16 GB.
 - Of the 48 stored questions about Go, the 34 `--direct` ones were asked again. 104 of 189 names are there and right, none is said to be missing, and no answer is complete. Before, 16 were complete, and 26
-  names were known to be no users. The reason is C: about 70 of Go's own test files of C need a header of Windows, macOS or `cgo`, and a file of C that does not compile can name anything, so it opens
-  each question about Go too. But C can only name a function of Go that has `//export`. Who assembles the answers could use that. The walks were not asked again: one took up to 11.4 GB.
+  names were known to be no users. There were two reasons. About 70 of Go's own test files of C need a
+  header of Windows, macOS or `cgo`, and each of them opened each question about Go. That is repaired: C can only name a function of Go that has a symbol for it (`//export`), and for `walk.usemethod`
+  72 of 74 reasons are gone. The two that are left are packages of Go that the reader calls broken, `cmd/trace` and `internal/trace/traceviewer`: a file that `//go:embed` names is not there. So no answer
+  is complete yet. The walks were not asked again: one took up to 11.4 GB.
 - argo-cd needs 20 minutes for one question, also for a later one. For the one about an operation, 19 of them are the step `operations`: who sends and serves what.
   That step keeps what it found now, and the same question took 337 seconds (one run, by the one who repaired it).
 - When `mitos` is stopped, a reader in Node that is busy goes on. Three of them ran for an hour here.

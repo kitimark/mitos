@@ -76,6 +76,27 @@ def unsettled (name : String) (rels moved : List String) : List Fact :=
   let why := s!"{", ".intercalate (moved.take 3)}{if moved.length > 3 then s!" and {moved.length - 3} more" else ""} changed each time while it was read, so this can be of two states. Ask again"
   rels.flatMap fun rel => [.read name rel name, .hole name ⟨rel, .any, .any, why⟩]
 
+/-- The names that no other language has for itself alone, and those that stand in Go beside C. -/
+def notStrange := "what C has a name for"
+def besideC := "what Go and C can both name"
+/-- Whether this is the hole of a file of C that does not compile. One with assembly, or that looks for a function by its name, has a hole of its own for the
+words in it, since a symbol there can be one that C has no word for. -/
+def ofBrokenC (h : Hole) : Bool := h.dst == .any && (h.why.splitOn " it does not compile: ").length > 1
+
+/-- **C can name a function of Go only by a symbol that Go gives it**, and Go a function of C only as `C.name`. So a file of C that does not compile opens no question about another name
+of Go. `words` are those of the two: none of them is left out, also if only Go has the name. `wordOf` gives the word of a group that has each name with one word. The reader of C lists
+there only the names that it knows, and assembly in such a file can mean one of Go, so the group gets every name with that word. -/
+def forC (wordOf : String → Option String) (words : List String) (fs : List Fact) : List Fact :=
+  if !fs.any (fun | .hole _ h => ofBrokenC h | _ => false) then fs else
+  .group { name := notStrange, own := true } :: .group { name := besideC, words := some words } :: fs.flatMap fun
+    | .hole u h => if ofBrokenC h then [.hole u { h with dst := .group notStrange }, .hole u { h with dst := .group besideC }] else [.hole u h]
+    | .group g => [.group (match wordOf g.name with | some w => { g with words := some (w :: g.words.getD []) } | none => g)]
+    | f => [f]
+
+/-- The words of `C.name` in Go, and of the lines in which Go gives a symbol to other code. Each word counts, also one of a longer name: `//go:linkname local a/b.remote`. -/
+def symbolsOfGo (lines : String) : List String :=
+  unique <| ((lines.splitOn "\n").flatMap fun l => (if l.startsWith "//" then (l.splitOn " ").drop 1 else [l]).flatMap fun w => [w, lastPart w].map fun w => w.trimAscii.copy).filter (· != "")
+
 def Found.ofFacts (fs : List Fact) : Except String Found := do
   let (homes, also) := filesOf fs
   return { parts := (← partsOf fs) ++ unreadUnits fs, groups := ← groupsOf fs, homes, also

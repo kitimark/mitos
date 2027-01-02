@@ -532,6 +532,20 @@ func (w *writer) gaps() {
 			why += ". " + w.r.guess
 		}
 		gap(why, m.name+":1")
+		// Assembly and dlsym get to a symbol that C has no word for, such as `main.run` of Go, and its words stand in the text (Cli/Found.lean, `forC`).
+		for _, s := range []string{"asm", "__asm", "__asm__", "dlsym"} {
+			if m.words[s] {
+				var to []Name
+				for _, w := range sorted(m.words) {
+					if to = append(to, Name{Word: w}); len(to) > 3000 {
+						to = nil // anything
+						break
+					}
+				}
+				w.unit.Gaps = append(w.unit.Gaps, Gap{Src: all, Dst: to, Why: "it has " + s + " and does not compile, so it can come to each symbol that it has the word of", At: m.name + ":1"})
+				break
+			}
+		}
 	}
 	if m.asm {
 		gap("assembly outside of a function", m.name+":1")
