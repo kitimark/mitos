@@ -208,6 +208,12 @@ variable (L : Rules) (K : Code)
 /-- A library finds what it can in this box. -/
 @[expose] def digBox (b : Name) : List Clause := [.on (all b) (.dig b), .link (all someBox) (all b), .link (all farBox) (all b)]
 
+/-- What code of somebody else gets if a method is called on its value, where the type says whose method runs: the other arguments. The same place can have values of the
+project too, and the method of the library is not called on those. In JavaScript a function of a library can be at a part of any object, and then it gets this object. -/
+@[expose] def _root_.Ir.Call.handed (c : Call) : Call := match c.callee, c.args with
+  | .method p _, a :: as => if a = p then { c with args := as } else c
+  | _, _ => c
+
 /-- A call of code that nobody gave. `f`: its name, if it has one. -/
 @[expose] def ext (c : Call) (f : Option Name) : List Clause :=
   let b := box c
@@ -271,7 +277,7 @@ variable (L : Rules) (K : Code)
   | .call c, .func f => match c.callee with | .value _ => goTo L K c f | _ => []
   | .call c, .inst t => match c.callee with | .method _ m => ((K.methods t).filter (·.word == m.word)).flatMap fun i => if means L c i.fn = true then goTo L K c i.fn else [] | _ => []
   | .call _, _ => []
-  | .away c, v => if v = lib then ext L c none else []
+  | .away c, v => if v = lib then ext L (if L.typed = true then c.handed else c) none else []
   | .lent c, .func f => if means L c f = true then .goes c.site.word f.text "a value of a library has it" :: (K.fns f).flatMap fun F => (F.params.drop 1).map (.put · lib) ++ F.outs.map (.link · outside) else []
   | .lent _, _ => []
   | .out, .func f => (K.fns f).flatMap fun F => F.params.map (.put · lib) ++ F.outs.map (.link · outside)
