@@ -315,8 +315,8 @@ func noSum(ps []*packages.Package, why string) (found error) {
 // again tries a module with a copy of its go.mod: with what is in the cache, then as Go does it by itself, and then without each requirement that Go cannot get.
 func (r *reader) again(m *module, list func(*module, string) ([]*packages.Package, error), take func(*module, []*packages.Package) error) bool {
 	var why error
-	try := func(env, without []string) bool {
-		c, err := m.repaired(env, without)
+	one := func(env, without, more []string) bool {
+		c, err := m.repaired(append(slices.Clone(env), more...), without)
 		if err != nil {
 			why = nil
 			return false
@@ -336,6 +336,22 @@ func (r *reader) again(m *module, list func(*module, string) ([]*packages.Packag
 			return true
 		}
 		why = err
+		return false
+	}
+	try := func(env, without []string) bool {
+		if one(env, without, nil) {
+			return true
+		}
+		// A go.mod with an old version starts no newer Go, also if a module behind it asks for one.
+		if own := own(why); own != nil {
+			old := why
+			if one(env, without, own) {
+				return true
+			}
+			if why == nil || strings.Contains(why.Error(), toolchain) { // this Go is not here
+				why = old
+			}
+		}
 		return false
 	}
 	if try(offline, nil) || try(nil, nil) {
@@ -363,6 +379,29 @@ func (r *reader) again(m *module, list func(*module, string) ([]*packages.Packag
 }
 
 const nothing = "missing go.sum entry"
+
+// toolchain is in what Go says when it cannot get another version of itself.
+const toolchain = "toolchain"
+
+var tooOld = regexp.MustCompile(`requires go >= (\d[\w.]*) \(running go `)
+
+// own are the settings with which Go starts the version that built this reader, if Go says that it is too old and that one is not. Who forbids another version gets none.
+func own(why error) []string {
+	if why == nil {
+		return nil
+	}
+	asks := tooOld.FindStringSubmatch(why.Error())
+	if asks == nil {
+		return nil
+	}
+	if _, beyond := newer(asks[1]); beyond || !version.IsValid(runtime.Version()) {
+		return nil
+	}
+	if set, err := exec.Command("go", "env", "GOTOOLCHAIN").Output(); err != nil || strings.TrimSpace(string(set)) != "auto" {
+		return nil
+	}
+	return []string{"GOTOOLCHAIN=" + runtime.Version() + "+auto"}
+}
 
 var versioned = regexp.MustCompile(`([\w.~/-]+)@v\d[\w.+-]*`)
 

@@ -279,7 +279,7 @@ private def noOtherWay (c : Context) : CheckM Unit := do
   for (f, text) in ← texts "ts" ".ts" do unless ["files.ts", "start.ts", "reader.test.ts"].contains f do
     expectEq s!"readers/ts/{f} reads through files.ts" (ways ["child_process", "node:fs/promises", "process.env", "fetch("] text) []
   let known : List (String × Nat × String) := [
-    ("index.go", 16, "go.mod, go.sum and go.work, the list of each go.mod from Git, a folder that `walked` looks through, `go list`, the files of a unit for their words, the head of
+    ("index.go", 17, "`go env` once more, go.mod, go.sum and go.work, the list of each go.mod from Git, a folder that `walked` looks through, `go list`, the files of a unit for their words, the head of
       a file that a tool wrote, and the folder of a `replace` (the cases in `askedByGo` are about the last two)"),
     ("leftout.go", 1, "a file that a build tag leaves out, which `asked` has"),
     ("speaks.go", 1, "the source of libraries that are not read, as in `libs.go`"),
