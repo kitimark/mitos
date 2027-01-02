@@ -158,13 +158,13 @@ def home : IO System.FilePath := do
   if let some d := ← IO.getEnv "HOME" then return System.FilePath.mk d / ".cache"
   throw (.userError "HOME is not set")
 
-/-- With which Go to build: not with an older one than the project has, since its type checker would refuse the code. Who set the variable wants something else. -/
+/-- With which Go to build: not with an older one than the project has, since its type checker would refuse the code. Who set the variable wants something else, but `auto` is what Go does by itself. -/
 def goFor (version : String) (set : Option String) : List (String × Option String) :=
-  match set, (version.splitOn " ")[2]? with
+  match set.filter (· != "auto"), (version.splitOn " ")[2]? with
   | none, some v => if v.startsWith "go1." then [("GOTOOLCHAIN", some (v ++ "+auto"))] else []
   | _, _ => []
 
-#guard goFor "go version go1.27.5 linux/amd64" none == [("GOTOOLCHAIN", some "go1.27.5+auto")]
+#guard [none, some "auto"].all (goFor "go version go1.27.5 linux/amd64" · == [("GOTOOLCHAIN", some "go1.27.5+auto")])
 #guard goFor "go version go1.27.5 linux/amd64" (some "local") == [] && goFor "go version devel linux/amd64" none == []
 
 /-- Build the reader once for each version of its source and of the program that builds it. A reader that an older Go built cannot read the code of a newer one. -/
