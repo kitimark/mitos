@@ -119,6 +119,18 @@ def deep (x : Own) : List Do := [at' x (.own x) " found"]
 /-- What `fmt` runs to write these values. -/
 def written (x : At) : List Do := ["Error", "String", "GoString"].map (fun m => .method x m [x] []) ++ [.foreign (l "state"), .method x "Format" [x, v "state", v "state"] []]
 
+/-- **Reflection: what surely can be there.** A `reflect.Value` is the value itself, and so is a type. Each call stays (`more`), so what nobody knows of it is an open place as before.
+These rows only find more: a field that `Set` fills, a function of `MakeFunc`, and a value that `New` makes of a type that the code names. -/
+def reflected : List Row :=
+  let R (n : String) (body : List Do) (made : List Made := []) : Row := { row n body made with more := true }
+  let V (n : String) := "(reflect.Value)." ++ n
+  let same := [.put out (a 0)]
+  ["reflect.ValueOf", "reflect.TypeOf", "reflect.New", "reflect.Indirect", V "Interface", V "Addr", V "Convert", V "Type", "(reflect.Type).Elem"].map (fun n => R n same) ++
+  ["Elem", "Field", "FieldByName", "FieldByIndex", "Index", "MapIndex"].map (fun n => R (V n) (same ++ [at' out (a 0) " found"])) ++
+  -- It is not known which part this is, so it is each one.
+  [R (V "Set") [to (a 0) "" (a 1), to (a 0) " fields" (a 1)],
+   R "reflect.MakeFunc" [.give out "made"] [{ name := "made", params := 0, outs := 1, body := [.foreign (l "given"), run (a 1) [v "given"]] }]]
+
 /-- `fmt` writes these values, and what reflection finds in them. It asks for no other method, so a `Close` of a value that is printed does not run. `Errorf` has no row: its
 error keeps what it got. Whether a method runs is up to `fmt` and the format, so the steps are in a function
 with the name of a box (`Program.isLib`): an answer says "only if a library runs what it was given", and what is not known behind it is no doubt about the code. -/
@@ -143,7 +155,7 @@ def hclog : List Row :=
   ["Trace", "Debug", "Info", "Warn", "Error"].map (fun n => L n (log 2)) ++ [L "Log" (log 3), L "With" (below [each "e" (a 1), to out " value" (v "e")])] ++ ["Named", "ResetNamed"].map (fun n => L n (below [])) ++
   ["IsTrace", "IsDebug", "IsInfo", "IsWarn", "IsError", "Name", "SetLevel", "GetLevel"].map fun n => L n []
 
-def all : List Row := atomic ++ sync ++ lists ++ context ++ printed ++ hclog ++
+def all : List Row := atomic ++ sync ++ lists ++ context ++ reflected ++ printed ++ hclog ++
   -- They hold nothing that runs.
   rows "context" ["Background", "TODO"] [.make out "context"] ++ [row "errors.New" [.make out "error"]]
 
