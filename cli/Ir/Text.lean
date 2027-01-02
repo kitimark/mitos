@@ -35,8 +35,9 @@ known then. A place for one text has no mark, since the names of operations are 
 @[expose] def Name.sub (o : Name) (path : String) : Name := { o with text := o.text ++ path }
 @[expose] def elem (i : Nat) (field : String) : String := s!"[{i}].{field}"
 
-/-- The parts of an object of this size that a step reads. What is added to a list has no number and is at `[*]`. -/
-@[expose] def parts (path : String) (n : Nat) : List String := if path = "[*]" then "[*]" :: (List.range n).map fun i => s!"[{i}]" else [path]
+/-- The parts of an object of this size that a step reads. What is added to a list has no number and is at `[*]`. ` found` is the same for a row that
+says what a library does with all that reflection finds: it is there for a view too (`Name.closed` in Ir/Only.lean), which a step of the project does not look into. -/
+@[expose] def parts (path : String) (n : Nat) : List String := if path = "[*]" ∨ path = " found" then "[*]" :: (List.range n).map fun i => s!"[{i}]" else [path]
 
 @[expose] def Callee.static : Callee → Option String
   | .known f => some f.text
