@@ -184,7 +184,9 @@ def impact (args : List String) : IO UInt32 := do
     match ← (do answer root (← try defaultBase root catch _ => pure "HEAD") (touched.filter onDisk.contains)).toBaseIO with
     | .ok r => pure (r.needs, if r.complete then [] else r.doubts)
     | .error e => pure ([], [s!"the checks are not known: {e}"])
-  let holes := gather (unique (answers.flatMap (·.holes) |>.map fun h => (h.splitOn "\n").headD ""))
+  -- The one that opens most stands first, so that no short list leaves it out.
+  let (cut, others) := (unique (answers.flatMap (·.holes) |>.map fun h => (h.splitOn "\n").headD "")).partition fun h => (h.splitOn Book.tooMany).length > 1
+  let holes := cut ++ gather others
   let missing := c.gone.map (·.1)
   if o.json then
     let strs (xs : List String) : Lean.Json := .arr (xs.map Lean.Json.str).toArray

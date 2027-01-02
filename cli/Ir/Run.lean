@@ -552,6 +552,8 @@ structure Solved where
   /-- What this function can call of an object that code outside gives. -/
   fits : String → List Name
   ok : Bool
+  /-- The values are too many, and it stopped after so many facts. Then this is a part of the answer, and `Ir.cut` says so. -/
+  cut : Option Nat := none
 
 /-- A set of a unit: what its file exports, and the public members of that. Nobody outside can name the rest. -/
 def importable : String := "what others can import"
@@ -581,8 +583,8 @@ def wrapped (shown : String → String) (ws : HashMap String Callee) (t : String
       let type := front t
       s!"{shown (if type.startsWith "*" then (type.drop 1).copy else type)}.{(t.splitOn ".").getLastD ""}"
 
-/-- `textOf`: the text of a unit that could not be read, if its files are known. `lost`: a package with this path is of a module of the project that could not be read. `mine` says which files are of the project. Generated code of a library is read too, and who calls that is no question. -/
-def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (String × List String × List String)) (lost : String → Bool) (shown : String → String) (rels : List String) (who : String → String) (refs : String → Option String) (us : List Unit) : IO Solved := do
+/-- `textOf`: the text of a unit that could not be read, if its files are known. `lost`: a package with this path is of a module of the project that could not be read. `mine` says which files are of the project. Generated code of a library is read too, and who calls that is no question. `last`: a part of an answer is of use. -/
+def solved (most : Nat) (last : Bool) (alone : Bool) (mine : String → Bool) (textOf : String → Option (String × List String × List String)) (lost : String → Bool) (shown : String → String) (rels : List String) (who : String → String) (refs : String → Option String) (us : List Unit) : IO Solved := do
   let defined := HashSet.ofList (us.flatMap fun u => u.fns.map (·.name.text))
   let made := wrappers us
   let shown := wrapped shown made
@@ -626,10 +628,10 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
     (if sym.fns.isEmpty then us else us ++ [sym]).map fun u => (if u.asked.isEmpty && !own.contains u.name then { u with asked := asked.take 1 } else u).shared
   let us := Rows.heard grown
   let L := (Rows.Rules.of own.toList).with' us
-  let solve (L : Only.Rules) (us : List Unit) := timed "solve" (fun (S, n) => s!"{n} facts, {S.goes.size} ways") fun _ => Only.solved L (Only.Code.of us) us 1000000000
+  let solve (L : Only.Rules) (us : List Unit) := timed "solve" (fun (S, n) => s!"{n} facts, {S.goes.size} ways") fun _ => Only.solved L (Only.Code.of us) us most
   -- The first answer is about the project alone. The reader for Go has a step for what other packages do with the exported types.
   -- What nobody could read is said apart, below.
-  let (S, _) ← solve L (us.map fun u => { u with steps := u.steps.filter fun | .is d _ | .copy d _ => d != Only.outside | _ => true })
+  let (S, n) ← solve L (us.map fun u => { u with steps := u.steps.filter fun | .is d _ | .copy d _ => d != Only.outside | _ => true })
   -- What is called there without anybody outside. All else that is not known comes from them.
   let here := S.goes.fold (init := (∅ : HashSet String)) fun m (_, b, w) => if b == Program.dark then m.insert w else m
   let methods := group (·.type) (us.flatMap (·.impls))
@@ -666,17 +668,29 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
         (if out.isEmpty then [] else ((classes.getD u.name []).filter fun o => nameable u.name (o.text.dropEnd " object".length).copy).map fun o => .is Only.outside (.obj o 0)) ++
 
         (if out.isEmpty || u.decls.any (·.file.endsWith ".go") then [] else ((Told.once (u.impls.map (·.type))).filter (nameable u.name)).map fun t => .is Only.outside (.inst t)) ++ u.steps }
-  let (S, _) ← solve L us
+  -- What is too much without anybody outside is so with them too.
+  let (S, n) ← if n > most then pure (S, n) else solve L us
+  let cut := if n > most then some most else none
+  if cut.isSome && !last then return { facts := [], vals := fun _ => [], lent := fun _ => [], fits := fun _ => [], ok := false, cut }
   let got := HashSet.ofList (has S (fun _ => false) Only.outside)
-  let out := if sent.isEmpty then out else uncalled.filter fun f => out.contains f || got.contains f
-  let ok ← timed "check" toString fun _ => Only.closed L (Only.Code.of us) S us
+  -- A function that a library made, as `f.bind(x)` does, is no function of the project. If it gets outside, so does what only such ones call.
+  let onlyMade := if sent.isEmpty then [] else
+    let real := HashSet.ofList (source.flatMap fun u => u.fns.map (·.name.text))
+    let (made, called) := S.goes.fold (init := ((∅ : HashSet String), (∅ : HashSet String))) fun (made, called) (a, b, _) =>
+      if !real.contains b || a == b then (made, called) else if real.contains a || !got.contains a then (made, called.insert b) else (made.insert b, called)
+    made.toList.filter (!called.contains ·)
+  let out := if sent.isEmpty then out else (uncalled.filter fun f => out.contains f || got.contains f).insertMany onlyMade
+  -- A part of an answer is not closed, and it does not say that it is.
+  let ok ← if cut.isSome then pure false else timed "check" toString fun _ => Only.closed L (Only.Code.of us) S us
   let (cause, place) ← timed "places" (fun _ => "") fun _ => told us S
   let less ← timed "boxes" (fun f => s!"{f.few.length} ways") fun _ => fewer S
   let (ops, starts, passed, around) ← timed "operations" (fun (fs, _) => s!"{fs.length}") fun _ => operations out shown S less grown
   -- Not every language sends and serves here. A fact of a relation that nobody asked this reader for would refuse the whole answer.
   let ops := ops.filter fun | .link _ l => rels.contains l.rel | .hole _ h => rels.contains h.rel | _ => true
   let vals := valsOf S
-  let hands ← timed "handed" (fun h => s!"{h.only.size} ways, and {h.own.size} of callers") fun _ => Handed.of L S vals starts us
+  let hands ← timed "handed" (fun h => s!"{h.only.size} ways, and {h.own.size} of callers") fun _ =>
+    -- It makes ways finer, and that takes longer than all else if there are many. The answer is open anyway.
+    if cut.isSome then {} else Handed.of L S vals starts us
   -- A variable that others can read has a place with its own name only in Go. Where it has none, nobody knows what is in it.
   let given := if all || shared.any (fun d => !(S.place.contains d.name || d.file.endsWith ".go")) then none else
     some (Told.once (open'.toList.filter defined.contains ++ (Only.outside :: shared.map (·.name)).flatMap (has S fun f => out.contains f && !gave.contains f && !taken.contains f)))
@@ -703,7 +717,7 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
   -- **A library that calls something has it from the project, or from outside.** The first is a place that nobody knows. The second can only be if somebody is there, so it is a hole of its own.
   let theirs := S.goes.fold (init := (∅ : HashMap String (String × Bool))) fun m (a, b, w) =>
     if b == Program.dark && w.endsWith libraryGives then m.insert (P.says a w) ((w.dropEnd libraryGives.length).copy ++ " calls a function that code outside of the project gives", here.contains w) else m
-  let byLibrary := HashMap.ofList (P.counts.map fun n => (Program.away n, (s!"functions that a library has from the project, for {n} arguments", lent.filter (Program.fitting P.sizes n))))
+  let byLibrary := HashMap.ofList (P.counts.map fun n => (Program.away n, ((Program.away n).replace "code outside of the project can have" "a library has from the project", lent.filter (Program.fitting P.sizes n))))
   let facts := if out.isEmpty || given.isNone then facts else fromLibrary theirs byLibrary shown (if rels.contains "can-be" then "can-be" else "uses") facts
   -- A file that the build leaves out by a tag of the project can put only what it names into such a place, or a method. A person can say whether the build uses the tag.
   let tagged := (facts.foldl (init := (∅ : HashMap String String)) fun m f => match f with
@@ -735,7 +749,7 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
   let calls := (us.filter (own.contains ·.name)).flatMap fun u => u.fns.filterMap fun F => if out.contains F.name.text then
     some (F, Told.hole u.name "uses" (.name strangers) (.name (shown F.name.text)) (why F)) else none
   -- One that somebody calls here too gets only what these give it. For a question that starts there others can give it more.
-  let counts := HashSet.ofList P.counts
+  let (counts, forms) := (HashSet.ofList P.counts, Program.formsOf us)
   let more := (us.filter (own.contains ·.name)).flatMap fun u => u.fns.flatMap fun F =>
     if open'.contains F.name.text && !out.contains F.name.text then
       (hands.needs.getD F.name.text []).eraseDups.flatMap fun ask =>
@@ -763,7 +777,7 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
   let empty := source.flatMap fun u => u.steps.filterMap fun
     | .call c => if made.contains c.site.word || Program.isBox c.site.word || !c.site.text.contains ':' then none else
       let (p, dst) := match c.callee with
-        | .value p => (some p, if given.isSome && counts.contains c.args.length then Program.away c.args.length else Told.byHand)
+        | .value p => let s := Program.shape forms p c.args; (some p, if given.isSome && counts.contains s then Program.away s else Told.byHand)
         | .method p m => (if own.contains m.unit then some p else none, Told.byName m.word)
         | .known _ => (none, "")
       -- Nor does a type of the project fit, if all that is there comes from outside.
@@ -849,7 +863,9 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
           (if wordOf.getD a "" != "" then none else some (ending a))) | _ => none
     -- Code can only have a method that its text has the name of.
     -- It can also have an object of its own with the method, and somebody else hands that over.
-    let able (a : String) (m : Option String) : Option Unit := blind.find? fun u => m.all (spells u.name ·) &&
+    -- Many ask for the same name, and a text is long.
+    let spelled := HashMap.ofList ((HashSet.ofList (given.filterMap (·.2.2))).toList.map fun m => (m, blind.filter (spells ·.name m)))
+    let able (a : String) (m : Option String) : Option Unit := (m.elim blind (spelled.getD · [])).find? fun u =>
       (reaches[u.name]?).all fun r => r.wide || (homeOf[a]?).all r.packages.contains || m.any r.makes
     let names := "code that nobody could read"
     let bare := blind.any fun u => u.fns.isEmpty && u.decls.isEmpty
@@ -933,7 +949,7 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
     return out.eraseDups
   -- The name of a function that no line has is no place.
   let facts := onePerBox (if made.isEmpty then facts else placedAt facts)
-  return { facts := sets ++ aimed to (facts ++ ops ++ calls ++ behind ++ reads ++ unknown ++ outward), vals, lent, fits := (maybe.getD · []), ok }
+  return { facts := sets ++ aimed to (facts ++ ops ++ calls ++ behind ++ reads ++ unknown ++ outward), vals, lent, fits := (maybe.getD · []), ok, cut }
 
 /-- The names of a unit are in its files, so a gap of it says nothing of another folder. -/
 def placed (us : List Unit) (facts : List Cli.Fact) : List Cli.Fact :=
