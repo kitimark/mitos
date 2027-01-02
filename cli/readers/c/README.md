@@ -13,6 +13,8 @@ macros, overloads, templates, conversions and layouts. Mitos builds the reader w
 | `cxx.go` | Virtual calls, exceptions and casts of C++ |
 | `names.go`, `words.go` | Declarations and who names them. What leaves no code, such as a macro, a constant, `sizeof` or a template that nobody uses, is found in the text, by `text.go`, which `mitos show` has too |
 | `asked.go` | What an answer rests on |
+| `search.go` | In which folders Clang looks for headers, and its own headers if it is here without them |
+| `gofile.go` | The C in a Go file, in the comment before `import "C"` |
 
 ## The rules
 
@@ -31,6 +33,11 @@ macros, overloads, templates, conversions and layouts. Mitos builds the reader w
 - **A file that does not compile is a gap** with the error. Its functions and what they call come from its text, so a question can still start there, and each of them is open.
 - **A file that is compiled more than once** is read once if Clang makes the same text of it, as for a library that is built shared and static.
 
+- **A header that comes later** can change what a file says. So each folder in which Clang can look for one of its headers is asked for its names. In 1,400 edits by chance no old
+  answer stayed (`mitos-coverage stale c`).
+- **A Clang without its own headers** (`stddef.h`), as with a copied program, gets those of another Clang or of GCC, if one is here. If not, the answer says which package to install.
+- **C in a Go file** is read if the C reader runs. It starts for a file that ends in `.c`, `.cc`, `.cpp` or `.cxx`, so a project whose only C stands in such comments stays open.
+
 ## In a fresh clone
 
 Nothing has to be set up. The first question builds the reader and reads the project, the next ones take seconds. On 4 processors, one run each:
@@ -42,7 +49,9 @@ Nothing has to be set up. The first question builds the reader and reads the pro
 | sqlite3 without `ext/wasm` | 34 s, and it did not know where `sqlite3_step` is | 40 s | 160 of 325 files: the build makes `parse.h` |
 
 - `outline` and `show` read only text and answer in less than 2 s. `uses` takes 3 to 45 s.
-- If a header is missing, the answer says so, and that the build of the project can make it. After one build the files are read.
+- If a header is missing, the answer says so, and that the build of the project can make it. After one build the files are read. sqlite3 then takes 72 s for the first `ask`.
+- **redis is too much after its build**: no `ask` in 5 minutes, also without its tests. `uses dictAdd` takes 10 s and finds 69 users. Its dictionaries hold `void *`, and one of them has the
+  1,000 functions of the API for modules. So 65,000 places have the same 2,000 values. A solver that joins places which go in a circle would have them once.
 - Who wants only a part, such as a library without its tests, gives a `compile_commands.json` with only these files.
 - With `ext/wasm` the first `ask` in sqlite3 gave no answer in 9 minutes. That is its JavaScript, and not this reader.
 

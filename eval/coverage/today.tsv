@@ -611,6 +611,8 @@ http/unknown-method	open	open
 http/wider-apart	too-wide	too-wide
 lean/argument-default	reached	reached
 lean/attribute-parametric	reached	reached
+lean/attribute-runs	reached	reached
+lean/attribute-runs-apart	apart	apart
 lean/backward-defeq	open	open
 lean/builtin-ignore-function	open	open
 lean/builtin-init	reached	reached

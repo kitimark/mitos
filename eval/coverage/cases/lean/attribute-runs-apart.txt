@@ -1,0 +1,14 @@
+== A.lean
+import A.B
+@[other] def start : Nat := 1
+== A/B.lean
+import Lean
+open Lean
+def target : AttrM Unit := pure ()
+initialize registerBuiltinAttribute { name := `mine, descr := "x", add := fun _ _ _ => target }
+initialize registerBuiltinAttribute { name := `other, descr := "x", add := fun _ _ _ => pure () }
+== case
+form: another attribute of the project
+true: no
+truth: hand
+note: with a target that throws, start still compiles, since it has the attribute other

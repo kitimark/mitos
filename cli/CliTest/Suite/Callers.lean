@@ -15,6 +15,8 @@ private structure Handed where
   /-- Ways that are there. -/
   yes : List (String × String)
   no : List (String × String) := []
+  /-- Ways that are in the answer and only can be there (`cli/README.md`, "Two callers of one interface"). -/
+  maybe : List (String × String) := []
 
 /-- `A` and `B` hand `x` and `y` to `Run`, all with this in front. -/
 private def pair (n : String) : String :=
@@ -31,6 +33,9 @@ private def kept (n says code : String) (yes : List (String × String) := []) : 
 
 /-- The same, but the answer is wider than what runs: `A` can also have `y`. -/
 private def wide (n says code : String) (yes : List (String × String) := []) : Handed := { called n says code yes with no := [] }
+
+/-- `Run` gives it to a library that can keep it. So `A` can also have `y`, and the answer says that it only can be. -/
+private def loosely (n says code : String) : Handed := { called n says code with no := [], maybe := [(n ++ "A", n ++ "y"), (n ++ "B", n ++ "x")] }
 
 /-- `Run` only keeps what it gets, so neither `A` nor `B` runs anything. -/
 private def keeps (n says code : String) (yes : List (String × String) := []) : Handed :=
@@ -76,7 +81,7 @@ func actB(a Actor) { a.Act(acty) }
 func actx() {}
 func acty() {}"
     yes := [("actA", "actx"), ("actB", "acty"), ("Actor.Act", "actx"), ("Actor.Act", "acty"), ("Player.Act", "actx"), ("Player.Act", "acty")]
-    no := [("actA", "acty"), ("actB", "actx")] },
+    maybe := [("actA", "acty"), ("actB", "actx")] },
   { says := "functions without a name", code := "
 func litRun(f func()) { f() }
 func litA() { litRun(func() { litx() }) }
@@ -153,7 +158,7 @@ func slipRun(f func()) { slipDo(func() { f() }) }
 func slipLater() { slipV() }" [("slipLater", "slipx"), ("slipLater", "slipy")],
   called "inner" "in a function without a name, that stays in a variable" "func innerRun(f func()) { g := func() { f() }; g(); defer g(); go g() }"
     [("innerRun.func1", "innerx"), ("innerRun.func1", "innery")],
-  called "group" "in one for errgroup" "
+  loosely "group" "in one for errgroup" "
 func groupRun(f func()) { var g errgroup.Group; for range 2 { g.Go(func() error { f(); return nil }) }; g.Wait() }",
   called "once" "in one for sync" "
 var onceV sync.Once
@@ -296,6 +301,10 @@ private def one := "package v\n\nfunc Run(f func()) { f() }\nfunc A() { Run(x) }
 private def mod := ("go.mod", "module example.test/v\n\ngo 1.24\n")
 private def withSync := [("go.mod", "module example.test/v\n\ngo 1.26.0\n\nrequire golang.org/x/sync v0.25.0\n"),
   ("go.sum", "golang.org/x/sync v0.25.0 h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=\ngolang.org/x/sync v0.25.0/go.mod h1:sUUOizhqBxiL6pEWpqNLUiaJn1ShEbZ6BBqskPbjZm0=\n")]
+/-- How sure the answer is of this name, if it has it. -/
+private def graded (j : Lean.Json) (name : String) : IO (Option String) := do
+  for x in ← allItems j "reached" do if s!"{← text x "kind"}:{← text x "name"}" == name then return some (← text x "grade")
+  return none
 private def ask (args : List String) := ["ask", "--use", "grpc"] ++ args
 
 /-- All that a person or a program is shown. The second point of `Run` is in none of it. -/
@@ -308,15 +317,18 @@ def callers : Suite where
     let p ← c.project "callers" (withSync ++ [("v.go", "package v\n\nimport (\n\t\"golang.org/x/sync/errgroup\"\n\t\"iter\"\n\t\"maps\"\n\t\"slices\"\n\t\"sync\"\n\t\"time\"\n)\n" ++ "\n".intercalate (cases.map (·.code)))])
     for k in cases do
       p.case k.says do
-        for a in ((k.yes ++ k.no).map (·.1)).eraseDups do
+        for a in ((k.yes ++ k.no ++ k.maybe).map (·.1)).eraseDups do
           let j ← p.answer 0 (ask [v a])
           for (_, b) in k.yes.filter (·.1 == a) do reaches j (v b)
           let all ← reached j
           for (_, b) in k.no.filter (·.1 == a) do expect s!"{a} does not reach {b}" (!all.contains (v b)) s!"{all}"
-        for b in ((k.yes ++ k.no).map (·.2)).eraseDups do
-          let all ← reached (← p.answer 0 (ask [v b, "--back"]))
+          for (_, b) in k.maybe.filter (·.1 == a) do expect s!"{a} can reach {b}, and no line says it" (["fits", "only by a library"].contains ((← graded j (v b)).getD "")) s!"{all}"
+        for b in ((k.yes ++ k.no ++ k.maybe).map (·.2)).eraseDups do
+          let j ← p.answer 0 (ask [v b, "--back"])
+          let all ← reached j
           for (a, _) in k.yes.filter (·.2 == b) do expect s!"{b} is reached by {a}" (all.contains (v a)) s!"{all}"
           for (a, _) in k.no.filter (·.2 == b) do expect s!"{b} is not reached by {a}" (!all.contains (v a)) s!"{all}"
+          for (a, _) in k.maybe.filter (·.2 == b) do expect s!"{b} can be reached by {a}, and no line says it" (["fits", "only by a library"].contains ((← graded j (v a)).getD "")) s!"{all}"
     let q ← c.project "one" [mod, ("v.go", one), ("mitos.toml", "use = [\"grpc\"]\n")]
     q.case "the function has one name in each answer" do
       (← shown q ["ask", "A", "--to", "y"]).says ["Does code v.A lead to code v.y? no, unless the code hands it on as data", "basis: Go's type checker"]
@@ -330,9 +342,9 @@ def callers : Suite where
       q.append "v.go" "type T struct{}\nfunc (T) Run() {}\n"
       (← shown q ["ask", "Run"]).says ["2 things are named Run. Here is each.\n", "code v.Run (v.go:3), what does it reach: 2 names\n", "code v.T.Run (v.go:"]
     q.case "one step" do
-      (← shown q ["ask", "v.Run", "--direct"]).says ["missing: none", "v.Run (v.go:3), what does it use: nothing\n"]
+      (← shown q ["ask", "v.Run", "--direct"]).says ["missing: none", "v.Run (v.go:3), what does it use: 1 name\n"]
       let users (more : List String) := do (← items (← q.answer 0 (["uses", v "y", "--json"] ++ more)) "uses").mapM (text · "name")
-      expectEq "who names y" (← users []) ["v.B"]
+      expectEq "who names y, and who calls the parameter that it is given to" (← users []) ["v.Run", "v.B"]
       expectEq "and who has to change with its signature: A gives x to the same parameter" (← users ["--signature"]) ["v.Run", "v.A", "v.B"]
       discard <| shown q ["uses", v "y"]
     q.case "rules, and what a project adds" do

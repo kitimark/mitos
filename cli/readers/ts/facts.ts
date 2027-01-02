@@ -3,6 +3,8 @@ import { basename, join } from "node:path"
 import ts from "typescript"
 import { type Files } from "./files.ts"
 import { isTest } from "./names.ts"
+import { Behind, behindWord, digest } from "./behind.ts"
+import { shape, spot } from "./shape.ts"
 
 const K = ts.SyntaxKind
 /** A part by a text, `=run`, or by a name that stands for a text somewhere, `?KEY`. */
@@ -33,6 +35,9 @@ export type Facts = {
   /** Others see what it declares without an import. */
   ambient: boolean
   rest: string
+  /** What other files can see of it, as a hash, and the files and the packages that `/// <reference` names. */
+  shape: string
+  refers: { is: "path" | "types"; text: string }[]
 }
 
 const word = /[\p{ID_Start}$_][\p{ID_Continue}$]*/gu
@@ -49,6 +54,14 @@ export const required = (e: ts.Node): ts.StringLiteralLike | undefined => { cons
 /** What a comment right before a thing says with a tag and a name: `@generated from rpc shop.Orders.Get` gives `@generated from rpc` and the name. */
 export const tags = (comment: string): [string, string][] => [...comment.matchAll(tag)].map(m => [m[1]!.trim(), m[2]!])
 const tag = /^[ \t/*]*(@\w+(?:[ \t]+\w+)*:?)[ \t]+([\w$]+(?:[./][\w$]+)+)[ \t]*(?:\*\/)?[ \t]*\r?$/gm
+/** The same for a name without its front, which the comment of the type around it has: `@generated from protobuf rpc: Get(…)` below `@generated from protobuf service shop.Orders`. The two tags
+ * are the same but for their last word, so no other comment is meant. */
+export const tagsIn = (around: string, comment: string): [string, string][] => {
+  const outer = tags(around)
+  return outer.length ? [...comment.matchAll(short)].flatMap(m => outer.flatMap(([w, n]): [string, string][] => front(w) && front(w) === front(m[1]!) && w !== m[1] ? [[m[1]!.trim(), `${n}.${m[2]}`]] : [])) : []
+}
+const short = /^[ \t/*]*(@\w+(?:[ \t]+\w+)*:?)[ \t]+([\w$]+)(?:\(.*)?[ \t]*(?:\*\/)?[ \t]*\r?$/gm
+const front = (tag: string) => tag.trim().split(/\s+/).slice(0, -1).join(" ")
 /** Does this bring the parts of another object? */
 export const inherits = (p: ts.Node) => ts.isSpreadAssignment(p) || ts.isPropertyAssignment(p) && !ts.isComputedPropertyName(p.name) && p.name.getText().includes("__proto__")
 /** What a file has of steps that others have to know. The first word is the one of `Ir/Mean.lean`, storeWord. */
@@ -64,7 +77,8 @@ export class Said {
   private consts = new Map<string, Key[]>()
   private default?: Set<string>
   files: Files
-  constructor(files: Files) { this.files = files }
+  behind: Behind
+  constructor(files: Files) { this.files = files; this.behind = new Behind(files, this) }
 
   of(u: string): Facts {
     let f = this.all.get(u)
@@ -150,7 +164,7 @@ export class Said {
   having(u: string, list: string[]): string[] {
     let m = this.more.get(u)
     if (!m) this.more.set(u, m = this.words(u))
-    return list.filter(w => { const i = this.ids.get(w); return m.some(x => x.has(w)) || i !== undefined && this.of(u).words.includes(i) })
+    return list.filter(w => { if (w.startsWith(behindWord)) return w === this.behind.word(u); const i = this.ids.get(w); return m.some(x => x.has(w)) || i !== undefined && this.of(u).words.includes(i) })
   }
 
   /** Besides the words of the source: what it says, and the words of each thing of another file that it can name without its name: a default export, another name, a module as a whole. */
@@ -207,7 +221,7 @@ export class Said {
 function read(files: Files, u: string, id: (w: string) => number): Facts {
   const c = files.code(u)
   const ws = new Set<number>(), see = (w: string) => { ws.add(id(w)) }
-  const out: Facts = { words: new Uint32Array(), says: { makes: new Set(), hooks: new Set(), writes: new Set(), apart: new Set(), free: new Set(), shared: new Set(), names: new Set() }, ways: new Set(), exports: [], stars: [], imports: [], specs: new Set(), consts: [], also: [], holds: [], tests: [], sets: new Set(), ambient: false, rest: c?.rest ?? "" }
+  const out: Facts = { words: new Uint32Array(), says: { makes: new Set(), hooks: new Set(), writes: new Set(), apart: new Set(), free: new Set(), shared: new Set(), names: new Set() }, ways: new Set(), exports: [], stars: [], imports: [], specs: new Set(), consts: [], also: [], holds: [], tests: [], sets: new Set(), ambient: false, rest: c?.rest ?? "", shape: "", refers: [] }
   if (!c) { for (const w of files.read(u).match(word) ?? []) see(w); out.words = Uint32Array.from(ws); return out }
   for (const t of [c.text, c.rest]) for (const w of t.match(word) ?? []) see(w)
   for (const [w] of c.rest.matchAll(/[a-zA-Z]\w*(-\w+)+/g)) { const camel = w.replace(/-(\w)/g, (_, x: string) => x.toUpperCase()); see(camel); see(camel[0]!.toUpperCase() + camel.slice(1)) }
@@ -311,7 +325,7 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
     if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) || ts.isPropertyDeclaration(n) && ts.isIdentifier(n.name)) {
       const i = n.initializer && bare(n.initializer), at = (n.name as ts.Identifier).text
       if (i && (ts.isStringLiteralLike(i) || ts.isIdentifier(i) || ts.isPropertyAccessExpression(i))) out.consts.push([at, keyText(i)])
-      else if (!i || ts.isCallExpression(i)) out.consts.push([at, `=@@${u}:${n.getStart(f)}`])
+      else if (!i || ts.isCallExpression(i)) out.consts.push([at, `=@@${u}:${spot(f, n)}`])
     }
     if (ts.isEnumMember(n)) out.consts.push([n.name.getText(f).replace(/^["']|["']$/g, ""), n.initializer ? keyText(n.initializer) : undefined])
     // What a script of CommonJS exports can have any name.
@@ -319,6 +333,8 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
     ts.forEachChild(n, go)
   }
   go(f)
+  out.shape = digest(shape(f), ...[...out.sets].sort())
+  out.refers = [...f.referencedFiles.map(r => ({ is: "path" as const, text: r.fileName })), ...f.typeReferenceDirectives.map(r => ({ is: "types" as const, text: r.fileName }))]
   for (const e of out.exports) name(`=${e.name}`)
   // What a file in CommonJS gives can have the word of each thing in it.
   const common = /\bexports\b/.test(c.text)

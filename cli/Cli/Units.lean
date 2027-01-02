@@ -148,7 +148,8 @@ partial def unitsOf (root who : String) (start : IO Ir.Pipe) (more : Nat := 2) (
         let p ← run
         if still then discard p.index
         let rows ← p.having ws
-        let m := HashMap.ofList (ws.map fun w => (w, (rows.filter (·.2.contains w)).map (·.1)))
+        -- Each unit can have a word of its own, so no list is looked through for each word.
+        let m := rows.foldr (init := (∅ : HashMap String (List String))) fun (u, has) m => (unique has).foldl (init := m) fun m w => m.insert w (u :: m.getD w [])
         return fun w => m.getD w []
       let having ← if still then pure fun w => had.getD w [] else ask words
       let good := old.good names at' having

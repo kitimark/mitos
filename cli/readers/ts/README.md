@@ -7,6 +7,7 @@ It asks TypeScript's checker, and writes the units of [`cli/Ir/Basic.lean`](../.
 | `start.ts` | takes the TypeScript of the project from 5.5 to 6, or its own (6.0.3) |
 | `main.ts`, `pen.ts` | speaks the contract on two pipes, one unit after the other |
 | `files.ts` | which files there are, the `tsconfig.json` of each, where an import leads, the script of a page, what the disk was asked |
+| `behind.ts`, `shape.ts` | one word for all that is behind the imports of a file, and what other files can see of a file |
 | `facts.ts` | what the text of a file says without types: its words, and which parts of objects it makes and writes. `having` needs only this |
 | `project.ts` | the files that are asked for, with the checker, which starts again when it has grown by 400 MB |
 | `steps.ts` | a step for each kind of syntax |
@@ -27,8 +28,14 @@ A row can say what they do.
 
 ## What a unit rests on
 
-`asked` has the file, its settings, the paths that an import tried, and the `package.json` of each package that it imports: a package of one version never changes. What the files that
-it imports rest on counts too, and `imports` names them. `rests` has words about all files, such as `makes then`: if no file makes such a part, `await` runs nothing of the project.
+`asked` has the file, its settings, the paths that an import tried, and the `package.json` of each package that it imports. `rests` has words about all files, such as `makes then`:
+if no file makes such a part, `await` runs nothing of the project.
+
+What is behind its imports counts too: the types and the names of each file that they lead to, each description of a package there, and what every file sees without an import. That is one
+word, `rests on …`, which a file has only as long as all of that is the same ([`behind.ts`](behind.ts)). The inside of a function whose result type is in the source does not count, and
+the names of places do not change with it ([`shape.ts`](shape.ts)). So an edit there reads one file again and not each one that imports it. The list of files asks for the files of packages.
+
+`mitos-coverage stale ts` edits a project by chance and compares each answer with a new reading.
 
 ## What code outside can name
 

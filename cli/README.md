@@ -66,6 +66,10 @@ missing: none
 fit. What the code comes to only if a library runs what it was given has one line after the groups, with a count, and `--all` lists it. If mitos has a rule for the library, as for `sort.Slice`,
 it is code like any other. Also a `written` step can never happen in a run, since nobody checks the conditions on the way.
 
+**Two callers of one interface.** `a(x)` and `b(y)` each hand a function to the same method of an interface, or to the same function of a library that can keep it, such as `Go` of an `errgroup`.
+What code outside does with them, nobody knows: it can keep `y` and run it when `a` calls. So the answer about `a` has both, and says of both that they only can be there: under `fits`, or in the line about what
+only a library leads to. Where the code of the function was read and only calls what it gets, `a` leads to `x` and not to `y`.
+
 `not known` is no "no". What only goes over HTTP stands apart, under `over HTTP`. `ask` and `uses` end with 0 for each answer and with 1 on an error, and `-o name` and `-o line` with 3 if something
 can be missing. `--json` has more, and with `--all` each step. An answer of `checks` begins with `COMPLETE` or `OPEN`.
 
@@ -108,6 +112,7 @@ It runs the `lake`, `lean` and `go` of your project, like any build. So run it o
 |---|---|---|
 | The IR | [`only_found`, `really_found`](Ir/Only.lean) | Each value that can get to a place is in the answer that the check accepts. This is about all units that were read. Everything that was not read is "outside", and that can run only what gets there |
 | From the IR to links | [`facts_way`, `facts_open`](Ir/FactsFound.lean) | A way in the IR is a link, and an open place in it is a hole |
+| From the IR to `ask` | [`whole`](Ir/Whole.lean) | What a run leads to is listed, or the answer says why something can be missing, if nothing is lost between the two |
 | Units in bytes | [`say_back`](Ir/Basic.lean) | What is written is read back as the same |
 | The walk | [`ask_complete`, `ask_no`](Cli/Claims.lean) | What `ask` does not list, the code does not reach. A `no` of `--to` is one |
 | One step | [`uses_complete`, `uses_behind`](Cli/Claims.lean) | `uses` has each use. In an open answer, a use that is lacking lies behind a hole that is named |
@@ -120,7 +125,10 @@ It runs the `lake`, `lean` and `go` of your project, like any build. So run it o
 - That a reader, a rule or `mitos.toml` is right. Cases and programs that really run test them ([`eval/coverage`](../eval/coverage/README.md)).
 - That one side is enough. Go, C and Lean are read as one program and TypeScript as another one, and a walk reads only the side that it comes to. That is right if a value never goes from one
   side to the other one, but only an operation (HTTP, gRPC) or a `[[link]]`. Nothing looks for a program that does it in another way, such as Go that runs JavaScript in its own process.
-- That the theorems about the IR and those about the walk meet. Each has its own assumption, and no theorem leads from a unit of a reader to a printed line.
+- One step on the way from a unit of a reader to the list of `ask`. [`whole`](Ir/Whole.lean) says: if a run leads from `a` to `b`, `ask` about `a` lists `b` or says why something can be missing.
+  It assumes that what `Ir/Run.lean` and `Cli/Reader.lean` do to the facts before the walk loses nothing (`Carried`), and that is proved only for facts that nobody changes.
+- That a function that a caller hands over is followed right in the middle of a way (`Ir/Handed.lean`). `whole` has such a step only at the start. Tests check the rest.
+- The way from the list to the text that is printed.
 - `impact`, `unused`, `rules`, and the order of an answer.
 - Two sentences that an answer can have: "the code hands it on as data" and "Lean takes it by itself". No reader looks for such links. [The reader for
   Lean](readers/lean/README.md) lists the ways that it follows, and those that it does not see.

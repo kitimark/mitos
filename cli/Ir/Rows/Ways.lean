@@ -39,6 +39,8 @@ structure Ways where
   plain : Array Bool
   /-- The structs of a type that are written out: `shop.row` has `shop.t3`. -/
   rows : HashMap String (List String)
+  /-- What is stored into a part of an object that a row made for its call, such as the handler of a route. -/
+  later : HashMap Name (List Name)
   /-- Each place by its name alone. -/
   named : HashMap String Name
   /-- `any shop.row.p` and `far shop.row.p` for each type. -/
@@ -63,11 +65,15 @@ def ends : List String → List String
 /-- The options that a row makes in a call. Each call makes new ones, so what one puts there no other one finds. -/
 def eachCall (o : Name) : Bool := o.text.startsWith "‹" && o.text.endsWith "› config"
 
+/-- A route that gets its handler later: `r.Path("/a").Handler(h)`. -/
+def laterMade (o : Name) : Bool := o.text.startsWith "‹" && o.text.endsWith "› route"
+
 def Ways.of (units : List Unit) (W : Words) : Ways := Id.run do
   let X := W.ans
   let mut defs : HashMap Name (List Def) := ∅
   let mut params : HashMap Name (String × Nat) := ∅
   let mut callers : HashMap String (List Call) := ∅
+  let mut later : HashMap Name (List Name) := ∅
   let impls := group (·.type) (units.flatMap (·.impls))
   let mut types : HashSet String := ∅
   for u in units do
@@ -79,7 +85,8 @@ def Ways.of (units : List Unit) (W : Words) : Ways := Id.run do
       | .load d b f => defs := defs.insert d (.load b f :: defs.getD d [])
       | .join d a b => defs := defs.insert d (.join a b :: defs.getD d [])
       | .dark d _ => defs := defs.insert d (.dark :: defs.getD d [])
-      | .store p f a => for v in W.others p do if let .obj o _ := v then if eachCall o then defs := defs.insert (o.sub f) (.copy a :: defs.getD (o.sub f) [])
+      | .store p f a => for v in W.others p do if let .obj o _ := v then if laterMade o then later := later.insert (o.sub f) (a :: later.getD (o.sub f) [])
+                        for v in W.others p do if let .obj o _ := v then if eachCall o then defs := defs.insert (o.sub f) (.copy a :: defs.getD (o.sub f) [])
       | .call c =>
         for d in c.outs do if d.text != "" then defs := defs.insert d (.out c :: defs.getD d [])
         let fs := match c.callee with
@@ -113,7 +120,7 @@ def Ways.of (units : List Unit) (W : Words) : Ways := Id.run do
     | [] => pure ()
   let named := HashMap.ofList (defs.toList.map fun (d, _) => (d.text, d))
   let fields := group (fun d => ((fieldOf d).map (·.1)).getD "") (defs.toList.filterMap fun (d, _) => if (fieldOf d).isSome then some d else none)
-  return { words := W, defs, params, callers, impls, back, pieces, plain, rows, named, fields }
+  return { words := W, defs, params, callers, impls, back, pieces, plain, rows, later, named, fields }
 
 /-- The methods with this name of a type of the project. -/
 def Ways.methods (D : Ways) (t word : String) : List String := (D.impls.getD t []).filterMap fun i => if i.word == word then some i.fn.text else none

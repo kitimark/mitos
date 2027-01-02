@@ -21,14 +21,17 @@ namespace Ir.Rows.Go
 open Ir.Rows
 
 /-- A new router. `alone`: it is a whole server, so if nobody puts it into something it stands at the root. -/
-def router (d : Own) (alone := false) : List Do := .make d "router" :: if alone then [.text (l "root") "", to d " alone" (v "root")] else []
+def router (d : Own) (alone := false) : List Do := .make d "router" :: to d " top" (.own d) :: if alone then [.text (l "root") "", to d " alone" (v "root")] else []
 /-- `c` stands in `r` at this path. -/
 def below (c r : At) (path : Option At) : List Do :=
   [to c " up" r] ++ match path with | some p => [to c " at" p] | none => [.text (l "empty") "", to c " at" (v "empty")]
+/-- The handler `h` stands in `r`. Some routers are more than one object, such as one of Prometheus with a prefix, and then it is the first of them that stands there. -/
+def stood (h : At) (place := "stood") : List Do := [at' (l place) h " top"]
+def mounted (h r : At) (path : Option At) : List Do := stood h ++ below (v "stood") r path
 /-- All routers above `r`, and `r`. -/
 def line (r : At) : List Do := [.put (l "line") r, at' (l "line") (v "line") " up"]
 /-- It is known that requests come to this handler at the root. -/
-def atRoot (h : At) : List Do := [.text (l "root") "", to h " root" (v "root")]
+def atRoot (h : At) : List Do := [.text (l "root") "", to h " root" (v "root")] ++ stood h "at the root" ++ [to (v "at the root") " root" (v "root")]
 
 /-- This handler gets this request, so it stands where the request stands. -/
 def stands (h q : At) : List Do := [at' (l "at root") q " root", to h " root" (v "at root"), to h " via" q]
@@ -71,10 +74,10 @@ def netServer : List Row :=
   let shared : At := v "mux"
   let top (name : String) : Row :=
     let (b, made) := route "go" shared no (a 0) (a 1) (wrapped shared (a 1))
-    row s!"net/http.{name}" ([.shared (l "mux") "net/http.DefaultServeMux"] ++ atRoot shared ++ b ++ below (a 1) shared (some (a 0))) made
+    row s!"net/http.{name}" ([.shared (l "mux") "net/http.DefaultServeMux"] ++ atRoot shared ++ b ++ mounted (a 1) shared (some (a 0)) ++ [to shared " top" shared]) made
   let read (body : At) : List Do := [.foreign (l "bytes"), .method body "Read" [body, v "bytes"] [], .method body "Close" [body] []]
   -- A router in a router of this kind sees the whole path, so it stands at the same place.
-  [row "net/http.NewServeMux" (router out), adds mux "Handle" "go" (some "") 0 1 2 wrapped (below (a 2) (a 0) none), adds mux "HandleFunc" "go" (some "") 0 1 2 wrapped, top "Handle", top "HandleFunc",
+  [row "net/http.NewServeMux" (router out), adds mux "Handle" "go" (some "") 0 1 2 wrapped (mounted (a 2) (a 0) none), adds mux "HandleFunc" "go" (some "") 0 1 2 wrapped, top "Handle", top "HandleFunc",
    -- The handler behind it gets its place from the request, and the prefix is only for what comes through here.
    row "net/http.StripPrefix" [.give out "strip"],
    row "net/http/httptest.NewRequest" (.make out "request" :: atRoot (.own out) ++ read (a 2)), row "net/http/httptest.NewRequestWithContext" (.make out "request" :: atRoot (.own out) ++ read (a 3)),
@@ -109,20 +112,24 @@ def chi : List Row :=
     let part (path : Option At) : List Do := short out ++ below out (a 0) path
     let rs := verbs.map (fun (n, m) => A n (some m) 0 1 2) ++
       [A "Handle" (some "") 0 1 2, A "HandleFunc" (some "") 0 1 2, A "Method" none 1 2 3, A "MethodFunc" none 1 2 3, A "NotFound" (some "") 0 9 1, A "MethodNotAllowed" (some "") 0 9 1,
-       let m := A "Mount" (some "") 0 1 2; { m with body := [.text (l "rest") "/*", .join (l "all") (a 1) (v "rest")] ++ m.body.map (fun | .tell w [d, x, _, r, s, h] => .tell w [d, x, v "all", r, s, h] | d => d) ++ [to (a 2) " up" (a 0), to (a 2) " mounted" (a 1)], made := m.made.map fun f => { f with body := f.body.map fun | .store (.own (.its "request")) (.fix " at") _ => to (v "request") " mounted" (a 1) | d => d } },
+       let m := A "Mount" (some "") 0 1 2; { m with body := [.text (l "rest") "/*", .join (l "all") (a 1) (v "rest")] ++ m.body.map (fun | .tell w [d, x, _, r, s, h] => .tell w [d, x, v "all", r, s, h] | d => d) ++ stood (a 2) ++ [to (v "stood") " up" (a 0), to (v "stood") " mounted" (a 1)], made := m.made.map fun f => { f with body := f.body.map fun | .store (.own (.its "request")) (.fix " at") _ => to (v "request") " mounted" (a 1) | d => d } },
        row s!"(*{T}).Route" (part (some (a 1)) ++ [run (a 2) [out]]), row s!"(*{T}).Group" (part none ++ [run (a 1) [out]]),
        row s!"(*{T}).With" (part none ++ [at' (l "f") (a 1) "[*]", to out " around" (v "f")]), row s!"(*{T}).Use" [at' (l "f") (a 1) "[*]", to (a 0) " around" (v "f")],
        row s!"(*{T}).ServeHTTP" (asked (a 0))]
     if t == "Mux" then rs else rs.map fun r => { r with callee := r.callee.replace "(*" "(", more := true }
 def chiNew : List Row := [row "github.com/go-chi/chi.NewRouter" (short out), row "github.com/go-chi/chi.NewMux" (short out)]
 
-/-- The router of Prometheus. What `WithInstrumentation` gets runs around each handler, with the path as its first argument. -/
+/-- The router of Prometheus. What `WithInstrumentation` gets runs around each handler, with the path as its first argument. With a prefix it is
+the same router, so a request that one of them gets comes to the routes of all: ` top` is the first one. -/
 def prometheus : List Row :=
   let P := "github.com/prometheus/common/route."
   let how (self h : At) : List Do := line self ++ [at' (l "instrument") (v "line") " instrument", .put (l "given") h, run (v "instrument") [v "w", h] [l "given"]] ++ wrapped self (v "given")
   [("Get", "GET"), ("Options", "OPTIONS"), ("Del", "DELETE"), ("Put", "PUT"), ("Post", "POST"), ("Head", "HEAD"), ("Query", "QUERY")].map (fun (n, m) => adds (P ++ "Router") n "colon" (some m) 0 1 2 how) ++
-  [row s!"{P}New" (router out), row s!"(*{P}Router).WithPrefix" (router out ++ below out (a 0) (some (a 1))), row s!"(*{P}Router).WithInstrumentation" (router out ++ below out (a 0) none ++ [to out " instrument" (a 1)]),
-   row s!"(*{P}Router).ServeHTTP" (asked (a 0)), row s!"(*{P}Router).Redirect" []]
+  -- It has the routes of the router that it came from, and is no other one.
+  let same : List Do := [at' (l "top") (a 0) " top", to out " top" (v "top")]
+  let router (d : Own) : List Do := [.make d "router"]
+  [row s!"{P}New" (router out ++ [to out " top" (.own out)]), row s!"(*{P}Router).WithPrefix" (router out ++ below out (a 0) (some (a 1)) ++ same), row s!"(*{P}Router).WithInstrumentation" (router out ++ below out (a 0) none ++ same ++ [to out " instrument" (a 1)]),
+   row s!"(*{P}Router).ServeHTTP" (at' (l "top") (a 0) " top" :: asked (v "top")), row s!"(*{P}Router).Redirect" []]
 
 def gorilla : List Row :=
   let P := "github.com/gorilla/mux."
@@ -248,19 +255,34 @@ def connect2 : List Row :=
   -- What is written into these only the rows above read.
   ["Spec", "Method"].map fun t => { callee := s!"set {P}{t}", word := "", body := [] }
 
+/-- The exporters of OpenTelemetry with gRPC. Who makes one sends, later and by itself, to this one operation. The options of the connection can have code of the project.
+An option without a row, such as `WithTLSCredentials`, gives what it gets to the library. -/
+def otlp : List Row :=
+  let fields := ["client unary", "client stats"]
+  let on (f : String) (more : List Do) : List Do := at' (l "f") (v "d") s!" {f}" :: more
+  [("trace/otlptracegrpc", "trace.v1.TraceService"), ("metric/otlpmetricgrpc", "metrics.v1.MetricsService"), ("log/otlploggrpc", "logs.v1.LogsService")].flatMap fun (p, service) =>
+    let P := s!"go.opentelemetry.io/otel/exporters/otlp/otlp{p}."
+    let option (n : String) (d : List Do) : Row := row (P ++ n) (.make out "option" :: d ++ fields.flatMap fun f => on f [to out s!" {f}" (v "f")])
+    let sends (n : String) (i : Nat) : Row := { row (P ++ n) ([.text (l "op") s!"/opentelemetry.proto.collector.{service}/Export", .make (l "conn") "peer", at' (l "d") (a i) "[*]", .put (l "d") (a i), .tell "sends gRPC" [v "conn", v "op"],
+        .foreign (l "lib"), .give (l "go on") "go on"] ++ on "client unary" [run (v "f") [v "lib", v "op", v "lib", v "lib", v "lib", v "go on", no] []] ++ on "client stats" [run (v "f") [] []])
+      [{ name := "go on", params := 7, outs := 2, body := [.foreign (.res "go on" 0)] }] with results := i + 1 }
+    [option "WithDialOption" [at' (l "d") (a 0) "[*]", .put (l "d") (a 0)], option "WithGRPCConn" [.put (l "d") (a 0)], sends "New" 1] ++
+    ["WithInsecure", "WithEndpoint", "WithEndpointURL", "WithReconnectionPeriod", "WithCompressor", "WithHeaders", "WithMaxRequestSize", "WithServiceConfig", "WithTimeout", "WithRetry"].map (fun n => row (P ++ n) [.make out "option"]) ++
+    if p.startsWith "trace" then [sends "NewClient" 0, sends "NewUnstarted" 0] else []
+
 /-- Packages that use gRPC and are written by hand, but what they do is known: they send nothing themselves, and serve only what a row says. Any other one that is not read is an
 open place where it is called. -/
 def known : List String := ["google.golang.org/grpc/credentials", "google.golang.org/grpc/metadata", "google.golang.org/grpc/status", "google.golang.org/grpc/codes", "google.golang.org/grpc/peer", "google.golang.org/grpc/keepalive",
   "google.golang.org/grpc/encoding", "google.golang.org/grpc/connectivity", "google.golang.org/grpc/stats", "google.golang.org/grpc/tap", "google.golang.org/grpc/resolver", "google.golang.org/grpc/balancer", "google.golang.org/grpc/backoff",
   "google.golang.org/grpc/mem", "google.golang.org/grpc/grpclog", "google.golang.org/grpc/test/bufconn", "google.golang.org/grpc/health", "google.golang.org/grpc/reflection", "google.golang.org/genproto",
   "github.com/grpc-ecosystem/grpc-gateway/runtime", "github.com/grpc-ecosystem/go-grpc-middleware", "github.com/grpc-ecosystem/go-grpc-prometheus", "go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc",
-  "github.com/soheilhy/cmux"]
+  "github.com/soheilhy/cmux", "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc", "go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc", "go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc"]
 def isKnown (u : String) : Bool := known.any fun k => u == k || u.startsWith (k ++ "/")
 #guard isKnown "github.com/grpc-ecosystem/grpc-gateway/runtime" && isKnown "google.golang.org/grpc/credentials/insecure" && !isKnown "google.golang.org/grpc/healthy"
 
 /-- gRPC asks a server for its health by itself if the program has the package for it and a configuration says so (`Project.watched`). -/
 def around : List Row := [row "google.golang.org/grpc.WithDefaultServiceConfig" [.make out "option", .tell "asks for health" [a 0]]]
 
-def net : List Row := netServer ++ netClient ++ chi ++ chiNew ++ prometheus ++ gorilla ++ gin ++ echo ++ gateway ++ grpc ++ connect ++ connect2 ++ around
+def net : List Row := netServer ++ netClient ++ chi ++ chiNew ++ prometheus ++ gorilla ++ gin ++ echo ++ gateway ++ grpc ++ connect ++ connect2 ++ otlp ++ around
 
 end Ir.Rows.Go

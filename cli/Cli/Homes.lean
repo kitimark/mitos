@@ -1,5 +1,6 @@
 module
 
+public import Cli.GoMod
 public import Cli.Wired
 meta import Cli.Repo
 meta import Cli.Found
@@ -90,11 +91,6 @@ def stem (f : String) : String :=
   "/".intercalate (parts.dropLast ++ [if name.length > 1 then ".".intercalate name.dropLast else name.headD ""])
 
 def folderOf (f : String) : String := "/".intercalate (f.splitOn "/").dropLast
-
-/-- The path of the module that a `go.mod` describes. -/
-def modulePath (goMod : String) : Option String :=
-  (((lines goMod).map (·.replace "\t" " ")).find? (·.startsWith "module ")).map fun l =>
-    ((((l.splitOn "//").headD "").trimAscii.copy.splitOn " ").getLastD "").replace "\"" ""
 
 def Wired.homes (w : Wired) (root : String) : IO Homes := do
   let top ← if w.files.contains "go.mod" then do

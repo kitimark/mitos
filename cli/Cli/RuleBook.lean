@@ -108,6 +108,7 @@ private def opened : List (List String × Rule) := [
   ([" failed: "], ⟨"reader-failed", "a reader did not run", .opens, "repair what the reader misses (`mitos doctor`), then ask again"⟩),
   (["could not be loaded"], ⟨"not-loaded", "a part of the code could not be loaded", .opens, "make that part load, or read it yourself"⟩),
   (["is not built", "changed since it was built", "was built before"], ⟨"not-built", "a file is not built", .opens, "build the project, then ask again"⟩),
+  (["Clang is here without its own headers"], ⟨"clang-headers", "Clang has no headers of its own", .opens, "install the headers of Clang, or name another Clang in CLANG"⟩),
   (["does not compile"], ⟨"broken", "code does not compile", .opens, "repair that code, or read it yourself"⟩),
   (["and no reader says anything of it"], ⟨"not-read", "a file that no reader reads has the word", .opens, "read the lines of these files that are listed here as text"⟩),
   (["There is no node_modules"], ⟨"no-packages", "the packages are not installed", .opens, "install the packages, then ask again: without them many types are `any`"⟩),

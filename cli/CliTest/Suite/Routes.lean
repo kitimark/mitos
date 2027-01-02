@@ -121,9 +121,10 @@ def routes : Suite where
     p.case "from the code back to the operation" do
       -- `main` sends requests to its own server, and which ones is not known.
       let j ← p.answer 3 (ask "api.API.get" ["--back"])
-      openFor j "server.go:80 sends an HTTP request with net/http.NewRequest"
+      openFor j "server.go:80 sends an HTTP request whose operation is not known"
       reaches j "operation:GET /api/v1/items/{}"; reaches j "code:shop.main"
-      expectEq "one operation" ((← reached j).filter (has · "operation:")).length 1
+      -- `auth` stands around the outer router and around this one. Each gets only its own requests: no name of the one has the path of the other, and none has a `{prefix}`.
+      expectEq "its route, and the place of its router" ((← reached j).filter (has · "operation:")).mergeSort ["operation:* /api/v1/{**}", "operation:GET /api/v1/items/{}"]
     p.case "a computed path is a hole with its place" do
       openFor (← p.answer 3 (ask "shop.b" ["--back"])) "server.go:67 serves a path that is computed"
       -- Its last part is known, and this operation has another one. Only what runs around the handler is not.
@@ -152,6 +153,8 @@ def routes : Suite where
       reaches (← odd.answer 3 (ask "* /self")) "code:odd.h2"
     let q ← c.copy "others" (c.cli / "CliTest/testdata/routers")
     q.case "chi, gorilla, gin, echo and the router of Prometheus say the same" do compare q servers ask ofOthers
+    q.case "one function around many routers" do
+      for name in ["shop.deep", "shop.health", "shop.one", "shop.files"] do noReach (← q.answer 0 (ask name ["--back"])) "{prefix}"
     q.case "what a router runs around each handler" do
       -- It is a step on the way, and the handler alone serves the operation.
       let j ← q.answer 0 (ask "GET /chi/health"); reaches j "code:shop.log.func1"; expectEq "who serves" (← servers j "GET /chi/health") ["shop.health"]

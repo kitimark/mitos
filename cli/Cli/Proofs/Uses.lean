@@ -102,9 +102,6 @@ theorem oneLine_all {hops : List Hop} : ∀ {h : Hop}, h ∈ hops → ∃ u ∈ 
       obtain ⟨v, hv, h1, h2⟩ := ih _ (hn ▸ he.1 ▸ around_shorter ha) u rfl hu
       exact ⟨v, hv, .up ha (he.1 ▸ h1), h2.trans he.2⟩
 
-theorem unique_nil {α : Type} [BEq α] [Hashable α] [LawfulBEq α] [LawfulHashable α] {xs : List α} (h : unique xs = []) : xs = [] :=
-  List.eq_nil_iff_forall_not_mem.2 fun x hx => by have := mem_unique.2 hx; simp [h] at this
-
 /-- How a true use can be in an answer without a row of its own. -/
 inductive Shown (w : Wired) (homes : Homes) (start : State) (back : Bool) (scope : Scope) (d : Direct) (s t : State) (l : Link) : Prop where
   /-- It has a row with its line. The name there is the declaration that the user is a part of, or a function around it. -/

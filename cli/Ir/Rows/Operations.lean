@@ -37,6 +37,8 @@ structure Project where
 def told (c : Call) (what : String) : Bool := c.callee == .known (fact what)
 /-- A route, or middleware with a path. That can answer by itself, and most only look at the request. -/
 def servesHttp (c : Call) : Bool := told c "serves HTTP" || told c "can serve HTTP"
+/-- A unit of a script is its file. -/
+def isScript (unit : String) : Bool := ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "vue", "svelte", "astro", "html", "mdx"].contains ((unit.splitOn ".").getLastD "")
 /-- Is this of a package of JavaScript, and not of the language or the browser? -/
 def foreign (f : Name) : Bool := f.unit == "library" && !f.text.startsWith "library js."
 
@@ -190,12 +192,6 @@ def Project.byShape (P : Project) (c : Call) : Option Name :=
     if vs.isEmpty || vs.any (fun v => v == .any || v == Only.lib) then (at'.bind (c.args[·]?)).filter fun a => (P.words.texts a).any fun | .text s => s.startsWith "/" && (grpcName s).isSome | _ => false else none
   | _ => none
 
-/-- A call of a client of Connect by an interface that the project wrote, with an object that nobody here makes. The client knows its operation, and the call does not say it. -/
-def Project.blind (P : Project) (c : Call) : Bool := match c.callee with
-  | .method v f => ["CallUnary", "CallServerStream", "CallClientStream", "CallBidiStream"].any (fun w => f.text.endsWith (")." ++ w)) &&
-    (let vs := P.words.others v; vs.isEmpty || vs.any fun v => v == .any || v == Only.lib)
-  | _ => false
-
 def Project.sentAll (P : Project) (D : Ways) : List Told :=
   let urls := addresses D
   -- The address in `app.get("/a", f)` is one that it serves.
@@ -209,11 +205,11 @@ def Project.sentAll (P : Project) (D : Ways) : List Told :=
       (if vs.isEmpty then [none] else vs.map fun | .text s => grpcName s | .mix ps => ps.getLast?.bind grpcName | _ => none).eraseDups
     sentBy D { c with args := if told c "sends gRPC" then c.args.drop 1 else [op] } ops false
   else
-    if P.blind c then [{ op := none, who := c.site.word, at' := D.line c {}, http := false }] else
     -- A package of somebody else that gets an address can ask for it, and so can what nobody knows.
     let other := match c.callee with
       | .known f => foreign f
-      | .value p => (P.words.others p).any fun | .any => true | .func f => foreign f | _ => false
+      -- In JavaScript a value without a type can be a library that nobody read, `x.load(url)`. Go has a type there.
+      | .value p => (P.words.others p).any fun | .any => true | .func f => foreign f | .obj o _ => o == Only.outside && isScript c.site.unit | _ => false
       | _ => false
     let addressed := c.args.any fun a => urls.contains (spot P.words.ans a) || (P.words.vals a).any isAddress
     if other && addressed && !servers.contains (c.site.word, c.site.text) then [{ op := none, who := c.site.word, at' := c.site.text, http := true }] else []
@@ -319,6 +315,32 @@ def Project.inside (P : Project) (D : Ways) : Inside :=
   let serve := group (·.1) (P.units.flatMap fun u => u.impls.filterMap fun i => if i.word == "ServeHTTP" && !i.fn.text.startsWith "‹" then some (i.type, i.fn.text) else none)
   Inside.of D P.units fun t => (serve.getD t []).map (·.2)
 
+/-- What is known of the requests of routers. It is worked out once, so it is no function. -/
+structure Apart where
+  inside : Inside
+  led : Led
+  /-- Who stored a request or its root at a router: the place of the router, and what was stored. -/
+  stores : HashMap String (List (Name × Name))
+
+def Project.apart (P : Project) (inside : Inside) : Apart :=
+  let led := inside.requests
+  { inside, led, stores := if led.through.isEmpty then ∅ else (group (·.1) (P.units.flatMap fun u => u.steps.flatMap fun
+    | .store h path s => if path != " via" && path != " root" then [] else (P.words.others h).filterMap fun | .obj o _ => if o.text.endsWith "› router" then some (o.text ++ path, h, s) else none | _ => none
+    | _ => [])).map fun _ xs => xs.map (·.2) }
+
+/-- The values of the places, where a router has the requests that it gets, and not those of each router behind the same middleware. -/
+def Apart.vals (A : Apart) (P : Project) (V : Name → List Val) (p : Name) : List Val :=
+  let of (path : String) (more : Name → List Val) : Option (List Val) := (p.text.dropSuffix? path).bind fun r => do
+    let all ← A.stores[p.text]?
+    let (behind, own) := all.partition fun (h, _) => (A.inside.owner h).any A.led.through.contains
+    if behind.isEmpty then none else
+      -- What a library gives back is there next to the request that its row makes, and it is the same one.
+      let made (vs : List Val) : List Val := let ours := vs.filter fun | .obj o _ => !Only.Name.isBox o | _ => false; if ours.isEmpty then vs else ours
+      let paired := (A.led.pairs.getD r.copy []).flatMap fun q => made (more q)
+      let said := all.flatMap fun (_, s) => V s
+      some ((own.flatMap (fun (_, s) => V s) ++ paired ++ (V p).filter (!said.contains ·)).eraseDups)
+  ((of " via" V).or (of " root" fun q => (P.words.others q).flatMap fun | .obj o _ => V (o.sub " root") | _ => [])).getD (V p)
+
 /-- Middleware with a path runs for the routes that a request for this path can come to. So each route leaves out what is for other paths. -/
 def Project.pathed (P : Project) (routes : List Told) : List Told :=
   let V := made P.words.vals
@@ -341,6 +363,7 @@ where servedRoutes (P : Project) (D : Ways) : List Told :=
   let inside := P.inside D
   let unused := P.unusedServers
   let V := made P.words.vals
+  let apart := P.apart inside
   P.calls.flatMap fun c =>
   let at' := D.line c {}
   -- Most middleware with a path only looks at the request. What a library made, such as `cors()`, would be an operation that leads nowhere, and without a path it is no operation.
@@ -360,7 +383,7 @@ where servedRoutes (P : Project) (D : Ways) : List Told :=
       let (behind, steps) := if router then (none, []) else inside.handlers scope given fs
       let (hs, more) : List String × List String := match behind with | some ms => ((ms.map Served.fn).eraseDups, (ms.flatMap Served.makers).eraseDups) | none => (here, [])
       let makers := if router then [] else if behind.isSome then more else (given.flatMap fun g => (D.rests w c.site.word 24 [] 0 g {}).makers).eraseDups
-      (Web.serves (made V) { c with args := c.args.take 5 }).flatMap fun o => fs.map fun f => { op := o.map Web.name, who := f, at' := D.line c w, http := true, not := all.filter (!here.contains ·), makers, handlers := hs, steps }).eraseDups
+      (Web.serves (apart.vals P (made V)) { c with args := c.args.take 5 }).flatMap fun o => fs.map fun f => { op := o.map Web.name, who := f, at' := D.line c w, http := true, not := all.filter (!here.contains ·), makers, handlers := hs, steps }).eraseDups
   else if told c "serves one gRPC" then if unused.contains c.site.word then [] else
     let hs := (c.args[1]?.map P.words.vals).getD []
     let fs := hs.filterMap fun | .func f => some f.text | _ => none
@@ -379,6 +402,17 @@ where servedRoutes (P : Project) (D : Ways) : List Told :=
       | _ => []
     if ops.isEmpty then [{ op := none, who := "", at', http := false }] else ops.flatMap fun (r, o, h) => (h :: around r).map fun h => { op := grpcName o, who := h, at', http := false }
   else []
+
+/-- The interceptors of servers of gRPC. Each operation goes on to its own handler by itself, as the row says. So one that only calls what it got leads nowhere else, if nobody but the
+library calls it. The others keep a handler, and then it can be the one of each operation. -/
+def Project.interceptors (P : Project) (D : Ways) : List (String × Bool) :=
+  let I := P.inside D
+  let kinds := ["› interceptor", "› interceptor of streams"]
+  let fs := (P.calls.flatMap fun c => if c.site.unit != factUnit && !c.site.word.startsWith "‹" then [] else match c.callee with
+    | .value q => if kinds.any (q.text.endsWith ·) then (P.words.others q).filterMap fun | .func f => if f.text.startsWith "‹" then none else some f.text | _ => none else []
+    | _ => []).eraseDups
+  fs.filterMap fun f => if (I.next f true).isEmpty then none else
+    some (f, I.relays f && (D.callers.getD f []).all fun c => c.site.word.startsWith "‹" && match c.callee with | .value q => kinds.any (q.text.endsWith ·) | _ => false)
 
 /-- The routes that a request of this client can come to. A narrower one takes it from a wider one. -/
 def routesFor (o : String) (served : List Told) : List Told × Bool :=

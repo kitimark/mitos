@@ -1,7 +1,0 @@
-package main
-import ("testing";"os";"fmt")
-func TestZ(t *testing.T){
- r:=&reader{root:os.Getenv("D"),words:map[string]map[string]bool{}}
- us,_:=r.index(nil); x,e:=r.read(us); fmt.Println(e)
- for _,u:=range x { for _,s:=range u.Steps { switch s.IsStep{case StepCopy: fmt.Println(s.Copy.D.Text,"<-",s.Copy.S.Text);case StepIs: fmt.Println(s.Is.D.Text,":=",s.Is.V);case StepLoad: fmt.Println(s.Load.D.Text,"<-",s.Load.P.Text,s.Load.Path);case StepCall: fmt.Println("CALL",s.Call)}}; fmt.Println(u.Impls)}
-}

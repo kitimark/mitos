@@ -34,6 +34,27 @@ For each of these the source was read, up to where the values are made.
 | `cmd/compile` `types2/named.go:279`, `noder/unified.go:258`, `base/base.go:21` | 18 | each of the three lists gets its functions in one place |
 | grpc-go `credentials/google/xds.go` | 36 | `NewWithMode` makes it of one TLS and one ALTS |
 | grpc-go `internal/transport/transport.go` and who reads from it, `mem.emptyBuffer` | 10 | only `Slice` and `MaterializeToBuffer` give one, and the transport calls neither |
+| etcd `tests/robustness/traffic/kubernetes.go:311` to `:313` | 12 | `RecordingClient.Txn` gives a `*wrappedTxn`, and each of its methods gives itself |
+| etcd `tests/framework/integration/cluster.go:1208` | 6 | `ServerClosers` gets two functions, both called `closer` |
+| etcd `tests/framework/e2e/cluster.go:197` | 4 | only tests give `WithTickMs` and its like to `NewConfig` |
+| etcd `tools/local-tester/bridge` | 5 | its connections are those of `net.Dial` and `net.Listen` |
+| etcd `server/etcdserver/txn/delete.go:34` | 1 | the server has a `*watchableStore`. Two tools make a `*store`, and give it to nobody |
+| etcd `server/proxy/grpcproxy/election.go:54`, `v3electionpb/gw/v3election.pb.gw.go:425` | 2 | the client is made by `NewElectionClient`. The adapter needs the build tag `cluster_proxy` |
+| grpc-go, `baseBalancer` behind `balancer.Balancer` | 14 | nobody calls `base.NewBalancerBuilder` |
+| grpc-go `balancer/lazy` | 3 | both callers give it the builder of `pick_first` |
+| grpc-go, `testWRR`, `faketransport`, `fakeclient`, `tlsCreds` of `experimental/credentials`, `aes128gcm` | 24 | only tests make one |
+| grpc-go, `manual.Resolver` | 3 | nobody registers it: who makes one gives it to `grpc.WithResolvers` |
+| grpc-go `internal/xds/clients/xdsclient/xdsclient.go:182` | 4 | the recorder is always a `MetricsRecorderList`, whose function calls the others |
+| grpc-go `interop/client/client.go:144` | 7 | the field gets what `NewTLS` and `NewClientTLSFromCert` give |
+| grpc-go `mem/buffers.go:250`, `:257` | 2 | as for `mem.emptyBuffer` above |
+| `cmd/compile` `ir/node.go:71` and `:482`, `escape/utils.go:174` | 9 | each caller gives one known type of node |
+| typescript-go `checker.go:14081`, `nodecopy.go:211`, `core/workgroup.go:74`, `fswatch/debounce.go:121` | 84 | each list gets its functions in one or a few places. VTA takes each `func()` of the program |
+| typescript-go `ls/lsutil/userpreferences.go:829` and `:760` | 22 | one map has the functions that parse, another one those that write, and `configPathParsers` is a third one |
+| typescript-go, a `vfs.FS` in `tsoptions`, `execute/build` and `execute/incremental` | 27 | the hosts there are those of the command line or of a session. `sourceFS`, `trackingvfs` and `wrapvfs` are in others |
+| typescript-go, who iterates: `core.go:56`, `checker.go:1773`, `scanner.go:2887`, `classfields.go:3560` | 10 | the caller goes through `ConcatenateSeq`, whose function calls the next one, or is another one |
+| typescript-go `core.go:211`, `ast/utilities.go:926` | 8 | each has one caller, with other functions |
+| typescript-go `contentmapper/hostimpl.go` | 3 | a closer there is a connection to a mapper |
+| typescript-go `tstransforms/metadata.go:267` | 1 | behind a constant that is false |
 
 ## Read, and it was a wrong "no"
 
@@ -42,13 +63,4 @@ For each of these the source was read, up to where the values are made.
 - Prometheus `cmd/promtool/sd.go`: what reflection makes and puts into a field (`go/reflect-struct-of`, `go/reflect-field-address`).
 - Prometheus `storage/merge.go`, `Less` of a heap: the receiver of a method that a library calls (`go/receiver-heap-field`).
 
-## Not read yet
-
-Nobody should take these for right.
-
-- etcd: 30, such as `tests/robustness/traffic/kubernetes.go:311` to `:313` (12), `tests/framework/integration/cluster.go:1208` (6), `tests/framework/e2e/cluster.go:197` (4),
-  `tools/local-tester/bridge`, `server/etcdserver/txn/delete.go:34`, `server/proxy/grpcproxy/election.go:54`.
-- typescript-go: 155, such as `internal/fswatch/debounce.go:121` (27), `internal/checker/nodecopy.go:211` (25), `internal/checker/checker.go:14081` (23),
-  `internal/ls/lsutil/userpreferences.go:829` and `:760` (22), `internal/core/workgroup.go:74` (9), `internal/tsoptions` (18), and the file systems in `internal/execute`.
-- grpc-go: 55, such as `interop/client/client.go:144` (8), and one or two at each of about 45 places in `balancer/`, `internal/xds/` and `credentials/alts`.
-- `cmd/compile`: 9, such as `ir/node.go:71`.
+All links of the table above are read.

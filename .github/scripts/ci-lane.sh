@@ -213,7 +213,8 @@ scorecard() {
   cat "$out/scorecard.md" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 
-# The program `mitos` of cli/ and its proofs. Its reader for Go needs the pinned Go. This runs unless the diff shows that
+# The program `mitos` of cli/ and its proofs. Its readers for Go and for C are built with the pinned Go, and the one for C runs the Clang of the
+# runner image. Without a Clang this stops at once. This runs unless the diff shows that
 # nothing of it changed, so a diff that cannot be read runs it.
 cli_tests() {
   if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] &&
@@ -224,6 +225,7 @@ cli_tests() {
   fi
   .github/scripts/install-go.sh
   PATH="$RUNNER_TEMP/go-$(tr -d '[:space:]' < eval/diff/.go-version)/go/bin:$PATH"
+  clang --version
   lake --dir cli build --wfail mitos-cli-test
   lake --dir cli test
   lake --dir cli/proofs build --wfail

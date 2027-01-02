@@ -3,6 +3,7 @@ import ts from "typescript"
 import { bare } from "./facts.ts"
 import type { Name } from "./pen.ts"
 import { type Project, isFn } from "./project.ts"
+import { spot } from "./shape.ts"
 
 const K = ts.SyntaxKind
 export type Named = { name: Name; shown: string; kind: string; node: ts.Node; lines: ts.Node }
@@ -69,7 +70,7 @@ export class Names {
 
   private put(node: ts.Node, shown: string, kind: string, name?: Name, lines = node): Named {
     const word = shown.slice(Math.max(shown.lastIndexOf("."), shown.lastIndexOf("/")) + 1)
-    const d = { name: name ?? { unit: this.u, word: word === "default" && !held(node) ? `default ${this.u}` : word, text: `${this.u} ${word}@${node.getStart(this.f)}` }, shown, kind, node, lines }
+    const d = { name: name ?? { unit: this.u, word: word === "default" && !held(node) ? `default ${this.u}` : word, text: `${this.u} ${word}@${spot(this.f, node)}` }, shown, kind, node, lines }
     this.of.set(node, d); this.all.push(d)
     return d
   }

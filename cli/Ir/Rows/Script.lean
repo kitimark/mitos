@@ -59,6 +59,10 @@ def texted (x : At) : List Do := ["@@toPrimitive", "toString", "valueOf", "join"
 /-- The same for each of these rows, in the arguments from `i` on. -/
 def texting (i : Nat) (rs : List Row) : List Row := rs.map fun r => { r with body := r.body ++ texted (.from i) }
 def unknownText (d : Own) : Do := .words d ["", ""]
+/-- What is made of a text: texts, numbers, and lists and objects of these. No function is in it, so a call of a part of it runs nothing of the project. -/
+def data (d : Own) : List Do :=
+  let o := l s!"data {repr d}"; let t := l s!"text {repr d}"
+  [.make o "data", unknownText t, to (.own o) "{?}" (.own o), to (.own o) "{?}" (.own t), to (.own o) "[*]" (.own o), to (.own o) "[*]" (.own t), .put d (.own o), .put d (.own t)]
 /-- What the methods of a `RegExp` do with one of the project: they ask for its flags and call its `exec`. -/
 def matched (x text : At) : List Do := runs "match" x "exec" [text] [l "match"] ++ ["flags", "global", "unicode", "lastIndex"].map (fun m => .method x s!"get {m}" [x] []) ++ ["index", "0", "groups"].map fun m => .method (v "match") s!"get {m}" [v "match"] []
 /-- A text that a function makes of `x`, as `trim` does. What it is nobody says, but ` trail` keeps of what it was made, so an address is still one. -/
@@ -396,7 +400,7 @@ def texts : List Row :=
    row "String" ([.text (l "none") "", .join out (a 1) (v "none"), at' out (a 1) " text"] ++ texted (a 1)), row "encodeURIComponent" (texted (a 1) ++ textOf out (a 1)), row "encodeURI" (texted (a 1) ++ textOf out (a 1)),
    row "JSON.stringify" ([.put (l "x") (a 1), at' (l "x") (v "x") "{*}", at' (l "x") (v "x") "[*]", .method (v "x") "get *" [v "x"] [l "x"]] ++ runs "json" (v "x") "toJSON" [] [l "x"] ++
      runs "json" (v "x") "toISOString" [] [] ++ [.call (a 2) [v "x", no, v "x"] [l "x"], unknownText out] ++ trap (v "x") "ownKeys" [] []),
-   row "JSON.parse" (texted (a 1) ++ [.foreign out, .call (a 2) [no, no, .own out] [out]])]
+   row "JSON.parse" (texted (a 1) ++ data out ++ [.call (a 2) [no, no, .own out] [out]])]
 
 /-- What prints a value asks it for its own form, and what is in it too. -/
 def console : List Row :=
