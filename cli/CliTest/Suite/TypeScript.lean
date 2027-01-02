@@ -129,7 +129,19 @@ function get() { return {}; }\n"
       step (← p.answer 0 ["ask", "Orders/Get"]) "web/old.get" "web/old.js:4"
       -- Without the type, only the name of the member tells.
       p.edit "web/old.js" "/** @type {import('@connectrpc/connect').ConnectRouter} */ " ""
-      openFor (← p.answer 3 ["ask", "Orders/Get"]) "web/old.js:4 calls service of a value whose type is any, and that can register a service"
+      openFor (← p.answer 3 ["ask", "Orders/Get"]) "web/old.js:4 calls service of a value that nobody knows, and that can register a service"
+    p.case "a value without a type can be a router" do
+      p.write "web/any.js" "exports.a = r => r.get('/a', list);
+exports.b = r => r.use(check);
+exports.c = r => r.route({ url: '/c', handler: third });
+exports.d = s => s.on('request', all);
+exports.e = m => m.get('/e');
+function list() {}
+function check() {}
+function third() {}
+function all() {}\n"
+      for (n, line, word, what) in [("list", 1, "get", "a route"), ("check", 2, "use", "a route"), ("third", 3, "route", "a route"), ("all", 4, "on", "a server")] do
+        openFor (← p.answer 3 ["ask", s!"web/any.{n}", "--back"]) s!"web/any.js:{line} calls {word} of a value that nobody knows, and that can register {what}"
     p.case "without the packages" do
       IO.FS.removeDirAll (p.dir / "web/node_modules")
       let j ← p.answer 3 opens
@@ -457,6 +469,19 @@ export function given(x: any) { return x.get(\"a\")(); }\n")]
       -- Nothing but code outside can have these, so the answer says what it rests on.
       for n in ["web/top.t", "web/src/low.l"] do
         let r ← back n; r.code? 0 n; r.says ["unless code outside of the project gives a function something else than what is given here, as at web/a.ts:4"]
+
+    -- Files that nothing connects are solved apart, and only large ones, so each of these has enough steps.
+    p.case "two programs in one repository" do
+      let much := String.join ((List.range 1200).map fun i => s!"export const k{i} = same({i}, [{i}]);\n")
+      let same := "function same(n: number, l: number[]) { return l.concat(n); }\n"
+      let q ← c.project "two" [("mitos.toml", "use = [\"grpc\"]\n"), ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"module\": \"esnext\", \"moduleResolution\": \"bundler\" } }\n"),
+        ("one/a.ts", "import { go } from \"./b\";\nexport function start() { go(hit); }\nfunction hit() {}\n" ++ same ++ much), ("one/b.ts", "export function go(f: () => void) { f(); }\n"),
+        ("two/a.ts", "import { go } from \"./b\";\nexport function start() { go(hit); }\nfunction hit() {}\n" ++ same ++ much), ("two/b.ts", "export function go(f: () => void) { f(); }\n"),
+        ("gives.ts", "(globalThis as any).hook = () => given();\nexport function given() {}\n" ++ same ++ much), ("takes.ts", "declare const hook: () => void;\nexport function take() { hook(); }\n")]
+      let j ← q.answer 0 ["ask", "one/b.go"]; reaches j "code:one/a.hit"; noReach j "two/a.hit"
+      let j ← q.answer 0 ["ask", "two/a.hit", "--back"]; reaches j "code:two/b.go"; reaches j "code:two/a.start"; noReach j "one/"
+      -- A part of the global object connects two files.
+      reaches (← q.run ["ask", "takes.take", "--json"] >>= fun r => IO.ofExcept (Lean.Json.parse r.out)) "code:gives.given"
 
     -- Each of these keys is one word, also next to a key with two of them.
     p.case "a key that is no identifier" do
