@@ -72,9 +72,9 @@ C++, 60 to 90 in Go. Other runs went on beside some of them, so the times are to
 | Read `ssa.Compile` and `mkinlcall` | 255 to find them, and then to read | `show` | 7,989 | 1.2 | **mitos**, one call |
 | Does `walkExpr1` come to `LookupRuntime` | 5,203 for its places in `walk` | `ask --to` | – | – | rg. mitos was stopped after 240 seconds: the machine ran out of memory, with another walk beside it |
 | **TypeScript** Read `checkGrammarModifiers` and `isTypeRelatedTo` | 249 to find them, and then to read | `show` | 21,656 | 2 | **mitos**, one call. It prints 280 of the 418 lines of the first one |
-| Who calls `checkGrammarModifiers` | 1,705 | `uses` | 599 | 64, the first question | both: all 16 places. mitos names only `createTypeChecker` as the user |
-| Who can write `links.resolvedType` | 7,950 | `uses` | 701 | 4 | both. mitos has the lines and leaves out other fields with a longer name. Writes are not marked, 32 of 83 lines are some |
-| What `checkIfStatement` runs | 2,866 to read it | `ask --direct` | 238 | 6 | **rg. mitos is wrong**: "nothing", "missing: none". It runs at least five |
+| Who calls `checkGrammarModifiers` | 1,705 | `uses` | 2,944 | 4 | **mitos**: all 16 places, each with the function that it is in |
+| Who can write `links.resolvedType` | 7,950 | `uses` | 3,862 | 5 | **mitos**: 21 functions with their lines, and no other field with a longer name. Writes are not marked |
+| What `checkIfStatement` runs | 2,866 to read it | `ask --direct` | 2,341 | 4 | both: 14 names, with the five functions that it calls |
 | What is in `checker.ts` | 199,480 for all functions in it | `outline` | 5,654 | 1 | **mitos.** It says that 2,083 functions are in `createTypeChecker`, and `outline checker.ts:createTypeChecker` lists them |
 
 The same questions again after some of these things were changed, on the same `checker.ts` and on small projects (one run each, no measurement of agents):
@@ -101,8 +101,6 @@ Beside the table: `ask is_def_eq_core --to instantiate_rev` in Lean gave a way o
 
 **What stands in the way, by what it costs a person**
 
-- **A wrong "none" in TypeScript.** `ask --direct` from a function inside of a function says "nothing", since the names in it are kept under the outer one. The walk (`ask`) is right. Three lines show it:
-  `function make() { function inner() { return leaf() } return { inner } }`. Not repaired: it is the reader of TypeScript or the command line.
 - A walk in a compiler leads to a third of it or more, and that is mostly true. The short ways to ask are `--direct`, `--to` and `--in`.
 - `uses` of a field does not mark who writes it.
 - A walk over Go's compiler takes 7 GB and more, so two at once do not fit into 16 GB.
@@ -110,9 +108,10 @@ Beside the table: `ask is_def_eq_core --to instantiate_rev` in Lean gave a way o
   names were known to be no users. The reason is C: about 70 of Go's own test files of C need a header of Windows, macOS or `cgo`, and a file of C that does not compile can name anything, so it opens
   each question about Go too. But C can only name a function of Go that has `//export`. Who assembles the answers could use that. The walks were not asked again: one took up to 11.4 GB.
 - argo-cd needs 20 minutes for one question, also for a later one. For the one about an operation, 19 of them are the step `operations`: who sends and serves what.
+  That step keeps what it found now, and the same question took 337 seconds (one run, by the one who repaired it).
 - When `mitos` is stopped, a reader in Node that is busy goes on. Three of them ran for an hour here.
 
-**Do large programs end now that the core stops after 20 million facts?** One run each, 2 January 2027, 4 processors and 16 GB. Tests ran beside most of them, so the seconds are too high. Memory is the
+**Do large programs end now that the core stops after 20 million facts?** The limit is higher since then, so these numbers are of that day. One run each, 2 January 2027, 4 processors and 16 GB. Tests ran beside most of them, so the seconds are too high. Memory is the
 highest sum of mitos and its readers, without Clang and without `go build`.
 
 | Question | Seconds | Memory | The answer |
@@ -133,7 +132,7 @@ So each one ends, and where it is cut it says that more can be missing. What hel
 lost. The reader puts the file back now, and files that do change each time are an open place and no failure. `lake` puts Lean's own `clang` first, which has no C++ library, so the reader takes the next
 one that is whole.
 
-**Repaired on the way:** a method of C++ with an overload was not found by its name ("nothing is named T.check. Named alike: T.check"). A direct call of one was graded as if it went through an
+**Repaired on the way:** `ask --direct` from a function inside of a function in TypeScript said "nothing" and "missing: none", which was wrong: the names in it were kept under the outer one. A method of C++ with an overload was not found by its name ("nothing is named T.check. Named alike: T.check"). A direct call of one was graded as if it went through an
 interface. And the value of a field in its class was put at that line of the wrong file.
 
 # Can `mitos impact` say which suites to run again?

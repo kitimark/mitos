@@ -64,3 +64,16 @@ For each of these the source was read, up to where the values are made.
 - Prometheus `storage/merge.go`, `Less` of a heap: the receiver of a method that a library calls (`go/receiver-heap-field`).
 
 All links of the table above are read.
+
+# Not done for C and C++
+
+Nothing here is a wrong "no" that we know of, apart from the second line.
+
+- Seven cases are too wide, and each has a `note:` with the reason: `c/compared`, `c/swap-tables`, `c/two-shared`, `c/unset-hook`, `cpp/function-type-other`, `cpp/template-other`, `cpp/virtual-two-callers`.
+- Lean's kernel: 4 links of a real run are not found, such as `lean::run_shell_main` to `lean_io_exit`. The other 10,480 are.
+- `c/links/run.sh`: `lean_side` to `deep` is open, and the truth is no. Lean's runtime gets a value there that nobody follows.
+- Go's own source: each of the 34 stored `--direct` questions is open, 16 were complete. A file of C that does not compile can name anything, so about 70 of Go's test files of C open each of them. C can only
+  name a function of Go with `//export`, and the answer could use that.
+- Go's own source: the walks (questions without `--direct`) were not asked with the limit.
+- `_cgo_export.h`, which cgo makes, is not there for a file of C beside Go, so that file does not compile for the reader.
+- The long walks in redis, sqlite, argo-cd and TypeScript: nobody checked their less sure names by hand.
