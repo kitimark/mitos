@@ -210,6 +210,14 @@ def groups (us : List Unit) : Std.HashMap String Nat := Id.run do
         todo := near.getD x [] ++ todo
   return of_
 
+/-- The units in parts that can be solved apart, the large groups by themselves and the small ones together. -/
+def apart (us : List Unit) : List (List Unit) :=
+  let of_ := groups us
+  let by' := us.foldr (init := (∅ : Std.HashMap Nat (List Unit))) fun u m => let i := of_.getD u.name 0; m.insert i (u :: m.getD i [])
+  let size (us : List Unit) : Nat := us.foldl (fun n u => n + u.steps.length) 0
+  let (large, small) := (by'.toList.mergeSort (·.1 ≤ ·.1)).map (·.2) |>.partition (size · > 3000)
+  large ++ (if small.isEmpty then [] else [small.flatten])
+
 /-- The rows of each unit. A file that keeps something beside an object makes them longer only for the units that it is connected with. Groups that keep the same share one table. -/
 def rowsIn (us : List Unit) (own : String → Bool) : List (List Unit × Script.Kept × Once Name (Option Row)) :=
   let make (us : List Unit) := let kept := keptIn us; (us, kept, find own kept)
