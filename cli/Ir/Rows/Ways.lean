@@ -161,10 +161,26 @@ def Ways.whole (D : Ways) (p : Name) (sources : List Name) : Bool := match D.wor
       todo := (D.back[j]?.getD []) ++ todo
     return false
 
+/-- What a place has. It holds wherever these circles are open, and elsewhere it is looked up again. If the search was too deep for it, it holds for no one who may look deeper. -/
+structure Kept where
+  vals : List Val
+  circles : List Name
+  deep : Option Nat
+
+/-- Each one once, where it is first. -/
+def once {α : Type} [BEq α] [Hashable α] (xs : List α) : List α :=
+  (xs.foldl (init := ((∅ : HashSet α), #[])) fun (seen, out) x => if seen.contains x then (seen, out) else (seen.insert x, out.push x)).2.toList
+
 /-- The places that were looked at, and those among them that keep all their values, so that it does not matter what leads there. -/
 structure Trail where
   at' : List Name := []
   all : List Name := []
+  /-- What was found, by the place, the call and the rows of tables. -/
+  kept : HashMap (Name × Nat × List (String × String)) Kept := ∅
+  /-- The places that were met again below themselves, and not left yet. What is found below one of them holds `unknown` for it. -/
+  circles : List Name := []
+  /-- The search stopped somewhere because it was too deep. -/
+  deep : Bool := false
 
 def Ways.all (D : Ways) (p : Name) : StateM Trail (List Val) := do
   modify fun t => { t with all := p :: t.all }
@@ -180,11 +196,26 @@ def Ways.idle (D : Ways) (p : Name) : List Name :=
         a :: (D.defs.getD a []).filterMap fun | .copy b => if b == p then none else some b | _ => none else []
     | _ => []
 
+/-- Looks a place up once. `on`: what is being looked up already, from the inside. -/
+def Ways.keep (p : Name) (key : Name × Nat × List (String × String)) (n : Nat) (on : List Name) (look : StateM Trail (List Val)) : StateM Trail (List Val) := do
+  let t ← get
+  if let some k := t.kept[key]? then
+    if k.circles.all on.contains && k.deep.all (n ≤ ·) then
+      modify fun t => { t with circles := k.circles ++ t.circles, deep := t.deep || k.deep.isSome }
+      return k.vals
+  set { t with circles := [], deep := false }
+  let vals ← look
+  modify fun now =>
+    let circles := (once now.circles).filter (· != p)
+    { now with kept := now.kept.insert key { vals, circles, deep := if now.deep then some n else none }, circles := circles ++ t.circles, deep := now.deep || t.deep }
+  return vals
+
 /-- What a place has on this way. `level`: in which of the calls it is. -/
 def Ways.eval (D : Ways) (w : Way) (site : String) : Nat → List Name → Nat → Name → StateM Trail (List Val)
-  | 0, _, _, p => D.all p
+  | 0, _, _, p => do modify fun t => { t with deep := true }; D.all p
   | n + 1, on, level, p => do
-    if p.text == "" then return [] else if on.contains p then return [unknown] else
+    if p.text == "" then return [] else if on.contains p then modify fun t => { t with circles := p :: t.circles }; return [unknown] else
+    Ways.keep p (p, level, w.rows) n on do
     modify fun t => { t with at' := p :: t.at' }
     match D.params[p]? with
     | some (f, i) => if f != w.fn site level then D.all p else match w.frames[level]? with
@@ -215,7 +246,7 @@ def Ways.eval (D : Ways) (w : Way) (site : String) : Nat → List Name → Nat �
           | .copy a => [a]
           | .load b f => (D.words.others b).flatMap fun | .obj o k => (parts f k).map (o.sub ·) | _ => []
           | _ => []
-        if !D.whole p sources then D.all p else return (← ds.mapM fun
+        if !D.whole p sources then D.all p else return once (← ds.mapM fun
           | .val v => return [v]
           | .copy a => D.eval w site n (p :: on) level a
           | .load b f => do
@@ -230,10 +261,12 @@ def Ways.eval (D : Ways) (w : Way) (site : String) : Nat → List Name → Nat �
             let part (x : Name) := return match (← D.eval w site n (p :: on) level x).filter (·.words) with | [] => if x.text.endsWith ifAny then [] else [unknown] | vs => vs
             let (xs, ys) := (← part a, ← part b)
             return xs.flatMap fun v => ys.map (v.join ·)
-          | _ => return []).flatten.eraseDups
+          | _ => return []).flatten
 
 /-- What a place rests on, on this way: parameters that no call is known for yet, types whose rows are not chosen, objects that are loaded from, and the functions that gave it. -/
 structure Rests where
+  /-- The places that were looked at, each with how deep the search could still go from there. To look again finds the same. -/
+  seen : HashMap (Name × Nat × List (String × String)) Nat := ∅
   params : List (Name × Nat) := []
   types : List String := []
   loads : List Name := []
@@ -242,7 +275,8 @@ structure Rests where
 def Ways.rests (D : Ways) (w : Way) (site : String) : Nat → List Name → Nat → Name → Rests → Rests
   | 0, _, _, _, r => r
   | n + 1, on, level, p, r =>
-    if p.text == "" || on.contains p then r else
+    if p.text == "" || on.contains p || (r.seen[(p, level, w.rows)]?).any (n ≤ ·) then r else
+    let r := { r with seen := r.seen.insert (p, level, w.rows) n }
     match D.params[p]? with
     | some (f, i) => if f != w.fn site level then r else match w.frames[level]? with
       | some c => match c.args[i]? with | some a => D.rests w site n (p :: on) (level + 1) a r | none => r
