@@ -218,9 +218,9 @@ private def Reader.failed (r : Reader) (root why : String) (what := "reader") : 
 def contract : UInt64 := hash [include_str ".." / "Ir" / "Basic.lean", include_str "Codec.lean"]
 
 /-- A walk follows what runs, and the values say that. So a name that is only written is no step of one, but for a language without steps. -/
-def walkRefs (how : String) : Option String := if ["has", "asks", "form", "uses", "can-be", "gives", "imports", "type", "written", "text", "markup"].contains how then none else some how
+def walkRefs (how : String) : Option String := if [encloses, enclosesNameless, "has", "asks", "form", "uses", "can-be", "gives", "imports", "type", "written", "text", "markup"].contains how then none else some how
 /-- Who has to change something looks at each place that names it. -/
-def directRefs (how : String) : Option String := if ["gives", "imports", "type", "written", "text", "markup"].contains how then some "uses" else some how
+def directRefs (how : String) : Option String := if [encloses, enclosesNameless].contains how then none else if ["gives", "imports", "type", "written", "text", "markup"].contains how then some "uses" else some how
 
 /-- What an answer is said to rest on. `version` is what the program of the reader says of itself. -/
 def Reader.says (r : Reader) (version : String) (tests : Bool) : String :=
@@ -391,7 +391,7 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
         let by_ := if rs.any (·.name == "ts") then some "TypeScript" else none
         -- TypeScript says "none that TypeScript resolves", and a call of a method looks there like one of a value. In Lean every function is a value.
         let values := Ir.valueCalls shown who (fun f => ofGo f || rs.any fun r => r.name == "c" && named r f) us
-        return Ir.forTests shown others read ++ Ir.placed us (Ir.named shown rels who directRefs by_ us) ++ values ++ Ir.callsFor calls shown (fun _ => []) (fun _ => []) (fun _ => []) us
+        return Ir.forTests shown others read ++ Ir.placed us (Ir.named shown rels who directRefs by_ us) ++ values ++ Ir.enclosing shown who us ++ Ir.callsFor calls shown (fun _ => []) (fun _ => []) (fun _ => []) us
       let disk := Std.HashSet.ofList onDisk
       -- **Files of TypeScript that nothing connects are no one program**, and each group is solved by itself. What gets from one to another one goes through code outside, and the answer
       -- says what that can do. So two programs in one repository do not cost more than each one alone. Small ones are solved together.

@@ -603,7 +603,11 @@ def solved (most : Nat) (last : Bool) (alone : Bool) (mine : String → Bool) (t
     decls := u.decls.filter fun d => defined.contains d.name.text || d.file.endsWith ".lean" || d.kind != "type" && (script d.file || !["field", "const", "var"].contains d.kind) }
   -- Who reads such a value leads to it, and what its own text names is only for a question that starts there.
   let held := HashMap.ofList (us.flatMap fun u => (u.decls.filter fun d => script d.file && ["field", "const", "var"].contains d.kind && !defined.contains d.name.text).map fun d => (d.name.text, ()))
+  -- What is named in a function inside of such a value is named in the value.
+  let around := HashMap.ofList (us.flatMap fun u => u.refs.filterMap fun r => if r.how == Cli.encloses || r.how == Cli.enclosesNameless then some (r.dst.text, r.src) else none)
+  let rec holder (fuel : Nat) (n : Name) : Name := if held.contains n.text then n else match fuel, around[n.text]? with | k + 1, some m => holder k m | _, _ => n
   let reads := us.flatMap fun u => u.refs.filterMap fun r =>
+    let r := match holder 20 r.src with | h => if held.contains h.text then { r with src := h } else r
     if r.how != "uses" then none else if held.contains r.src.text then some (Told.link u.name "takes" (shown r.src.text) (shown r.dst.text) r.at')
     else if held.contains r.dst.text && defined.contains r.src.text then some (Told.link u.name "uses" (shown r.src.text) (shown r.dst.text) r.at') else none
   let sent := HashMap.ofList (us.filterMap fun u => (u.sets.lookup importable).map fun ns => (u.name, ns))
@@ -718,7 +722,8 @@ def solved (most : Nat) (last : Bool) (alone : Bool) (mine : String → Bool) (t
   -- **A library that calls something has it from the project, or from outside.** The first is a place that nobody knows. The second can only be if somebody is there, so it is a hole of its own.
   let theirs := S.goes.fold (init := (∅ : HashMap String (String × Bool))) fun m (a, b, w) =>
     if b == Program.dark && w.endsWith libraryGives then m.insert (P.says a w) ((w.dropEnd libraryGives.length).copy ++ " calls a function that code outside of the project gives", here.contains w) else m
-  let byLibrary := HashMap.ofList (P.counts.map fun n => (Program.away n, ((Program.away n).replace "code outside of the project can have" "a library has from the project", lent.filter (Program.fitting P.sizes n))))
+  let fitters := Program.Fitters.of P.sizes lent
+  let byLibrary := HashMap.ofList (P.counts.map fun n => (Program.away n, ((Program.away n).replace "code outside of the project can have" "a library has from the project", fitters.get n)))
   let facts := if out.isEmpty || given.isNone then facts else fromLibrary theirs byLibrary shown (if rels.contains "can-be" then "can-be" else "uses") facts
   -- A file that the build leaves out by a tag of the project can put only what it names into such a place, or a method. A person can say whether the build uses the tag.
   let tagged := (facts.foldl (init := (∅ : HashMap String String)) fun m f => match f with
@@ -859,7 +864,8 @@ def solved (most : Nat) (last : Bool) (alone : Bool) (mine : String → Bool) (t
         todo := (parts o ++ valsOf S o).eraseDups ++ todo
       | _ => pure ()
     return (wide, Told.once ps)
-  let reaches := HashMap.ofList (blind.filterMap fun u => (Blind.reach textOf units handed u).map (u.name, ·))
+  let imported := HashMap.ofList (blind.filterMap fun u => (textOf u.name).map fun (t, _, _) => (u.name, Blind.importsOf t))
+  let reaches := HashMap.ofList (blind.filterMap fun u => (Blind.reach imported textOf units handed u).map (u.name, ·))
   let homeOf := if blind.isEmpty then ∅ else HashMap.ofList (us.flatMap fun u => u.fns.flatMap fun F => [(F.name.text, F.name.unit), (shown F.name.text, F.name.unit)])
   let canCall (u : String) := s!"what {u} can call"
   let (blank, more') := if blind.isEmpty then ([], []) else
@@ -1010,6 +1016,13 @@ def valueCalls (shown who : String → String) (reads : String → Bool) (us : L
     | .call { callee := .value _, site, .. } => if reads ((site.text.splitOn ":").headD "") then some (Told.link u.name Cli.callsValue (shown site.word) (shown site.word) site.text) else none
     | _ => none
   if calls.isEmpty then [] else .read u.name Cli.callsValue (who u.name) :: calls
+
+/-- Which function is inside of which. A use belongs to the nearest one, so who asks for the outer one needs this. -/
+def enclosing (shown who : String → String) (us : List Unit) : List Cli.Fact := us.flatMap fun u =>
+  [Cli.encloses, Cli.enclosesNameless].flatMap fun rel =>
+    match u.refs.filter (·.how == rel) with
+    | [] => []
+    | rs => .read u.name rel (who u.name) :: rs.map fun r => Told.link u.name rel (shown r.src.text) (shown r.dst.text) r.at'
 
 /-- The facts for a question about who names a thing. Nothing runs in it, so nothing is solved. `by_` resolved the names, if nobody can know more than that. -/
 def named (shown : String → String) (rels : List String) (who : String → String) (refs : String → Option String) (by_ : Option String) (us : List Unit) : List Cli.Fact :=

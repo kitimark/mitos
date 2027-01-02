@@ -136,12 +136,43 @@ abbrev Shape := String
   let ks := (sizes.getD f []).filter (isForm · == isForm n)
   ks.isEmpty || ks.any fun k => if isForm n then Fits.same k n else k == n
 
+/-- These functions by what is said of them, for `fitting` with many calls. Most have one of few signatures, and only one with a type parameter has to be compared part by part. -/
+structure Fitters where
+  /-- Each function with the number of its kind. -/
+  all : Array (String × Nat)
+  kinds : Array (List Shape)
+  /-- The kinds with this signature, or this number of arguments. -/
+  exact : HashMap Shape (List Nat)
+  /-- The kinds with a `?` in a signature, and those that say nothing of signatures, or of numbers. -/
+  loose : List Nat
+  noForm : List Nat
+  noCount : List Nat
+@[expose] def Fitters.of (sizes : HashMap String (List Shape)) (fs : List String) : Fitters := Id.run do
+  let mut (ids, kinds, all) := ((∅ : HashMap (List Shape) Nat), (#[] : Array (List Shape)), (#[] : Array (String × Nat)))
+  for f in fs do
+    let ks := sizes.getD f []
+    match ids[ks]? with
+    | some i => all := all.push (f, i)
+    | none => all := all.push (f, kinds.size); ids := ids.insert ks kinds.size; kinds := kinds.push ks
+  let numbered := kinds.toList.zipIdx
+  return { all, kinds
+           exact := numbered.foldl (fun m (ks, i) => ks.foldl (fun m k => m.alter k fun o => some (i :: o.getD [])) m) ∅
+           loose := numbered.filterMap fun (ks, i) => if ks.any (fun k => isForm k && k.contains '?') then some i else none
+           noForm := numbered.filterMap fun (ks, i) => if ks.any isForm then none else some i
+           noCount := numbered.filterMap fun (ks, i) => if ks.any (!isForm ·) then none else some i }
+/-- Those of them that are `fitting`, in the same order. -/
+@[expose] def Fitters.get (F : Fitters) (n : Shape) : List String :=
+  let some' := if !isForm n then F.noCount ++ F.exact.getD n [] else
+    F.noForm ++ F.exact.getD n [] ++ (if n.contains '?' then List.range F.kinds.size else F.loose).filter fun i => (F.kinds.getD i []).any fun k => isForm k && Fits.same k n
+  let set := some'.foldl (fun (a : Array Bool) i => a.set! i true) (Array.replicate F.kinds.size false)
+  F.all.toList.filterMap fun (f, i) => if set.getD i false then some f else none
+
 /-- **What outside code can give there, where these are few.** Then each of them is a link of its own, and nothing is open. By the name of the group. -/
 @[expose] def near : HashMap String (List String) :=
   let sizes := P.sizes
   match P.given with
   | none => ∅
-  | some fs => .ofList (P.counts.filterMap fun n => let few := fs.filter (fitting sizes n); if few.length ≤ 10 then some (away n, few) else none)
+  | some fs => let F := Fitters.of sizes fs; .ofList (P.counts.filterMap fun n => let few := F.get n; if few.length ≤ 10 then some (away n, few) else none)
 @[expose] def nearOf (N : HashMap String (List String)) : Mitos.Region → Option (List String) | .group g => N[g]? | _ => none
 
 /-- A method counts also if no value of its type gets into an interface by a step: reflection can make one. -/
@@ -150,8 +181,8 @@ abbrev Shape := String
   let is := group (·.word) (P.units.flatMap (·.impls))
   let ds := group (·.name.word) (P.units.flatMap (·.decls))
   let hand := ((values P.units).map (P.shown ·.text)) ++ (P.units.flatMap (·.impls)).map (P.shown ·.fn.text) ++ (P.fns.filter (·.method)).map (P.shown ·.name.text)
-  let sizes := P.sizes
-  P.counts.map (fun n => set (away n) (match P.given with | none => hand | some fs => (fs.filter (fitting sizes n)).map P.shown)) ++ set byHand hand ::
+  let fitters := P.given.map (Fitters.of P.sizes)
+  P.counts.map (fun n => set (away n) (match fitters with | none => hand | some F => (F.get n).map P.shown)) ++ set byHand hand ::
     P.wanted.map (fun m => set (byName m) ((is.getD m []).map (P.shown ·.fn.text) ++ ((fs.getD m []).filter (·.method)).map (P.shown ·.name.text))) ++
     P.units.map (fun u => set (inUnit u.name) (u.fns.map (P.shown ·.name.text) ++ u.decls.map (·.shown))) ++
     P.words.map fun w => set (byWord w) ((fs.getD w []).map (P.shown ·.name.text) ++ (ds.getD w []).map (·.shown))
