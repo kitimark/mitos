@@ -256,7 +256,7 @@ func (r *reader) unit(p *packages.Package) Unit {
 	}
 	if g, bad := r.broken(p); bad {
 		u.Gaps = append(u.Gaps, g)
-		w := &writer{r: r, src: p, info: p.TypesInfo, said: map[said]bool{}, unit: u}
+		w := &writer{r: r, src: p, info: p.TypesInfo, said: map[said]bool{}, out: map[Name]bool{}, forms: map[Name]bool{}, impls: map[string]bool{}, unit: u}
 		for _, path := range sorted(p.Imports) {
 			if q := p.Imports[path]; r.units[q.PkgPath] != nil && q.Types != nil {
 				w.unread(q.Types)
@@ -270,7 +270,7 @@ func (r *reader) unit(p *packages.Package) Unit {
 		u.Gaps = append(u.Gaps, Gap{Why: p.PkgPath + " has no code"})
 		return u
 	}
-	w := &writer{r: r, prog: prog, pkg: sp, src: p, info: p.TypesInfo, said: map[said]bool{}, unit: u, impls: map[string]bool{}, out: map[Name]bool{}, params: map[*types.TypeParam]Name{},
+	w := &writer{r: r, prog: prog, pkg: sp, src: p, info: p.TypesInfo, said: map[said]bool{}, unit: u, impls: map[string]bool{}, out: map[Name]bool{}, forms: map[Name]bool{}, params: map[*types.TypeParam]Name{},
 		unsafe: p.Imports["unsafe"] != nil, owners: map[types.Object]int{}, numbers: map[ast.Node]number{}}
 	w.spoken(r.units[p.PkgPath].speaks)
 	w.generics()
@@ -315,6 +315,7 @@ func (w *writer) heads() {
 				h.Params = append(h.Params, h.Name.sub(fmt.Sprintf("(%d)", i)))
 			}
 			w.unit.Fns = append(w.unit.Fns, h)
+			w.form(h.Name, f.Signature(), receiver(f.Signature()))
 		}
 	}
 }
@@ -370,6 +371,7 @@ type writer struct {
 	unsafely []types.Type
 	said     map[said]bool
 	impls    map[string]bool
+	forms    map[Name]bool // the functions, and the places that are called, whose type is said
 	out      map[Name]bool // the objects of libraries whose fields are said
 	// the place with the types that a type parameter can be
 	params   map[*types.TypeParam]Name
@@ -444,6 +446,23 @@ func (w *writer) dark(d Name, why string) {
 
 func (w *writer) calls(c Call) { w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepCall, Call: c}) }
 
+// form says the type of a function, or of what is called at this place. Go gives a function only to a place that has the same type, but for the name of the type.
+// `recv` is for a method: `T.Run` takes its object first.
+func (w *writer) form(n Name, s *types.Signature, recv types.Type) {
+	if n.Text == "" || w.forms[n] {
+		return
+	}
+	w.forms[n] = true
+	w.unit.Refs = append(w.unit.Refs, Ref{n, n, "form", written(s)})
+	if recv != nil {
+		ps := []*types.Var{types.NewParam(token.NoPos, nil, "", recv)}
+		for p := range s.Params().Variables() {
+			ps = append(ps, p)
+		}
+		w.unit.Refs = append(w.unit.Refs, Ref{n, n, "form", written(types.NewSignatureType(nil, nil, nil, types.NewTuple(ps...), s.Results(), s.Variadic()))})
+	}
+}
+
 func (w *writer) local(s string) Name { return Name{w.unit.Name, "", w.name.Text + s} }
 func (w *writer) fresh(t types.Type) Name {
 	w.n++
@@ -468,6 +487,13 @@ func (w *writer) at(p token.Pos) string {
 	}
 	q := fset.Position(p)
 	return fmt.Sprintf("%s:%d", w.r.rel(q.Filename), q.Line)
+}
+
+func receiver(s *types.Signature) types.Type {
+	if s.Recv() == nil {
+		return nil
+	}
+	return s.Recv().Type()
 }
 
 func nameOf(f *ssa.Function) Name {

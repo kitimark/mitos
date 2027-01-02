@@ -72,6 +72,9 @@ it is code like any other. Also a `written` step can never happen in a run, sinc
 What code outside does with them, nobody knows: it can keep `y` and run it when `a` calls. So the answer about `a` has both, and says of both that they only can be there: under `fits`, or in the line about what
 only a library leads to. Where the code of the function was read and only calls what it gets, `a` leads to `x` and not to `y`.
 
+**A function that is a value.** `uses f` names who writes `f`. If `f` stands in a list or is a result, somebody can call it there without its name. Then a line says where it is a value, and
+`uses f --signature` has those who call it.
+
 `not known` is no "no". What only goes over HTTP stands apart, under `over HTTP`. `ask` and `uses` end with 0 for each answer and with 1 on an error, and `-o name` and `-o line` with 3 if something
 can be missing. `--json` has more, and with `--all` each step. An answer of `checks` begins with `COMPLETE` or `OPEN`.
 

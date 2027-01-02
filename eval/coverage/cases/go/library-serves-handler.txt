@@ -1,0 +1,27 @@
+== a.go
+package main
+
+import (
+	"net"
+	"net/http"
+)
+
+type H struct{}
+
+func (H) ServeHTTP(w http.ResponseWriter, r *http.Request) { target() }
+
+func start(l net.Listener) { http.Serve(l, H{}) }
+
+func target() { println("HIT") }
+
+func main() {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	go start(l)
+	http.Get("http://" + l.Addr().String())
+}
+== case
+form: a server of the library gets a handler that is a type with the method
+true: yes

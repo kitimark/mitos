@@ -5,8 +5,8 @@ import type { Callee, Fn, Name, Step, Unit, Val } from "./pen.ts"
 import { declare, gaps } from "./refs.ts"
 import { less } from "./less.ts"
 import { isTest } from "./names.ts"
-import { type FnNode, type Key, type Project, isFn } from "./project.ts"
-import { spot } from "./shape.ts"
+import { type FnNode, type Key, type Project, isFn, nameIn } from "./project.ts"
+import { objects, spot } from "./shape.ts"
 
 const K = ts.SyntaxKind, F = ts.SymbolFlags, T = ts.TypeFlags
 const none: Name = { unit: "", word: "", text: "" }
@@ -45,6 +45,9 @@ type Where = { name: Name; out: Name; yields?: Name; async: boolean }
 
 /** Is this a name that gets a value here? TypeScript knows it, and does not export it. */
 const writes = (ts as unknown as { isWriteAccess(n: ts.Node): boolean }).isWriteAccess
+
+/** Expressions that can give a client that was made somewhere else. */
+const givers = new Set([K.Identifier, K.CallExpression, K.NewExpression, K.PropertyAccessExpression, K.ElementAccessExpression, K.AwaitExpression])
 
 class Writer {
   p: Project; u: string; f: ts.SourceFile; c: ts.TypeChecker
@@ -207,6 +210,8 @@ class Writer {
       if (this.type(at).flags & (T.Any | T.Unknown)) this.strange(r); else this.is(r, outside)
       return r
     }
+    // `declare function f(): T`: as a variable that is only declared. Nobody here has its code.
+    if (ts.isFunctionDeclaration(d)) { const r = this.both(this.far(`.${s.name}`, s.name)); this.is(r, outside); return r }
     if (ts.isSourceFile(d)) return this.module(d)
     if (ts.isExportAssignment(d)) return ts.isIdentifier(d.expression) ? this.of(this.p.symbol(d.expression), at) : { ...this.place(d), word: "" }
     if (ts.isEnumDeclaration(d) || ts.isModuleDeclaration(d)) return this.value({ is: "obj", at: this.place(d), size: 0 })
@@ -224,7 +229,12 @@ class Writer {
     if (this.p.any("way", ways.part) || this.p.any("way", ways.merged)) this.is(d, { is: "obj", at: this.objectOf(g), size: 0 })
     return d
   }
-  objectOf(g: FnNode): Name { const n = this.fn(g); return { ...n, text: `${n.text} object` } }
+  /** A function that its file never takes a part of by its name, nor makes an object with, shares this object with the others of the file. A store into one of them is then one into
+   * each. There are many such functions, and each would be two more values wherever functions meet. */
+  objectOf(g: FnNode): Name {
+    const n = this.fn(g), w = nameIn(g), f = g.getSourceFile()
+    return w && objects(f).has(w) ? { ...n, text: `${n.text} object` } : { unit: n.unit, word: "", text: `${n.unit} functions object` }
+  }
   ambient(d: ts.Node): boolean { return d.getSourceFile().isDeclarationFile || !!(ts.getCombinedModifierFlags(d as ts.Declaration) & ts.ModifierFlags.Ambient) || !!ts.findAncestor(d, n => ts.isModuleDeclaration(n) && !!ts.getModifiers(n)?.some(m => m.kind === K.DeclareKeyword)) }
   fromLibrary(s: ts.Symbol, at: ts.Node): Name {
     const t = this.c.getTypeOfSymbolAtLocation(s, at)
@@ -368,6 +378,8 @@ class Writer {
       }
       this.begin(n, name, out, !!cls || ts.isAccessor(n))
       this.w.async = isAsync(n)
+      for (const [what, text] of ts.isMethodDeclaration(n) ? this.told(this.p.symbol(n.name)) : [])
+        this.call(n, { is: "known", f: { unit: "library", word: "", text: `library doc own ${what}` } }, [none, this.value({ is: "text", text })])
       // What a parameter has by default runs at the call, also for a generator.
       this.params(n)
       if (gen) this.generator(n, name, out)
@@ -850,14 +862,14 @@ class Writer {
     })
   }
   /** Such a member as a value: a function that makes this call. */
-  toldValue(at: ts.Node, s: ts.Symbol | undefined, x: Name): Name {
+  toldValue(at: ts.Node, s: ts.Symbol | undefined, x: Name, part = ""): Name {
     const told = this.told(s)
     if (!told.length) return none
     const name = this.local(` told ${++this.n}`), ps = [0, 1, 2, 3].map(i => this.sub(name, `(${i})`)), around = this.w, all = this.p.namesOf(this.f)!
     let up = at
     while (!all.at(up) || all.at(up)!.kind === "inner") up = up.parent
     this.unit.fns.push({ name, line: this.line(at), method: false, params: ps, outs: [none] })
-    this.unit.decls.push({ name, shown: all.at(up)!.shown, file: this.u, first: 0, last: 0, kind: "inner", test: false, registered: false, note: "" })
+    this.unit.decls.push({ name, shown: all.at(up)!.shown + part, file: this.u, first: 0, last: 0, kind: "inner", test: false, registered: false, note: "" })
     this.w = { name, out: none, async: false }
     for (const [what, text] of told) this.call(at, { is: "known", f: { unit: "library", word: "", text: `library doc ${what}` } }, [x, this.value({ is: "text", text }), ...ps.slice(1)])
     this.w = around
@@ -904,6 +916,8 @@ class Writer {
         return this.both(out, this.any("import of a text that is not known"))
       }
     }
+    const made = this.assigned(e, b)
+    if (made) return made
     const [as, s] = this.args(e.arguments)
     if (ts.isIdentifier(b) && b.text === "eval" && this.isLibrary(this.p.symbol(b))) return this.call(e, { is: "value", p: this.any("eval") }, as, out) // runs a text here
     const [c, xs] = this.callee(e.expression, as, s)
@@ -918,7 +932,7 @@ class Writer {
     if (ts.isPropertyAccessExpression(b) || ts.isElementAccessExpression(b) || ts.isAwaitExpression(b)) return this.fromNowhere(b.expression, deep)
     if (!ts.isIdentifier(b)) return false
     const s = this.p.symbol(b), d = s?.valueDeclaration ?? s?.declarations?.[0]
-    if (!d || d.getSourceFile().isDeclarationFile) return true
+    if (!d || d.getSourceFile().isDeclarationFile || ts.isFunctionDeclaration(d) && this.ambient(d)) return true
     return deep < 5 && ts.isVariableDeclaration(d) && !!d.initializer && this.fromNowhere(d.initializer, deep + 1)
   }
   /** The call, and what it gives. Of a library only the type is known here, and that stands beside the result. */
@@ -958,10 +972,33 @@ class Writer {
     for (const g of s?.declarations ?? []) if ((v ? ts.isSetAccessor(g) : ts.isGetAccessor(g)) && this.p.isCode(g)) this.call(at, { is: "known", f: this.fn(g) }, [self, v ?? none], out)
   }
 
+  /** The members of a type that have such a comment. */
+  tagged = new Map<ts.Type, ts.Symbol[]>()
+
   // ---- expressions: each kind of syntax has a case, or is not known
   exprs(...es: (ts.Expression | undefined)[]) { for (const e of es) if (e) this.expr(e) }
   /** The value of an expression. */
   expr(e: ts.Expression): Name {
+    const x = this.byKind(e)
+    return x.text && givers.has(e.kind) && this.p.any("way", ways.tag) ? this.toldBy(e, x) : x
+  }
+  /** A client can be given where a type without the comments of generated code is asked for, such as an interface by hand. Who calls a member there sees no comment, so the value takes
+   * with it what its own type says of these members. Each is a function with a name of its own, such as `load.get`: who only hands the client on sends nothing. */
+  toldBy(e: ts.Expression, x: Name): Name {
+    const own = this.type(e)
+    // `const { get } = client` has a type of its own for the pattern, and the client's comments are read there.
+    if (own.flags & (T.Any | T.Unknown) || ts.isVariableDeclaration(e.parent) && !e.parent.type && !ts.isIdentifier(e.parent.name)) return x
+    let ps = this.tagged.get(own)
+    if (!ps) this.tagged.set(own, ps = this.c.getPropertiesOfType(own).filter(s => this.told(s).length))
+    const asked = ps.length ? this.c.getContextualType(e) : undefined
+    if (!asked || asked === own) return x
+    const to = this.c.getNonNullableType(asked), less = ps.filter(s => { const t = this.c.getPropertyOfType(to, s.name); return t && !this.told(t).length })
+    if (!less.length) return x
+    const [d, o] = this.object()
+    for (const s of less) this.set(o, { name: s.name }, this.toldValue(e, s, x, `.${s.name}`))
+    return this.both(x, d)
+  }
+  byKind(e: ts.Expression): Name {
     this.here = e
     switch (e.kind) {
       case K.NumericLiteral: case K.BigIntLiteral: case K.TrueKeyword: case K.FalseKeyword: case K.NullKeyword: case K.OmittedExpression: return none
@@ -1095,6 +1132,16 @@ class Writer {
     return this.both(this.far(`.${e.text}`, e.text), this.strange())
   }
 
+  /** `Object.assign({ … }, x, y)` makes a new object as `{ …, ...x, ...y }` does, if no setter of it can run. So nobody has to look for what it brings at each read of a part. */
+  assigned(e: ts.CallExpression, b: ts.Node): Name | undefined {
+    const [to, ...from] = e.arguments
+    if (!to || !ts.isPropertyAccessExpression(b) || b.name.text !== "assign" || !ts.isIdentifier(b.expression) || b.expression.text !== "Object" || !this.isLibrary(this.p.symbol(b.expression))) return
+    const o = bare(to)
+    if (!ts.isObjectLiteralExpression(o) || o.properties.some(p => ts.isAccessor(p) || p.name && (ts.isComputedPropertyName(p.name) || p.name.getText().includes("__proto__"))) || from.some(x => ts.isSpreadElement(x))) return
+    const d = this.both(this.objectLiteral(o))
+    for (const x of from) { const v = this.expr(x); this.accessor(x, "get", v, { numeric: false }, [], this.sub(this.literal(o), "{?}")); this.copy(d, v) }
+    return d
+  }
   objectLiteral(e: ts.ObjectLiteralExpression): Name {
     const o = this.literal(e), d = { ...o, text: `${o.text} value` }
     this.is(d, { is: "obj", at: o, size: 0 })

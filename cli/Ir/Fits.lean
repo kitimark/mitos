@@ -68,7 +68,7 @@ def join (us : List Unit) : List Unit :=
   -- The two tables are made here, once. A function that made them and gave back another one would make them for each reference.
   let given := given (table us "has") (group (·.1) (us.flatMap (·.asks)))
   let new := (pairs us).map fun (m, n) => ({ src := m, dst := n, how := "can-be", at' := "" } : Ref)
-  (us.map fun u => { u with refs := (u.refs.filter fun r => r.how != "has" && r.how != "asks").flatMap given }).zipIdx.map fun (u, i) => if i == 0 then { u with refs := new ++ u.refs } else u
+  (us.map fun u => { u with refs := (u.refs.filter fun r => r.how != "has" && r.how != "asks" && r.how != "form").flatMap given }).zipIdx.map fun (u, i) => if i == 0 then { u with refs := new ++ u.refs } else u
 
 /-! ### What code outside can call
 
@@ -94,7 +94,8 @@ def whole (u : Unit) : Bool := u.gaps.all (·.src.text != "")
 stand at an interface only if its type has each of these methods. The method of an interface has the name of the interface that declares it, `(io.Writer).Write`. If no
 unit says what that one asks for, or the signature of a method is not known, nothing is ruled out. A type inside of a function is declared with its place,
 `p.I@a.go:3:7`, and its methods have no place, `(p.I).Run`. So nobody knows here which `p.I` has that method, and a name that is also declared inside of a function
-rules nothing out either. And each unit has to be `whole`: a type that nobody saw can have a method of any type that it embeds, and fit. -/
+rules nothing out either. A method that a row calls has to be one that a library `asks` for.
+And each unit has to be `whole`: a type that nobody saw can have a method of any type that it embeds, and fit. -/
 def never (us : List Unit) : HashSet (Name × Name) := if !us.all whole then ∅ else
   let form : HashMap Name String := us.foldl (init := ∅) fun t u => u.refs.foldl (init := t) fun t r => if r.how == "has" then t.insert r.dst r.at' else t
   let said := table us "asks"
@@ -111,9 +112,16 @@ def never (us : List Unit) : HashSet (Name × Name) := if !us.all whole then ∅
   -- Each pair that can be asked for, once.
   let asked := HashSet.ofList (us.flatMap fun u => u.steps.filterMap fun | .call { callee := .method _ m, .. } => some m | _ => none)
   let byWord := group (·.word) impls
+  let wanted := group (·.1) (us.flatMap (·.asks))
   asked.fold (init := ∅) fun no m =>
     match asks[((m.text.dropPrefix "(").dropSuffix s!").{m.word}").copy]? with
-    | none => no
+    -- A row calls a method by its word alone, as the library does through an interface. So it has to be one that a library asks for.
+    -- A word that no library asks for is one of the rows, and says nothing.
+    | none => match if m.unit == "" && m.text == m.word then wanted[m.word]? else none with
+      | none => no
+      | some forms => (byWord.getD m.word []).foldl (init := no) fun no i => match form[i.fn]? with
+        | some h => if forms.any fun (_, a) => same a h then no else no.insert (m, i.fn)
+        | none => no
     | some want =>
       let (_, no) := (byWord.getD m.word []).foldl (init := ((∅ : HashMap String Bool), no)) fun (known, no) i =>
         if no.contains (m, i.fn) then (known, no) else

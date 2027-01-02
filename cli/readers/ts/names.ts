@@ -135,6 +135,8 @@ export class Names {
 
 export function isTest(f: string, specs: Iterable<string>): boolean {
   if (/\.(test|spec)\.[^/]+$|(^|\/)__tests__\//.test(f)) return true
+  // What a runner loads before the tests, by the name that Create React App and the guides of Jest and Vitest give it.
+  if (/(^|\/)(setup-?(tests?|jest|vitest)|(jest|vitest)[.-]setup)\.[cm]?[jt]sx?$/i.test(f)) return true
   for (const s of specs) if (/^(vitest|jest|@jest\/globals|mocha|chai|ava|tap|uvu|jasmine|cypress|node:test|bun:test|@playwright\/test|@testing-library\/.*)$/.test(s)) return true
   return false
 }

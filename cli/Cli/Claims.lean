@@ -2,6 +2,7 @@ module
 
 public import Cli.Proofs.Apart
 public import Cli.Proofs.Assemble
+public import Cli.Proofs.Cut
 public import Cli.Proofs.Found
 public import Cli.Proofs.Lead
 public import Cli.Proofs.Routes
@@ -380,6 +381,10 @@ theorem left_out_opens {u r : String} (h : G.LeftOut u r) (hu : u ∈ G.assemble
     ∃ o ∈ G.assemble.graph.ledger.holes G.rels, o.rel = r ∧ o.src = .any ∧ o.dst = .any :=
   Gathered.left_out h hu
 
+/-- info: 'Cli.Wired.walk_cut' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Wired.walk_cut
+/-- info: 'Cli.Wired.decide_cut' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Wired.decide_cut
 /-- info: 'Cli.ask_itself' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ask_itself
 /-- info: 'Cli.ask_no_itself' depends on axioms: [propext, Classical.choice, Quot.sound] -/
