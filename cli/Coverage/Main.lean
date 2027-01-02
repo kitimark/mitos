@@ -219,7 +219,9 @@ private def stale (o : Options) : IO UInt32 := do
   let [language] := o.words | throw (.userError s!"say one project: {", ".intercalate (all.map (·.name))}")
   let some w := all.find? (·.name == language) | throw (.userError s!"no project {language}. There are {", ".intercalate (all.map (·.name))}")
   let began ← IO.monoMsNow
-  let hs ← Stale.tryAll (← o.program) w o.seed (o.count.getD 20) o.steps (during := o.during)
+  let program ← o.program
+  IO.println s!"The program: {(← Cli.sh "sh" #["-c", "command -v \"$1\"", "sh", program]).trimAscii}\n"
+  let hs ← Stale.tryAll program w o.seed (o.count.getD 20) o.steps (during := o.during)
   IO.print (Stale.report language hs)
   IO.println s!"\nSeeds {o.seed} to {o.seed + hs.length - 1}, in {((← IO.monoMsNow) - began) / 1000} s."
   return if hs.all (·.found.isEmpty) then 0 else 1

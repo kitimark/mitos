@@ -507,6 +507,26 @@ func (m *module) object(id string) *typ {
 	return m.structOf(n.base)
 }
 
+// foreign says that a struct comes from the header of a library in C. Code of the library or of another language can have made what stands behind a pointer to
+// it, as with `lean_object`, so the pointer has to carry its value too, as `void *` does.
+func (m *module) foreign(t *typ) bool {
+	k := t.key()
+	if x, ok := m.strange[k]; ok {
+		return x
+	}
+	m.index()
+	if m.strange == nil {
+		m.strange = map[string]bool{}
+	}
+	ids := m.structs[k]
+	x := m.own != nil && len(ids) > 0 && !strings.ContainsAny(k, ":<")
+	for _, id := range ids {
+		x = x && !m.own(m.info[id].file)
+	}
+	m.strange[k] = x
+	return x
+}
+
 // plain says that the type of this place leaves nothing open: a pointer to a struct that has a name, or to numbers.
 func (m *module) plain(id string) bool {
 	_, n := m.strip(id)

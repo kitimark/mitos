@@ -103,6 +103,13 @@ def outline_ : Suite where
     p.case "JSON has the place of each name, and the large parts only on request" do
       let r ← p.run ["ask", "app.Server.Get", "--json"]; r.says ["\"at\": \"app/app.go:21\"", "\"left_out\"", "hops: "]; r.silent "\"hops\":"
       let r ← p.run ["ask", "app.Server.Get", "--json", "--all"]; r.says ["\"hops\":"]; r.silent "left_out"
+    let s ← c.project "sides" [("go.mod", "module x.test/shop\n\ngo 1.24\n"), ("main.go", "package main\n\nimport \"net/http\"\n\nfunc list(w http.ResponseWriter, r *http.Request) { load() }\n\nfunc load() {}\n\nfunc main() { http.HandleFunc(\"GET /api/list\", list) }\n"),
+      ("web/app.ts", "export function show() { return fetch(\"/api/list\"); }\n"), ("web/tsconfig.json", "{ \"compilerOptions\": { \"strict\": true } }\n")]
+    s.case "the pages beside a server that take too long open only what goes over HTTP" do
+      let r ← s.runWith #[("MITOS_OTHER_SIDE_MS", some "0")] ["ask", "shop.load", "--back"]; r.code? 0 "without the pages"
+      r.says ["shop.list", "over HTTP", "the walk through ts failed: it did not end in time", "--lang typescript"]; r.silent "app.show"; r.silent "nobody read"
+      expect "the part without HTTP is as whole as before" (has r.out "missing: none") r.show
+      let r ← s.run ["ask", "shop.load", "--back"]; r.code? 0 "and then with them"; r.says ["app.show  web/app.ts:1"]; r.silent "did not end in time"
     -- Each side alone says "none", and the other one has a use.
     let q ← c.project "cgo" [("go.mod", "module x.test/app\n\ngo 1.25\n"), ("run.c", "extern void Save(void);\nint twice(int x) { return 2 * x; }\nint once(int x) { return x; }\nvoid run(void) { Save(); }\n"),
       ("main.go", "package main\n\n// void run(void);\n// int twice(int);\nimport \"C\"\n\n//export Save\nfunc Save() {}\n\nfunc twice() int { return int(C.twice(2)) }\n\nfunc main() { C.run(); twice() }\n")]
@@ -143,6 +150,13 @@ def outline_ : Suite where
       discard <| must l.dir "lake" #["build"]
       let r ← l.run ["uses", "A.said"]; r.code? 0; r.says ["A.near  T/C.lean:3   def near := said", "far  T/C.lean:7   A.said + said"]; r.silent "and 6"; r.silent "T/C.lean:5"
       let r ← l.run ["uses", "A.said", "-o", "line"]; expectEq "two lines" (outs r).length 2
+    l.case "what no chosen start comes to, by its kind" do
+      l.append "T/A.lean" "def sample := 3\n#guard sample == 3\ndef alone := 4\n"
+      discard <| must l.dir "lake" #["build"]
+      let r ← l.run ["unused", "T", "--lang", "lean", "--from", "fa*"]; r.code? 0
+      r.says ["1 name, 1 line: theorems\n  is  T/B.lean:2", "1 name, 1 line: only an example, a `#guard` or a command uses them\n  sample  T/A.lean:2", "the rest", "  alone  T/A.lean:4"]; r.silent "  A.said "
+      let r ← l.run ["unused", "T", "--lang", "lean", "--from", "nobody*"]; r.code? 1; r.says ["no name fits nobody*"]
+      let r ← l.run ["unused", "T", "--lang", "lean"]; r.silent "theorems"
     l.case "files that changed and do not have the word are one reason" do
       discard <| must l.dir "lake" #["build"]
       for f in ["C", "D"] do l.append s!"T/{f}.lean" "def more := 2\n"
