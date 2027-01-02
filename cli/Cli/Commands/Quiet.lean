@@ -69,7 +69,7 @@ def gather (reasons : List String) : List String :=
   let one (is : String → Bool) (name : String → String) (say : Nat → String → String) (rs : List String) : List String :=
     let (mine, _) := rs.partition is
     if mine.length ≤ 3 then rs else
-      let text := say mine.length (", ".intercalate ((mine.take 2).map name))
+      let text := say mine.length (", ".intercalate ((mine.map name).mergeSort.take 2))
       (rs.foldl (init := (false, #[])) fun (done, out) r => if !is r then (done, out.push r) else if done then (done, out) else (true, out.push text)).2.toList
   let first (r : String) := (r.splitOn " ").headD ""
   one (fun r => (staleFile r).any (·.endsWith ".lean")) first (fun n some_ => s!"{n} files of Lean are not built as the source is now: {some_}, … (--all)") <|

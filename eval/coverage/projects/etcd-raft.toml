@@ -1,0 +1,21 @@
+# Two questions whose answers were too long to read. `most` keeps them from growing again. It is a little above what the answer had on 1 January 2027.
+repo = "https://github.com/etcd-io/raft"
+commit = "2acdff9d79e3242acdf7ed1e9a556e1f7f5024e8"
+config = '''
+use = ["grpc"]
+'''
+
+# 488 names before, and 259 and 223 more that only a library can run now.
+[[question]]
+ask = "raft.Step --all"
+why = "What does a server do with a message that it gets?"
+truth = "hand"
+has = ["v3.raft.becomeFollower", "v3.raft.hup", "v3.raft.send", "v3.raftLog.isUpToDate", "v3.raftLog.stableTo"]
+most = 280
+
+[[question]]
+ask = "v3.raft.send --back --all"
+why = "Which code can send a message to another server, if what is sent changes?"
+truth = "hand"
+has = ["v3.raft.Step", "v3.raft.maybeSendAppend", "v3.raft.sendHeartbeat", "v3.raft.sendTimeoutNow", "v3.raft.handleHeartbeat", "v3.RawNode.Campaign"]
+most = 95
