@@ -29,6 +29,19 @@ structure Graded where
   /-- What is shown of them. -/
   lines : List String
 
+/-- What the code lacks by itself (`lacks`), if that is less than what all of the answer lacks: the reasons that only the other part has, those that open it and the others. -/
+structure ByItself where
+  lacks : Book.Lacks
+  opens : List String
+  rest : List String := []
+
+/-- What only `all` has. There is none if that is nothing. -/
+def ByItself.of (own all : Book.Lacks) : Option ByItself :=
+  let has := Std.HashSet.ofList ((own.opens ++ own.cites).flatMap (·.reasons))
+  let more (ds : List Book.Doubt) := unique ((ds.flatMap (·.reasons)).filter (!has.contains ·))
+  let a : ByItself := { lacks := own, opens := more all.opens, rest := more all.cites }
+  if a.opens.isEmpty && a.rest.isEmpty then none else some a
+
 structure Report where
   asks : Book.Asks
   /-- The question in full, and its result. -/
@@ -39,6 +52,8 @@ structure Report where
   sorts : Bool := false
   /-- There is none after a "yes", which lacks nothing. -/
   lacks : Option Lacks := none
+  /-- The same for what the code comes to by itself, if this is less. -/
+  alone : Option ByItself := none
   /-- Where the walk stops though the program goes on: who sends a request over HTTP, with its place and its line. -/
   ends : List (String × String) := []
   /-- There is none if no name is listed. -/
@@ -81,7 +96,7 @@ private def brief (all : Bool) (why : String) : String :=
     if l.length > 200 then (l.take 200).copy ++ " …" else if l == why then l else l ++ " …"
 
 /-- What to do next, from the rules that the answer cites. -/
-def Report.next (r : Report) : List String := (unique ((r.lacks.map fun l => (l.opens ++ l.cites).map (·.rule.next)).getD [])).filter (· != "")
+def Report.next (r : Report) : List String := (unique (((r.alone.map (·.lacks)).or r.lacks |>.map fun l => (l.opens ++ l.cites).map (·.rule.next)).getD [])).filter (· != "")
 
 /-- A line that is not longer than this. -/
 private def cutLine (all : Bool) (l : String) : String :=
@@ -166,9 +181,27 @@ def missingLine (l : Lacks) (over : String) : String :=
 #guard missingLine { word := .none } "" == "missing: none" && missingLine { word := .none } (openOver 78 3) == "missing: none in the code; over HTTP can be, for 78 reasons (below)" &&
   missingLine { word := .none } (openOver 0 1) == "missing: none in the code; over HTTP 1 place not resolved (below)" && openOver 0 0 == ""
 
+/-- What the lines are about that the reader looks at first. -/
+def Report.first (r : Report) : Option Lacks := (r.alone.map (·.lacks)).or r.lacks
+
+/-- What the line "missing" adds if the code by itself lacks less than all of the answer. A "none" says what it is about, so nobody looks on for what only a library leads to. -/
+def aloneLine (back : Bool) (line : String) (opens rest : Nat) : String :=
+  let none_ := "missing: none"
+  let read := " in the code that was read"
+  let all := s!"or what only a library leads to: {if opens > 0 then s!"can be, for {many opens "more reason"}" else s!"none, unless {many rest "more place"} {if rest == 1 then "has" else "have"} another one"} (--all)"
+  if line.startsWith none_ then
+    let rest := (line.drop none_.length).copy
+    let rest := if rest.startsWith " in the code;" then (rest.drop 12).copy else if rest.startsWith read then (rest.drop read.length).copy else rest
+    s!"{none_} for what {if back then "comes here" else "the code reaches"} by itself{rest}\nf{all}"
+  else s!"{line}\nf{all}"
+
+#guard aloneLine false "missing: none" 31 4 == "missing: none for what the code reaches by itself\nfor what only a library leads to: can be, for 31 more reasons (--all)" &&
+  aloneLine true "missing: none in the code; over HTTP can be" 1 0 == "missing: none for what comes here by itself; over HTTP can be\nfor what only a library leads to: can be, for 1 more reason (--all)" &&
+  aloneLine false "missing: none in the code that was read\nunless x" 0 2 == "missing: none for what the code reaches by itself\nunless x\nfor what only a library leads to: none, unless 2 more places have another one (--all)"
+
 /-- All but the last lines, `next` and `basis`. -/
 def Report.body (r : Report) (all : Bool) : List String :=
-  let reasons (all : Bool) := match r.lacks with
+  let reasons (all : Bool) := match r.first with
     | none => []
     | some l => if r.sorts && !all then cutTo 5 ((bySort (l.opens.flatMap (·.reasons))).map ("  ? " ++ sortLine ·)) else cutTo (if all then 100000 else 5) (((if all then id else alike) (l.opens.flatMap (·.reasons))).map ("  ? " ++ brief all ·))
   -- One line for each kind, with its nearest place. `--all` has all of them.
@@ -177,15 +210,18 @@ def Report.body (r : Report) (all : Bool) : List String :=
     | r :: rs => if all then s!"  ? {d.rule.says}:" :: (r :: rs).map ("    " ++ ·) else
       [s!"  ? {d.rule.says}{let n := placesIn (r :: rs); if n < 2 then "" else s!" ({n} places)"}: {brief all r}"]
   let isWalk := match r.asks with | .reaches | .reachedFrom | .leads _ => true | _ => false
-  let places (all : Bool) := match r.lacks with
+  let places (all : Bool) := match r.first with
     | some l =>
       if l.word == .resolved || !l.by_.isEmpty && !isWalk then l.cites.flatMap (kind all)
       else if l.by_.isEmpty || l.cites.isEmpty then [] else
         let n := placesIn (l.cites.flatMap (·.reasons))
         [s!"  ? and {n} {if n == 1 then "place" else "places"} that {" or ".intercalate l.by_} does not resolve"]
     | none => []
-  let doubt := if r.lacks.any (fun l => l.word != .canBe && !l.free) && (match r.asks with | .leads _ => true | _ => false) then [] else (r.lacks.map (missingLine · r.over)).toList
-  let groups := r.groups.flatMap fun g =>
+  let back := match r.asks with | .reachedFrom | .leads true => true | _ => false
+  let alone (line : String) := (r.alone.map fun a => aloneLine back line a.opens.length a.rest.length).getD line
+  let doubt := if r.first.any (fun l => l.word != .canBe && !l.free) && (match r.asks with | .leads _ => true | _ => false) then [] else (r.first.map fun l => alone (missingLine l r.over)).toList
+  let besides (g : Graded) := g.grade == .given && g.lines.isEmpty
+  let groups := (r.groups.filter (!besides ·)).flatMap fun g =>
     (if g.grade == .given then s!"  {g.through}" else s!"  {g.word}{if g.through == "" then "" else s!", {g.through}"}") :: g.lines.map ("  " ++ ·)
   -- It comes first: "none" is about the names that the walk can come to.
   let ends := if r.ends.isEmpty then [] else
@@ -197,8 +233,10 @@ def Report.body (r : Report) (all : Bool) : List String :=
   let whole := reasons true ++ places true
   let first := if all && whole.length ≤ 10 then whole else reasons false ++ places false
   let top := if all then first.map fun l => if l.startsWith "  … and" then l.replace "(--all)" "(at the end)" else l else first
-  let late := if all then (if whole == first then [] else whole) ++ r.late else []
-  r.head :: r.same ++ ends ++ doubt ++ top ++ (r.weak.map (·.2)).toList ++ r.about ++ groups ++ r.more ++ if late.isEmpty then [] else "Each place where a link can be missing:" :: late
+  let only := match r.alone with | some a => "  For what only a library leads to:" :: (a.opens ++ a.rest).map ("  ? " ++ ·) | none => []
+  let late := if all then (if whole == first then [] else whole) ++ r.late ++ only else []
+  -- The count of what only a library leads to is a part of the first line. Below the lists nobody saw it.
+  r.head :: (r.groups.filter besides).map (·.through) ++ r.same ++ ends ++ doubt ++ top ++ (r.weak.map (·.2)).toList ++ r.about ++ groups ++ r.more ++ if late.isEmpty then [] else "Each place where a link can be missing:" :: late
 
 def Report.nextLines (r : Report) : List String := (r.next.take 3).map ("next: " ++ ·)
 def Report.basisLines (r : Report) : List String := if r.basis.isEmpty then [] else ["basis: " ++ "; ".intercalate r.basis]
@@ -231,6 +269,7 @@ def Report.json (r : Report) : List (String × Lean.Json) :=
   let doubts (ds : List Book.Doubt) : Lean.Json := .arr (ds.map fun d => .mkObj [("rule", d.rule.id), ("says", d.rule.says), ("reasons", strs d.reasons), ("next", d.rule.next)]).toArray
   [("question", r.asks.text), ("result", r.head),
     ("missing", r.lacks.elim .null fun l => .mkObj [("word", l.word.text), ("opens", doubts l.opens), ("unless", doubts l.cites)]),
+    ("missing_by_itself", r.alone.elim .null fun ⟨l, _, _⟩ => .mkObj [("word", l.word.text), ("opens", doubts l.opens), ("unless", doubts l.cites)]),
     ("ends_at_http", .arr (r.ends.map fun (n, l) => .mkObj [("name", n), ("at", (l.splitOn "  ").headD "")]).toArray),
     ("wrong", r.weak.elim .null fun (w, _) => .mkObj [("of", w.of_), ("fits", w.fits), ("wide", w.wide)]),
     ("groups", .arr (r.groups.map fun g => .mkObj [("grade", g.word), ("through", g.through), ("count", g.names.length), ("names", strs g.names)]).toArray),

@@ -102,3 +102,4 @@ What each caller leads to was compared with what Go runs.
 | `uses KeysClient.getAPIKey --signature` has `byDeclaration`, which takes the client of another version | It has not | Both methods have one shape, but no code gives this client there |
 | `nice-grpc` that is not installed: "this client of gRPC is not read" | "imports nice-grpc, which is not found" | It says what to do. The same without the packages of protobuf-ts |
 | `import { m } from "./gone"` and a call of `m` is complete, since no gRPC is near | It is open | The file can have any code |
+| A route that no code names ends with "it is not known if anything is named so" | It has an answer: no code that was read serves it, and why something can be missing | The reason is the same, and an agent sees what to look at |
