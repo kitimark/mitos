@@ -1,0 +1,90 @@
+# Checks that say something else now
+
+For each group: what the check said, what it says now, and why that is right. A check whose text only moved is not here.
+
+## Direct
+
+| Before | Now | Why |
+|---|---|---|
+| A function that puts a value into a variable "leads to" it | `hook.Set` does not lead to `hook.one`, `hook.Run` does | `Set` only stores it. `Run` is what calls it |
+| A method of an interface is a step of a way, and counts as unsure | It is no step. The way goes from the call to the method that runs | The interface runs nothing, so it was counted twice |
+| `uses Square.area` lists a call on `Circle`, which is another class | It lists who can call this one. `--signature` has the other one | No `Circle` is a `Square`. Both only need one signature |
+| With `--in store`, a function of another folder counts, since its name fits | It does not | The file of each declaration is known now |
+| With `--in disk/more.go`, each function of the folder counts | Only those of the file | The same |
+| A name that only a test has is "not read" | It has an answer, and the basis says "with tests" | A name that nothing else has is looked for in the tests too |
+| A use of a type is missing in `ask --direct` | `testing.T` and `pay.Payer` are in it | The code names them |
+| A test that does not compile opens an answer with "no test of the module is read" | It opens it with the file and the import that is missing | Only that package is unknown |
+
+## Ends
+
+| Before | Now | Why |
+|---|---|---|
+| A request in Go is "not known", with the place | `GET /{prefix}/api/v1/rules`, and whether somebody serves it | The address is followed as a value. What is not known of it is `{prefix}` |
+| `http.get` and `https.request` of Node are "not read" | The operation | Rows for these clients |
+| `srv.Proxy`, which makes a reverse proxy, is open | `srv.Front`, which serves with it, leads to `ReverseProxy.ServeHTTP` | To make one sends nothing. The proxy itself sends what comes to it |
+
+## Connect
+
+| Before | Now | Why |
+|---|---|---|
+| Who makes a handler or a client "leads to" it and is led to | Only who runs it | `hand.New` makes a client and sends nothing |
+| A client whose address another function gets is open | It sends its operation if that function changes nothing, and the other one if it does | The change is a store, and the values have it. Each has a case |
+| A constructor that is stored is open | The operation leads to the handler | A stored function is a value like any other |
+| A function that only code outside can give: "can be missing" | "none in the code that was read", and the sentence says what only code outside gives | Nothing of the project is missing. The reason is the same |
+| "whose name is computed", "changes what serves", "serves each operation that nothing else serves" | "serves operations that are not known" | One sentence for one reason. The answer is as open as before |
+
+## Library
+
+| Before | Now | Why |
+|---|---|---|
+| `NewReader`, which gives back an `io.Reader`, leads to its `Read` | It does not, and `Read` still leads back to `R.Read` | It calls nothing. Who reads from it does |
+| A variable with a `RoundTripper` leads to its method | `Fetch`, which sends with it, does | A variable runs nothing |
+| `fmt.Println` of a message that `protoc` made does not lead to its `String` | It does | It runs. The old answer was a choice that the README named |
+| `AskOther` does not lead to `kept` | It does | `other.Give` calls `last.Kept.Go`, and that runs it. The old answer was a wrong "no" |
+
+## Callers
+
+What each caller leads to was compared with what Go runs.
+
+| Before | Now | Why |
+|---|---|---|
+| Where `Run` also keeps what it gets, `A` leads to what `B` gave | `A` leads to its own only | What `B` gave can run later, and not because of `A` |
+| Where `Run` only keeps it, `A` leads to both | To none | Nothing runs |
+| Who makes an iterator leads to the bodies of its loops | Only who loops over it | To make one runs no body |
+| Two callers of one interface are told apart | The function of the other one is there as `fits`, or in the line about what only a library leads to | Code outside can have a type behind the interface, and it can keep one function and run it when somebody else calls. The same for `errgroup` |
+| The parameter `Run(f)` is a step of a way | It is none, and `uses` still has it | A person sees `Run` and then `y` |
+| Who stores a function leads to it | It does not | To store it runs nothing |
+
+## Hidden
+
+| Before | Now | Why |
+|---|---|---|
+| A walk in TypeScript says at most "as far as TypeScript resolves" | It can say "none" | It follows values, and a cast does not change a value. The suite asks now that the hidden use is in the list of such an answer |
+| `web/a.pick` to `x.b` is not known | "yes", and the step to `page` only can be | `pick` runs what it is given, and `page` is a function that can be given |
+
+## First, Names, Spelled
+
+| Before | Now | Why |
+|---|---|---|
+| A question with a name that two or three things have ends with "Which one?" | It answers for each | Nobody has to ask again. With `--to` it still asks back |
+| `uses` starts each reader | It starts the reader of the language that declares the name, and says where else the word is | No code of one language names a thing of another one. A walk still needs all |
+| With `--in` a folder of another language, `uses` says "can be" | "none" | The same |
+
+## Acme, Holes, GoBroken
+
+| Before | Now | Why |
+|---|---|---|
+| `kept.New`, which names a publisher, is open | It does not lead to the topic | It does not call it |
+| `fmt.Println(v.pub)` opens an answer | It does not. A hook of `net/http/httptrace` does | `fmt` prints a function and never calls it |
+| A server whose start is handed on is open | The operation leads to the handler | The value is followed |
+| `healthClient.Check`, code of a library, is in the answer | `north.healthy`, which calls it, is | Code of a library is no name to ask for |
+| "is complete" and "leads to" ask for the exit code 0 | They read the answer | An open answer ends with 0 too, so the checks had looked at nothing. 98 of 608 were red by it |
+| An import that is not found opens each answer of its module | It opens what the package with that import can come to | Nobody else imports it. `Programs` asks for it |
+| With a `go.work` that cannot be read, who calls `alone.help` is open | It is closed | Each module is read by itself then, and Go lets only the same package name `help` |
+
+## Operations
+
+| Before | Now | Why |
+|---|---|---|
+| `uses operation:X` lists the generated client next to its callers | The callers. The generated client has a line of its own | Nobody edits generated code. Who calls it is what a person wants to know |
+| `k.v1.Keys/GetAPIKey` does not list `app.setsDouble` | It does | It writes the method of the client, as `uses` of that method says too |

@@ -159,7 +159,9 @@ def places (V : Vals) : Nat → List Name → Bool → Name → List (Bool × Op
     let short := short || !(V (r.sub " relative")).isEmpty
     let at' := ((texts (V (r.sub " at") ++ if short then V (r.sub " mounted") else [])).map fun k => k.bind whole).eraseDups
     -- At the root, if somebody says so. What is no text there says only that requests come.
-    let roots := ((V (r.sub " root")).map fun | .text s => s != "" | _ => true).eraseDups
+    -- Nor does it say anything if the way it came is known.
+    let known := !(V (r.sub " up") ++ V (r.sub " via")).isEmpty
+    let roots := ((V (r.sub " root")).filterMap fun | .text s => some (s != "") | _ => if known then none else some true).eraseDups
     let few (ps : List (Bool × Option String)) := let ps := ps.eraseDups; if ps.length > placesAtMost then [(true, some "")] else ps
     let ups (part : String) := (objs V (r.sub part)).eraseDups.filter (· != r)
     let from' (us : List Name) := few ((us.filter (!on.contains ·)).flatMap (places V n (r :: on) (short && r.text.endsWith " request")))

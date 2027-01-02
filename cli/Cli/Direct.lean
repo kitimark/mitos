@@ -36,6 +36,8 @@ structure Direct where
   same : List (State × Place)
   /-- Those of them whose users are listed. -/
   through : List State := []
+  /-- Generated code that stands for an operation. Its users are those of the operation, and it is none of them. -/
+  standsIn : List State := []
   /-- Uses that only something else with this signature has. They are listed if the signature was asked for. -/
   siblings : List Hop := []
   /-- The same outside of the repository, with the number of its uses in the scope. -/
@@ -253,5 +255,18 @@ def Wired.direct (w : Wired) (root : String) (start : State) (back signature : B
       unless text.any (isXml f) do texts := texts.push (f, text)
   let some d := w.directOf (← w.homes root) texts.toList start back signature scope | throw (.userError "the search did not pass its check")
   return d
+
+/-- **The users of an operation are those of the generated code that stands for it.** `d` is the answer about the operation, and each of `parts` is one about a thing that stands for it. A use
+that is lacking lies behind a hole of one of them, since each has its own holes. -/
+@[expose] def Direct.withStandIns (d : Direct) (parts : List Direct) (made : State → Bool) : Direct :=
+  if parts.isEmpty then d else
+  let all := d :: parts
+  let hops := (others [] (all.flatMap (·.hops))).filter fun h => !made h.after
+  let hops := (hops.foldl (init := ((∅ : Std.HashSet (State × String)), (#[] : Array Hop))) fun (seen, out) h => if seen.contains h.key then (seen, out) else (seen.insert h.key, out.push h)).2.toList
+  { d with
+    hops, standsIn := parts.map (·.start), holes := all.flatMap (·.holes), blind := unique (all.flatMap (·.blind)), given := unique (all.flatMap (·.given)), resolves := unique (all.flatMap (·.resolves))
+    itself := [], note := if parts.all (·.note.isSome) then d.note else none
+    grades := fun writes => all.foldl (fun m e => (e.grades writes).fold (·.insertIfNew · ·) m) ∅
+    member := fun s => if parts.any (·.start == s) then .written else (all.map (·.member s)).foldl (fun a b => if a == .written || b == .written then .written else if a == .fits || b == .fits then .fits else .wide) .wide }
 
 end Cli
