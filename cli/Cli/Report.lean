@@ -222,9 +222,11 @@ def aloneLine (back : Bool) (line : String) (opens rest : Nat) : String :=
 
 /-- All but the last lines, `next` and `basis`. -/
 def Report.body (r : Report) (all : Bool) : List String :=
+  -- That the search ended before it was through is a word about all that is here, so it stands in front of the places.
+  let of_ (l : Lacks) := let (cut, others) := (l.opens.flatMap (·.reasons)).partition fun h => (h.splitOn Book.tooMany).length > 1; cut ++ others
   let reasons (all : Bool) := match r.first with
     | none => []
-    | some l => if r.sorts && !all then cutTo 5 ((bySort (l.opens.flatMap (·.reasons))).map ("  ? " ++ sortLine ·)) else cutTo (if all then 100000 else 5) (((if all then id else alike) (l.opens.flatMap (·.reasons))).map ("  ? " ++ brief all ·))
+    | some l => if r.sorts && !all then cutTo 5 ((bySort (of_ l)).map ("  ? " ++ sortLine ·)) else cutTo (if all then 100000 else 5) (((if all then id else alike) (of_ l)).map ("  ? " ++ brief all ·))
   -- One line for each kind, with its nearest place. `--all` has all of them.
   let kind := fun (all : Bool) (d : Book.Doubt) => match d.reasons with
     | [] => [s!"  ? {d.rule.says}"]
