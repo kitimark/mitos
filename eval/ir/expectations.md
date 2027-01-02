@@ -88,4 +88,3 @@ What each caller leads to was compared with what Go runs.
 | Before | Now | Why |
 |---|---|---|
 | `uses operation:X` lists the generated client next to its callers | The callers. The generated client has a line of its own | Nobody edits generated code. Who calls it is what a person wants to know |
-| `k.v1.Keys/GetAPIKey` does not list `app.setsDouble` | It does | It writes the method of the client, as `uses` of that method says too |

@@ -280,7 +280,7 @@ that is lacking lies behind a hole of one of them, since each has its own holes.
   let hops := (others [] (all.flatMap (·.hops))).filter fun h => !made h.after
   let hops := (hops.foldl (init := ((∅ : Std.HashSet (State × String)), (#[] : Array Hop))) fun (seen, out) h => if seen.contains h.key then (seen, out) else (seen.insert h.key, out.push h)).2.toList
   { d with
-    hops, standsIn := parts.map (·.start), holes := all.flatMap (·.holes), blind := unique (all.flatMap (·.blind)), given := unique (all.flatMap (·.given)), resolves := unique (all.flatMap (·.resolves))
+    hops, standsIn := (parts.foldl (init := ((∅ : Std.HashSet Name), (#[] : Array State))) fun (seen, out) e => if seen.contains e.start.name then (seen, out) else (seen.insert e.start.name, out.push e.start)).2.toList, holes := all.flatMap (·.holes), blind := unique (all.flatMap (·.blind)), given := unique (all.flatMap (·.given)), resolves := unique (all.flatMap (·.resolves))
     itself := [], note := if parts.all (·.note.isSome) then d.note else none
     ruleOf := let theirs := Std.HashMap.ofList (parts.flatMap fun e => e.holes.map fun h => (h.why, e.ruleOf h.why)); fun why => (theirs[why]?).getD (d.ruleOf why)
     grades := fun writes => all.foldl (fun m e => (e.grades writes).fold (·.insertIfNew · ·) m) ∅
