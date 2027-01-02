@@ -2,6 +2,7 @@ module
 
 public import Ir.Only
 public import Ir.Told
+public import Ir.Fits
 
 public section
 
@@ -107,14 +108,33 @@ variable (P : Program)
 /-- The words that a gap or a reference leads to. -/
 @[expose] def words : List String := once (P.units.flatMap fun u => (u.gaps.flatMap (·.dst) ++ u.refs.map (·.dst)).filterMap fun n => if n.text = "" && n.word != "" then some n.word else none)
 
-/-- All that a function can be which code outside gives, if it is called with so many arguments. -/
-@[expose] def away (n : Nat) : String := s!"functions that code outside of the project can have, for {n} arguments"
-/-- With how many arguments something is called that is no known function. -/
-@[expose] def counts : List Nat := (P.units.flatMap fun u => u.steps.filterMap fun | .call { callee := .value _, args, .. } => some args.length | _ => none).eraseDups
-/-- With how many arguments each function can be called as a value. Only Go insists on the number. A method is there with its object, `x.Run`, or takes it first, `T.Run`. -/
-@[expose] def sizes : HashMap String (List Nat) := .ofList (P.fns.filterMap fun F =>
-  if F.line.contains ".go:" then some (F.name.text, if F.method then [F.params.length, F.params.length - 1] else [F.params.length]) else none)
-@[expose] def fitting (sizes : HashMap String (List Nat)) (n : Nat) (f : String) : Bool := match sizes[f]? with | some ks => ks.contains n | none => true
+/-! Go gives a function only to a place with the same type. The reader says the type of each function, and of each place that is called, as a reference `form` with the
+signature. Where nobody says it, the number of arguments has to do. -/
+
+/-- The signature, or the number of arguments, as a call has it. -/
+abbrev Shape := String
+/-- The signature of each place that is called, and of each function. A method has two: it is there with its object, `x.Run`, or takes it first, `T.Run`. -/
+@[expose] def formsOf (us : List Unit) : HashMap Name (List String) :=
+  us.foldl (init := ∅) fun t u => u.refs.foldl (init := t) fun t r => if r.how == "form" then t.alter r.src fun o => some (r.at' :: o.getD []) else t
+@[expose] def shape (forms : HashMap Name (List String)) (p : Name) (args : List Name) : Shape := match forms[p]? with | some [s] => s | _ => toString args.length
+@[expose] def isForm (s : Shape) : Bool := s.startsWith "("
+
+/-- All that a function can be which code outside gives, if it is called in this way. -/
+@[expose] def away (n : Shape) : String := s!"functions that code outside of the project can have, {if isForm n then s!"of the type func{n}" else s!"for {n} arguments"}"
+/-- In which ways something is called that is no known function. -/
+@[expose] def counts : List Shape :=
+  let forms := formsOf P.units
+  once (P.units.flatMap fun u => u.steps.filterMap fun | .call { callee := .value p, args, .. } => some (shape forms p args) | _ => none)
+/-- In which ways each function can be called as a value. Only Go insists on the number. -/
+@[expose] def sizes : HashMap String (List Shape) :=
+  let forms := formsOf P.units
+  .ofList (P.fns.filterMap fun F =>
+    let ns := if F.line.contains ".go:" then (if F.method then [F.params.length, F.params.length - 1] else [F.params.length]).map toString else []
+    match ns ++ forms.getD F.name [] with | [] => none | ks => some (F.name.text, ks))
+/-- Two functions can have one name, such as in two versions of a package. So what is said of one is compared only with what is said in the same way. -/
+@[expose] def fitting (sizes : HashMap String (List Shape)) (n : Shape) (f : String) : Bool :=
+  let ks := (sizes.getD f []).filter (isForm · == isForm n)
+  ks.isEmpty || ks.any fun k => if isForm n then Fits.same k n else k == n
 
 /-- **What outside code can give there, where these are few.** Then each of them is a link of its own, and nothing is open. By the name of the group. -/
 @[expose] def near : HashMap String (List String) :=
@@ -145,6 +165,7 @@ structure Sites where
   asks : HashMap String (List Name)
 
 @[expose] def sites (us : List Unit) : Sites :=
+  let forms := formsOf us
   let blank : HashSet Name := .ofList (us.flatMap fun u => u.steps.filterMap fun | .dark d _ | .is d .any => some d | _ => none)
   us.foldl (init := ⟨∅, ∅⟩) fun t u => u.steps.foldl (init := t) fun t s => match s with
     | .call c =>
@@ -154,7 +175,7 @@ structure Sites where
       match c.callee with
       | .known _ => t
       | .value p => let r : Mitos.Region := if blank.contains p then .any else .group byHand
-        { t with ends := add [(unknown, r), (" calls a function that the library gives", if r = .group byHand then .group (away c.args.length) else r)] }
+        { t with ends := add [(unknown, r), (" calls a function that the library gives", if r = .group byHand then .group (away (shape forms p c.args)) else r)] }
       -- What a library gives has its methods from somebody who gave it to the library, and those are links.
       | .method _ m => { ends := add [(unknown, .group (byName m.word))], asks := t.asks.alter c.site.word fun o => let ms := o.getD []; some (if ms.contains m then ms else m :: ms) }
     | _ => t

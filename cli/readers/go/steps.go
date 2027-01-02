@@ -18,6 +18,7 @@ import (
 func (w *writer) function(f *ssa.Function) {
 	w.fn, w.name, w.n = f, nameOf(f), 0
 	d := Fn{Name: w.name, Line: w.at(f.Pos()), Method: f.Signature.Recv() != nil}
+	w.form(w.name, f.Signature, receiver(f.Signature))
 	for i, p := range f.Params {
 		q := ofType(Name{w.name.Unit, w.name.Word, fmt.Sprintf("%s(%d)", w.name.Text, i)}, p.Type())
 		d.Params = append(d.Params, q)
@@ -683,6 +684,7 @@ func (w *writer) call(i ssa.CallInstruction) {
 		s.Callee = Callee{IsCallee: CalleeKnown, Known: nameOf(f)}
 	default:
 		s.Callee = Callee{IsCallee: CalleeValue, Value: w.val(c.Value)}
+		w.form(s.Callee.Value, c.Signature(), nil)
 	}
 	for _, a := range args {
 		if t, ok := numbers(a); ok { // nothing leads through a number, and a library can have a text in a list of them

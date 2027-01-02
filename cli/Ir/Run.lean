@@ -703,7 +703,7 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
   -- **A library that calls something has it from the project, or from outside.** The first is a place that nobody knows. The second can only be if somebody is there, so it is a hole of its own.
   let theirs := S.goes.fold (init := (∅ : HashMap String (String × Bool))) fun m (a, b, w) =>
     if b == Program.dark && w.endsWith libraryGives then m.insert (P.says a w) ((w.dropEnd libraryGives.length).copy ++ " calls a function that code outside of the project gives", here.contains w) else m
-  let byLibrary := HashMap.ofList (P.counts.map fun n => (Program.away n, (s!"functions that a library has from the project, for {n} arguments", lent.filter (Program.fitting P.sizes n))))
+  let byLibrary := HashMap.ofList (P.counts.map fun n => (Program.away n, ((Program.away n).replace "code outside of the project can have" "a library has from the project", lent.filter (Program.fitting P.sizes n))))
   let facts := if out.isEmpty || given.isNone then facts else fromLibrary theirs byLibrary shown (if rels.contains "can-be" then "can-be" else "uses") facts
   -- A file that the build leaves out by a tag of the project can put only what it names into such a place, or a method. A person can say whether the build uses the tag.
   let tagged := (facts.foldl (init := (∅ : HashMap String String)) fun m f => match f with
@@ -735,7 +735,7 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
   let calls := (us.filter (own.contains ·.name)).flatMap fun u => u.fns.filterMap fun F => if out.contains F.name.text then
     some (F, Told.hole u.name "uses" (.name strangers) (.name (shown F.name.text)) (why F)) else none
   -- One that somebody calls here too gets only what these give it. For a question that starts there others can give it more.
-  let counts := HashSet.ofList P.counts
+  let (counts, forms) := (HashSet.ofList P.counts, Program.formsOf us)
   let more := (us.filter (own.contains ·.name)).flatMap fun u => u.fns.flatMap fun F =>
     if open'.contains F.name.text && !out.contains F.name.text then
       (hands.needs.getD F.name.text []).eraseDups.flatMap fun ask =>
@@ -763,7 +763,7 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
   let empty := source.flatMap fun u => u.steps.filterMap fun
     | .call c => if made.contains c.site.word || Program.isBox c.site.word || !c.site.text.contains ':' then none else
       let (p, dst) := match c.callee with
-        | .value p => (some p, if given.isSome && counts.contains c.args.length then Program.away c.args.length else Told.byHand)
+        | .value p => let s := Program.shape forms p c.args; (some p, if given.isSome && counts.contains s then Program.away s else Told.byHand)
         | .method p m => (if own.contains m.unit then some p else none, Told.byName m.word)
         | .known _ => (none, "")
       -- Nor does a type of the project fit, if all that is there comes from outside.
