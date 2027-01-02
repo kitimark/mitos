@@ -418,10 +418,6 @@ func (r *reader) compileWith(c command, name string, flags []string) (*module, e
 		return parse(name, f)
 	}
 	keep := append(slices.Clone(flags), "-O0", "-g", "-S", "-emit-llvm", "-w", "-flto", "-fwhole-program-vtables", "-Xclang", "-disable-llvm-passes", "-o", "-", file)
-	clang := os.Getenv("CLANG")
-	if clang == "" {
-		clang = "clang"
-	}
 	deps, err := os.CreateTemp("", "mitos-c")
 	if err != nil {
 		return nil, err
@@ -429,7 +425,7 @@ func (r *reader) compileWith(c command, name string, flags []string) (*module, e
 	deps.Close()
 	defer os.Remove(deps.Name())
 	keep = append(keep, "-MMD", "-MF", deps.Name())
-	x := exec.Command(clang, keep...)
+	x := exec.Command(clang(), keep...)
 	x.Dir = c.Directory
 	var errs strings.Builder
 	x.Stderr = &errs
@@ -465,13 +461,30 @@ func (r *reader) compileWith(c command, name string, flags []string) (*module, e
 	return m, err
 }
 
+// clang is the compiler: what CLANG says, or the first one in PATH that has the headers of C. Lean brings a clang without them, and `lake` puts it first.
+var clang = sync.OnceValue(func() string {
+	if c := os.Getenv("CLANG"); c != "" {
+		return c
+	}
+	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
+		c, err := exec.LookPath(filepath.Join(d, "clang"))
+		if err != nil {
+			continue
+		}
+		dir, err := exec.Command(c, "-print-resource-dir").Output()
+		if err != nil {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(strings.TrimSpace(string(dir)), "include", "stddef.h")); err == nil {
+			return c
+		}
+	}
+	return "clang"
+})
+
 // headers gives the source and the headers of a file that does not compile. One that is missing stays away.
 func (r *reader) headers(c command) []string {
-	clang := os.Getenv("CLANG")
-	if clang == "" {
-		clang = "clang"
-	}
-	x := exec.Command(clang, append(flagsOf(c), "-w", "-MM", "-MG", r.fileOf(c))...)
+	x := exec.Command(clang(), append(flagsOf(c), "-w", "-MM", "-MG", r.fileOf(c))...)
 	x.Dir = c.Directory
 	b, _ := x.Output()
 	out := []string{r.nameOf(c)}
