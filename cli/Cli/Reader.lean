@@ -349,7 +349,11 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
   let name := " and ".intercalate (rs.map (·.name))
   let file := s!"{if names then "names" else "walk"}{if direct then "T" else ""}{if alone then "" else "+"}_{"_".intercalate (rs.map (·.name))}"
   try
-    let facts ← keptFacts root s!"{file}{if calls.isEmpty then "" else s!"-{hash calls}"}" (kept.flatMap (·.keys)) do
+    -- What is asked of the disk here and not by a reader: which code there is, and for Go the text of files that no unit has, and of each go.mod.
+    let ofGo (f : String) : Bool := rs.any (·.name == "go") && (f.endsWith ".go" || ["go.mod", "go.work"].contains (f.splitOn "/").getLast!)
+    let code := onDisk.filter fun f => ofGo f || rs.any (named · f) || [".lean", ".h", ".hpp"].any (f.endsWith ·)
+    let texts ← answers root ((code.filter ofGo).map .file)
+    let facts ← keptFacts root s!"{file}{if calls.isEmpty then "" else s!"-{hash calls}"}" (("", hash (code, texts)) :: kept.flatMap (·.keys)) do
       let all ← told.mapM fun (_, who, k) => return (who, ← k.load)
       let us := all.flatMap (·.2)
       let whose := Std.HashMap.ofList (all.flatMap fun (who, us) => us.map fun u => (u.name, who))

@@ -161,10 +161,17 @@ def Inside.next (I : Inside) (f : String) (loose : Bool := false) : List (Name �
   -- What a row makes has it from who called the row, as `http.StripPrefix(path, h)`.
   let given (q : Name) : Bool := f.startsWith "‹" || I.given q
   let mine (a : Name) : Bool := (I.params.getD f []).contains a || (I.ways.defs.getD a []).any fun | .copy b => (I.params.getD f []).contains b | _ => false
-  ((I.calls.getD f []).filterMap fun c => match c.callee with
+  let whole := ((I.calls.getD f []).filterMap fun c => match c.callee with
     | .value q => if (loose || c.args.length == I.arity.getD f 0) && c.args.any mine && given q then some (q, none) else none
     | .method q m => if (m.word == "ServeHTTP" || m.word == ofProject "ServeHTTP") && (c.args.drop 1).any mine && given q then some (q, some m) else none
     | _ => none).eraseDups
+  -- `wrap(a.stats)` gives a handler that writes what `f(r)` says. Who reads the route means `stats`, and what else the one around it does is still said of the operation.
+  let adapted := match I.params.getD f [] with
+    | [_, r] => if !whole.isEmpty || loose then [] else ((I.calls.getD f []).filterMap fun c => match c.callee, c.args with
+      | .value q, [a] => if (a == r || (I.ways.defs.getD a []).any (fun | .copy b => b == r | _ => false)) && given q then some (q, none) else none
+      | _, _ => none).eraseDups
+    | _ => []
+  if adapted.length == 1 then adapted else whole
 
 /-- The handlers behind the middleware at these functions, and this middleware. -/
 def Inside.behind (I : Inside) (base : List Name) : Nat → List Served → StateT Nat Option (List Served × List String)
