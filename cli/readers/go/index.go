@@ -519,6 +519,14 @@ func (r *reader) packages(m *module, ps []*packages.Package, through, dirs []str
 		}
 		u.source = append(append(u.source, p.GoFiles...), p.OtherFiles...)
 		u.source = append(u.source, p.IgnoredFiles...) // `leftOut` reads them
+		if len(p.Errors) > 0 {                         // it can be a file that Go does not name, such as a test with the name of another package
+			es, _ := os.ReadDir(filepath.Dir(files[0]))
+			for _, e := range es {
+				if strings.HasSuffix(e.Name(), ".go") {
+					u.source = append(u.source, filepath.Join(filepath.Dir(files[0]), e.Name()))
+				}
+			}
+		}
 		if u.mod != m {
 			// Two modules read it, and it can be in another folder for each. Two versions of a library count as one.
 			if f := files[0]; filepath.Dir(f) != filepath.Dir(u.files[0]) && !slices.Contains(u.twice, f) && !strings.Contains(f+u.files[0], "/pkg/mod/") {
@@ -653,6 +661,9 @@ func (r *reader) fromWord(name string) string {
 		folders := map[string]bool{}
 		for _, f := range u.source {
 			folders[filepath.Dir(f)] = true
+		}
+		if len(u.files) > 0 { // the one that is read, if two have this name
+			fmt.Fprintln(h, filepath.Dir(u.files[0]))
 		}
 		fmt.Fprintln(h, name, sorted(folders))
 		for _, i := range slices.Concat(u.imports, u.libs) {
