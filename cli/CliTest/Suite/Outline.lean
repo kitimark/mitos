@@ -103,6 +103,13 @@ def outline_ : Suite where
     p.case "JSON has the place of each name, and the large parts only on request" do
       let r ← p.run ["ask", "app.Server.Get", "--json"]; r.says ["\"at\": \"app/app.go:21\"", "\"left_out\"", "hops: "]; r.silent "\"hops\":"
       let r ← p.run ["ask", "app.Server.Get", "--json", "--all"]; r.says ["\"hops\":"]; r.silent "left_out"
+    let s ← c.project "sides" [("go.mod", "module x.test/shop\n\ngo 1.24\n"), ("main.go", "package main\n\nimport \"net/http\"\n\nfunc list(w http.ResponseWriter, r *http.Request) { load() }\n\nfunc load() {}\n\nfunc main() { http.HandleFunc(\"GET /api/list\", list) }\n"),
+      ("web/app.ts", "export function show() { return fetch(\"/api/list\"); }\n"), ("web/tsconfig.json", "{ \"compilerOptions\": { \"strict\": true } }\n")]
+    s.case "the pages beside a server that take too long open only what goes over HTTP" do
+      let r ← s.runWith #[("MITOS_OTHER_SIDE_MS", some "0")] ["ask", "shop.load", "--back"]; r.code? 0 "without the pages"
+      r.says ["shop.list", "over HTTP", "the walk through ts failed: it did not end in time", "--lang typescript"]; r.silent "app.show"; r.silent "nobody read"
+      expect "the part without HTTP is as whole as before" (has r.out "missing: none") r.show
+      let r ← s.run ["ask", "shop.load", "--back"]; r.code? 0 "and then with them"; r.says ["app.show  web/app.ts:1"]; r.silent "did not end in time"
     -- Each side alone says "none", and the other one has a use.
     let q ← c.project "cgo" [("go.mod", "module x.test/app\n\ngo 1.25\n"), ("run.c", "extern void Save(void);\nint twice(int x) { return 2 * x; }\nint once(int x) { return x; }\nvoid run(void) { Save(); }\n"),
       ("main.go", "package main\n\n// void run(void);\n// int twice(int);\nimport \"C\"\n\n//export Save\nfunc Save() {}\n\nfunc twice() int { return int(C.twice(2)) }\n\nfunc main() { C.run(); twice() }\n")]
