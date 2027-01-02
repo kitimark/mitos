@@ -102,7 +102,16 @@ def Told.reason (t : Told) (sends : Bool) : String := if t.why != "" then t.why 
   | false, true => "sends, and it is not known for which operation"
   | false, false => "serves an operation that is not known"
 
-def Project.calls (P : Project) : List Call := P.units.flatMap fun u => u.steps.filterMap fun | .call c => if P.idle c then none else some c | _ => none
+/-- The methods that somebody calls where the values say whose it is. -/
+def Project.asked (P : Project) : HashSet String := .ofList (P.units.flatMap fun u => u.steps.filterMap fun | .call { callee := .method _ m, site, .. } => if site.text == "" then none else some ((m.word.dropSuffix? (ofProject "")).map (·.copy) |>.getD m.word) | _ => none)
+/-- This is in a function that Go makes for a method of something inside a struct, such as `app.Handle` of `struct{ *http.ServeMux }`, and nobody calls one with this name by an
+interface. A call that names it goes to the router itself, so a route here is none. -/
+def unasked (asked : HashSet String) (c : Call) : Bool := c.site.text == "" && match c.site.word.dropSuffix? " (by its field)" with
+  | some f => !asked.contains ((f.copy.splitOn ".").getLastD "")
+  | none => false
+def Project.calls (P : Project) : List Call :=
+  let asked := P.asked
+  P.units.flatMap fun u => u.steps.filterMap fun | .call c => if P.idle c || unasked asked c then none else some c | _ => none
 
 /-- The functions that run if somebody runs a value of these. -/
 def handlersOf (P : Project) (vs : List Val) (deep : Bool := false) : List String :=
