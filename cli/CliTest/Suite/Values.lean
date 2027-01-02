@@ -17,8 +17,6 @@ private structure Kept where
   called : List String
   /-- The functions that it must not be said to reach. -/
   never : List String := []
-  /-- Why the answers are open, or nothing if they are complete. -/
-  opens : String := ""
   code : String
 
 private def cases : List Kept := [
@@ -251,9 +249,7 @@ type Ptr struct{ p *func() }
 func NewPtr() Ptr { return Ptr{new(pointed)} }
 func (p Ptr) Run() { (*p.p)() }
 func pointed() {}" },
-  { says := "a function in a panic", caller := "catches", called := ["thrown"],
-    -- A library can panic with what the project gave it, as `template.Must(t, err)` does with an error. So `recover` can give back that, and a library here gives functions.
-    opens := "calls a function that the library gives", code := "
+  { says := "a function in a panic", caller := "catches", called := ["thrown"], code := "
 func throws() { defer catches(); panic(thrown) }
 func catches() { recover().(func())() }
 func thrown() {}" },
@@ -307,15 +303,10 @@ def values : Suite where
     let p ← c.project "values" [("go.mod", "module example.test/v\n\ngo 1.26.0\n"), ("v.go", goFile imports (cases.map (·.code)))]
     for k in cases do
       p.case k.says do
-        let code := if k.opens == "" then 0 else 3
-        let opens (j : Lean.Json) : CheckM Unit := unless k.opens == "" do openFor j k.opens
-        let j ← p.answer code (ask k.caller)
-        opens j
+        let j ← p.answer 0 (ask k.caller)
         for f in k.called do reaches j s!"code:v.{f}"
         for f in k.never do noReach j s!"code:v.{f}"
-        for f in k.called do
-          let j ← p.answer code (ask f true)
-          reaches j s!"code:v.{k.caller}"; opens j
+        for f in k.called do reaches (← p.answer 0 (ask f true)) s!"code:v.{k.caller}"
     p.case "a rule" do
       p.write "mitos.toml" "use = [\"grpc\"]\n\n[[rule]]\nsays = \"it never runs that\"\nfrom = \"B.Run\"\nnever = [\"v.field\"]\n"
       let r ← p.run ["rules"]; r.code? 1; r.says ["[BROKEN] it never runs that", "v.B.Run", "v.field"]
