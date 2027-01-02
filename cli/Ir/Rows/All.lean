@@ -161,7 +161,7 @@ def withMembers (us : List Unit) : List Unit := Id.run do
         for at_ in (["." ++ n] ++ if o.text.startsWith "library js." then ["{*}"] else []) do more := .is (o.sub at_) (.func ⟨"library", n, f⟩) :: more
       if o.text == "library axios.axios" || o.text == "library axios.default" then more := .is (o.sub ".defaults") (.obj ⟨"", "", "‹shared› axios"⟩ 0) :: more
       -- What a package has under a name that is computed, nobody says.
-      unless o.text.startsWith "library js." do more := .is (o.sub "{*}") .any :: more
+      unless o.text.startsWith "library js." do more := .is (o.sub "{*}") (.obj ⟨"", "", "outside"⟩ 0) :: more
     out := (if more.isEmpty then u else { u with steps := u.steps ++ more }) :: out
   return out.reverse
 
@@ -170,15 +170,68 @@ def holds (s : Step) : Step := match s with
   | .is d (.obj o n) => if o.text == "outside" && d.text == "net/http.DefaultServeMux" then .is d (.obj ⟨"", "", "‹shared› " ++ d.text⟩ n) else s
   | _ => s
 
+/-- Is an object kept beside another one here? Then each read of a part in the code has more steps. -/
+def heavy (k : Script.Kept) : Bool := k.parts || k.proxies || k.descriptions "*"
+
+/-- The units in groups: two are in one if one of them names something of the other one, or if one writes a part of the global object, or of an object of a library, that the other one
+reads. An object of one group gets to another one only through code outside, and what comes from there is `outside` and not that object. What is thrown is left out, or each file with a
+`catch` would be in one group: an object with a handler or a prototype of its own that is thrown through a library into a program that does not know it has too few steps. -/
+def groups (us : List Unit) : Std.HashMap String Nat := Id.run do
+  let units : Std.HashSet String := .ofList (us.map (·.name))
+  let isGlobal (n : Name) : Bool := n.unit == "" && n.text.startsWith "far ."
+  -- `set library js.URL.search` with a value writes a part `.search`. A text is no object.
+  let objects := us.map fun u => (u, Std.HashSet.ofList (u.steps.flatMap fun (s : Step) => match s with | .is d (.text _) | .is d (.mix _) | .join d _ _ => if d.unit == u.name then [] else [d.text] | .is d _ | .copy d _ | .load d _ _ | .dark d _ => [d.text] | .call c => c.outs.map (·.text) | .store .. => []))
+  let given (objects : Std.HashSet String) (s : Step) : Option String := match s with
+    | .call { callee := .known f, args := _ :: v :: _, .. } => if f.text.startsWith "set library " && v.text != "" && (v.unit == "" || v.word != "" || objects.contains v.text) then some ("." ++ (f.text.splitOn ".").getLast!) else none
+    | _ => none
+  let written : Std.HashSet String := objects.foldl (init := ∅) fun m (u, os) => u.steps.foldl (init := m) fun m s => match s with
+    | .copy d _ => if isGlobal d then m.insert d.text else m
+    | s => (given os s).elim m m.insert
+  let mut near : Std.HashMap String (List String) := ∅
+  for (u, os) in objects do
+    let named (n : Name) : Option String := if n.unit == u.name then none else if units.contains n.unit then some n.unit else if isGlobal n && written.contains n.text then some n.text else none
+    let names (s : Step) : List Name := match s with
+      | .copy d s => [d, s] | .load d p _ => [d, p] | .store p _ s => [p, s] | .join d a b => [d, a, b] | .dark d _ => [d]
+      | .is d v => d :: (match v with | .func f => [f] | .obj o _ => [o] | _ => [])
+      | .call c => (match c.callee with | .known f => [f] | .value p => [p] | .method p _ => [p]) ++ c.args ++ c.outs
+    let mut to : Std.HashSet String := .ofList (u.imports.filter units.contains)
+    for s in u.steps do
+      for n in names s do if let some x := named n then to := to.insert x
+      if let some x := (match s with | .load _ _ f => if written.contains f then some f else none | s => given os s) then to := to.insert x
+    for x in to do near := (near.insert u.name (x :: near.getD u.name [])).insert x (u.name :: near.getD x [])
+  let mut of_ : Std.HashMap String Nat := ∅
+  for (u, i) in us.zipIdx do
+    let mut todo := [u.name]
+    repeat
+      let x :: rest := todo | break
+      todo := rest
+      unless of_.contains x do
+        of_ := of_.insert x i
+        todo := near.getD x [] ++ todo
+  return of_
+
+/-- The rows of each unit. A file that keeps something beside an object makes them longer only for the units that it is connected with. Groups that keep the same share one table. -/
+def rowsIn (us : List Unit) (own : String → Bool) : List (List Unit × Script.Kept × Once Name (Option Row)) :=
+  let make (us : List Unit) := let kept := keptIn us; (us, kept, find own kept)
+  if !heavy (keptIn us) then [make us] else
+  let of_ := groups us
+  let by' := us.foldr (init := (∅ : Std.HashMap Nat (List Unit))) fun u m => let i := of_.getD u.name 0; m.insert i (u :: m.getD i [])
+  let sign (us : List Unit) : Nat := let k := keptIn us; (if k.parts then 1 else 0) + (if k.proxies then 2 else 0) + (if k.descriptions "*" then 4 else 0)
+  let signs : Std.HashMap Nat Nat := by'.fold (init := ∅) fun m i us => m.insert i (sign us)
+  (List.range 8).filterMap fun k => match us.filter fun u => signs.getD (of_.getD u.name 0) 0 == k with | [] => none | us => some (make us)
+
 def grown (us : List Unit) (own : String → Bool) : List Unit :=
-  let kept := keptIn us
-  let rows := find own kept
+  let tables := rowsIn us own
+  let of_ : Std.HashMap String Nat := .ofList (tables.zipIdx.flatMap fun ((us, _), i) => us.map fun u => (u.name, i))
+  let rowsOf (u : Unit) : Script.Kept × Once Name (Option Row) := (tables[of_.getD u.name 0]?).elim ({}, find own) (·.2)
   -- A read of a part runs nothing if no unit has a getter of this name and nothing is kept beside an object. Most calls of a program in JavaScript are such ones.
-  let idle (s : Step) : Bool := match s with | .call c => (match c.callee with | .method _ m => m.unit == "" && isPart m.text && !kept.hooked m.word && (rows.ask m).isNone | _ => false) | _ => false
-  let us := us.map fun u => { u with steps := u.steps.filter (!idle ·) }
+  let idle (kept : Script.Kept) (rows : Once Name (Option Row)) (s : Step) : Bool :=
+    match s with | .call c => (match c.callee with | .method _ m => m.unit == "" && isPart m.text && !kept.hooked m.word && (rows.ask m).isNone | _ => false) | _ => false
+  let us := us.map fun u => let (k, r) := rowsOf u; { u with steps := u.steps.filter (!idle k r ·) }
   let us := us.map fun u => { u with steps := u.steps.map holds }
   let us := withMembers (Format.withFills Go.canon (Format.withUnset <| Format.withUrls (us.map (Format.withTags <| Format.withFormats Go.canon ·))))
-  let f := rows.ask
-  methods own f (us.map (·.withRows f))
+  -- The methods of a library that stand once for the whole program have the most that any of them needs.
+  let most := (tables.getLast?).elim (find own) (·.2.2)
+  methods own most.ask (us.map fun u => u.withRows (rowsOf u).2.ask)
 
 end Ir.Rows
