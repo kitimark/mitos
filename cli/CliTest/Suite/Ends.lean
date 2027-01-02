@@ -28,7 +28,7 @@ def ends : Suite where
     p.case "a handler that sends a request, and a redirect" do
       p.append "srv/b.go" "\nfunc Serve(w http.ResponseWriter, r *http.Request) { rules(); http.Redirect(w, r, \"/x\", 302) }\nfunc Main() { http.HandleFunc(\"GET /page\", Serve); http.ListenAndServe(\":1\", nil) }\n"
       let r ← p.run ["ask", "GET /page"]; r.says ["operation GET /{prefix}/rules  srv/b.go:6", "DEAD END, no code that was read serves it:"]
-      reaches (← p.answer 0 ["ask", "GET /page"]) "operation:GET /{prefix}/rules"
+      let j ← p.answer 0 ["ask", "GET /page"]; reaches j "operation:GET /{prefix}/rules"; reaches j "operation:GET /x"
     p.case "two of them" do
       (← p.run ["ask", "srv.Page"]).says ["missing: none", "over HTTP: 2 operations more", "operation GET /{prefix}/other  srv/b.go:7", "operation GET /{prefix}/rules  srv/b.go:6"]
       (← p.run ["ask", "srv.rules", "--back"]).silent "over HTTP"
@@ -48,9 +48,10 @@ def ends : Suite where
     p.case "a proxy in Go" do
       p.append "srv/a.go" "\nfunc Proxy(u *url.URL) http.Handler { return httputil.NewSingleHostReverseProxy(u) }\n"
       p.edit "srv/a.go" "import \"net/http\"" "import (\n\t\"net/http\"\n\t\"net/http/httputil\"\n\t\"net/url\"\n)"
-      -- The proxy is code of Go itself, and it sends what comes to it.
+      -- The proxy is code of Go itself, and it sends what comes to it. Which operation that is depends on who asks, so the answer is open.
       p.append "srv/a.go" "\nfunc Front(u *url.URL) { http.ListenAndServe(\":2\", Proxy(u)) }\n"
-      reaches (← p.answer 0 ["ask", "srv.Front"]) "code:(*net/http/httputil.ReverseProxy).ServeHTTP"
+      let j ← p.answer 3 ["ask", "srv.Front"]; reaches j "code:(*net/http/httputil.ReverseProxy).ServeHTTP"
+      openFor j "srv/a.go:15 sends an HTTP request with net/http/httputil.NewSingleHostReverseProxy, and which operation that is, is not known"
     -- Whoever knows the operation of a request gives a link from the same place, and then the walk goes on there.
     p.case "a request that is followed" do
       p.write "mitos.toml" (config ++ "\n[[link]]\nrel = \"sends\"\nfrom = \"srv.other\"\nto = \"x.S/Other\"\nat = \"srv/b.go:7\"\n")
