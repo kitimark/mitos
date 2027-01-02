@@ -1002,6 +1002,14 @@ def callsParameter (us : List Unit) : List Unit :=
             return { src := p, dst := ← values[a.text]?, how := "can-be", at' := site.text }
           | _ => [] }
 
+/-- Where a function calls a value, such as `c(1)` with `c` from a list. The line names nobody who runs there, so an answer about names says how many of these it left out. It is a link
+from the function to itself with a relation of its own (`Cli.callsValue`), and no search goes along it. -/
+def valueCalls (shown who : String → String) (reads : String → Bool) (us : List Unit) : List Cli.Fact := us.flatMap fun u =>
+  let calls := u.steps.filterMap fun
+    | .call { callee := .value _, site, .. } => if reads ((site.text.splitOn ":").headD "") then some (Told.link u.name Cli.callsValue (shown site.word) (shown site.word) site.text) else none
+    | _ => none
+  if calls.isEmpty then [] else .read u.name Cli.callsValue (who u.name) :: calls
+
 /-- The facts for a question about who names a thing. Nothing runs in it, so nothing is solved. `by_` resolved the names, if nobody can know more than that. -/
 def named (shown : String → String) (rels : List String) (who : String → String) (refs : String → Option String) (by_ : Option String) (us : List Unit) : List Cli.Fact :=
   let P : Program := { rules := {}, units := Fits.join (callsParameter us), ans := default, shown, rels, who, refs }
