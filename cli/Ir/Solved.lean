@@ -34,6 +34,9 @@ structure Net (σ : Type) where
   tried : ST.Ref σ (HashSet (Nat × Nat))
   rings : ST.Ref σ (Array (Nat × Nat))
   facts : ST.Ref σ Nat
+  /-- Of two places that became one: who waited at the second one, where it led, and what these did not hear yet. -/
+  late : ST.Ref σ (Array (Nat × List Nat × List Nat × List Nat))
+
 
 variable {σ : Type}
 
@@ -81,26 +84,29 @@ def Net.pour (N : Net σ) (a q : Nat) (vs : List Nat) : ST σ _root_.Unit := do
   if sets[q]!.size > 1 && sets[a]!.size == sets[q]!.size then
     unless (← N.tried.get).contains (a, q) do N.tried.modify (·.insert (a, q)); N.rings.modify (·.push (q, a))
 
-/-- Makes one place of two. -/
+/-- Makes one place of two. What was told on one side is told there no more: each side hears of what only the other one had. -/
 def Net.one (N : Net σ) (a b : Nat) : ST σ _root_.Unit := do
   let a ← N.root a
   let b ← N.root b
   if a == b then return
   let size (i : Nat) : ST σ Nat := return (← N.vals.get)[i]!.size + (← N.to.get)[i]!.size
   let (a, b) := if (← size a) < (← size b) then (b, a) else (a, b)
-  let take (r : ST.Ref σ (Array Bag)) : ST σ (List Nat) := do let l := (← r.get)[b]!.list; r.modify (·.set! b {}); return l
+  let take (r : ST.Ref σ (Array Bag)) : ST σ Bag := do let l := (← r.get)[b]!; r.modify (·.set! b {}); return l
   N.up.modify (·.set! b a)
   let vb ← take N.vals
-  let wb ← take N.acts
-  let tb ← take N.to
+  let wb := (← take N.acts).list
+  let tb := (← take N.to).list
+  let nb := HashSet.ofArray (← N.new.get)[b]!
   N.new.modify (·.set! b #[])
-  -- Each side has to hear of what only the other one had. Who hears a thing again takes no harm.
-  for w in wb do N.acts.modify (·.modify a fun s => if s.has w then s else s.add w)
+  let na := HashSet.ofArray (← N.new.get)[a]!
+  -- What `a` has and waits with, and what comes now, all hear. The rest of `a` only who was at `b`.
+  let less := (← N.vals.get)[a]!.list.filter fun v => !na.contains v && (!vb.has v || nb.contains v)
+  for v in vb.list do N.put a v
+  for w in wb do
+    N.acts.modify (·.modify a fun s => if s.has w then s else s.add w)
   for t in tb do N.to.modify (·.modify a fun s => if s.has t then s else s.add t)
-  for v in vb do N.put a v
-  let all := (← N.vals.get)[a]!.list
-  N.new.modify (·.set! a all.toArray)
-  N.work.modify (·.push a)
+  unless less.isEmpty || wb.isEmpty && tb.isEmpty do N.late.modify (·.push (a, wb, tb, less))
+  unless na.isEmpty do N.work.modify (·.push a)
 
 /-- Is there a way from `a` to `b`? Then all on it are one. -/
 partial def Net.ring (N : Net σ) (a b : Nat) : ST σ _root_.Unit := do
@@ -125,6 +131,46 @@ partial def Net.ring (N : Net σ) (a b : Nat) : ST σ _root_.Unit := do
   let (yes, _) ← go a ∅
   if yes then N.one a b
 
+/-- All places that lead to each other become one (Tarjan). `ring` finds only those that one new way closes. -/
+def Net.rounds (N : Net σ) : ST σ _root_.Unit := do
+  let n := (← N.up.get).size
+  let mut root := Array.replicate n 0
+  for i in [0:n] do root := root.set! i (← N.find i)
+  let to ← N.to.get
+  let mut num := Array.replicate n 0   -- 0: not seen
+  let mut low := Array.replicate n 0
+  let mut on := Array.replicate n false
+  let mut stack : Array Nat := #[]
+  let mut k := 0
+  let mut pairs : Array (Nat × Nat) := #[]
+  for s in [0:n] do
+    if root[s]! != s || num[s]! != 0 then continue
+    k := k + 1
+    num := num.set! s k; low := low.set! s k; on := on.set! s true; stack := stack.push s
+    let mut path : Array (Nat × List Nat) := #[(s, to[s]!.list)]
+    repeat
+      let some (x, ys) := path.back? | break
+      path := path.pop
+      match ys with
+      | y :: ys =>
+        path := path.push (x, ys)
+        let y := root[y]!
+        if num[y]! == 0 then
+          k := k + 1
+          num := num.set! y k; low := low.set! y k; on := on.set! y true; stack := stack.push y
+          path := path.push (y, to[y]!.list)
+        else if on[y]! then low := low.set! x (min low[x]! num[y]!)
+      | [] =>
+        if let some (p, _) := path.back? then low := low.set! p (min low[p]! low[x]!)
+        if low[x]! == num[x]! then
+          repeat
+            let y := stack.back!
+            stack := stack.pop
+            on := on.set! y false
+            if y == x then break
+            pairs := pairs.push (x, y)
+  for (a, b) in pairs do N.one a b
+
 /-- The clauses that wait, until each is true of the net. -/
 def Net.take (N : Net σ) (L : Rules) (K : Code) : ST σ _root_.Unit := do
   repeat
@@ -147,6 +193,23 @@ def Net.take (N : Net σ) (L : Rules) (K : Code) : ST σ _root_.Unit := do
         for v in (← N.vals.get)[p]!.list do
           for c in react L K w (← N.val.get)[v]! do N.todo.modify (·.push c)
 
+/-- Who waits tells what is new, and who stood at a place that is now one with another one. -/
+def Net.tell (N : Net σ) (L : Rules) (K : Code) (p : Nat) (acts to vs : List Nat) : ST σ _root_.Unit := do
+  for q in to do
+    let q ← N.root q
+    if q != p then N.pour p q vs
+  for w in acts do
+    let w := (← N.act.get)[w]!
+    for v in vs do
+      for c in react L K w (← N.val.get)[v]! do N.todo.modify (·.push c)
+      N.take L K
+/-- Joins what has to be one, and tells each side what the other one had. -/
+def Net.join (N : Net σ) (L : Rules) (K : Code) : ST σ _root_.Unit := do
+  repeat
+    let some (a, acts, to, vs) := (← N.late.get).back? | break
+    N.late.modify (·.pop)
+    N.tell L K (← N.root a) acts to vs
+
 /-- A place that only one copy writes has what the place has that it is copied from. -/
 def copies (us : List Unit) : HashMap Name Name := Id.run do
   let mut wrote : HashMap Name (Option Name) := ∅
@@ -164,15 +227,23 @@ def copies (us : List Unit) : HashMap Name Name := Id.run do
 def solved (L : Rules) (K : Code) (us : List Unit) (stop : Nat) : Ans × Nat := runST fun σ => do
   let N : Net σ := { place := ← ST.mkRef ∅, valId := ← ST.mkRef ∅, val := ← ST.mkRef #[], actId := ← ST.mkRef ∅, act := ← ST.mkRef #[], up := ← ST.mkRef #[],
                      vals := ← ST.mkRef #[], new := ← ST.mkRef #[], acts := ← ST.mkRef #[], to := ← ST.mkRef #[], goes := ← ST.mkRef ∅, work := ← ST.mkRef #[],
-                     todo := ← ST.mkRef #[], tried := ← ST.mkRef ∅, rings := ← ST.mkRef #[], facts := ← ST.mkRef 0 }
+                     todo := ← ST.mkRef #[], tried := ← ST.mkRef ∅, rings := ← ST.mkRef #[], facts := ← ST.mkRef 0,
+                     late := ← ST.mkRef #[] }
   for (d, x) in copies us do N.one (← N.idOf x) (← N.idOf d)
   for c in start L K us do
     N.todo.modify (·.push c)
     N.take L K
+  N.join L K
   -- First in, first out: a place that waits collects what comes to it, and tells it once.
   let mut now : Array Nat := #[]
   let mut at' := 0
+  -- A search of all places costs as much as some 100,000 facts.
+  let mut next := 500000
   repeat
+    if (← N.facts.get) > next then
+      next := next + next / 3
+      N.rounds
+      N.join L K
     if at' ≥ now.size then
       now ← N.work.get
       at' := 0
@@ -184,17 +255,11 @@ def solved (L : Rules) (K : Code) (us : List Unit) (stop : Nat) : Ans × Nat := 
     let vs := (← N.new.get)[p]!.toList
     N.new.modify (·.set! p #[])
     if vs.isEmpty then continue
-    for q in (← N.to.get)[p]!.list do
-      let q ← N.root q
-      if q != p then N.pour p q vs
-    for w in (← N.acts.get)[p]!.list do
-      let w := (← N.act.get)[w]!
-      for v in vs do
-        for c in react L K w (← N.val.get)[v]! do N.todo.modify (·.push c)
-        N.take L K
+    N.tell L K p (← N.acts.get)[p]!.list (← N.to.get)[p]!.list vs
     let rs ← N.rings.get
     N.rings.set #[]
     for (a, b) in rs do N.ring a b
+    N.join L K
   -- All numbers become those of the place that they are one with. Each part is taken out, so that it is not there twice.
   let take {α : Type} (x : ST.Ref σ α) (e : α) : ST σ α := x.modifyGet fun a => (a, e)
   take N.tried ∅ |> discard
