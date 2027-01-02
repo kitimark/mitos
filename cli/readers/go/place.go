@@ -32,7 +32,48 @@ const indexed = 1000 // longer arrays have no numbers
 
 func elemOf(v ssa.Value) types.Type { return under(v.Type()).(*types.Pointer).Elem() }
 
-func arrayOf(t types.Type) *types.Array   { a, _ := t.Underlying().(*types.Array); return a }
+// arrayOf is the array that a value of this type is. A type parameter for arrays of more than one length is the longest of them.
+func arrayOf(t types.Type) *types.Array {
+	if p, ok := types.Unalias(t).(*types.TypeParam); ok {
+		return longest(p.Constraint())
+	}
+	a, _ := t.Underlying().(*types.Array)
+	return a
+}
+
+func longest(t types.Type) (long *types.Array) {
+	switch u := t.Underlying().(type) {
+	case *types.Array:
+		return u
+	case *types.Interface:
+		for e := range u.EmbeddedTypes() { // all of them are true, so each one that says something says enough
+			var ts []types.Type
+			if x, ok := types.Unalias(e).(*types.Union); ok {
+				for y := range x.Terms() {
+					ts = append(ts, y.Type())
+				}
+			} else {
+				ts = append(ts, e)
+			}
+			var of *types.Array
+			for _, t := range ts {
+				a := longest(t)
+				if a == nil || of != nil && !types.Identical(a.Elem(), of.Elem()) {
+					of = nil
+					break
+				}
+				if of == nil || a.Len() > of.Len() {
+					of = a
+				}
+			}
+			if of != nil {
+				return of
+			}
+		}
+	}
+	return nil
+}
+
 func structOf(t types.Type) *types.Struct { s, _ := t.Underlying().(*types.Struct); return s }
 
 // cell is the place that an address names. If it is not known, it can have a field all the same.
@@ -65,6 +106,9 @@ func (w *writer) cell(v ssa.Value) cell {
 	case *ssa.FieldAddr:
 		c := w.cell(v.X)
 		s := elemOf(v.X)
+		if structOf(s) == nil {
+			panic("a field of a type parameter is not followed")
+		}
 		c.field, c.of, c.sub, c.star, c.size, c.flat = structOf(s).Field(v.Field), typeName(s), "", nil, 0, false
 		c.at.Text += "." + c.of + "." + c.field.Name()
 		return size(c)

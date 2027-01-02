@@ -132,7 +132,7 @@ when = "every pull request that changes cli, this file or a manifest"
 run = "lake --dir cli test"
 when = "every pull request that changes cli, this file or its test data"
 # The suite Get packs the program as cli-release.yml does. That one runs on macOS too, after a merge into main.
-also = ["lake --dir cli build --wfail mitos-cli-test", "lake --dir cli build --wfail mitos", "lake --dir cli exe mitos"]
+also = ["lake --dir cli test -- --part rest", "lake --dir cli test -- --part cases", "lake --dir cli build --wfail mitos-cli-test", "lake --dir cli build --wfail mitos", "lake --dir cli exe mitos"]
 package = "cli"
 targets = ["@default", "@test"]
 builds = ["cli/examples/**", "cli/readers/lean/**", "cli/readers/proof/**"]

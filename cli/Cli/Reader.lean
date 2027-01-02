@@ -39,6 +39,8 @@ structure Reader where
   rels : List String
   /-- The program that it needs, and how to ask for its version. It is asked in the project, which can choose one. -/
   tool : Option (String × String) := none
+  /-- The reader looks for that program itself and says its version, so the answer names the one that was used. -/
+  saysTool : Bool := false
   /-- What is built is another program for another version of it. -/
   compiled : Bool := true
   source : List (String × String)
@@ -73,7 +75,7 @@ def readers : List Reader := [
     build := ("go", ["build", "-o", "reader", "."]) },
   -- Clang says what each file does, and the reader is a program in Go that reads that. A project in C without Clang has no answer.
   { name := "c", file := "compile_commands.json", endings := [".c", ".cc", ".cpp", ".cxx"], rels := ["uses", "can-be", "takes"] ++ crossing
-    tool := some ("clang", "--version"), compiled := false
+    saysTool := true, compiled := false
     -- A few files of C next to a program in Go must not need Clang: Go says itself which symbols it needs, and those stay open. So a failure opens nothing else.
     meets := some "import \"C\""
     source := [("asked.go", include_str ".." / "readers" / "c" / "asked.go"),
@@ -216,9 +218,9 @@ private def Reader.failed (r : Reader) (root why : String) (what := "reader") : 
 def contract : UInt64 := hash [include_str ".." / "Ir" / "Basic.lean", include_str "Codec.lean"]
 
 /-- A walk follows what runs, and the values say that. So a name that is only written is no step of one, but for a language without steps. -/
-def walkRefs (how : String) : Option String := if ["has", "asks", "form", "uses", "can-be", "gives", "imports", "type", "written", "text", "markup"].contains how then none else some how
+def walkRefs (how : String) : Option String := if [encloses, enclosesNameless, "has", "asks", "form", "uses", "can-be", "gives", "imports", "type", "written", "text", "markup"].contains how then none else some how
 /-- Who has to change something looks at each place that names it. -/
-def directRefs (how : String) : Option String := if ["gives", "imports", "type", "written", "text", "markup"].contains how then some "uses" else some how
+def directRefs (how : String) : Option String := if [encloses, enclosesNameless].contains how then none else if ["gives", "imports", "type", "written", "text", "markup"].contains how then some "uses" else some how
 
 /-- What an answer is said to rest on. `version` is what the program of the reader says of itself. -/
 def Reader.says (r : Reader) (version : String) (tests : Bool) : String :=
@@ -235,6 +237,7 @@ def Reader.says (r : Reader) (version : String) (tests : Bool) : String :=
 private def unitsOfAll (rs : List Reader) (root : String) (onDisk : List String) (tests : Bool) : IO (List (Reader × String × KeptUnits) × List (List String × Found)) := do
   let running ← rs.mapM fun r => IO.asTask (prio := .dedicated) do
     let version ← match r.tool with | some (c, version) => sh c #[version] root | none => pure ""
+    let version ← if r.saysTool then sh (← built r root version onDisk).toString #["--version"] root else pure version
     return (r, r.says version tests, ← unitsOf root s!"{r.name}-{hash (r.source, version, contract, Ir.through)}" do Ir.start (← built r root version onDisk).toString [root] root)
   let mut units := []
   let mut failed := []
@@ -323,6 +326,14 @@ private def cInGo (root : String) (onDisk : List String) (fs : List Fact) : IO (
       | none => .hole u h
     | f => f
 
+/-- The words that Go and C can both name, for `forC`. None if that is not known, or if there is Lean: C can name each function of Lean. -/
+private def sharedWithC (root : String) (onDisk : List String) : IO (Option (List String)) := do
+  if onDisk.any (·.endsWith ".lean") || !onDisk.any (·.endsWith ".go") then return none
+  -- Files that Git ignores are compiled too, so they count.
+  let out ← IO.Process.output { cmd := "git", cwd := some root, args := #["grep", "--untracked", "--no-exclude-standard", "-ohE", "^//(export|go:linkname|go:cgo_[a-z_]+)[ \t].*|\\bC\\.[A-Za-z_][A-Za-z_0-9]*", "--", "*.go"] }
+  unless out.exitCode == 0 || out.exitCode == 1 && out.stderr.isEmpty do return none
+  return some (symbolsOfGo (out.stdout.map fun c => if c == '\t' || c == '\r' then ' ' else c))
+
 /-- The facts of parts of a project that were solved apart. A group of names with one name in two of them has the names of both, so what leads to it leads to more and never to less. -/
 def solvedTogether (parts : List (List Fact)) : Except String (List Fact) := do
   let all := parts.flatten
@@ -355,7 +366,8 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
     let ofGo (f : String) : Bool := rs.any (·.name == "go") && (f.endsWith ".go" || ["go.mod", "go.work"].contains (f.splitOn "/").getLast!)
     let code := onDisk.filter fun f => ofGo f || rs.any (named · f) || [".lean", ".h", ".hpp"].any (f.endsWith ·)
     let texts ← answers root ((code.filter ofGo).map .file)
-    let facts ← keptFacts root s!"{file}{if calls.isEmpty then "" else s!"-{hash calls}"}" (("", hash (code, texts)) :: kept.flatMap (·.keys)) do
+    let shared ← if names && rs.map (·.name) == ["c"] then sharedWithC root onDisk else pure none
+    let facts ← keptFacts root s!"{file}{if calls.isEmpty then "" else s!"-{hash calls}"}" (("", hash (code, texts, shared)) :: kept.flatMap (·.keys)) do
       let all ← told.mapM fun (_, who, k) => return (who, ← k.load)
       let us := all.flatMap (·.2)
       let whose := Std.HashMap.ofList (all.flatMap fun (who, us) => us.map fun u => (u.name, who))
@@ -386,7 +398,11 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
         let used := us.foldl (init := (∅ : Std.HashSet String)) fun m u => (m.insertMany (u.fns.map (·.name.text))).insertMany (u.refs.flatMap fun r => [r.src.text, r.dst.text])
         let us := us.map fun u => { u with decls := u.decls.filter fun d => d.kind != "method" || used.contains d.name.text }
         let by_ := if rs.any (·.name == "ts") then some "TypeScript" else none
-        return Ir.forTests shown others read ++ Ir.placed us (Ir.named shown rels who directRefs by_ us) ++ Ir.callsFor calls shown (fun _ => []) (fun _ => []) (fun _ => []) us
+        -- TypeScript says "none that TypeScript resolves", and a call of a method looks there like one of a value. In Lean every function is a value.
+        let values := Ir.valueCalls shown who (fun f => ofGo f || rs.any fun r => r.name == "c" && named r f) us
+        let facts := Ir.named shown rels who directRefs by_ us
+        let facts := shared.elim facts (forC (fun g => (g.dropPrefix? (Ir.Told.byWord "")).map (·.copy)) · facts)
+        return Ir.forTests shown others read ++ Ir.placed us facts ++ values ++ Ir.enclosing shown who us ++ Ir.callsFor calls shown (fun _ => []) (fun _ => []) (fun _ => []) us
       let disk := Std.HashSet.ofList onDisk
       -- **Files of TypeScript that nothing connects are no one program**, and each group is solved by itself. What gets from one to another one goes through code outside, and the answer
       -- says what that can do. So two programs in one repository do not cost more than each one alone. Small ones are solved together.
@@ -423,10 +439,7 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
       return (if alone.length < 2 then [] else [.alone ["uses", "can-be", "takes"] alone]) ++ (← IO.ofExcept (solvedTogether solved)) ++ Ir.forTests shown others read
     -- It is no word about a unit, so it is not kept with the facts.
     let moved := kept.flatMap (·.moved)
-    let holes : List Fact := if moved.isEmpty then [] else
-      let why := s!"{", ".intercalate (moved.take 3)}{if moved.length > 3 then s!" and {moved.length - 3} more" else ""} changed each time while it was read, so this can be of two states. Ask again"
-      rels.map fun rel => .hole name ⟨rel, .any, .any, why⟩
-    return (rels, ← IO.ofExcept (Found.ofFacts (grounded (Ir.Carry.own name facts) ++ holes)))
+    return (rels, ← IO.ofExcept (Found.ofFacts (grounded (Ir.Carry.own name facts) ++ unsettled name rels moved)))
   catch e => return (rels, .fail "reader" name rels (((toString e).take 600).copy))
 
 /-- Where a question starts. What cannot be in one program with these readers gets only so many milliseconds. -/

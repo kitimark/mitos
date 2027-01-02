@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { Names, bare, isAssignment } from "./names.js";
+import { Names, bare, isAssignment, memberName } from "./names.js";
 
 type Kind = "named" | "part" | "unnamed";
 
@@ -15,6 +15,8 @@ const word = process.argv[3] ?? "";
 const files = fs.readFileSync(0, "utf8").split("\0");
 const index = new Map(files.map((f, i) => [f, i]));
 const out: string[] = [];
+/** The functions and classes inside of a function. They stand behind all others, since what joins signatures looks at neighbours. */
+const inside: string[] = [];
 
 /** Paths without the ending that several files have, such as `a.ts` beside `a.tsx`. */
 function clashes(): Set<string> {
@@ -95,7 +97,29 @@ class Source {
     for (const name of all) this.put(kind, name, this.from(n), this.line(last.getEnd()));
   }
 
-  read(): void { this.statements(this.sf.statements); }
+  read(): void { this.statements(this.sf.statements); this.inner(); }
+
+  /** The functions, classes and methods inside of a function, with the names that the reader gives them: `a.make.check@3:3`. One that a variable holds has the name of that. */
+  private inner(): void {
+    const todo: [ts.Node, string | undefined][] = [[this.sf, undefined]];
+    for (let next = todo.pop(); next; next = todo.pop()) {
+      const [n, owner] = next;
+      const held = (ts.isVariableDeclaration(n) || ts.isPropertyAssignment(n) || ts.isPropertyDeclaration(n)) && n.initializer && holdsCode(bare(n.initializer)) ? bare(n.initializer) : undefined;
+      const code = held ?? ((ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n) || ts.isAccessor(n)) && n.body || ts.isClassDeclaration(n) ? n : undefined);
+      const name = code && !names.hasOwn(n) ? memberName((n as ts.NamedDeclaration).name as ts.Node | undefined) : undefined;
+      let around = owner;
+      if (code && name !== undefined) {
+        const ofClass = owner !== undefined && ts.isClassLike(n.parent);
+        const at = code.getStart(this.sf);
+        const full = `${owner ?? names.of(n)[0] ?? ""}.${name}` + (ofClass ? "" : `@${this.line(at) + this.shift}:${at - this.text.lastIndexOf("\n", at - 1)}`);
+        const lines = ts.isVariableDeclaration(n) && ts.isVariableDeclarationList(n.parent) && ts.isVariableStatement(n.parent.parent) && n.parent.declarations.length === 1 ? n.parent.parent : n;
+        inside.push(["inner", full, index.get(this.file), this.from(lines) + this.shift, this.line(lines.getEnd()) + this.shift, this.broken || ""].join("\t"));
+        if (ofClass || ts.isClassLike(code)) around = full;
+      }
+      // What a class of the file has is named there, and what is in it starts again.
+      ts.forEachChild(n, (c) => { todo.push([c, around]); });
+    }
+  }
 
   get tree(): ts.SourceFile { return this.sf; }
 
@@ -109,7 +133,7 @@ class Source {
 
   isOneMember(): boolean { return !this.errors.length && this.own?.length === 1; }
 
-  readMembers(): void { for (const c of this.sf.statements) if (ts.isClassDeclaration(c)) this.members(c); }
+  readMembers(): void { for (const c of this.sf.statements) if (ts.isClassDeclaration(c)) this.members(c); this.inner(); }
 
   private statements(all: readonly ts.Statement[]): void {
     for (let i = 0; i < all.length; i++) {
@@ -396,4 +420,4 @@ for (const file of files) {
   if (!whole.errors.length) { whole.read(); continue; }
   byForm(file, text, Math.min(...whole.errors));
 }
-process.stdout.write(out.filter((l) => !word || !l.endsWith("\t") || l.startsWith("unread") || (l.split("\t")[1] ?? "").endsWith(word)).map((l) => l + "\n").join(""));
+process.stdout.write([...out, ...inside].filter((l) => !word || !l.endsWith("\t") || l.startsWith("unread") || (l.split("\t")[1] ?? "").replace(/@\d+:\d+$/, "").endsWith(word)).map((l) => l + "\n").join(""));

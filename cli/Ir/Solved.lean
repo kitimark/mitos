@@ -34,6 +34,8 @@ structure Net (σ : Type) where
   tried : ST.Ref σ (HashSet (Nat × Nat))
   rings : ST.Ref σ (Array (Nat × Nat))
   facts : ST.Ref σ Nat
+  /-- After so many facts nothing more is done. -/
+  stop : Nat
   /-- Of two places that became one: who waited at the second one, where it led, and what these did not hear yet. -/
   late : ST.Ref σ (Array (Nat × List Nat × List Nat × List Nat))
 
@@ -171,10 +173,28 @@ def Net.rounds (N : Net σ) : ST σ _root_.Unit := do
             pairs := pairs.push (x, y)
   for (a, b) in pairs do N.one a b
 
+/-- Whether it stops. One place can tell many others millions of values, so each step asks. -/
+def Net.full (N : Net σ) : ST σ Bool := return (← N.facts.get) > N.stop
+
+/-- **Places with the same values keep them once.** What one of them gets later it has in a copy of its own, as all values in Lean, so each set stays what it is. -/
+def Net.share (N : Net σ) : ST σ _root_.Unit := do
+  let mut sets ← N.vals.modifyGet fun a => (a, #[])
+  let mut seen : HashMap UInt64 Nat := ∅
+  for i in [0:sets.size] do
+    let b := sets[i]!
+    if b.size ≤ Bag.small then continue
+    -- The order in which they came says nothing.
+    let h := b.at'.foldl (fun (h : UInt64) x => if x == 0 then h else h + hash x) b.size.toUInt64
+    match seen[h]? with
+    | some j => let a := sets[j]!; if a.size == b.size && b.list.all a.has then sets := sets.set! i a
+    | none => seen := seen.insert h i
+  N.vals.set sets
+
 /-- The clauses that wait, until each is true of the net. -/
 def Net.take (N : Net σ) (L : Rules) (K : Code) : ST σ _root_.Unit := do
   repeat
     let some x := (← N.todo.get).back? | break
+    if ← N.full then break
     N.todo.modify (·.pop)
     match x with
     | .put p v => N.put (← N.idOf p) (← N.valOf v)
@@ -196,9 +216,11 @@ def Net.take (N : Net σ) (L : Rules) (K : Code) : ST σ _root_.Unit := do
 /-- Who waits tells what is new, and who stood at a place that is now one with another one. -/
 def Net.tell (N : Net σ) (L : Rules) (K : Code) (p : Nat) (acts to vs : List Nat) : ST σ _root_.Unit := do
   for q in to do
+    if ← N.full then return
     let q ← N.root q
     if q != p then N.pour p q vs
   for w in acts do
+    if ← N.full then return
     let w := (← N.act.get)[w]!
     for v in vs do
       for c in react L K w (← N.val.get)[v]! do N.todo.modify (·.push c)
@@ -227,10 +249,12 @@ def copies (us : List Unit) : HashMap Name Name := Id.run do
 def solved (L : Rules) (K : Code) (us : List Unit) (stop : Nat) : Ans × Nat := runST fun σ => do
   let N : Net σ := { place := ← ST.mkRef ∅, valId := ← ST.mkRef ∅, val := ← ST.mkRef #[], actId := ← ST.mkRef ∅, act := ← ST.mkRef #[], up := ← ST.mkRef #[],
                      vals := ← ST.mkRef #[], new := ← ST.mkRef #[], acts := ← ST.mkRef #[], to := ← ST.mkRef #[], goes := ← ST.mkRef ∅, work := ← ST.mkRef #[],
-                     todo := ← ST.mkRef #[], tried := ← ST.mkRef ∅, rings := ← ST.mkRef #[], facts := ← ST.mkRef 0,
+                     todo := ← ST.mkRef #[], tried := ← ST.mkRef ∅, rings := ← ST.mkRef #[], facts := ← ST.mkRef 0, stop,
                      late := ← ST.mkRef #[] }
   for (d, x) in copies us do N.one (← N.idOf x) (← N.idOf d)
-  for c in start L K us do
+  -- A call of a function that is written there needs no value, so an answer that is cut has each of them.
+  let (plain, rest) := (start L K us).partition fun | .goes .. => true | _ => false
+  for c in plain ++ rest do
     N.todo.modify (·.push c)
     N.take L K
   N.join L K
@@ -244,12 +268,13 @@ def solved (L : Rules) (K : Code) (us : List Unit) (stop : Nat) : Ans × Nat := 
       next := next + next / 3
       N.rounds
       N.join L K
+      N.share
     if at' ≥ now.size then
       now ← N.work.get
       at' := 0
       N.work.set #[]
     let some p := now[at']? | break
-    if (← N.facts.get) > stop then break
+    if ← N.full then break
     at' := at' + 1
     if (← N.find p) != p then continue
     let vs := (← N.new.get)[p]!.toList
@@ -263,6 +288,7 @@ def solved (L : Rules) (K : Code) (us : List Unit) (stop : Nat) : Ans × Nat := 
   -- All numbers become those of the place that they are one with. Each part is taken out, so that it is not there twice.
   let take {α : Type} (x : ST.Ref σ α) (e : α) : ST σ α := x.modifyGet fun a => (a, e)
   take N.tried ∅ |> discard
+  N.share
   let n := (← N.up.get).size
   let mut root := Array.replicate n 0
   for i in [0:n] do root := root.set! i (← N.find i)

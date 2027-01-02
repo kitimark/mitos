@@ -160,29 +160,57 @@ def limits (place : String) : String × List String := Id.run do
   return (if found.isEmpty then out else (out.dropEndWhile (· == '\u0004')).copy, found)
 #guard limits "/a\u0004\u0005GET /in/\u0005" == ("/a", ["/a\u0004\u0004/in/"]) && limits "/a" == ("/a", [])
 
+/-- A place: whether something that is not known is in front, and the path. -/
+abbrev Place := Bool × Option String
+/-- So many routers are looked at for one route. A service with many servers in one program has far more ways than that, and then the place is not known. -/
+def routersAtMost : Nat := 400
+/-- What is known of the routers that were looked at, and how many may still be. -/
+structure Looked where
+  known : Std.HashMap (Name × Bool) (List Place) := ∅
+  left : Nat := routersAtMost
+
 /-- Where a router stands: its path, and whether something that is not known is in front. `none`: the path is not known. ` up` is what it was put into, and ` via` a request
 that somebody handed to it. Routers can stand in a ring, and then the way round says nothing new. A router of chi sees only what is behind the place where it is mounted
-(` relative`), and any other handler there sees the whole path. `short`: this is about a request for such a one. -/
-def places (V : Vals) : Nat → List Name → Bool → Name → List (Bool × Option String)
-  | 0, _, _, _ => [(true, some "")]
-  | n + 1, on, short, r =>
-    if r == Ir.Only.outside then [(true, some "")] else
+(` relative`), and any other handler there sees the whole path. `short`: this is about a request for such a one.
+
+Many ways can lead through one router, so what was found of it is kept. The second part says if that holds for each way to it: in a ring it is only for this one. -/
+def placesFrom (V : Vals) : Nat → List Name → Bool → Name → StateM Looked (List Place × Bool)
+  | 0, _, _, _ => return ([(true, some "")], false)
+  | n + 1, on, short, r => do
+    if r == Ir.Only.outside then return ([(true, some "")], true)
     let short := short || !(V (r.sub " relative")).isEmpty
+    if let some ps := (← get).known[(r, short)]? then return (ps, true)
+    if (← get).left == 0 then return ([(true, some "")], false)
+    modify fun s => { s with left := s.left - 1 }
     let at' := ((texts (V (r.sub " at") ++ if short then V (r.sub " mounted") else [])).map fun k => k.bind whole).eraseDups
     -- At the root, if somebody says so. What is no text there says only that requests come.
     -- Nor does it say anything if the way it came is known.
     let known := !(V (r.sub " up") ++ V (r.sub " via")).isEmpty
     let roots := ((V (r.sub " root")).filterMap fun | .text s => some (s != "") | _ => if known then none else some true).eraseDups
-    let few (ps : List (Bool × Option String)) := let ps := ps.eraseDups; if ps.length > placesAtMost then [(true, some "")] else ps
+    let few (ps : List Place) := let ps := ps.eraseDups; if ps.length > placesAtMost then [(true, some "")] else ps
     let ups (part : String) := (objs V (r.sub part)).eraseDups.filter (· != r)
-    let from' (us : List Name) := few ((us.filter (!on.contains ·)).flatMap (places V n (r :: on) (short && r.text.endsWith " request")))
-    let behind (ps : List (Bool × Option String)) (qs : List (Option String)) : List (Bool × Option String) := ps.flatMap fun (open', p) =>
+    let from' (us : List Name) : StateM Looked (List Place × Bool) := do
+      let mut (out, sure) := (([] : List Place), !us.any on.contains)
+      for u in us do
+        if on.contains u then continue
+        let (ps, s) ← placesFrom V n (r :: on) (short && r.text.endsWith " request") u
+        (out, sure) := ((out ++ ps).eraseDups, sure && s)
+        if out.length > placesAtMost then return ([(true, some "")], sure)
+      return (out, sure)
+    let behind (ps : List Place) (qs : List (Option String)) : List Place := ps.flatMap fun (open', p) =>
       (if qs.isEmpty then [some ""] else qs).map fun q => (open', do if (← q) == "" then return (← p) else return (← p) ++ "\u0004" ++ (← q))
     -- A router of Go sees the whole path, but only what the pattern takes that it was put at. Two patterns say nothing here, since each way has its own.
     let limit := match ((texts (V (r.sub " within"))).map fun k => k.bind whole).eraseDups with | [some p] => within ++ p ++ within | _ => ""
+    let (up, s₁) ← from' (ups " up")
+    let (via, s₂) ← from' (ups " via")
     -- What it was put into says its place, also if requests come by too many other ways.
-    let all := (few (behind (roots.map (·, some "")) at' ++ behind (from' (ups " up")) ((if at'.isEmpty then [some ""] else at').map (·.map (limit ++ ·)))) ++ from' (ups " via")).eraseDups
-    if all.isEmpty && (ups " up" ++ ups " via").isEmpty then behind [((V (r.sub " alone")).isEmpty, some "")] at' else all
+    let all := (few (behind (roots.map (·, some "")) at' ++ behind up ((if at'.isEmpty then [some ""] else at').map (·.map (limit ++ ·)))) ++ via).eraseDups
+    let all := if all.isEmpty && (ups " up" ++ ups " via").isEmpty then behind [((V (r.sub " alone")).isEmpty, some "")] at' else all
+    if s₁ && s₂ then modify fun s => { s with known := s.known.insert (r, short) all }
+    return (all, s₁ && s₂)
+
+/-- The places of these routers. -/
+def places (V : Vals) (rs : List Name) : List Place := ((rs.mapM fun r => return (← placesFrom V 12 [] false r).1).run' {}).run.flatten
 
 def prefixed (o : Op) (front : Bool) : Option Op := if front && o.path.texts.isEmpty then none else some { o with prefixed := front }
 
@@ -195,7 +223,7 @@ def serves (V : Vals) (c : Call) : List (Option Op) :=
     let (d, more) := if d == "below" then ("hono", "/*") else (d, "")
     let ms : List (Option (Option String)) := match texts (V method) with | [] => [some none] | ms => ms.map fun (k : Option Known) => (k.bind whole).map fun m => if m == "*" then none else some m.toUpper
     let ps := match texts (V path) with | [] => if d == "gateway" then [none] else [some "/*"] | ps => ps.map fun (k : Option Known) => (k.bind whole).map (· ++ more)
-    let at' := match objs V router with | [] => [(true, some "")] | rs => match (rs.flatMap (places V 12 [] false)).eraseDups with | [] => [(true, some "")] | ps => ps
+    let at' := match objs V router with | [] => [(true, some "")] | rs => match (places V rs).eraseDups with | [] => [(true, some "")] | ps => ps
     return (ms.flatMap fun m => ps.flatMap fun p => at'.flatMap fun (front, pre) => match m, p, pre with
       | some m, some p, some pre =>
         let (pre, limited) := limits pre

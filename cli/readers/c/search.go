@@ -13,12 +13,25 @@ import (
 // Where Clang looks for a header. A header that is not there, or that stands in a later folder than another one that comes, changes what the code says. So each
 // folder in which Clang can look is a question, and its answer is the names in it.
 
-func clangOf() string {
+// clangOf is the Clang that reads. With no CLANG it is the first one on PATH that has its own headers: one without them is a part of something else, as in the
+// toolchain of Lean, which `lake` puts first, and it does not find the C++ library.
+var clangOf = sync.OnceValue(func() string {
 	if s := os.Getenv("CLANG"); s != "" {
 		return s
 	}
+	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
+		p := filepath.Join(d, "clang")
+		if _, err := exec.LookPath(p); err != nil || d == "" {
+			continue
+		}
+		if b, err := exec.Command(p, "-print-resource-dir").Output(); err == nil {
+			if _, err := os.Stat(filepath.Join(strings.TrimSpace(string(b)), "include", "stddef.h")); err == nil {
+				return p
+			}
+		}
+	}
 	return "clang"
-}
+})
 
 // place is what Clang says for these flags.
 type places struct {

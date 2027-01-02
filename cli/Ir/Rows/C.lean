@@ -107,6 +107,12 @@ def bytes : List Row :=
     row f [io, .load (l "went") (a i) (.fix "[*]"), .store (v "io") (.fix " bytes") (v "went")]) ++
   (["read", "pread", "pread64", "recv", "recvfrom", "fread", "fread_unlocked"].map (row · fill))
 
+/-- A few functions of Lean's runtime, for a program that Lean made C of (`src/runtime/object.cpp`, `thread.cpp`). To free an object or to mark it runs no code of the program but what
+a class of objects from outside of Lean was given. In Lean's own repository the code is there, and no row is used. -/
+def lean : List Row :=
+  [row "lean_run_main" [run (a 0) [a 1, a 2] [out]], row "lean_register_external_class" (run (a 0) :: run (a 1) :: keep "external classes" (a 0) ++ keep "external classes" (a 1))] ++
+  (["lean_dec_ref_cold", "lean_mark_persistent", "lean_mark_mt"].map fun f => row f (later "external classes" [a 0]))
+
 /-! ### The library of C++
 
 Most of it is in headers, as templates: containers, `std::function`, `std::visit`, the start of a thread. The reader has their steps, so they need no row. What is left is the
@@ -146,6 +152,6 @@ def threads : List Row :=
 /-- It finds a function by a name that only the run knows. -/
 def byName : List Row := ["dlsym", "dlvsym"].map fun f => row f [.dark out byItsName]
 
-def all : List Row := row "std::plain" [] :: calls ++ quiet ++ bytes ++ streams ++ threads ++ byName ++ (["dlopen", "dlerror", "dlclose"].map fun f => row f [])
+def all : List Row := row "std::plain" [] :: calls ++ quiet ++ bytes ++ lean ++ streams ++ threads ++ byName ++ (["dlopen", "dlerror", "dlclose"].map fun f => row f [])
 
 end Ir.Rows.C

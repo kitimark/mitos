@@ -291,6 +291,17 @@ def unloaded : List Unloaded := [
     edit := (·.append "app/go.mod" nowhere)
     -- Links in both directions, through a dot import, `replace`, and next to a file that no build has.
     closed := far ++ [["lib.Help", "--back"], ["app.Start"], ["app.Start", "--back"], ["user.Use"], ["lib.Each"], ["app.Job.Run", "--back"]] },
+  { name := "a page that the code embeds, and that a build has to make first"
+    -- The names `len` and `max` have no type, and that is no fault. `user` imports this package, and uses one of them too.
+    edit := fun p => do
+      p.write "app/page.go" "package app\nimport _ \"embed\"\n\n//go:embed gone.js\nvar page string\nfunc size(n int) int { return len(page) + max(n, 1) }\n"
+      p.append "user/user.go" "func size(s string) int { return max(len(s), len(\"a\")) }\n"
+    closed := far ++ [["lib.Help", "--back"], ["app.Start"], ["app.Start", "--back"], ["user.Use"]] },
+  { name := "such a page next to an error in the types"
+    edit := fun p => do
+      p.write "app/page.go" "package app\nimport _ \"embed\"\n\n//go:embed gone.js\nvar page string\nfunc size(n int) int { return len(page) + max(n, 1) }\n"
+      p.append "app/app.go" "var wrong int = \"text\"\n"
+    closed := far, opened := [["app.Start"], ["user.Use"]] },
   { name := "an old go.mod that has no go.sum"
     edit := fun p => do p.edit "app/go.mod" "go 1.25" "go 1.16"; p.append "app/go.mod" "\nrequire nowhere.test/none v1.0.0\n"
     closed := far ++ [["lib.Help", "--back"], ["app.Start"]] },

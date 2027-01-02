@@ -9,3 +9,4 @@ void other(void) { run(&bad); }
 == case
 form: two structs through one function, the other one
 true: no
+note: one function gets both structs. Only who called it tells them apart, and that is followed for a function that is handed over itself, not for one in a struct

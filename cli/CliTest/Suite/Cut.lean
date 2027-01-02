@@ -26,8 +26,9 @@ def cut_ : Suite where
       let r ← p.run ["ask", "big.show", "--back"]; r.code? 0; r.says ["402 names", "web/big.leaf", "web/big.f0"]; r.silent says
       let r ← p.run ["ask", "big.start", "--to", "big.never"]; r.code? 0; r.says ["? no"]
     p.case "the part that is too large says what was found, and that it is not all" do
-      let r ← p.runWith few ["ask", "big.start"]; r.code? 0; r.says ["missing: can be, for this reason\n  ? " ++ says ++ " (stopped after 2000), so only what was found until then is shown", "web/big.f0", "MITOS_FACTS"]
-      let r ← p.runWith few ["ask", "big.show", "--back"]; r.code? 0; r.says [says, "web/big.leaf"]; r.silent "missing: none"
+      let r ← p.runWith few ["ask", "big.start"]; r.code? 0; r.says ["missing: can be: " ++ says ++ " (stopped after 2000), so only what was found until then is shown", "web/big.f0", "next: `mitos ask web/big.start --direct` needs no values", "MITOS_FACTS"]; r.silent "shorter:"
+      let r ← p.runWith few ["ask", "big.show", "--back"]; r.code? 0; r.says ["missing: can be: " ++ says, "next: `mitos uses web/big.show` needs no values"]; r.silent "missing: none"; r.silent "\n  fits"
+      let r ← p.runWith few ["ask", "big.show", "--back", "--all"]; r.code? 0; r.says [says, "web/big.leaf"]; r.silent "missing: none"
       let r ← p.runWith few ["ask", "big.start", "--to", "big.never"]; r.code? 0; r.says ["? not known", says]; r.silent "? no,"
       let r ← p.runWith few ["ask", "big.start", "--to", "big.f1"]; r.code? 0; r.says ["? yes"]
     p.case "in JSON that is one reason, and not one for each name" do

@@ -18,6 +18,8 @@ inductive DeclKind where
   | part
   /-- A group or a command without a name. Only a question with a line means it. -/
   | unnamed
+  /-- A function or a class inside of a function. Few questions want it, so who reads the declarations of a file has to ask for these (`declsOf`). -/
+  | inner
   deriving DecidableEq, Repr
 
 /-- Where a declaration is, with its comment and its attributes. The first line of a file is 1. -/
@@ -37,6 +39,34 @@ def has (d : Decl) (line : Nat) : Bool := d.kind != .part && d.first ≤ line &&
 
 /-- The declaration around a line: the smallest that has it. -/
 def around (ds : List Decl) (line : Nat) : Option Decl := (ds.filter (·.has line)).minOn? fun d => d.last - d.first
+
+/-- More lines than this nobody reads at once. -/
+def long (d : Decl) : Bool := d.last - d.first ≥ 400
+
+/-- The same with the functions inside of others, which count only in one that is long: of a short one somebody wants all of it. -/
+def aroundIn (ds : List Decl) (line : Nat) : Option Decl :=
+  match around (ds.filter (·.kind != .inner)) line with
+  | some d => if d.long then around (d :: ds.filter fun e => e.kind == .inner && d.first ≤ e.first && e.last ≤ d.last) line else some d
+  | none => around ds line
+
+/-- **What it gives has the line.** -/
+theorem aroundIn_has {ds : List Decl} {line : Nat} {d : Decl} (h : aroundIn ds line = some d) : d ∈ ds ∧ d.has line := by
+  have one {es : List Decl} {e : Decl} (h : around es line = some e) : e ∈ es ∧ e.has line := by
+    have hm := List.minOn_eq_of_minOn?_eq_some h
+    have := List.isSome_minOn?_iff.mp (Option.isSome_of_eq_some h)
+    exact List.mem_filter.1 (hm ▸ List.minOn_mem)
+  unfold aroundIn at h
+  split at h
+  · next e he =>
+    have hes := one he
+    split at h
+    · have := one h
+      refine ⟨?_, this.2⟩
+      rcases List.mem_cons.1 this.1 with rfl | hm
+      · exact (List.mem_filter.1 hes.1).1
+      · exact (List.mem_filter.1 hm).1
+    · cases h; exact ⟨(List.mem_filter.1 hes.1).1, hes.2⟩
+  · exact one h
 
 /-- **It has the line, and none that has the line is smaller**, so none in it does. -/
 theorem around_innermost {ds : List Decl} {line : Nat} {d : Decl} (h : around ds line = some d) :
@@ -177,8 +207,18 @@ structure Reading where
 /-- `«x»` is `x`. -/
 def plain (n : String) : String := (n.replace "«" "").replace "»" ""
 
+/-- `a.make.check` for `a.make.check@3:3`. -/
+def unplaced (n : String) : String := match (n.splitOn "@").reverse with
+  | p :: q :: more => if p != "" && p.all fun c => c.isDigit || c == ':' then "@".intercalate (q :: more).reverse else n
+  | _ => n
+
+#guard unplaced "a.make.check@3:3" == "a.make.check" && unplaced "a.T.@@iterator" == "a.T.@@iterator" && unplaced "a.Box@5:3.open" == "a.Box@5:3.open"
+
+/-- The name without the signs that only tell two apart. -/
+def said (d : Decl) : String := if d.kind == .inner then unplaced (plain d.name) else plain d.name
+
 def Reading.fits (r : Reading) (d : Decl) : Bool :=
-  d.kind != .unnamed && r.file.all (fun f => d.file == f || d.file.endsWith ("/" ++ f)) && names r.name (plain d.name)
+  d.kind != .unnamed && r.file.all (fun f => d.file == f || d.file.endsWith ("/" ++ f)) && (names r.name d.said || d.kind == .inner && names r.name (plain d.name))
 
 /-- The ways to read it, the first that fits something wins. They are those of `mitos uses` (`Wired.others`), so one name means one thing in both. -/
 def readings (mods : List (String × String)) (asked : String) : List Reading :=
@@ -191,7 +231,7 @@ def readings (mods : List (String × String)) (asked : String) : List Reading :=
 
 /-- What a name means. One that is the asked name letter by letter wins over longer ones. -/
 def meant (rs : List Reading) (ds : List Decl) : List Decl :=
-  let ofOne (r : Reading) := let all := ds.filter r.fits; firstOf [all.filter (plain ·.name == r.name), all]
+  let ofOne (r : Reading) := let all := ds.filter r.fits; firstOf [all.filter (fun d => plain d.name == r.name || d.said == r.name), all]
   firstOf (rs.map ofOne)
 
 private theorem mem_firstOf {α : Type} {ls : List (List α)} {x : α} (h : x ∈ firstOf ls) : ∃ l ∈ ls, x ∈ l := by

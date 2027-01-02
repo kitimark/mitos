@@ -20,7 +20,12 @@ def atLines (args : List String) : IO UInt32 := do
   let root ← root
   let readers ← readersOf o.lang
   let mut given := o.names.filter (· != "-")
-  if given.isEmpty || o.names.contains "-" then given := given ++ lines (← (← IO.getStdin).readToEnd)
+  -- `rg -n word a.go` writes no file, and then the lines are of this one.
+  let only ← match given with
+    | [f] => if (hitOf f).isNone && (← System.FilePath.pathExists s!"{root}/{((← (fromRoot root f).toBaseIO).toOption.getD f)}") then pure (some f) else pure none
+    | _ => pure none
+  if only.isSome then given := []
+  if given.isEmpty || o.names.contains "-" then given := given ++ (lines (← (← IO.getStdin).readToEnd)).map fun l => only.elim l (ofFile · l)
   let mut hits : Array (String × Nat) := #[]
   let mut strange : Array String := #[]
   let mut names : Std.HashMap String String := {}
@@ -42,12 +47,12 @@ def atLines (args : List String) : IO UInt32 := do
   let all := unique (hits.toList.map (·.1))
   let (mine, other) := all.partition fun f => showers.any (·.reads f)
   let (mine, other) := (mine.filter (ofLangs readers), other ++ if readers.isEmpty then [] else mine.filter (!ofLangs readers ·))
-  let (ps, unread) ← parse root mine
+  let (ps, unread) ← parse root mine true
   let mut out : Array (Parsed × List (Row × List Nat) × List Nat) := #[]
   for p in ps do
     let ns := ((hits.toList.filter (·.1 == p.file)).map (·.2)).mergeSort |>.eraseDups
     let rows := rowsOf p.decls p.text true
-    let of := ns.map fun n => (n, (around p.decls n).bind fun d => rows.find? fun r => r.decl.place == d.place && r.decl.kind == d.kind)
+    let of := ns.map fun n => (n, (aroundIn p.decls n).bind fun d => rows.find? fun r => r.decl.place == d.place && r.decl.kind == d.kind)
     let rs := unique (of.filterMap fun (_, r) => r.map (·.decl.place))
     out := out.push (p, rs.filterMap fun pl => (rows.find? fun r => r.decl.place == pl && r.decl.kind != .part).map fun r => (r, (of.filter fun (_, x) => x.any (·.decl.place == pl)).map (·.1)), (of.filter (·.2.isNone)).map (·.1))
   let numbers (ns : List Nat) := " ".intercalate (ns.map toString)

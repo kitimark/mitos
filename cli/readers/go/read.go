@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -101,16 +102,17 @@ func (r *reader) batches(units []string) (out [][]string) {
 
 // broken says that a package does not compile. What the type checker knows of it all the same is used, but nobody knows what it runs.
 func (r *reader) broken(p *packages.Package) (Gap, bool) {
-	if len(p.Errors) == 0 && (!p.IllTyped || whole(p)) {
+	errs := slices.DeleteFunc(slices.Clone(p.Errors), noFile)
+	if len(errs) == 0 && (!p.IllTyped || whole(p)) {
 		return Gap{}, false
 	}
 	why := p.PkgPath + " does not compile"
 	at := ""
-	if len(p.Errors) > 0 {
-		if x := strings.Split(p.Errors[0].Pos, ":"); len(x) > 1 {
+	if len(errs) > 0 {
+		if x := strings.Split(errs[0].Pos, ":"); len(x) > 1 {
 			at = r.rel(x[0]) + ":" + x[1]
 		}
-		for msg := range strings.Lines(p.Errors[0].Msg) {
+		for msg := range strings.Lines(errs[0].Msg) {
 			if !strings.HasPrefix(msg, "# ") { // the name of the package
 				why += ": " + strings.TrimSpace(msg)
 				break
@@ -118,6 +120,11 @@ func (r *reader) broken(p *packages.Package) (Gap, bool) {
 		}
 	}
 	return Gap{Why: why, At: at}, true
+}
+
+// noFile: what `//go:embed` names is not there, such as a page that a build makes. Go builds no program then, and all of the code is known.
+func noFile(e packages.Error) bool {
+	return e.Kind == packages.ListError && strings.HasPrefix(e.Msg, "pattern ") && (strings.HasSuffix(e.Msg, "no matching files found") || strings.Contains(e.Msg, "cannot embed"))
 }
 
 // whole says that the types of a package are all known, though one that it imports does not compile. Then its own code is right, and only what the other one runs is not known.
@@ -185,7 +192,7 @@ func whole(p *packages.Package) bool {
 		return true
 	}
 	for _, t := range p.TypesInfo.Types {
-		if !good(t.Type) {
+		if !t.IsBuiltin() && !good(t.Type) { // the name `len` itself has no type
 			return false
 		}
 	}

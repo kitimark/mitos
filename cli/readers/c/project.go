@@ -148,11 +148,62 @@ func (r *reader) cmake() ([]command, error) {
 	return readDatabase([]byte(strings.ReplaceAll(string(b), dir, kept)))
 }
 
+// saved keeps the files that say how to build, and gives what puts them back. Make writes those that it includes also if it only has to say what it would do, such as
+// the `Makefile.dep` of redis, and a question must not change the project.
+func (r *reader) saved() func() {
+	type old struct {
+		text []byte
+		at   time.Time
+		mode fs.FileMode
+	}
+	was, folders := map[string]old{}, map[string]old{}
+	for _, f := range r.recipes {
+		p := filepath.Join(r.root, f)
+		d := filepath.Dir(p)
+		if i, err := os.Stat(d); err == nil {
+			folders[d] = old{[]byte(within(d)), i.ModTime(), i.Mode()}
+		}
+		if i, err := os.Lstat(p); err == nil && i.Mode().IsRegular() {
+			if b, err := os.ReadFile(p); err == nil {
+				was[p] = old{b, i.ModTime(), i.Mode()}
+			}
+		}
+	}
+	return func() {
+		for p, o := range was {
+			if i, err := os.Stat(p); err == nil && i.ModTime().Equal(o.at) {
+				continue
+			}
+			if os.WriteFile(p, o.text, o.mode) == nil {
+				os.Chtimes(p, o.at, o.at)
+			}
+		}
+		// A folder with the same names as before is as before.
+		for d, o := range folders {
+			if within(d) == string(o.text) {
+				os.Chtimes(d, o.at, o.at)
+			}
+		}
+	}
+}
+
+// within gives the names in a folder.
+func within(dir string) string {
+	es, _ := os.ReadDir(dir)
+	var ns []string
+	for _, e := range es {
+		ns = append(ns, e.Name())
+	}
+	return strings.Join(ns, "\x00")
+}
+
 var compiler = regexp.MustCompile(`(^|/)([a-z0-9_]+-)*(cc|gcc|g\+\+|c\+\+|clang|clang\+\+)(-[0-9.]+)?$`)
 
 // make reads what make would do. A line that compiles names a compiler and a source.
 func (r *reader) make() ([]command, error) {
+	back := r.saved()
 	out, err := run(r.root, "make", "-nwBk")
+	back()
 	var cs []command
 	dirs := []string{r.root}
 	for _, l := range strings.Split(strings.ReplaceAll(out, "\\\n", " "), "\n") {

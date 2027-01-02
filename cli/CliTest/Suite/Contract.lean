@@ -91,7 +91,7 @@ private def Context.muted (c : Context) (s : Sample) (p : Project) (honest : Str
   for e in ← (c.tmp / honest / "mitos").readDir do
     let fake := c.tmp / name / "mitos" / e.fileName / "reader"
     IO.FS.createDirAll (c.tmp / name / "mitos" / e.fileName)
-    IO.FS.writeFile fake s!"#!/bin/sh\nexec '{← IO.appPath}' --reader hides '{e.path}/reader' \"$@\"\n"
+    IO.FS.writeFile fake s!"#!/bin/sh\n[ \"$1\" = --version ] && exec '{e.path}/reader' --version\nexec '{← IO.appPath}' --reader hides '{e.path}/reader' \"$@\"\n"
     discard <| must c.tmp "chmod" #["+x", fake.toString]
   -- It does not take what the honest reader left.
   c.apart p name "rm -rf .mitos\n"

@@ -1,6 +1,8 @@
 module
 
 public import Ir.Facts
+meta import Ir.Facts
+meta import Ir.Fits
 
 public section
 
@@ -239,5 +241,11 @@ theorem facts_written {u v r rel F H} (hu : u ∈ P.units) (hg : r ∈ u.refs) (
 #guard_msgs in #print axioms facts_gap
 /-- info: 'Ir.Program.facts_written' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms facts_written
+
+/-! ### The functions by what is said of them -/
+
+private meta def someSizes : HashMap String (List Program.Shape) := .ofList [("a", ["2", "1", "(int)(bool)"]), ("b", ["1"]), ("c", ["1", "(?)(bool)"]), ("d", ["(int)()"])]
+-- `Fitters.get` is the same as to ask `fitting` of each one.
+#guard ["(int)(bool)", "(?)(bool)", "(int)()", "1", "2", "3", "(string)(bool)", "?"].all fun n => (Program.Fitters.of someSizes ["a", "b", "x", "c", "d", "a"]).get n == ["a", "b", "x", "c", "d", "a"].filter (Program.fitting someSizes n)
 
 end Ir.Program

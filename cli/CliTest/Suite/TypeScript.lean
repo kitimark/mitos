@@ -227,6 +227,41 @@ export function run() { return show(() => Story({ tshd: { getApp: () => 3 } })) 
       let r ← q.run ["uses", "Client.getApp", "--signature"]
       -- The line of `story.Story` has the function without a name that it puts there.
       r.says ["missing: none", "    story.Story  story.ts:3 ", "client.Client.getApp (client.ts:2), what must I edit with a new signature: 3 users"]; r.silent "ui."
+    -- A use belongs to the nearest function with a name, and the one around it still shows what is inside of it.
+    p.case "a function inside of a function" do
+      let q ← c.project "nested" [("mitos.toml", "use = [\"grpc\"]\n"),
+        ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"target\": \"es2022\", \"module\": \"esnext\", \"moduleResolution\": \"bundler\" } }\n"),
+        ("a.ts", "function leaf() { return 1 }
+export function make() {
+  function inner() { return leaf() + other() }
+  function other() { return 2 }
+  const help = (x: number) => x + leaf()
+  function deep() {
+    return [1].map(x => {
+      function low() { return leaf() }
+      return low() + help(x)
+    })
+  }
+  class K { m() { return leaf() } }
+  return { inner, deep, k: new K().m() }
+}
+export const o = [1].map(x => leaf() + make().deep().length)
+export const { a, b } = ((f: () => number) => ({ a: f(), b: 2 }))(() => leaf())
+export const list = [1].concat([2].map(() => leaf()))
+export function rec() { [1].forEach(() => rec()); function q() { rec() } q() }\n")]
+      let names (ws : List String) : CheckM (List String) := do return (← (← items (← q.answer 0 ws) "uses").mapM (text · "name")).eraseDups.mergeSort
+      let direct (n : String) := names ["ask", n, "--direct"]
+      expectEq "what an inner one uses" (← direct "a.make.inner@3:3") ["a.leaf", "a.make.other@4:3"]
+      expectEq "what is in a function without a name is used by the one around it" (← direct "a.make.deep@6:3") ["a.leaf", "a.make.help@5:16", "a.make.low@8:7"]
+      expectEq "the one without a name can be asked for" (← direct "a.make.func@7:20") ["a.leaf", "a.make.help@5:16", "a.make.low@8:7"]
+      expectEq "the method of a class inside of a function" (← direct "a.make.K@12:3.m") ["a.leaf"]
+      let all ← direct "a.make"
+      for n in ["a.leaf", "a.make.other@4:3", "a.make.help@5:16", "a.make.low@8:7"] do expect s!"the outer one has {n}" (all.contains n) s!"{all}"
+      expectEq "a value with a function in it" (← direct "a.o") ["a.leaf", "a.make"]
+      expectEq "who uses it" (← names ["uses", "a.leaf"]) ["a.a", "a.b", "a.list", "a.make.K@12:3.m", "a.make.help@5:16", "a.make.inner@3:3", "a.make.low@8:7", "a.o"]
+      expectEq "who uses an inner one" (← names ["uses", "a.make.other@4:3"]) ["a.make.inner@3:3"]
+      expectEq "a function in a variable has the name of the variable" (← names ["uses", "help"]) ["a.make.deep@6:3"]
+      let r ← q.run ["uses", "a.rec"]; r.says ["who uses it: nobody", "It also uses itself: a.ts: 18"]
     -- Here the whole test file is around the function. The code that it tests does not lead to what the file uses.
     p.case "a function without a name at the top of a file" do
       let q ← c.project "top" [("mitos.toml", "use = [\"grpc\"]\n"),

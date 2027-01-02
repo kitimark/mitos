@@ -75,6 +75,15 @@ type def struct {
 }
 
 func main() {
+	if os.Args[1] == "--version" {
+		b, err := exec.Command(clangOf(), "--version").Output()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err, "(this needs Clang: install it, or name it in CLANG)")
+			os.Exit(1)
+		}
+		os.Stdout.Write(b)
+		return
+	}
 	root, err := filepath.Abs(os.Args[1])
 	if err != nil {
 		panic(err)

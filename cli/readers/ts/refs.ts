@@ -53,6 +53,8 @@ function handed(p: Project, f: ts.SourceFile): Set<ts.Node> {
   for (const s of module ? [...c.getExportsOfModule(module), module.exports?.get("export=" as ts.__String)] : []) named(s)
   return out
 }
+/** How one function is inside of another one. `Cli/Found/Basic.lean` has the same words. */
+const encloses = { named: "encloses", nameless: "encloses, without a name" }
 /** The name of a set of a unit, which the bridge knows. */
 const importable = "what others can import"
 
@@ -158,10 +160,15 @@ class Refs {
     return this.part(c.getNonNullableType(of ? c.getTypeAtLocation(call.arguments![i] ?? call) : c.getTypeFromTypeNode(k.type)), n.text)
   }
 
-  go(n: ts.Node, src: Named, type: boolean): void {
+  /** `flat`: what is in a function in here belongs to `src` too. */
+  go(n: ts.Node, src: Named, type: boolean, flat = false): void {
     const c = this.p.checker
     const own = this.names.at(n)
-    if (own && own.kind !== "inner") src = own
+    // A use belongs to the nearest function. The one around it says that it has it inside.
+    if (own && own !== src && !(flat && own.kind === "inner")) {
+      if (own.kind === "inner" || src.kind === "inner") this.put(src, own.name, this.names.nameless.has(own) ? encloses.nameless : encloses.named, n)
+      src = own
+    }
     if (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n)) type = true
     if (ts.isIdentifier(n) || ts.isPrivateIdentifier(n)) { this.name(n, src, type); return }
     if (ts.isElementAccessExpression(n)) {
@@ -186,7 +193,7 @@ class Refs {
     if (ts.isCallExpression(n)) this.reflects(src, n)
     // `const { a, b } = f()`: each of the names needs what `f` is.
     const parts = ts.isVariableDeclaration(n) && !ts.isIdentifier(n.name) ? this.names.within(n.name) : []
-    ts.forEachChild(n, x => { if (parts.length && x === (n as ts.VariableDeclaration).initializer) for (const d of parts) this.go(x, d, type); else this.go(x, src, type) })
+    ts.forEachChild(n, x => { if (parts.length && x === (n as ts.VariableDeclaration).initializer) { for (const d of parts) this.go(x, d, type, true); this.go(x, parts[0]!, type) } else this.go(x, src, type, flat) })
   }
 
   private name(n: ts.Identifier | ts.PrivateIdentifier, src: Named, type: boolean): void {

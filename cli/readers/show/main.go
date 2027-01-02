@@ -241,13 +241,43 @@ func (f *file) put(kind, name string, first, last int) {
 		name = f.prefix + "." + name
 	}
 	broken := ""
-	if f.broken == 0 && !strings.HasSuffix(name, word) {
+	if f.broken == 0 && !strings.HasSuffix(placed.ReplaceAllString(name, ""), word) {
 		return
 	}
 	if f.broken > 0 {
 		broken = fmt.Sprint(f.broken)
 	}
 	fmt.Fprintf(f.out, "%s\t%s\t%d\t%d\t%d\t%s\n", kind, strings.Join(strings.Fields(name), " "), f.index, first+f.shift, last+f.shift, broken)
+}
+
+// placed is the end of the name of a function inside of another.
+var placed = regexp.MustCompile(`@\d+:\d+$`)
+
+// inner puts the functions inside of one that a variable holds: `help := func() {}`.
+func (f *file) inner(owner string, d *ast.FuncDecl) {
+	put := func(name *ast.Ident, value ast.Expr, whole ast.Node) {
+		if code, ok := value.(*ast.FuncLit); ok && name.Name != "_" {
+			at := f.fset.PositionFor(code.Pos(), false)
+			f.put("inner", fmt.Sprintf("%s.%s@%d:%d", owner, name.Name, at.Line+f.shift, at.Column), f.line(whole.Pos()), f.line(whole.End()))
+		}
+	}
+	ast.Inspect(d, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			for i, l := range n.Lhs {
+				if name, ok := l.(*ast.Ident); ok && len(n.Lhs) == len(n.Rhs) {
+					put(name, n.Rhs[i], n)
+				}
+			}
+		case *ast.ValueSpec:
+			for i, name := range n.Names {
+				if len(n.Names) == len(n.Values) {
+					put(name, n.Values[i], n)
+				}
+			}
+		}
+		return true
+	})
 }
 
 func (f *file) decl(d ast.Decl) {
@@ -260,6 +290,7 @@ func (f *file) decl(d ast.Decl) {
 			}
 		}
 		f.put("named", name, f.from(d.Doc, d), f.line(d.End()))
+		f.inner(name, d)
 	case *ast.GenDecl:
 		first, last := f.from(d.Doc, d), f.line(d.End())
 		if d.Lparen.IsValid() {

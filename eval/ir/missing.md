@@ -64,3 +64,18 @@ For each of these the source was read, up to where the values are made.
 - Prometheus `storage/merge.go`, `Less` of a heap: the receiver of a method that a library calls (`go/receiver-heap-field`).
 
 All links of the table above are read.
+
+# Not done for C and C++
+
+Nothing here is a wrong "no" that we know of, apart from the second line.
+
+- Seven cases are too wide, and each has a `note:` with the reason: `c/compared`, `c/swap-tables`, `c/two-shared`, `c/unset-hook`, `cpp/function-type-other`, `cpp/template-other`, `cpp/virtual-two-callers`.
+- Lean's kernel: 4 links of a real run are not found, such as `lean::run_shell_main` to `lean_io_exit`. The other 10,480 are.
+- `c/links/run.sh`: `lean_side` to `deep` is open, and the truth is no. Lean's runtime gets a value there that nobody follows.
+- Go's own source: each of the 34 stored `--direct` questions is open, 16 were complete. `cmd/trace` and `internal/trace/traceviewer` count as broken, and the likely reason is a script that `//go:embed` names and that is left out there.
+- A file of C that does not compile opens a question of one step about Go only for what C can name (`forC` in `Cli/Found.lean`). In a walk (`ask` without `--direct`) it still opens each question, and so it does
+  in a project with Lean, where C can name each function. The other way it is not the same rule: a file of Go that is not there yet can name each function of C, so broken Go opens each question about C.
+- `forC` does not see a symbol of Go in a header that is missing, if the file itself has no assembly and no `dlsym`.
+- Go's own source: the walks (questions without `--direct`) were not asked with the limit.
+- `_cgo_export.h`, which cgo makes, is not there for a file of C beside Go, so that file does not compile for the reader.
+- The long walks in redis, sqlite, argo-cd and TypeScript: nobody checked their less sure names by hand.

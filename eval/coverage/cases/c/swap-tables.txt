@@ -9,3 +9,4 @@ void other(void) { run(bad, 2); }
 == case
 form: two tables through one function, the other one
 true: no
+note: one function gets both tables. Only who called it tells them apart, and that is followed for a function that is handed over itself, not for one in a table
