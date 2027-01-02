@@ -127,13 +127,26 @@ def goesOn (l next : String) : Bool :=
 
 #guard goesOn "  return api" "    .load()" && goesOn "f(" "x)" && goesOn "const a =" "  b" && !goesOn "func a() { f() }" "func b() { g() }"
 
+/-- A name without the place that tells it apart from another one with that name: `T.check` for `T.check@a.h:12`. -/
+def unplaced (n : String) : String := match n.splitOn "@" with
+  | [base, place] => if base != "" && place.contains ':' then base else n
+  | _ => n
+
+/-- In C++ a constructor, a destructor and an operator run without their name in the text, and no stored function can be a constructor or a destructor. -/
+def silent (n : String) : Bool := match ((unplaced n).splitOn ".").reverse with
+  | last :: before => last.startsWith "~" || last.startsWith "operator" || before.head? == some last
+  | [] => false
+
+#guard unplaced "n.T.check@a/b.h:12" == "n.T.check" && unplaced "a@b" == "a@b" && silent "n.T.T@a.h:1" && silent "n.T.~T" && silent "n.T.operator=" && !silent "n.T.check"
+
 /-- Whether the code writes the name that a link leads to, at one of the places of the link. A call can go on in the next line. Only Go and TypeScript are looked at,
 with the relation of their readers: Lean says itself that a term has a name, also if a tactic put it there. A file that cannot be shown counts as one that does. -/
 def Code.writes (c : Code) (l : Link) : Bool :=
-  l.rel != "uses" || l.place.line == 0 || l.place.path.endsWith ".lean" || unwritable l.dst || match c.files[l.place.path]? with
+  l.rel != "uses" || l.place.line == 0 || l.place.path.endsWith ".lean" || unwritable l.dst ||
+  [".cc", ".cpp", ".cxx", ".h", ".hpp"].any (l.place.path.endsWith ·) && silent l.dst || match c.files[l.place.path]? with
     | none => true
-    | some ls => (Place.all l.at_).any fun p => mentions p.path [word l.dst] ((ls[p.line - 1]?).getD "") ||
-      goesOn ((ls[p.line - 1]?).getD "") ((ls[p.line]?).getD "") && mentions p.path [word l.dst] ((ls[p.line]?).getD "")
+    | some ls => (Place.all l.at_).any fun p => mentions p.path [word (unplaced l.dst)] ((ls[p.line - 1]?).getD "") ||
+      goesOn ((ls[p.line - 1]?).getD "") ((ls[p.line]?).getD "") && mentions p.path [word (unplaced l.dst)] ((ls[p.line]?).getD "")
 
 /-- The lines of a declaration without its comment, and the number of the first. -/
 private def Code.lines (c : Code) (s : Span) : List (String × Nat) :=

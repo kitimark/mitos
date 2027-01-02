@@ -126,6 +126,11 @@ def outline_ : Suite where
       ("c.go", "package main\n\n/*\nextern void Save(void);\nvoid run(void) { Save(); }\n*/\nimport \"C\"\n")]
     g.case "C in a Go file, and no file of C" do
       let r ← g.run ["ask", "app.start", "--to", "app.Save"]; r.says ["not known", "c.go has C in it (import \"C\"), and it is not read since the project has no file of C"]
+    let o ← c.project "overloads" [("a.h", "struct T {\n  int check(int a, int b);\n  int check(int a) { return a; }\n  bool eager = false;\n  T();\n};\n"),
+      ("a.cpp", "#include \"a.h\"\nint T::check(int a, int b) { return check(a) + b; }\nT::T() {}\nint main() { T t; return t.check(1, 2); }\n")]
+    o.case "two methods of C++ with one name" do
+      let r ← o.run ["ask", "T.check", "--back"]; r.code? 0; r.says ["2 things are named T.check. Here is each.", "T.check@a.cpp:2", "T.check@a.h:3", "main  a.cpp:4"]; r.silent "a stored function"
+      let r ← o.run ["uses", "T.eager"]; r.code? 0; r.says ["a.h:4   bool eager = false;"]; r.silent "a.cpp:4"
     -- As in a fresh clone: the build makes a header, and nobody has run it. Two such files in one folder are a case of its own.
     let b ← c.project "unbuilt" [("lib.c", "#include \"made.h\"\nstatic int secret(int x) { return x; }\nint step(int x) { return secret(x); }\n"), ("other.c", "#include \"made.h\"\nint two(void) { return 2; }\n"),
       ("main.c", "#include <unistd.h>\n#include <sys/syscall.h>\nint step(int);\nstruct h { void (*cb)(void); };\nstatic void timer(void) {}\nstatic struct h t = { timer };\nvoid info(void) { syscall(SYS_sysinfo, &t); }\n" ++
