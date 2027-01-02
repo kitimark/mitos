@@ -144,7 +144,15 @@ def hclog : List Row :=
   ["Trace", "Debug", "Info", "Warn", "Error"].map (fun n => L n (log 2)) ++ [L "Log" (log 3), L "With" (below [each "e" (a 1), to out " value" (v "e")])] ++ ["Named", "ResetNamed"].map (fun n => L n (below [])) ++
   ["IsTrace", "IsDebug", "IsInfo", "IsWarn", "IsError", "Name", "SetLevel", "GetLevel"].map fun n => L n []
 
-def all : List Row := atomic ++ sync ++ lists ++ context ++ printed ++ hclog ++
+/-- `io` calls these methods of what it gets, and no other one, such as `Close`. An error that one of them gives can come back. -/
+def io : List Row :=
+  let bytes : Do := .foreign (l "bytes")
+  let M (x : At) (word : String) (args : List At) : Do := .method x word (x :: args) [l "n", out 1]
+  let copies : List Do := [bytes, M (a 1) "WriteTo" [a 0], M (a 0) "ReadFrom" [a 1], M (a 1) "Read" [v "bytes"], M (a 0) "Write" [v "bytes"]]
+  (rows "io" ["ReadAll", "ReadFull", "ReadAtLeast"] [bytes, M (a 0) "Read" [v "bytes"]] ++ rows "io" ["Copy", "CopyN", "CopyBuffer"] copies ++
+    rows "io" ["WriteString"] [bytes, M (a 0) "WriteString" [a 1], M (a 0) "Write" [v "bytes"]]).map ({ · with results := 2 })
+
+def all : List Row := atomic ++ sync ++ io ++ lists ++ context ++ printed ++ hclog ++
   -- They hold nothing that runs.
   rows "context" ["Background", "TODO"] [.make out "context"] ++ [row "errors.New" [.make out "error"]]
 
