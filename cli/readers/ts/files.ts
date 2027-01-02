@@ -6,11 +6,13 @@ import ts from "typescript"
 import type { Question } from "./pen.ts"
 
 /** A tsconfig.json, or the settings for the files that none has. */
-export type Conf = { at: string; options: ts.CompilerOptions; files: Set<string>; error?: string; cache: ts.ModuleResolutionCache }
+/** `folders`: where its own `include` and `files` look, from the root. `out`: where it writes. */
+export type Conf = { at: string; options: ts.CompilerOptions; files: Set<string>; folders: string[]; out: string[]; error?: string; cache: ts.ModuleResolutionCache }
 
 export const pages = [".vue", ".svelte", ".astro", ".mdx", ".html"]
 const ends = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ...pages]
 export const isPage = (f: string) => pages.some(e => f.endsWith(e))
+const source = [".ts", ".tsx", ".mts", ".cts"]
 const isJs = (f: string) => /\.[cm]?jsx?$/.test(f)
 const described = (f: string) => /\.d\.[cm]?ts$/.test(f)
 /** A file that a tool wrote, such as a minified library, or a translation of Qt, which is XML. */
@@ -58,7 +60,20 @@ export class Files {
         if (typeof j["name"] === "string") this.packages.set(j["name"], { dir: dirname(f), exports: j["exports"] ?? { ".": [j["types"] ?? j["typings"], j["main"]] } })
       } else if (basename(f) === "tsconfig.json" || f === "jsconfig.json") this.conf(join(root, f))
     }
+    this.hidden()
   }
+
+  /** What Git ignores and a tsconfig.json names all the same, as code that a tool makes: TypeScript compiles it. */
+  private hidden(): void {
+    const with_ = this.confs.filter(c => c.folders.length)
+    if (!this.git || !with_.length) return
+    const run = ["ls-files", "-z", "-o", "-i", "--exclude-standard", "--", ...source.map(e => `*${e}`), ...["node_modules", "testdata"].flatMap(d => [`:!${d}`, `:!**/${d}/**`])]
+    let all: string[]
+    try { all = execFileSync("git", ["-C", this.root, ...run], { maxBuffer: 2 ** 30, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\0") } catch { return }
+    this.ignored.push({ is: "command", run: ["git", ...run], dir: "" })
+    for (const f of all) if (f && !described(f) && !this.has.has(f) && with_.some(c => c.files.has(f) && !c.out.some(o => f.startsWith(`${o}/`)))) { this.own.push(f); this.has.add(f) }
+  }
+  private ignored: Question[] = []
 
   /** What Git does not ignore, or what is there. */
   private list(): string[] {
@@ -82,13 +97,13 @@ export class Files {
     const bad: ts.Diagnostic[] = []
     const c = ts.getParsedCommandLineOfConfigFile(at, {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: d => bad.push(d) })
     const why = [...bad, ...c?.errors ?? []].find(d => d.code !== 18003 && d.code !== 18002) // without files it only points at others
-    this.confs.push(this.make(at, c?.options ?? {}, c?.fileNames ?? [], why && ts.flattenDiagnosticMessageText(why.messageText, " ")))
+    this.confs.push(this.make(at, c?.options ?? {}, c?.fileNames ?? [], why && ts.flattenDiagnosticMessageText(why.messageText, " "), c && (c.raw?.include || c.raw?.files) ? [...Object.keys(c.wildcardDirectories ?? {}), ...(c.raw?.files ?? []).map((f: string) => dirname(resolve(dirname(at), f)))] : []))
     for (const r of c?.projectReferences ?? []) this.conf(r.path)
   }
-  private make(at: string, o: ts.CompilerOptions, files: string[], error?: string): Conf {
+  private make(at: string, o: ts.CompilerOptions, files: string[], error?: string, folders: string[] = []): Conf {
     const { tsBuildInfoFile: _, ...rest } = o
     const options = { ...rest, allowJs: true, checkJs: false, noEmit: true, skipLibCheck: true, composite: false, incremental: false, types: o.types ?? ["*"], plugins: [], ignoreDeprecations: "6.0", maxNodeModuleJsDepth: 0, allowNonTsExtensions: true }
-    return { at, options, files: new Set(files.map(f => relative(this.root, f))), error, cache: ts.createModuleResolutionCache(this.root, x => x, options) }
+    return { at, options, files: new Set(files.map(f => relative(this.root, f))), folders: folders.map(f => relative(this.root, f)), out: [o.outDir, o.declarationDir].flatMap(d => d && relative(this.root, d) ? [relative(this.root, d)] : []), error, cache: ts.createModuleResolutionCache(this.root, x => x, options) }
   }
 
   /** The settings of a file: those of the first tsconfig.json that has it, or of the nearest one. */
@@ -161,7 +176,7 @@ export class Files {
     const files = new Set(this.listed.filter(f => basename(f) === "package.json"))
     for (const c of this.confs) for (const f of this.chain(c)) files.add(f)
     for (const f of files) out.push({ is: "file", path: f })
-    return out
+    return [...out, ...this.ignored]
   }
   /** A tsconfig.json, and those that it extends. */
   private chain(c: Conf): string[] {
@@ -177,7 +192,7 @@ export class Files {
     return out
   }
 
-  /** What the disk was asked for the steps of this file, without what the files that it imports asked. */
+  /** What the disk was asked for the steps of this file. What is behind its imports is in its word of `Behind`. */
   asked(f: string, specs: Iterable<string>): Question[] {
     const out: Question[] = [{ is: "file", path: f }]
     const short = (p: string) => p.startsWith(this.root + "/") ? p.slice(this.root.length + 1) : p
@@ -196,7 +211,6 @@ export class Files {
       // Nothing is found, so a package that is installed later is an answer. It can be in each folder above.
       if (!r.file) { if (!/^[./]/.test(s)) for (let d = dirname(f); ; d = dirname(d)) { put({ is: "there", path: join(d, "node_modules", ...s.split("/").slice(0, s.startsWith("@") ? 2 : 1)) }); put({ is: "there", path: join(d, "node_modules") }); if (d === ".") break } continue }
       const i = r.file.lastIndexOf("/node_modules/")
-      // A package of one version never changes.
       if (i >= 0) { const [a = "", b = ""] = r.file.slice(i + 14).split("/"); put({ is: "file", path: short(`${r.file.slice(0, i)}/node_modules/${a.startsWith("@") ? `${a}/${b}` : a}/package.json`) }) }
     }
     return out

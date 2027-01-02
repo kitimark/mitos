@@ -264,3 +264,25 @@ test("a library has one name in each project", () => {
     "node_modules/bare/package.json": `{ "name": "bare", "version": "1.0.0" }`, "node_modules/bare/index.js": "exports.go = () => {}", "a.js": "import { run, K } from 'kit'\nimport bare from 'bare'\nexport function f() { run(() => {}); new K().go(); bare.go(); [1].map(String); fetch('/') }" })
   assert.deepEqual(calls(u.get("a.js"), "a.js.f"), ["library kit.run", "library kit.K", "library kit.K.go", "library bare.default.go", "library js.Array.map", "library js.fetch"])
 })
+
+test("a file is read again if what is behind its imports is another thing", () => {
+  const pkg = { "node_modules/kit/package.json": `{ "name": "kit", "version": "1.0.0", "types": "index.d.ts" }`, "node_modules/kit/index.d.ts": "export * from './more'", "node_modules/kit/more.d.ts": "export declare const n: number" }
+  const start = { ...settings, ...pkg, "a.ts": "import { b } from './b'\nexport const a = b()", "b.ts": "import { c } from './c'\nexport const b = () => c(1)", "c.ts": "import { n } from 'kit'\nexport function c(x: number): number { return x + n }\nexport const d = [() => 1]", "apart.ts": "export const x = 1" }
+  const word = (files: Files, u: string) => read(files).get(u)!.rests.filter(w => w.startsWith("rests on ")).join()
+  const others = (to: Files): string[] => ["a.ts", "b.ts", "c.ts", "apart.ts"].filter(u => word(start, u) !== word({ ...start, ...to }, u))
+  assert.deepEqual(others({}), [])
+  // The source says what `c` gives, so nobody sees how it is made. What stands after it has the same names.
+  const inside = { "c.ts": "import { n } from 'kit'\nexport function c(x: number): number { const y = x * 2; return y + n }\nexport const d = [() => 1]" }
+  assert.deepEqual(others(inside), [])
+  const names = (files: Files) => read(files).get("c.ts")!.fns.map(f => f.name.text)
+  assert.deepEqual(names(start), names({ ...start, ...inside }))
+  assert.deepEqual(others({ "c.ts": "import { n } from 'kit'\nexport function c(x: string): string { return x + n }\nexport const d = [() => 1]" }), ["a.ts", "b.ts"])
+  // `b` does not say it, so its body counts.
+  assert.deepEqual(others({ "b.ts": "import { c } from './c'\nexport const b = () => String(c(1))" }), ["a.ts"])
+  assert.deepEqual(others({ "node_modules/kit/more.d.ts": "export declare const n: string" }), ["a.ts", "b.ts", "c.ts"])
+  assert.deepEqual(others({ "c/index.ts": "export const c = 1" }), [])
+  assert.deepEqual(others({ "c.ts": "import { n } from 'kit'" }), ["a.ts", "b.ts"])
+  // Each file sees these.
+  assert.deepEqual(others({ "global.d.ts": "declare function late(): void" }), ["a.ts", "b.ts", "c.ts", "apart.ts"])
+  assert.deepEqual(others({ "tsconfig.json": settings["tsconfig.json"].replace("true", "false") }), ["a.ts", "b.ts", "c.ts", "apart.ts"])
+})
