@@ -668,7 +668,13 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
         (if out.isEmpty || u.decls.any (·.file.endsWith ".go") then [] else ((Told.once (u.impls.map (·.type))).filter (nameable u.name)).map fun t => .is Only.outside (.inst t)) ++ u.steps }
   let (S, _) ← solve L us
   let got := HashSet.ofList (has S (fun _ => false) Only.outside)
-  let out := if sent.isEmpty then out else uncalled.filter fun f => out.contains f || got.contains f
+  -- A function that a library made, as `f.bind(x)` does, is no function of the project. If it gets outside, so does what only such ones call.
+  let onlyMade := if sent.isEmpty then [] else
+    let real := HashSet.ofList (source.flatMap fun u => u.fns.map (·.name.text))
+    let (made, called) := S.goes.fold (init := ((∅ : HashSet String), (∅ : HashSet String))) fun (made, called) (a, b, _) =>
+      if !real.contains b || a == b then (made, called) else if real.contains a || !got.contains a then (made, called.insert b) else (made.insert b, called)
+    made.toList.filter (!called.contains ·)
+  let out := if sent.isEmpty then out else (uncalled.filter fun f => out.contains f || got.contains f).insertMany onlyMade
   let ok ← timed "check" toString fun _ => Only.closed L (Only.Code.of us) S us
   let (cause, place) ← timed "places" (fun _ => "") fun _ => told us S
   let less ← timed "boxes" (fun f => s!"{f.few.length} ways") fun _ => fewer S
