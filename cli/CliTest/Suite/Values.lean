@@ -1,6 +1,7 @@
 module
 
 public import CliTest.Suite.Grpc
+public import Ir.Facts
 
 public section
 
@@ -315,6 +316,11 @@ def values : Suite where
         for f in k.called do
           let j ← p.answer 0 (ask f true)
           reaches j s!"code:v.{k.caller}"; opens j
+    p.case "a function fits a call with its own type" do
+      let sizes : Std.HashMap String (List Ir.Program.Shape) := .ofList [("f", ["1", "(string)()"]), ("g", ["1"]), ("h", ["1", "(?)()"])]
+      -- `g` is one whose type nobody says, and of the last one nothing is known.
+      for (call, want) in [("(string)()", [true, true, true, true]), ("(int)()", [false, true, true, true]), ("1", [true, true, true, true]), ("2", [false, false, false, true])] do
+        expectEq call (["f", "g", "h", "nobody says"].map (Ir.Program.fitting sizes call)) want
     p.case "a rule" do
       p.write "mitos.toml" "use = [\"grpc\"]\n\n[[rule]]\nsays = \"it never runs that\"\nfrom = \"B.Run\"\nnever = [\"v.field\"]\n"
       let r ← p.run ["rules"]; r.code? 1; r.says ["[BROKEN] it never runs that", "v.B.Run", "v.field"]

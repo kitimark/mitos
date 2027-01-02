@@ -43,6 +43,7 @@ def shelf : Codec Shelf := (pair (list text) (pair answers' (list row))).of (fun
 def save (s : Shelf) : ByteArray := Sealed.close (encode shelf s)
 def load (b : ByteArray) : Option Shelf := (Sealed.open? b).bind (decode shelf)
 
+/-- What is kept is read back as it was. -/
 theorem load_save (s : Shelf) : load (save s) = some s := by rw [load, save, Sealed.open?_iff.2 rfl, Option.bind_some, decode_encode]
 
 /-- What was asked has the same answers. Who asked nothing is not kept, since it would be right for ever. -/

@@ -105,7 +105,11 @@ def asksHttp (name : String) : Bool :=
 
 /-! The rules of holes. A reader gives a reason in words and no rule yet, so `signs` are the words by which a reason is known. The first that fits counts. -/
 
+/-- What is said of a part of a project whose values nobody could follow to the end. -/
+def tooMany : String := "this part of the project has too many values to follow"
+
 private def opened : List (List String × Rule) := [
+  ([tooMany], ⟨"too-large", "a part of the project is too large to follow", .opens, "ask `mitos uses`, which needs no values, or let it go on for longer with MITOS_FACTS=<number> if there is memory for it"⟩),
   ([" failed: "], ⟨"reader-failed", "a reader did not run", .opens, "repair what the reader misses (`mitos doctor`), then ask again"⟩),
   (["could not be loaded"], ⟨"not-loaded", "a part of the code could not be loaded", .opens, "make that part load, or read it yourself"⟩),
   (["is not built", "changed since it was built", "was built before"], ⟨"not-built", "a file is not built", .opens, "build the project, then ask again"⟩),
@@ -288,7 +292,7 @@ def Weak.text (w : Weak) (what : String := "names") : String :=
   let wide := if w.wide == 0 then [] else [s!"likely for {part w.wide}, each one of many that fit or behind something general"]
   let given := if w.given == 0 then [] else [s!"can be for {part w.given}: only a library can take it"]
   "wrong: " ++ (if w.fits + w.wide + w.given == 0 then s!"none, {w.by_} {if w.of_ == 1 then "it" else s!"each of the {w.of_} {what}"}" else "; ".intercalate (fits ++ wide ++ given)) ++
-    if w.apart == 0 then "" else s!"; the other {if w.apart == 1 then "one rests" else s!"{w.apart} rest"} on a library"
+    if w.apart == 0 then "" else s!"; {w.apart} more {if w.apart == 1 then "rests" else "rest"} on a library"
 
 #guard ({ of_ := 3, fits := 1 } : Weak).text == "wrong: can be for 1 of 3 names: the code gets there only through an interface or a stored function"
 

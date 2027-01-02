@@ -38,6 +38,9 @@ What it assumes:
 
 `solved` and `readOne` are programs with IO. That they call these functions one after the other, and only add facts besides, is to be read there. And that a kept file has the facts of
 these units is no part of it (`Cli/Units.lean`).
+
+The first try to prove `Carried` found a wrong `missing: none`: with Go and TypeScript in one repository both had a group of names with the same title, so each hole that led to the group
+hid nothing. Now each language has its own groups (`Carry.own`).
 -/
 
 namespace Ir.Whole

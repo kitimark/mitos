@@ -119,9 +119,6 @@ structure Here where
   /-- The text in a place, if it has one and only one. -/
   text : Name → Option String
 
-/-- No reader begins a name with this sign. -/
-def sign : String := "‹"
-@[expose] def marked (n : Name) : Bool := n.text.toList.head? == some '‹'
 @[expose] def Here.its (h : Here) (s : String) : Name := ⟨h.unit, "", "‹" ++ (h.unit ++ (" " ++ (toString h.nr ++ ("› " ++ s))))⟩
 
 @[expose] def Here.own (h : Here) : Own → Name
@@ -279,6 +276,7 @@ def table (rs : List Row) (canon : Name → String) (own : String → Bool) : On
   let t := group (·.callee) rs
   ⟨fun n => if own n.unit then none else (t.getD (canon n) []).head?, 0⟩
 
+/-- It gives only rows that are there. -/
 theorem table_mem {rs canon own n r} (h : (table rs canon own).ask n = some r) : r ∈ rs := by
   simp only [table] at h; split at h
   · cases h

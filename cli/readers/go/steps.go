@@ -18,6 +18,7 @@ import (
 func (w *writer) function(f *ssa.Function) {
 	w.fn, w.name, w.n = f, nameOf(f), 0
 	d := Fn{Name: w.name, Line: w.at(f.Pos()), Method: f.Signature.Recv() != nil}
+	w.form(w.name, f.Signature, receiver(f.Signature))
 	for i, p := range f.Params {
 		q := ofType(Name{w.name.Unit, w.name.Word, fmt.Sprintf("%s(%d)", w.name.Text, i)}, p.Type())
 		d.Params = append(d.Params, q)
@@ -32,6 +33,11 @@ func (w *writer) function(f *ssa.Function) {
 			o = ofType(o, t)
 		}
 		d.Outs = append(d.Outs, o)
+	}
+	for i := range d.Outs { // who puts it into an interface finds here which function made it
+		if t := f.Signature.Results().At(i).Type(); named(pointed(t)) != nil && !types.IsInterface(t) && !matters(t) && types.NewMethodSet(t).Len() > 0 {
+			w.inst(d.Outs[i], t)
+		}
 	}
 	if d.Method && token.IsExported(f.Name()) { // reflection can call it, and sees the type of what it gives
 		for i := range d.Outs {
@@ -387,6 +393,16 @@ func (w *writer) value(i ssa.Instruction, v ssa.Value, to Name, live []bool) {
 		w.typeParam(to, i.X.Type())
 	case *ssa.MakeInterface:
 		w.copy(to, w.val(i.X))
+		if !matters(i.X.Type()) {
+			switch x := i.X.(type) {
+			case *ssa.Call:
+				w.copy(to, w.here(x).sub(" before it is an interface"))
+			case *ssa.Extract:
+				if c, ok := x.Tuple.(*ssa.Call); ok {
+					w.copy(to, w.one(c, x.Index).sub(" before it is an interface"))
+				}
+			}
+		}
 		w.typeTo(to, i.X.Type())
 		w.has(i.X.Type(), new(w.val(i.X)))
 		w.boxed(to, i.X)
@@ -565,6 +581,31 @@ func (w *writer) reinterpret(to Name, t types.Type) {
 	}
 }
 
+// result is the k-th value that a call gives, if the code takes it.
+func result(v ssa.Value, k int) ssa.Value {
+	if _, ok := v.Type().(*types.Tuple); !ok {
+		return v
+	}
+	for _, r := range *v.Referrers() {
+		if e, ok := r.(*ssa.Extract); ok && e.Index == k {
+			return e
+		}
+	}
+	return nil
+}
+
+func intoInterface(v ssa.Value) bool {
+	return slices.ContainsFunc(*v.Referrers(), func(i ssa.Instruction) bool { _, ok := i.(*ssa.MakeInterface); return ok })
+}
+
+// pointed is what a pointer leads to, or the type itself.
+func pointed(t types.Type) types.Type {
+	if p, ok := types.Unalias(t).(*types.Pointer); ok {
+		return p.Elem()
+	}
+	return t
+}
+
 // unsafes are the types of the variables whose address becomes an unsafe.Pointer in this package.
 func (w *writer) unsafes() []types.Type {
 	if w.unsafely == nil {
@@ -683,6 +724,7 @@ func (w *writer) call(i ssa.CallInstruction) {
 		s.Callee = Callee{IsCallee: CalleeKnown, Known: nameOf(f)}
 	default:
 		s.Callee = Callee{IsCallee: CalleeValue, Value: w.val(c.Value)}
+		w.form(s.Callee.Value, c.Signature(), nil)
 	}
 	for _, a := range args {
 		if t, ok := numbers(a); ok { // nothing leads through a number, and a library can have a text in a list of them
@@ -718,7 +760,11 @@ func (w *writer) call(i ssa.CallInstruction) {
 			known := s.Callee.IsCallee == CalleeKnown
 			switch {
 			case !matters(t):
-				o = w.fresh(t) // it holds nothing, and it is not the place of others
+				if r := result(v, k); r != nil && intoInterface(r) {
+					o = o.sub(" before it is an interface") // it holds nothing, and who asks for its maker goes back through it
+				} else {
+					o = w.fresh(t) // it holds nothing, and it is not the place of others
+				}
 			case known && w.r.units[s.Callee.Known.Unit] != nil || carries(t) || sealed(t):
 			case isString(t):
 				x := w.fresh(t)

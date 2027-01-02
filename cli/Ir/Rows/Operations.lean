@@ -203,6 +203,16 @@ def Project.byShape (P : Project) (c : Call) : Option Name :=
     if vs.isEmpty || vs.any (fun v => v == .any || v == Only.lib) then (at'.bind (c.args[·]?)).filter fun a => (P.words.texts a).any fun | .text s => s.startsWith "/" && (grpcName s).isSome | _ => false else none
   | _ => none
 
+/-- The operations that this can be, and `none` for one that nobody knows. -/
+def opsAt (op : Name) (V : Name → List Val) : List (Option String) := let vs := V op
+  (if vs.isEmpty then [none] else vs.map fun | .text s => grpcName s | .mix ps => ps.getLast?.bind grpcName | _ => none).eraseDups
+
+/-- The operations that the comment of generated code gives to a method of a client. -/
+def Project.commented (P : Project) (D : Ways) : HashMap String (List String) := group (·.1) (P.calls.flatMap fun c =>
+  if !told c "is for gRPC" then [] else match c.args[1]? with
+    | some op => (sentBy D { c with args := [op] } (opsAt op) false).filterMap fun t => t.op.map (t.who, ·)
+    | none => []) |>.map fun _ xs => (xs.map (·.2)).eraseDups
+
 def Project.sentAll (P : Project) (D : Ways) : List Told :=
   let urls := addresses D
   -- The address in `app.get("/a", f)` is one that it serves.
@@ -212,8 +222,7 @@ def Project.sentAll (P : Project) (D : Ways) : List Told :=
     | [m, _, _, options] => let ms := Web.methods V m options; if ms.all fun m => m.any ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].contains then (ms.filterMap id).eraseDups else []
     | _ => []
   else if let some op := if told c "sends gRPC" then c.args[1]? else P.byShape c then
-    let ops (V : Name → List Val) := let vs := V op
-      (if vs.isEmpty then [none] else vs.map fun | .text s => grpcName s | .mix ps => ps.getLast?.bind grpcName | _ => none).eraseDups
+    let ops := opsAt op
     sentBy D { c with args := if told c "sends gRPC" then c.args.drop 1 else [op] } ops false
   else
     -- A package of somebody else that gets an address can ask for it, and so can what nobody knows.
@@ -258,7 +267,12 @@ def Project.madeRequests (P : Project) : List Told :=
     [{ op := none, who := c.site.word, at' := c.site.text, http := true, why := s!"{c.site.text} makes a request with httptest.NewRequest, and what serves it is not known" }]
 
 def Project.sent (P : Project) (D : Ways) : List Told :=
-  let all := P.sentAll D ++ P.madeRequests ++ P.spoken D false ++ P.watched D
+  let commented := P.commented D
+  -- Such a method takes its operation out of a list, `this.methods[2]`, and if nobody knows how the list was made, the comment still says which one it is.
+  let sentAll := if commented.isEmpty then P.sentAll D else (P.sentAll D).flatMap (fun t => match commented[t.who]? with
+    | some ops => if t.http then [t] else ops.map fun o => { t with op := some o }
+    | none => [t]) |>.eraseDups
+  let all := sentAll ++ P.madeRequests ++ P.spoken D false ++ P.watched D
   -- At a call that says its operation, the client itself knows no more.
   -- A member that is taken off the client has a function of its own, so the calls of that one say it too.
   let known : HashSet (String × String) := .ofList (all.flatMap fun t => if t.http || t.op.isNone then [] else
