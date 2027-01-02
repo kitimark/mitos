@@ -223,8 +223,40 @@ def Project.sentAll (P : Project) (D : Ways) : List Told :=
     let addressed := c.args.any fun a => urls.contains (spot P.words.ans a) || (P.words.vals a).any isAddress
     if other && addressed && !servers.contains (c.site.word, c.site.text) then [{ op := none, who := c.site.word, at' := c.site.text, http := true }] else []
 
+/-- **A request that `httptest.NewRequest` makes is no doubt if it only gets to routers and handlers that are followed.** No client can send one, so it comes to what somebody hands it
+to. The values say what that is. If a router that nobody reads gets it, as in `app.Test(r)`, each operation can be meant. A handler hands its request to many functions of libraries
+that only read it, such as `mux.Vars(r)`, and that is none of these, unless it is `ServeHTTP`. Not seen: a request in a struct that goes to a library as a whole. -/
+def Project.madeRequests (P : Project) : List Told :=
+  let made := P.calls.filterMap fun c => if told c "makes a request" then some (c, (c.args.flatMap P.words.others).filterMap fun | .obj o _ => if o.text.endsWith "› request" then some o else none | _ => none) else none
+  if made.isEmpty then [] else
+  let ours : HashSet Name := .ofList (made.flatMap (·.2))
+  let own : HashMap String Fn := .ofList (P.units.flatMap fun u => u.fns.map fun F => (F.name.text, F))
+  let followed (f : String) : Bool := f.startsWith "‹" || own.contains f
+  let serve := group (·.type) (P.units.flatMap fun u => u.impls.filter (·.word == "ServeHTTP"))
+  let requests (a : Name) : List Name := (P.words.others a).filterMap fun | .obj o _ => if ours.contains o then some o else none | _ => none
+  -- All that can be there serves in a way that is followed.
+  let known (h : Name) : Bool := let vs := P.words.others h
+    !vs.isEmpty && vs.all fun
+      | .func f => followed f.text
+      | .inst t => (serve.getD t []).any fun i => followed i.fn.text || i.fn.unit == factUnit
+      | .obj o _ => o.text.startsWith "‹" || o.word == Only.viewWord || !(o == Only.outside || Only.Name.isBox o)
+      | .any => false
+      | _ => true
+  let strange (q : Name) : Bool := let vs := P.words.others q; vs.isEmpty || vs.any fun | .any => true | .obj o _ => o == Only.outside || Only.Name.isBox o | .func f => !followed f.text | _ => false
+  let bad : HashSet Name := .ofList (P.calls.flatMap fun c =>
+    let rs := c.args.flatMap requests
+    if rs.isEmpty then [] else
+    let handler := match own[c.site.word]? with | some F => F.params.length == (if F.method then 3 else 2) && F.params.getLast?.any (fun p => !(requests p).isEmpty) | none => false
+    if told c "serves each HTTP" then if c.args.head?.any known then [] else rs else
+    match c.callee with
+    | .known f => if f.unit == factUnit || followed f.text || f.unit.startsWith "net/http" || handler && !f.text.endsWith ".ServeHTTP" then [] else rs
+    | .method q m => if m.word.endsWith (ofProject "") || !strange q || (handler || m.unit.startsWith "net/http") && m.word != "ServeHTTP" then [] else rs
+    | .value q => if c.site.word.startsWith "‹" || handler || !strange q then [] else rs)
+  made.flatMap fun (c, os) => if !os.isEmpty && !os.any bad.contains then [] else
+    [{ op := none, who := c.site.word, at' := c.site.text, http := true, why := s!"{c.site.text} makes a request with httptest.NewRequest, and what serves it is not known" }]
+
 def Project.sent (P : Project) (D : Ways) : List Told :=
-  let all := P.sentAll D ++ P.spoken D false ++ P.watched D
+  let all := P.sentAll D ++ P.madeRequests ++ P.spoken D false ++ P.watched D
   -- At a call that says its operation, the client itself knows no more.
   -- A member that is taken off the client has a function of its own, so the calls of that one say it too.
   let known : HashSet (String × String) := .ofList (all.flatMap fun t => if t.http || t.op.isNone then [] else
