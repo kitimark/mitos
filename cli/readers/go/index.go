@@ -120,7 +120,7 @@ func (m *module) config(mode packages.LoadMode) *packages.Config {
 }
 
 // offline takes what is in the cache of Go, and asks nobody for a sum.
-var offline = []string{"GOPROXY=off", "GOSUMDB=off", "GONOSUMDB=*"}
+var offline = []string{"GOPROXY=off", "GONOSUMDB=*"}
 
 // copied gives a new folder with a copy of a file that Go may change, and the one with the sums.
 func copied(file string, src []byte, sums string) (string, error) {
