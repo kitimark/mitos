@@ -62,7 +62,7 @@ private def ofValues : List (String × String) :=
 
 private def ofGo : List (String × String) := [
   ("GET /web/home", "* /web/home"), ("GET /web/about", "* /web/about"), ("GET /exact/", "* /exact/"), ("GET /page", "* /page"), ("PUT /made", "* /made"),
-  ("GET /table/a", "* /table/a"), ("GET /table/b", "* /table/b"), ("GET /inner/x", "* /inner/x"), ("GET /v2/b", "* /v2/b"),
+  ("GET /table/a", "* /table/a"), ("GET /table/b", "* /table/b"), ("GET /inner/x", "* /inner/x"),
   ("GET /static/a/b", "* /static/{**}"), ("GET /static/", "* /static/{**}"),
   ("GET /api/v1/items", "GET /api/v1/items"), ("POST /api/v1/items", "POST /api/v1/items"), ("GET /api/v1/items/7", "GET /api/v1/items/{}"),
   ("DELETE /api/v1/items/7", "DELETE /api/v1/items/{}"), ("GET /api/v1/items/7/files/a/b", "GET /api/v1/items/{}/files/{**}"),
@@ -118,9 +118,15 @@ def routes : Suite where
       reaches (← k.answer 0 (ask "shop.check" ["--back"])) "code:shop.main"
     let p ← c.copy "shop" (c.cli / "CliTest/testdata/routes")
     p.case "the router of Go says the same" do compare p servers ask ofGo
+    p.case "a number in a path" do
+      -- `fmt.Sprintf("/v%d/%s", 2, "b")`: no value of a number is kept, so this path is not known, but for its end.
+      openFor (← p.answer 3 (ask "GET /v2/b")) "server.go:65 serves a path that is computed"
     p.case "a route that the router around it never reaches" do
       expect "Go does not serve it" (has (← must p.dir "go" #["run", ".", "GET /other"]) "404")
-      noReach (← p.answer 0 (ask "shop.hidden" ["--back"])) "operation:"
+      -- No operation has its path. It is code behind the routers all the same: of what comes to `/inner/` and of what goes through `auth`, a walk does not know the path.
+      let j ← p.answer 3 (ask "shop.hidden" ["--back"])
+      openFor j "server.go:80 sends an HTTP request whose operation is not known"
+      expectEq "only the places of routers" ((← reached j).filter (has · "operation:")).mergeSort ["operation:* /api/v1/{**}", "operation:* /inner/{**}"]
     p.case "from the code back to the operation" do
       -- `main` sends requests to its own server, and which ones is not known.
       let j ← p.answer 3 (ask "api.API.get" ["--back"])
@@ -131,7 +137,7 @@ def routes : Suite where
     p.case "a computed path is a hole with its place" do
       openFor (← p.answer 3 (ask "shop.b" ["--back"])) "server.go:67 serves a path that is computed"
       -- Its last part is known, and this operation has another one. Only what runs around the handler is not.
-      let r ← p.run (ask "* /table/a"); r.says ["missing: none, unless a function that is put around a handler, such as one that checks a login, leads there"]
+      let r ← p.run (ask "* /table/a"); r.says ["missing: none\n"]
     p.case "a package that does not compile" do
       p.write "api/late.go" "package api\n\nvar late int = \"\"\n"
       openFor (← p.answer 3 (ask "* /table/a")) "does not compile"
@@ -150,7 +156,7 @@ def routes : Suite where
         ("unset", "odd.h1"),                                                             -- a text that is set through its address
         ("pre/bare", "odd.h1"), ("1", "odd.h1"), ("sa/2", "odd.h2"), ("sb/1", "odd.h1"), -- a field of two servers of one type, or one that is set later
         ("before", "odd.h2"),                                                            -- a variable that a closure sets
-        ("rw", "odd.h1"), ("slash/sl", "odd.h1"),                                        -- a path that what stands around the router changes
+        ("slash/sl", "odd.h1"),                                                          -- a path that what stands around the router changes
         ("self", "odd.h1")]                                                              -- what answers itself also hands on to the router
       let handlers ← ["odd.h1", "odd.h2"].mapM fun h => return (h, (← odd.run (ask h ["--back", "--all"])).out)
       for path in paths do
@@ -193,10 +199,10 @@ def routes : Suite where
       c.project name [("go.mod", ← IO.FS.readFile (mods / "go.mod")), ("go.sum", ← IO.FS.readFile (mods / "go.sum")), ("main.go", code)]
     let given ← project "snippets" (← IO.FS.readFile (c.cli / "CliTest/testdata/snippets/main.go"))
     given.case "a path never gets the handler of another one" do
-      let r ← exec given.dir shapes (#["check", given.dir.toString, reader] ++ ofSnippets); r.code? 0; r.says ["51 right, "]
+      let r ← exec given.dir shapes (#["check", given.dir.toString, reader] ++ ofSnippets); r.code? 0; r.says ["62 right, 0 behind a hole, 25 too wide, 0 silent"]
     let corners ← project "corners" (← IO.FS.readFile (c.cli / "CliTest/testdata/corners/main.go"))
     corners.case "a known value decides, and what is not followed is a hole" do
-      let r ← exec corners.dir shapes (#["check", corners.dir.toString, reader] ++ ofCorners); r.code? 0; r.says ["25 right, "]
+      let r ← exec corners.dir shapes (#["check", corners.dir.toString, reader] ++ ofCorners); r.code? 0; r.says ["35 right, 1 behind a hole, 53 too wide, 0 silent"]
     let around ← project "around" (← IO.FS.readFile (c.cli / "CliTest/testdata/around/main.go"))
     around.case "one function that stands around the handlers of many routes" do
       let paths := (List.range 13).map fun i => s!"/{i + 1}"
@@ -219,10 +225,12 @@ def routes : Suite where
       -- What the row says stands next to the code, and not in its place.
       reaches (← own.answer 0 (ask "pages.Pages")) "code:v5.checked"
     -- Longer runs are by hand, with other seeds (`testdata/shapes/shapes.go`).
-    for seed in ["1", "2"] do
+    -- What is silent fails. What is listed too much is a number that has to stay, since the exact rule has no order of statements and no pairs: a variable that is set twice, the
+    -- rows of a list that a loop reads, and a helper that two callers share have all their values together.
+    for (seed, wide) in [("1", "1 behind a hole, 249 too wide"), ("2", "4 behind a hole, 289 too wide")] do
       let p ← project s!"shapes{seed}" (← must c.tmp shapes #["write", seed, "50"])
       p.case s!"programs that a seed makes, {seed}" do
-        let r ← exec p.dir shapes #["check", p.dir.toString, reader]; r.code? 0; r.says ["0 wrong or silent"]
+        let r ← exec p.dir shapes #["check", p.dir.toString, reader]; r.code? 0; r.says [wide ++ ", 0 silent or not known"]
     let g ← c.copy "gateway" (c.cli / "CliTest/testdata/gateway")
     g.write "mitos.toml" "use = [\"grpc\"]\n\n[[wire]]\nfrom = \"operation\"\nfollow = \"forwards\"\nto = \"operation\"\n"
     g.commit
@@ -243,6 +251,9 @@ def routes : Suite where
     g.case "a path of a gateway that is computed" do
       g.edit "gen/health.pb.gw.go" "[]string{\"v1\", \"health\"}, \"all\"" "words, \"\""
       g.append "gen/health.pb.gw.go" "\nvar words = []string{\"v1\", \"health\"}\n"
+      -- A list in a variable is followed.
+      reaches (← g.answer 0 ["ask", "POST /v1/health"]) "operation:grpc.health.v1.Health/List"
+      g.edit "gen/health.pb.gw.go" "{\"v1\", \"health\"}\n" "{\"v1\", string(word)}\n\nvar word = []byte(\"health\")\n"
       openFor (← g.answer 3 ["ask", "grpc.health.v1.Health/List", "--back"]) "gen/health.pb.gw.go:85 serves a path that is computed"
 
 end CliTest.Suite

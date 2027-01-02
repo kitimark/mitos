@@ -258,7 +258,9 @@ def operations (out : HashSet String) (shown : String → String) (S : Only.Ans)
   -- Of a request without an address the method can be known all the same.
   let ofMethod (m : String) := s!"{m} {httpGroup}"
   let methods := Told.once (sent.flatMap (·.methods))
-  let ends (t : Rows.Told) : List Mitos.Region := if !t.http then [.any] else if t.methods.isEmpty then [.group httpGroup] else t.methods.map fun m => .group (ofMethod m)
+  -- And of a route with a computed path the last part, as in `"/" + name + "/late"`. A request can have any text there.
+  let ofLast (w : String) := s!"{httpGroup} that end with {w}"
+  let ends (t : Rows.Told) : List Mitos.Region := if !t.http then [.any] else if !t.lasts.isEmpty then t.lasts.map fun w => .group (ofLast w) else if t.methods.isEmpty then [.group httpGroup] else t.methods.map fun m => .group (ofMethod m)
   let fact (rel : String) (who : List String) (t : Rows.Told) : List Cli.Fact := who.flatMap fun a => match t.op with
     | some op => [Told.link (home.getD a top) rel (shown a) op t.at']
     | none => (ends t).map (Told.hole (home.getD a top) rel (.name (shown a)) · (t.reason (rel == "sends")))
@@ -319,9 +321,10 @@ def operations (out : HashSet String) (shown : String → String) (S : Only.Ans)
     | none => []
   -- One operation can be said many times, such as once for each way to it.
   let one (ts : List Rows.Told) : List Rows.Told := (ts.foldl (init := (([] : List Rows.Told), (∅ : HashSet (String × Option String × String × Bool × List String)))) fun (out, seen) t =>
-    let k := (t.who, t.op, t.at', t.http, t.through ++ "" :: t.not ++ "" :: t.makers ++ "" :: t.methods ++ "" :: t.handlers); if seen.contains k then (out, seen) else (t :: out, seen.insert k)).1.reverse
-  let group : Cli.Fact := .group { name := httpGroup, under := some ["GET ", "HEAD ", "POST ", "PUT ", "PATCH ", "DELETE ", "OPTIONS ", "CONNECT ", "TRACE ", "QUERY ", "* "] }
-  (group :: methods.map (fun m => .group { name := ofMethod m, under := some [m ++ " ", "* "] }) ++ ((one sent).flatMap (fun t => fact "sends" (who.getD t.who []) t ++ between t) ++ (one served).flatMap fun t =>
+    let k := (t.who, t.op, t.at', t.http, t.through ++ "" :: t.not ++ "" :: t.makers ++ "" :: t.methods ++ "" :: t.lasts ++ "" :: t.handlers); if seen.contains k then (out, seen) else (t :: out, seen.insert k)).1.reverse
+  let http := some ["GET ", "HEAD ", "POST ", "PUT ", "PATCH ", "DELETE ", "OPTIONS ", "CONNECT ", "TRACE ", "QUERY ", "* "]
+  let group : Cli.Fact := .group { name := httpGroup, under := http }
+  (group :: methods.map (fun m => .group { name := ofMethod m, under := some [m ++ " ", "* "] }) ++ (Told.once (served.flatMap (·.lasts))).map (fun w => .group { name := ofLast w, under := http, words := some [w, "{}", "{**}"] }) ++ ((one sent).flatMap (fun t => fact "sends" (who.getD t.who []) t ++ between t) ++ (one served).flatMap fun t =>
     if t.who == "" then match t.op with
       -- Somebody serves this one, and it is not known who.
       | some op => [Told.hole top "serves" .any (.name op) t.why]
