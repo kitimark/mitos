@@ -24,3 +24,4 @@ form: an HTTP request: a condition is asked twice, and has another answer then
 true: no
 target: GET /next
 cause: http-computed
+note: each address that the value can have is followed, and no condition is checked

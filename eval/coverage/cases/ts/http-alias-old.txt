@@ -24,3 +24,4 @@ form: the same, and the address that the list had before
 true: no
 target: GET /a
 cause: http-computed
+note: each address that the list had counts, also one that was replaced before the request

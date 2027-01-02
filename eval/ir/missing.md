@@ -1,7 +1,7 @@
 # Links that VTA has and mitos does not, in real Go projects
 
 VTA is the analysis of `golang.org/x/tools/go/callgraph/vta`. It is no truth: it mixes all values of one type. Each link that only VTA has is a question to us, and this
-list says what the answer was. How to measure: `vta/main.go`, `cmp.py`. `dead` in its output is a call behind a constant that is false, such as `if debug`, which the
+list says what the answer was. [The README](README.md) says how to measure. `dead` in its output is a call behind a constant that is false, such as `if debug`, which the
 compiler leaves out too.
 
 | Project | Found | Function is open | Missing | Of these behind a false constant |

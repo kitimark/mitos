@@ -236,7 +236,7 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) (same : L
     (h.before.name, p.text ++ (code.line p).elim "" ("   " ++ short · 100))
   let weak : Book.Weak := { by_ := Book.sureBy c.readers, of_ := sure.length + likely.length + wide.length, fits := likely.length, wide := wide.length, apart := apartNames, routes := w.hops.any fun h => h.link.rel == meets && w.grade h.link == .fits }
   let lacks := w.lacks
-  { asks, head, ends, lacks := some lacks, alone := ByItself.of w.alone.lacks lacks, same, sorts := Cli.overHttp start.name
+  { asks, name := start.name, head, ends, lacks := some lacks, alone := ByItself.of w.alone.lacks lacks, same, sorts := Cli.overHttp start.name
     weak := if (sure ++ likely ++ wide).isEmpty then none else some (weak, weak.text), about := (code.head start.name).drop 1
     groups := part .written w.written sure (roomOf likely.length wide.length rows) ++ part .fits w.fits likely (roomLeft sure.length wide.length rows) ++ apart ++ crowd ++ given
     more := stuck ++ text ++ (if lacks.word == .resolved && !lacks.cites.isEmpty then [s!"The places of one name: `mitos uses {start.name}`"] else []), basis := Book.basis (said w.given (w.answer.nearest.map (·.1.point)) (w.hops.flatMap (Place.all ·.link.at_)) (w.doubts.map placeOf)) c.notFollowed.isSome c.http }
