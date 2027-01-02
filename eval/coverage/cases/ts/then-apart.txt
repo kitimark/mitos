@@ -10,3 +10,4 @@ export const other = async (k: K) => await k;
 == case
 form: a value with then that nobody waits for
 true: no
+note: from the end: `other` is exported, and who calls it from outside can give it a value of another class. From the start the answer is right

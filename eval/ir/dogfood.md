@@ -77,6 +77,24 @@ C++, 60 to 90 in Go. Other runs went on beside some of them, so the times are to
 | What `checkIfStatement` runs | 2,866 to read it | `ask --direct` | – | > 300 | **rg** |
 | What is in `checker.ts` | 199,480 for all functions in it | `outline` | 5,630 | 0.7 | neither: mitos has only what stands outside of `createTypeChecker` |
 
+The same questions again after some of these things were changed, on the same `checker.ts` and on small projects (one run each, no measurement of agents):
+
+| Task | Before | After |
+|---|---|---|
+| Read `checkGrammarModifiers` in `checker.ts` | "nothing is named" | the function: the first 280 of its 418 lines, and how to get the others |
+| What is in `createTypeChecker` | not to be seen | `outline checker.ts` says that 2,083 functions are inside. `outline checker.ts:createTypeChecker` lists them, 168 a page, 16,184 characters, in 2 seconds. `outline checker.ts:20000-20400` has the 24 of these lines |
+| In which function is each line of `rg` | `createTypeChecker` for all of them | the function inside of it that has the line |
+| `ask start --in k/a.cpp` for a function with a `std::vector` and a `std::string` | 45 names, 44 of them of the C++ library | 1 name, and one line that says that 44 more have no file here |
+| An answer with more than 200 names | nothing | `next:` with `--direct`, `--to` and `--in`, filled in for this question |
+| `rg -n word a.go \| mitos at a.go` | refused, with a hint | the functions |
+| `ask utils/url.mergePath --back` in hono, cut at 300,000 facts | 906 names and thousands of reasons | one line that it was cut, the 10 names that the code writes, 896 as a number, and `next:` with `mitos uses`: 2,032 characters |
+| Which use is a write | not said | not said, see below |
+
+**What it needs to say which use is a write.** Each reader knows it, and none says it: the steps have a `store`, but a use of a field is a `Ref` with a name, a place and no more. So each of the three
+readers has to put a second word beside `uses` there, such as `writes` (the left side of `=`, `+=` and `++`, a field in a literal, and what takes the address, which can write). Then `Ir/Facts.lean`
+has to hand it on as its own relation or as a mark of the link, the kept facts have to hold it, and the answer shows it. An address and a field of a library stay "can be a write". That is a change in
+three readers and in the format between them, so it is not done here. To guess it from the text of the line would be wrong for `a.f[i] = 1`, for two fields in one line and for a call over two lines.
+
 Beside the table: `ask is_def_eq_core --to instantiate_rev` in Lean gave a way of 3 steps with the line of each in 0.7 seconds and 660 characters. That is the question for which rg has no answer.
 
 **What is good enough today:** `uses`, `show`, `--direct` and `--to` in Lean's C++, and `uses`, `show` and `--direct` in Go.
@@ -84,9 +102,7 @@ Beside the table: `ask is_def_eq_core --to instantiate_rev` in Lean gave a way o
 **What stands in the way, by what it costs a person**
 
 - TypeScript's compiler gets no answer at all. The reader works out again what each of its files imports from one file that exports everything (`facts.ts`).
-- `show` and `outline` do not know a function inside of a function. In `checker.ts` that is nearly all of it: 53,000 of 54,434 lines are in `createTypeChecker`.
-- A walk in a compiler leads to a third of it or more, and that is mostly true. The short ways to ask are `--direct`, `--to` and `--in`, and the long answer does not say so.
-- `--in <file>` lets through what has no place, such as functions of the C++ library: 974 names in `type_checker.cpp`, and 72 of them are of the kernel.
+- A walk in a compiler leads to a third of it or more, and that is mostly true. The short ways to ask are `--direct`, `--to` and `--in`.
 - `uses` of a field does not mark who writes it.
 - A walk over Go's compiler takes 7 GB and more, so two at once do not fit into 16 GB.
 - Of the 48 stored questions about Go, each `--direct` one that was printed (28) named all that it should. 16 of them are open now and were complete before, for the same few files that the reader
@@ -94,7 +110,6 @@ Beside the table: `ask is_def_eq_core --to instantiate_rev` in Lean gave a way o
 - argo-cd answers since the core stops after 20 million facts, but the first question takes 21 minutes, and it needs 65 million. So 7 of its 12 stored questions lack names that they had, and say
   that this part is too large. Three about operations gave nothing in 4 to 10 minutes.
 - When `mitos` is stopped, a reader in Node that is busy goes on. Three of them ran for an hour here.
-- `rg -n word <one file>` writes no file name, and `mitos at` refuses it. It says what to do (`rg -nH`).
 
 **Repaired on the way:** a method of C++ with an overload was not found by its name ("nothing is named T.check. Named alike: T.check"). A direct call of one was graded as if it went through an
 interface. And the value of a field in its class was put at that line of the wrong file.

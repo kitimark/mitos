@@ -103,7 +103,9 @@ private def unsaid (c : Context) : CheckM Unit := do
   p.case "each language that is here, also if the tool of another one is missing" do
     let r ← q ["git", "go"] ["uses", "save"]; r.code? 0
     -- Go alone declares the name, and no code of another language can use it. So nobody has to hear of a reader that did not start.
-    r.says ["1 user", "missing: none", "app.main  main.go:3"]; r.silent "mitos:"
+    r.says ["1 user", "missing: none", "app.main  main.go:3"]
+    -- That it builds a reader is said the first time on a machine, whichever suite comes first.
+    expectEq "and nothing is said" ((r.err.splitOn "\n").filter fun l => l != "" && !l.startsWith "mitos: building the reader") []
     for f in ["docs", "proofs"] do
       let r ← q ["git", "go"] ["uses", "save", "--in", f]; r.code? 0; r.says [s!"app.save (main.go:5), who uses it in {f}: nobody", "missing: none"]
     -- A walk has no such limit, so there the line is as it was.
