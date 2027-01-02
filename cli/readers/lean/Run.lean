@@ -123,6 +123,9 @@ run_cmd
   let is (n : Name) : Bool := (env.find? n).any fun c => isPlain env c.type
   unless [``Nat.repr, ``String.append, ``IO.getEnv, ``IO.FS.readFile, ``Array.size].map is == [true, true, true, true, false] && ![``List.map, ``IO.println, ``Task.spawn, ``Function.comp].any is do throwError "wrong"
 
+/-- The types of the arguments, as they stand. -/
+def domains : Expr → List Expr | .forallE _ d b _ => d :: domains b | _ => []
+
 /-- Whether a value can put something into `ref`: it is there in another place than behind a function that only reads. -/
 def onlyReads (ref : Name) (value : Expr) : Bool :=
   let reads := [``ST.Ref.get, ``ST.Prim.Ref.get, ``ST.Ref.ptrEq, ``ST.Prim.Ref.ptrEq]

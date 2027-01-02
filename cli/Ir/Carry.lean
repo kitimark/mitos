@@ -1,6 +1,7 @@
 module
 
 public import Ir.Told
+public import Cli.Found.Basic
 
 public section
 
@@ -47,5 +48,30 @@ theorem own_told {who : String} {fs : List Cli.Fact} {rel a b : String} (h : Tol
 
 /-- info: 'Ir.Carry.own_told' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms own_told
+
+/-! ### A declaration of Lean is a thing of its own kind -/
+
+/-- A function gets one of the other language from who calls it. -/
+@[expose] def takesAcross : String := "takes across"
+
+/-- As `can-be`, from one language to the other one. -/
+@[expose] def fitsAcross : String := "can be across"
+
+/-- The relation of a link, by whether each end is a declaration of Lean. A name that is none is code on both sides of it, also one that only the compiler of Lean made, or a walk
+that came to it would not find what goes on from there. -/
+def kindRel (rel : String) (from_ to : Bool) (box : Bool) : String :=
+  if rel = "runs it" then (if to then Cli.runsLean else rel)
+  else if rel = "uses" then match from_, to with | true, true => "runs" | true, false => "calls" | false, true => "calls Lean" | false, false => rel
+  else if from_ = to ∨ box then rel
+  else if rel = "takes" then takesAcross else if rel = "can-be" then fitsAcross else rel
+
+/-- What the compiled code of a declaration runs is a relation of its own (`wiring/lean.toml`). A hole that is not at one name is at both kinds of thing. -/
+def kinds (lean : String → Bool) (fs : List Cli.Fact) : List Cli.Fact := fs.flatMap fun
+  | .link u l => [.link u { l with rel := kindRel l.rel (lean l.src) (lean l.dst) (l.dst.startsWith Cli.libraryHead) }]
+  | .hole u h =>
+    if h.rel = "runs it" then [.hole u h, .hole u { h with rel := Cli.runsLean }] else
+    if h.rel = "uses" then (match h.src with | .name n => [.hole u { h with rel := if lean n then "runs" else h.rel }] | _ => [.hole u h, .hole u { h with rel := "runs" }]) else [.hole u h]
+  | .name u rel n f note g s => [.name u (if lean n then "computes" else rel) n f note g s]
+  | f => [f]
 
 end Ir.Carry

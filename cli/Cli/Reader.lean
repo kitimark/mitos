@@ -46,7 +46,8 @@ structure Reader where
   fits : Bool := false
 
 /-- Between a declaration of Lean and a function of C. No reader has one by itself, and nobody has to miss it. -/
-def crossing : List String := ["calls", "calls Lean", "runs Lean", "calls out"]
+def crossing : List String := ["calls", "calls Lean", "runs Lean", "calls out", "takes across", "can be across"]
+example : Ir.Carry.takesAcross ∈ crossing ∧ Ir.Carry.fitsAcross ∈ crossing := by simp [Ir.Carry.takesAcross, Ir.Carry.fitsAcross, crossing]
 
 def readers : List Reader := [
   { name := "go", file := "go.mod", rels := ["uses", "can-be", "takes", "sends", "serves", "forwards"] ++ crossing
@@ -250,14 +251,6 @@ private def unitsOfAll (rs : List Reader) (root : String) (onDisk : List String)
 /-- Languages that can have one program together, since they name each other's functions by a symbol. TypeScript meets them only over an operation. -/
 def islands (rs : List Reader) : List (List Reader) := let (ts, rest) := rs.partition (·.name == "ts"); [rest, ts].filter (!·.isEmpty)
 
-/-- In Lean a declaration is a thing of its own kind, with relations of its own. What its compiled code runs is one of these, and a function of C is code. -/
-def kinds (lean other : String → Bool) : Fact → List Fact
-  | .link u l => if l.rel == "runs it" && lean l.dst then [.link u { l with rel := runsLean }] else if l.rel != "uses" then [.link u l] else
-      [.link u { l with rel := if lean l.src then (if other l.dst then "calls" else "runs") else if lean l.dst then "calls Lean" else l.rel }]
-  | .hole u h => if h.rel == "runs it" then [.hole u h, .hole u { h with rel := runsLean }] else [.hole u { h with rel := if h.rel == "uses" && h.src.name?.any lean then "runs" else h.rel }]
-  | .name u rel n f note g s => [.name u (if lean n then "computes" else rel) n f note g s]
-  | f => [f]
-
 /-- Of each unit that could not be read: its text with the modules of the project that it requires, if all of that is known, and the modules whose go.mod could not be read. -/
 private def unreadable (root : String) (onDisk : List String) (us : List Ir.Unit) : IO (List (String × Option (String × List String × List String) × List String)) := do
   if us.isEmpty then return []
@@ -380,7 +373,7 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
       let shown (t : String) : String := (typed[t]?).getD <| match t.splitOn "(of " with
         | g :: r@(_ :: _) => s!"{typed.getD g g}(of {"(of ".intercalate r}"
         -- `Run(f)` is the parameter of `Run`.
-        | _ => match t.splitOn "(" with | g :: r@(_ :: _) => (if t.endsWith ")" then typed[g]? else none).elim t (s!"{·}({"(".intercalate r}") | _ => t
+        | _ => match t.splitOn "(" with | g :: r@(_ :: _) => (if t.endsWith ")" then typed[g]? else none).elim t (s!"{·}({"(".intercalate r}") | _ => let made := Ir.Rows.madeFrom t; (made.findSome? (typed[·]?)).getD (if Ir.Rows.isPartial t then made.headD t else t)
       if names then
         -- What JavaScript gets to by a name that only a run knows, no checker says.
         -- A method that an interface only asks for is named if somebody has or calls it.
@@ -408,9 +401,9 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
         -- A name of another language can begin in the same way.
         let programs := if rs.length == 1 then Ir.programs shown (["uses", "can-be", "takes"] ++ Ir.Program.libraryRels) us else []
         let of (f : String → Bool) := Std.HashSet.ofList (us.flatMap fun u => u.decls.filterMap fun d => if f d.file then some (shown d.name.text) else none)
-        let (lean, other) := if rs.any (·.name == "lean") then (of (·.endsWith ".lean"), of fun f => f != "" && !f.endsWith ".lean") else (∅, ∅)
+        let lean := if rs.any (·.name == "lean") then of (·.endsWith ".lean") else ∅
         let facts ← cInGo root onDisk s.facts
-        let found := if lean.isEmpty then facts else facts.flatMap (kinds lean.contains other.contains)
+        let found := if lean.isEmpty then facts else Ir.Carry.kinds lean.contains facts
         return found ++ programs ++ Ir.callsFor calls shown s.vals s.lent s.fits us ++ found.filterMap fun
           | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
           | .hole u h => if h.rel == "takes" then (h.src.name?.bind genericOf).map fun g => .hole u { h with src := .name g } else none
