@@ -7,3 +7,4 @@ start()
 == case
 form: the name that an enum has for a number is a key
 true: yes
+compile: yes

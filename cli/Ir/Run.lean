@@ -55,9 +55,14 @@ private def recv (h : IO.FS.Stream) : IO Say := do
   | some s => return s
   | none => throw (.userError "what the reader sent is not of the contract")
 
+/-- Starts a reader, and ends it with all that it started itself if `mitos` is gone. While it computes, a reader does not see that nobody listens any more, and somebody who cuts off a
+question would leave one at work for a long time. It is a group of processes of its own (`setsid`), so the end of `mitos` does not reach it. -/
+def guarded : String :=
+  "p=$PPID; (PATH=$PATH:/bin:/usr/bin; while kill -0 $p; do sleep 1 || exit; done; kill -9 -$$) </dev/null >/dev/null 2>&1 & w=$!; \"$@\"; c=$?; kill $w 2>/dev/null; exit $c"
+
 /-- What it writes to the other output goes to a person. One that says something else than the contract can wait for ever, so it is stopped. -/
 def start (prog : String) (args : List String) (root : String) : IO Pipe := do
-  let c ← IO.Process.spawn { cmd := prog, args := args.toArray, cwd := some root, stdin := .piped, stdout := .piped, stderr := .inherit, setsid := true }
+  let c ← IO.Process.spawn { cmd := "/bin/sh", args := #["-c", guarded, "sh", prog] ++ args, cwd := some root, stdin := .piped, stdout := .piped, stderr := .inherit, setsid := true }
   let good ← IO.mkRef true
   -- A process is waited for once.
   let ended ← IO.mkRef (none : Option UInt32)

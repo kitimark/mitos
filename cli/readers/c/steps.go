@@ -1053,8 +1053,8 @@ func (w *writer) address(d Name, a addr) {
 			}
 		}
 		if a.key != "" && a.elem != nil && (a.elem.kind != 's' || a.elem.name == "" || a.elem.union()) {
-			for _, f := range w.m.members(a.key) {
-				w.same(a.key, w.m.leads(f)) // the address of a field
+			for _, k := range w.kinds(a.key, "", 0) {
+				w.same(a.key, k) // the address of a field
 			}
 		}
 		w.copy(d, w.val(a.base))
@@ -1080,12 +1080,8 @@ func (w *writer) address(d Name, a addr) {
 				if p.key[0] == '*' {
 					continue // it has the key of its type
 				}
-				fs := w.m.members(p.key)
-				if fs[0] == "" && a.root.note != "" {
-					fs = w.m.at(a.root.note, p.off, 0, nil)
-				}
-				for _, f := range fs {
-					w.same(p.key, w.m.leads(f))
+				for _, k := range w.kinds(p.key, a.root.note, p.off) {
+					w.same(p.key, k)
 				}
 			}
 		}
@@ -1093,6 +1089,43 @@ func (w *writer) address(d Name, a addr) {
 	if len(a.root.all()) > 0 && a.root.struct_() == nil { // the type of a pointer to a struct says it
 		w.is(d, Val{IsVal: ValObj, Obj: Obj{a.root.object(), 0}})
 	}
+}
+
+// kinds gives the keys of what an address of this place in a struct leads to. `note` is the one of the variable around it.
+func (w *writer) kinds(key, note string, off int) []string {
+	m := w.m
+	fs := m.members(key)
+	if fs[0] == "" && note != "" {
+		fs = m.at(note, off, 0, nil)
+	} else if fs[0] == "" { // Clang says nothing of the type of a variable that is only declared here. Another file says it
+		if o := w.r.whoSays(key); o != nil {
+			m = o
+			fs = m.members(key)
+		}
+	}
+	var out []string
+	for _, f := range fs {
+		out = append(out, m.leads(f))
+	}
+	return out
+}
+
+// whoSays gives a file with the notes of the struct that this place is in.
+func (r *reader) whoSays(key string) *module {
+	if r.says_ == nil {
+		r.says_ = map[string]*module{}
+		for _, u := range sorted(r.mods) {
+			m := r.mods[u]
+			m.index()
+			for s, ids := range m.structs {
+				if r.says_[s] == nil && slices.ContainsFunc(ids, func(id string) bool { return len(m.info[m.info[id].base].list) > 0 }) {
+					r.says_[s] = m
+				}
+			}
+		}
+	}
+	key = strings.ReplaceAll(key, "> >", ">>")
+	return r.says_[key[:max(0, strings.LastIndexByte(key, '@'))]]
 }
 
 // put says what is at d.
@@ -1473,6 +1506,7 @@ func (w *writer) instr(x *instr, d Fn) {
 	switch x.op {
 	case "store":
 		if x.args[0].typ.kind == 'p' {
+			w.putIn(x.args[1], x.args[0])
 			if n, ok := w.f.slots[x.args[1].name]; ok && x.args[1].kind == 'r' {
 				w.pass(x.args[0], n)
 			} else if d := w.addr(x.args[1]); d.key != "" {
@@ -1646,6 +1680,10 @@ func (w *writer) load(to Name, a addr, t *typ) {
 	}
 	if t.real() && (a.bytes || a.root != nil && a.root.out) {
 		w.is(to, anyVal)
+	}
+	if w.list && a.root == nil && a.key == "" && w.passed(a.base, 0) { // it is one of these arguments, and nothing else in memory
+		w.copy(to, w.more(w.name, kindWord(t)))
+		return
 	}
 	a.num = t.kind == 'i'
 	in, _ := w.at(a)
@@ -1890,13 +1928,40 @@ func (w *writer) more(f Name, kind string) Name {
 	for _, x := range w.f.code {
 		if x.op == "call" && strings.HasPrefix(x.fn.name, "llvm.va_start") {
 			own := field("any ", "... of "+f.Text+kind)
-			if w.once("more " + own.Text) {
+			if w.r.taken[w.f.name] && w.once("more "+own.Text) { // somebody can call it through a pointer
 				w.copy(own, field("any ", "... by address"+kind))
 			}
 			return own
 		}
 	}
 	return field("any ", "..."+kind)
+}
+
+// passed says that an address is the place of the next argument without a name: in the registers that were kept, or behind them on the stack.
+func (w *writer) passed(v value, deep int) bool {
+	x := w.regs[v.name]
+	if v.kind != 'r' || x == nil || deep > 5 {
+		return false
+	}
+	switch {
+	case x.op == "phi":
+		for _, a := range x.args {
+			if !w.passed(a, deep+1) {
+				return false
+			}
+		}
+		return len(x.args) > 0
+	case x.op == "getelementptr" && x.src.kind == 'i', x.op == "call" && strings.HasPrefix(x.fn.name, "llvm.ptrmask"):
+		return w.passed(x.args[0], deep+1)
+	case x.op == "load" && x.args[0].kind == 'r':
+		y := w.regs[x.args[0].name]
+		if y == nil || y.op != "getelementptr" || y.src.name != "struct.__va_list_tag" {
+			return false
+		}
+		n := y.args[len(y.args)-1]
+		return n.kind == 'c' && (n.num == 2 || n.num == 3)
+	}
+	return false
 }
 
 func kindWord(t *typ) string {

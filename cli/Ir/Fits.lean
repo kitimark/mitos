@@ -58,15 +58,15 @@ def pairs (us : List Unit) : List (Name × Name) := Id.run do
   return out.toList.filter fun (m, n) => m != n
 
 /-- A place that `gives` a type to a library, as references to those of its methods that a library asks for. -/
-def given (us : List Unit) : Ref → List Ref :=
-  let (has, want) := (table us "has", group (·.1) (us.flatMap (·.asks)))
-  fun r => match if r.how == "gives" then has[r.dst]? else none with
-    | none => [r]
-    | some ms => (ms.filter fun (m, s) => (want.getD m.word []).any fun (_, a) => same a s).map fun (m, _) => { r with dst := m }
+def given (has : HashMap Name (List (Name × String))) (want : HashMap String (List (String × String))) (r : Ref) : List Ref :=
+  match if r.how == "gives" then has[r.dst]? else none with
+  | none => [r]
+  | some ms => (ms.filter fun (m, s) => (want.getD m.word []).any fun (_, a) => same a s).map fun (m, _) => { r with dst := m }
 
 /-- The pairs as references, in place of what they are made of. They are in the first unit: a pair is of no single one. -/
 def join (us : List Unit) : List Unit :=
-  let given := given us
+  -- The two tables are made here, once. A function that made them and gave back another one would make them for each reference.
+  let given := given (table us "has") (group (·.1) (us.flatMap (·.asks)))
   let new := (pairs us).map fun (m, n) => ({ src := m, dst := n, how := "can-be", at' := "" } : Ref)
   (us.map fun u => { u with refs := (u.refs.filter fun r => r.how != "has" && r.how != "asks").flatMap given }).zipIdx.map fun (u, i) => if i == 0 then { u with refs := new ++ u.refs } else u
 

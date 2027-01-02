@@ -49,7 +49,8 @@ def commands : List Command := [
 "      What a change touches, and what has to be built or run again: theorems, tests, programs and checks. Without a range: what is not committed.
       It says what it does not know, and never that a test can be left out.")] },
   { name := "unused", rows := [("mitos unused <folder or file>... [--from <name>]... [--lang go|typescript|lean|c] [--json] [--all]",
-"      The names that nobody was found to come to, from each main, test, theorem and exported name of Go, or from the names after --from. It is no proof:
+"      The names that nobody was found to come to, from each main, test, theorem and exported name of Go, or from the names after --from. That can be a
+      pattern, such as 'Cli.*_complete'. In Lean the theorems, and what only a #guard uses, then stand apart. It is no proof:
       it says what it cannot see. An experiment.")] },
   { name := "checks", rows := [("mitos checks [<file>...] [--base <branch>] [--json] [--all]",
 "      The checks that the given files can affect. Without files: all that changed since the main branch.")] },
