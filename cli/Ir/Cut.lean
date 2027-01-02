@@ -20,9 +20,9 @@ each name of this part gets a hole, to anything and from anything. `Cli/Proofs/C
 namespace Ir
 open Mitos Std
 
-/-- So many facts are followed at most. Prometheus (17 million) and grpc-go (17 million) are below it, with 3.1 and 2.2 GB. What is cut there, such as the pages of Prometheus without
-their packages, takes 2.6 GB. One place can tell many others at once, so a few more can be found. -/
-def most : Nat := 20000000
+/-- So many facts are followed at most. One question about etcd (4 million) takes 1 GB, one about grpc-go or Prometheus (17 million each) 2 to 3 GB, and both are whole. hono and
+argo-cd have more than this, and stop here with 3.8 GB and 2.6 GB. So a machine with 8 GB can do it, and it can take ten minutes and more. -/
+def most : Nat := 100000000
 
 /-- The names of the files of these units. A name without a file can be one of them too, such as one of a library. `own`: and one that only another language has is none. -/
 def namesOf (us : List Unit) : Cli.GroupLine :=
