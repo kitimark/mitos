@@ -163,6 +163,8 @@ def Ways.whole (D : Ways) (p : Name) (sources : List Name) : Bool := match D.wor
 
 /-- The places that were looked at, and those among them that keep all their values, so that it does not matter what leads there. -/
 structure Trail where
+  /-- How many places were looked at, also more than once. -/
+  steps : Nat := 0
   at' : List Name := []
   all : List Name := []
 
@@ -180,12 +182,19 @@ def Ways.idle (D : Ways) (p : Name) : List Name :=
         a :: (D.defs.getD a []).filterMap fun | .copy b => if b == p then none else some b | _ => none else []
     | _ => []
 
+/-- So many values at one place say nothing of one way any more. In a large program with a place where much meets, the search would go through each of them from each side. -/
+def crowd : Nat := 100
+def Ways.crowded (D : Ways) (p : Name) : Bool := (D.words.ans.place[p]?).any fun i => (Only.at' D.words.ans.vals i).size > crowd
+/-- After so many places the search keeps all values, which is right too. A way in a program that somebody wrote by hand needs a few dozen. -/
+def lookedAtMost : Nat := 2000
+
 /-- What a place has on this way. `level`: in which of the calls it is. -/
 def Ways.eval (D : Ways) (w : Way) (site : String) : Nat → List Name → Nat → Name → StateM Trail (List Val)
   | 0, _, _, p => D.all p
   | n + 1, on, level, p => do
     if p.text == "" then return [] else if on.contains p then return [unknown] else
-    modify fun t => { t with at' := p :: t.at' }
+    if D.crowded p || (← get).steps > lookedAtMost then D.all p else
+    modify fun t => { t with at' := p :: t.at', steps := t.steps + 1 }
     match D.params[p]? with
     | some (f, i) => if f != w.fn site level then D.all p else match w.frames[level]? with
       | some c => match c.args[i]? with | some a => D.eval w site n (p :: on) (level + 1) a | none => return []
@@ -234,6 +243,7 @@ def Ways.eval (D : Ways) (w : Way) (site : String) : Nat → List Name → Nat �
 
 /-- What a place rests on, on this way: parameters that no call is known for yet, types whose rows are not chosen, objects that are loaded from, and the functions that gave it. -/
 structure Rests where
+  steps : Nat := 0
   params : List (Name × Nat) := []
   types : List String := []
   loads : List Name := []
@@ -242,7 +252,8 @@ structure Rests where
 def Ways.rests (D : Ways) (w : Way) (site : String) : Nat → List Name → Nat → Name → Rests → Rests
   | 0, _, _, _, r => r
   | n + 1, on, level, p, r =>
-    if p.text == "" || on.contains p then r else
+    if p.text == "" || on.contains p || D.crowded p || r.steps > lookedAtMost then r else
+    let r := { r with steps := r.steps + 1 }
     match D.params[p]? with
     | some (f, i) => if f != w.fn site level then r else match w.frames[level]? with
       | some c => match c.args[i]? with | some a => D.rests w site n (p :: on) (level + 1) a r | none => r
