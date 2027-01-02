@@ -95,8 +95,15 @@ private def brief (all : Bool) (why : String) : String :=
     let l := (why.splitOn "\n").headD ""
     if l.length > 200 then (l.take 200).copy ++ " …" else if l == why then l else l ++ " …"
 
-/-- What to do next, from the rules that the answer cites. -/
-def Report.next (r : Report) : List String := (unique (((r.alone.map (·.lacks)).or r.lacks |>.map fun l => (l.opens ++ l.cites).map (·.rule.next)).getD [])).filter (· != "")
+/-- With more places than these nobody reads each one. -/
+def manyPlaces : Nat := 5
+
+/-- What to do next, from the rules that the answer cites. A long list with many open places is no answer by itself, and a question about one name of it is. -/
+def Report.next (r : Report) : List String :=
+  let lacks := (r.alone.map (·.lacks)).or r.lacks
+  let rules := (unique ((lacks.map fun l => (l.opens ++ l.cites).map (·.rule.next)).getD [])).filter (· != "")
+  let places := ((lacks.map fun l => l.opens.flatMap (·.reasons)).getD []).length
+  rules ++ if [.reaches, .reachedFrom].contains r.asks && places > manyPlaces then [s!"if it is about one other name, `mitos ask {if r.asks == .reaches then "<this> --to <other>" else "<other> --to <this>"}` says yes, no or unknown, and shows the way"] else []
 
 /-- A line that is not longer than this. -/
 private def cutLine (all : Bool) (l : String) : String :=

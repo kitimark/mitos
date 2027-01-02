@@ -107,7 +107,7 @@ def outline_ : Suite where
       ("web/app.ts", "export function show() { return fetch(\"/api/list\"); }\n"), ("web/tsconfig.json", "{ \"compilerOptions\": { \"strict\": true } }\n")]
     s.case "the pages beside a server that take too long open only what goes over HTTP" do
       let r ← s.runWith #[("MITOS_OTHER_SIDE_MS", some "0")] ["ask", "shop.load", "--back"]; r.code? 0 "without the pages"
-      r.says ["shop.list", "over HTTP", "the walk through ts failed: it did not end in time", "--lang typescript"]; r.silent "app.show"; r.silent "nobody read"
+      r.says ["shop.list", "over HTTP", "the walk through ts failed: it did not end in time", "--lang typescript"]; r.silent "app.show"; r.silent "nobody read"; r.silent "repair what the reader misses"
       expect "the part without HTTP is as whole as before" (has r.out "missing: none") r.show
       let r ← s.run ["ask", "shop.load", "--back"]; r.code? 0 "and then with them"; r.says ["app.show  web/app.ts:1"]; r.silent "did not end in time"
     -- Each side alone says "none", and the other one has a use.
