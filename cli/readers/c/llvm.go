@@ -102,6 +102,7 @@ type module struct {
 	lines   map[string]string
 	spots   map[string]where // of each instruction
 	info    map[string]note
+	paths   map[string]string   // of the notes of files
 	ids     []string            // of info, in order
 	fields  map[string][]string // the notes of each place in a struct
 	structs map[string][]string // the notes of each struct
