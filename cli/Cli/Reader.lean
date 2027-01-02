@@ -307,6 +307,27 @@ private def unreadable (root : String) (onDisk : List String) (us : List Ir.Unit
     let there := (texts.flatMap Ir.Blind.importsOf).filter fun p => !(byPath p).isEmpty
     return (u.name, some ("\n".intercalate texts, unique (mine ++ needs.filter own.contains ++ near), there), paths)
 
+/-- A symbol that no unit gives can be C in the comment of a Go file. Without a file of C nothing reads that, since each project with cgo would need Clang then. So the reason says it. -/
+private def cInGo (root : String) (onDisk : List String) (fs : List Fact) : IO (List Fact) := do
+  let lost (w : String) : Option String := match w.splitOn "the symbol " with
+    | ["", r] => if r.endsWith Ir.noSymbol then (r.splitOn " ").head? else none
+    | _ => none
+  let asked := unique (fs.filterMap fun | .hole _ h => lost h.why | _ => none)
+  if asked.isEmpty || onDisk.any fun f => readers.any fun r => r.name == "c" && named r f then return fs
+  let texts ← (onDisk.filter (·.endsWith ".go")).filterMapM fun f => do
+    let text ← try IO.FS.readFile s!"{root}/{f}" catch _ => return none
+    match text.splitOn "\nimport \"C\"" with
+    | before :: _ :: _ => return some (f, before)
+    | _ => return none
+  let home := Std.HashMap.ofList (asked.filterMap fun s => (texts.find? fun (_, t) => ((t.splitOn s!"{s}(").drop 1).any fun r =>
+      -- Its code begins after the parameters, and a line that only declares it ends there.
+      (((r.splitOn ")").drop 1).headD "").trimAsciiStart.startsWith "{").map fun (f, _) => (s, f))
+  return fs.map fun
+    | .hole u h => match (lost h.why).bind (home[·]?) with
+      | some f => .hole u { h with why := (h.why.dropEnd Ir.noSymbol.length).copy ++ s!"{f} has C in it (import \"C\"), and it is not read since the project has no file of C" }
+      | none => .hole u h
+    | f => f
+
 /-- What these found, solved as one program. A value can go from one language to another one. `direct`: with the tests. `names`: about who names what. `alone`: nobody else
 is read, so what is not known can be anything. -/
 private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool) (root : String) (onDisk calls : List String) (direct names : Bool) : IO (List String × Found) := do
@@ -359,7 +380,8 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
       let programs := if rs.length == 1 then Ir.programs shown (["uses", "can-be", "takes"] ++ Ir.Program.libraryRels) us else []
       let of (f : String → Bool) := Std.HashSet.ofList (us.flatMap fun u => u.decls.filterMap fun d => if f d.file then some (shown d.name.text) else none)
       let (lean, other) := if rs.any (·.name == "lean") then (of (·.endsWith ".lean"), of fun f => f != "" && !f.endsWith ".lean") else (∅, ∅)
-      let found := if lean.isEmpty then s.facts else s.facts.flatMap (kinds lean.contains other.contains)
+      let facts ← cInGo root onDisk s.facts
+      let found := if lean.isEmpty then facts else facts.flatMap (kinds lean.contains other.contains)
       let alone := (us.filter (·.alone)).map (·.name)
       return (if alone.length < 2 then [] else [.alone ["uses", "can-be", "takes"] alone]) ++ found ++ Ir.forTests shown others read ++ programs ++ Ir.callsFor calls shown s.vals s.lent s.fits us ++ found.filterMap fun
         | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
