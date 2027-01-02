@@ -161,6 +161,10 @@ private def goCases (c : Context) : CheckM Unit := do
     expectEq "for programs" (← texts (← l.answer 0 ["uses", "a.one"]) "value_in") ["a.list(result)"]
     expectEq "with a new signature" (← users (← l.answer 0 ["uses", "a.one", "--signature"])) ["a.list", "a.plain", "a.run"]
     (← l.run ["uses", "a.one", "--signature"]).silent "It is a value in"
+  l.case "each call of a value has its own line" do
+    l.append "a.go" "\nfunc say(int) {}\nfunc both() {\n\tp := map[string]func(int){\"a\": say}\n\tfor _, f := range list() {\n\t\tf(1)\n\t}\n\tp[\"a\"](2)\n}\n"
+    let j ← l.answer 0 ["ask", "a.both"]
+    step j "a.one" "a.go:16"; step j "a.say" "a.go:18"
   p.case "a name that is not there" do
     for (asked, near) in [("Disk.Sav", "disk.Disk.Save  disk/disk.go:5"), ("disk.save", "disk.Disk.Save  disk/disk.go:5"), ("Dsk.Save", "disk.Disk.Save  disk/disk.go:5"), ("handel", "api.Handle  api/api.go:5")] do
       let r ← p.run ["uses", asked]; r.code? 1

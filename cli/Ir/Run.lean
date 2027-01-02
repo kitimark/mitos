@@ -126,6 +126,9 @@ def reasons (us : List Unit) (S : Only.Ans) : HashMap Nat String := Id.run do
           todo := k :: todo
   return why
 
+/-- What can be at a place. -/
+def valsOf (S : Only.Ans) (p : Name) : List Val := ((S.place[p]?).map fun i => (Only.at' S.vals i).list.filterMap (S.val[·]?)).getD []
+
 /-- The cause of each open way, and the place of each way. -/
 def told (us : List Unit) (S : Only.Ans) : (String → String → Option String) × (String → String → String) := Id.run do
   let all := reasons us S
@@ -135,6 +138,7 @@ def told (us : List Unit) (S : Only.Ans) : (String → String → Option String)
   let mut boxes : HashMap String String := ∅
   let mut first : HashMap String String := .ofList (us.flatMap fun u => u.fns.map fun F => (F.name.text, F.line))
   let mut some' : HashSet String := ∅
+  let impls : HashMap (String × String) (List Name) := us.foldl (init := ∅) fun m u => u.impls.foldl (init := m) fun m i => m.insert (i.type, i.word) (i.fn :: m.getD (i.type, i.word) [])
   for u in us do for s in u.steps do
     let .call c := s | continue
     let (a, at_) := (c.site.word, c.site.text)
@@ -147,8 +151,11 @@ def told (us : List Unit) (S : Only.Ans) : (String → String → Option String)
     for p in c.args do if let some r := why p then for b in [box, (Only.ref p).text] do cause := cause.insertIfNew (b, "gives a library something that is not known") s!"{r}, at {at_}"
     match c.callee with
     | .known f => place := place.insertIfNew (a, f.text) at_
-    | .method _ m => place := place.insertIfNew (a, m.text) at_
-    | .value _ => pure ()
+    | .method p m =>
+      place := place.insertIfNew (a, m.text) at_
+      for v in valsOf S p do if let .inst t := v then for f in impls.getD (t, m.word) [] do place := place.insertIfNew (a, f.text) at_
+    -- The values say which functions this call runs, so each of them has the line of its own call.
+    | .value p => for v in valsOf S p do if let .func f := v then place := place.insertIfNew (a, f.text) at_
     -- Where a function calls something that only the values say, its first such call is a place to begin.
     unless c.callee matches .known _ || some'.contains a do some' := some'.insert a; first := first.insert a at_
   let (cause', place', first', boxes') := (cause, place, first, boxes)
@@ -350,9 +357,6 @@ def beside (ps : List Passed) (facts : List Cli.Fact) : List Cli.Fact :=
     | .link u l => if l.rel == "takes" then [] else ((by_.getD l.src []).filter fun p => !p.handed.contains l.dst).map fun p => .link u { l with src := p.op, rel := rel l.rel }
     | .hole u h => if h.rel == "takes" then [] else ((h.src.name?.map (by_.getD · [])).getD []).map fun p => .hole u { h with src := .name p.op, rel := rel h.rel }
     | _ => []
-
-/-- What can be at a place. -/
-def valsOf (S : Only.Ans) (p : Name) : List Val := ((S.place[p]?).map fun i => (Only.at' S.vals i).list.filterMap (S.val[·]?)).getD []
 
 /-- **A method of something that nobody knows can send the operation with this name**, such as `client.listApiKeys()` if `client` has no type. Who calls it or hands it on is
 said to send one that is not known, of those with this word. -/
