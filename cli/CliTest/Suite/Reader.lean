@@ -3,6 +3,7 @@ module
 public import CliTest.Kit
 public import CliTest.Suite.Grpc
 public import Cli.Reader
+public import Cli.Assemble
 
 public section
 
@@ -410,6 +411,14 @@ def reader : Suite where
       expectEq "a group of a group" (["b.T.Get", "b.F", "c.T.Get"].map (f.inside "go: w")) [true, false, false]
       expectEq "a name whose file nobody knows still needs the word" (["b.New.Get", "b.New.Put"].map (f.inside "go: w")) [true, false]
       expect "a group that nobody described has every name" (f.inside "go: other" "x")
+    -- Two languages that are read apart describe a group with the same words.
+    let side (who fn : String) : Except String Found := Found.ofFacts <| Ir.Carry.own who [.read who "r" who, .group { name := "g", names := some [fn] }, .hole who ⟨"r", .group "g", .group "g", "why"⟩]
+    match side "go" "a.F", side "ts" "b.g" with
+    | .ok a, .ok b =>
+      let w := ({ config := { wires := [⟨"code", "r", false, "code"⟩] }, read := (apartFrom [a, b]).map (⟨["r"], ·⟩), wrote := [], files := [] } : Gathered).assemble
+      let covers (x y : String) := (w.graph.ledger.holes ["r"]).any (·.covers w.graph.ledger.inGroup ⟨"r", x, y, ""⟩)
+      expectEq "each has its own names in its group" [covers "a.F" "a.F", covers "b.g" "b.g", covers "a.F" "b.g"] [true, true, false]
+    | .error e, _ | _, .error e => expect "a group of each language" false e
     refused "a group with two meanings" (group "p" "\"in\":[]" ++ group "p" "\"in\":[]") "described twice"
     for f in ["", ".", "a/", "/a", "./a", "a/*"] do
       refused s!"a group under the folder `{f}`" (group "p" s!"\"under\":[\"{f}\"]") "Leave `under` out for every name"
