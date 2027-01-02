@@ -67,6 +67,8 @@ structure Report where
   late : List String := []
   /-- What the line "missing" says of the part over HTTP (`openOver`). -/
   over : String := ""
+  /-- Where a value is called, which the question left out, since it is about names. -/
+  values : List String := []
   basis : List String := []
 
 /-- Each once with how often it is there, the most frequent first. -/
@@ -95,8 +97,15 @@ private def brief (all : Bool) (why : String) : String :=
     let l := (why.splitOn "\n").headD ""
     if l.length > 200 then (l.take 200).copy ++ " …" else if l == why then l else l ++ " …"
 
-/-- What to do next, from the rules that the answer cites. -/
-def Report.next (r : Report) : List String := (unique (((r.alone.map (·.lacks)).or r.lacks |>.map fun l => (l.opens ++ l.cites).map (·.rule.next)).getD [])).filter (· != "")
+/-- With more places than these nobody reads each one. -/
+def manyPlaces : Nat := 5
+
+/-- What to do next, from the rules that the answer cites. A long list with many open places is no answer by itself, and a question about one name of it is. -/
+def Report.next (r : Report) : List String :=
+  let lacks := (r.alone.map (·.lacks)).or r.lacks
+  let rules := (unique ((lacks.map fun l => (l.opens ++ l.cites).map (·.rule.next)).getD [])).filter (· != "")
+  let places := ((lacks.map fun l => l.opens.flatMap (·.reasons)).getD []).length
+  rules ++ if [.reaches, .reachedFrom].contains r.asks && places > manyPlaces then [s!"if it is about one other name, `mitos ask {if r.asks == .reaches then "<this> --to <other>" else "<other> --to <this>"}` says yes, no or unknown, and shows the way"] else []
 
 /-- A line that is not longer than this. -/
 private def cutLine (all : Bool) (l : String) : String :=
@@ -184,6 +193,16 @@ def missingLine (l : Lacks) (over : String) : String :=
 /-- What the lines are about that the reader looks at first. -/
 def Report.first (r : Report) : Option Lacks := (r.alone.map (·.lacks)).or r.lacks
 
+/-- A "none" about names does not speak of who runs at a call of a value, so the line says what it is about. -/
+def byNameLine (line : String) (values : List String) : String := match values with
+  | [] => line
+  | v :: vs =>
+    let (first, rest) := match line.splitOn "\n" with | [] => ("", []) | l :: ls => (l, ls)
+    "\n".intercalate (s!"{first.replace "missing: none" "missing: none by name"}; what is called as a value at {if vs.isEmpty then v else s!"{vs.length + 1} places, such as {v},"} is not looked at, and --signature asks it" :: rest)
+
+#guard byNameLine "missing: none" [] == "missing: none" && byNameLine "missing: none" ["a.go:3"] == "missing: none by name; what is called as a value at a.go:3 is not looked at, and --signature asks it" &&
+  byNameLine "missing: can be, for 2 reasons\nunless x" ["a.go:3", "a.go:4"] == "missing: can be, for 2 reasons; what is called as a value at 2 places, such as a.go:3, is not looked at, and --signature asks it\nunless x"
+
 /-- What the line "missing" adds if the code by itself lacks less than all of the answer. A "none" says what it is about, so nobody looks on for what only a library leads to. -/
 def aloneLine (back : Bool) (line : String) (opens rest : Nat) : String :=
   let none_ := "missing: none"
@@ -221,7 +240,7 @@ def Report.body (r : Report) (all : Bool) : List String :=
     | none => []
   let back := match r.asks with | .reachedFrom | .leads true => true | _ => false
   let alone (line : String) := (r.alone.map fun a => aloneLine back line a.opens.length a.rest.length).getD line
-  let doubt := if r.first.any (fun l => l.word != .canBe && !l.free) && (match r.asks with | .leads _ => true | _ => false) then [] else (r.first.map fun l => alone (missingLine l r.over)).toList
+  let doubt := if r.first.any (fun l => l.word != .canBe && !l.free) && (match r.asks with | .leads _ => true | _ => false) then [] else (r.first.map fun l => byNameLine (alone (missingLine l r.over)) r.values).toList
   let besides (g : Graded) := g.grade == .given && g.lines.isEmpty
   let groups := (r.groups.filter (!besides ·)).flatMap fun g =>
     (if g.grade == .given then s!"  {g.through}" else s!"  {g.word}{if g.through == "" then "" else s!", {g.through}"}") :: g.lines.map ("  " ++ ·)

@@ -27,7 +27,7 @@ such as gRPC and the TypeScript compiler.
 There is no sandbox, so read a case of somebody else before you run it.
 
 Each case is asked twice: `mitos ask start --to target`, and `mitos ask target --back --all`. One in `go-uses/`, `go-tests/` (a use in a test), `ts-uses/`, `c-uses/` or `cpp-uses/` is about direct uses. It
-is asked `mitos ask start --direct` and `mitos uses target --signature`, and [the compiler decides](../../cli/Coverage/Edit.lean): `target` gets another name, and in a second
+is asked `mitos ask start --direct --signature` and `mitos uses target --signature`, and [the compiler decides](../../cli/Coverage/Edit.lean): `target` gets another name, and in a second
 try one more parameter, and `start` is a user if it then has an error. A type of Go gets one more field in place of the parameter, and `target` can be a field. With `asks: name` only the other name counts, and `mitos uses target` is asked.
 
 | Result | The program gets there | `mitos` says |
@@ -101,7 +101,8 @@ that forgets its questions, which has to be found.
 
 ## When `mitos` changes
 
-The suite `Coverage` of `lake --dir cli test` runs all cases with the `mitos` of the checkout. It fails if a result differs from `today.tsv`, also if it is
+The suites `CoverageTs`, `CoverageGo`, `CoverageC` and `CoverageLean` of `lake --dir cli test` run all cases with the `mitos` of the checkout, and `Coverage` those of any other language.
+CI gives them a job of their own (`--part cases`). One fails if a result differs from `today.tsv`, also if it is
 better, so the diff of a change shows what it does to these results. If the change is meant, write them again:
 
 ```bash

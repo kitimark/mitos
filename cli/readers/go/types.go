@@ -257,9 +257,36 @@ func (w *writer) content(t types.Type) Name {
 		return n
 	}
 	n := Name{w.unit.Name, aView, fmt.Sprintf("inside %s ~%d", typeName(t), w.insides.Len())}
+	if p := homeOf(t); p != "" { // what is in a field is the same for each package, so one object is enough for all of them
+		n = Name{p, aView, "inside " + typeName(t)}
+	}
 	w.insides.Set(t, n)
 	w.parts(n, t, cell{})
 	return n
+}
+
+// homeOf is the package of the first type with a name in this one. It is none if another type can have the same text: one with type arguments, or one that a function has.
+func homeOf(t types.Type) string {
+	switch t := types.Unalias(t).(type) {
+	case *types.Named:
+		if o := t.Obj(); o.Pkg() != nil && o.Parent() == o.Pkg().Scope() && t.TypeArgs().Len() == 0 && t.TypeParams().Len() == 0 {
+			return o.Pkg().Path()
+		}
+	case *types.Pointer:
+		return homeOf(t.Elem())
+	case *types.Slice:
+		return homeOf(t.Elem())
+	case *types.Array:
+		return homeOf(t.Elem())
+	case *types.Chan:
+		return homeOf(t.Elem())
+	case *types.Map:
+		_, basic := types.Unalias(t.Key()).(*types.Basic)
+		if basic || homeOf(t.Key()) != "" {
+			return homeOf(t.Elem())
+		}
+	}
+	return ""
 }
 
 // parts: at says where the value is, if that is known.

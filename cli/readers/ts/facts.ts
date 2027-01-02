@@ -64,7 +64,7 @@ const short = /^[ \t/*]*(@\w+(?:[ \t]+\w+)*:?)[ \t]+([\w$]+)(?:\(.*)?[ \t]*(?:\*
 const front = (tag: string) => tag.trim().split(/\s+/).slice(0, -1).join(" ")
 /** Does this bring the parts of another object? */
 export const inherits = (p: ts.Node) => ts.isSpreadAssignment(p) || ts.isPropertyAssignment(p) && !ts.isComputedPropertyName(p.name) && p.name.getText().includes("__proto__")
-/** What a file has of steps that others have to know. The first word is the one of `Ir/Mean.lean`, storeWord. */
+/** What a file has of steps that others have to know. The first word is the one of each file with a step `store`. */
 export const ways = { part: "a store", key: "a part by its key =", tag: "a tag with a name", accessor: "an accessor", loads: "loads what it does not say", merged: "a namespace that is a function too" }
 
 /** What the language asks an object for by itself. */

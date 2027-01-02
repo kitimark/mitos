@@ -1,6 +1,7 @@
 module
 
 public import CliTest.Kit
+public import Cli.Report
 
 public section
 
@@ -23,6 +24,10 @@ private def outs (r : Ran) : List String := (r.out.splitOn "\n").filter (· != "
 def outline_ : Suite where
   name := "Outline"
   run c := do
+    let open' (asks : Cli.Book.Asks) (n : Nat) : Cli.Report := { asks, head := "", lacks := some { word := .canBe, opens := [⟨Cli.Book.place, (List.range n).map toString⟩] } }
+    expectEq "few open places are read one by one" (open' .reaches 5).next []
+    expect "and a long list with many of them about one name" (has (toString (open' .reaches 6).next) "<this> --to <other>" && has (toString (open' .reachedFrom 6).next) "<other> --to <this>")
+    expectEq "and a question about one name is that already" (open' (.leads false) 6).next []
     let p ← c.project "outline" files
     p.case "what is in a file" do
       let r ← p.run ["outline", "app/app.go"]; r.code? 0
@@ -107,7 +112,7 @@ def outline_ : Suite where
       ("web/app.ts", "export function show() { return fetch(\"/api/list\"); }\n"), ("web/tsconfig.json", "{ \"compilerOptions\": { \"strict\": true } }\n")]
     s.case "the pages beside a server that take too long open only what goes over HTTP" do
       let r ← s.runWith #[("MITOS_OTHER_SIDE_MS", some "0")] ["ask", "shop.load", "--back"]; r.code? 0 "without the pages"
-      r.says ["shop.list", "over HTTP", "the walk through ts failed: it did not end in time", "--lang typescript"]; r.silent "app.show"; r.silent "nobody read"
+      r.says ["shop.list", "over HTTP", "the walk through ts failed: it did not end in time", "--lang typescript"]; r.silent "app.show"; r.silent "nobody read"; r.silent "repair what the reader misses"
       expect "the part without HTTP is as whole as before" (has r.out "missing: none") r.show
       let r ← s.run ["ask", "shop.load", "--back"]; r.code? 0 "and then with them"; r.says ["app.show  web/app.ts:1"]; r.silent "did not end in time"
     -- Each side alone says "none", and the other one has a use.
@@ -146,6 +151,8 @@ def outline_ : Suite where
       -- Only this file can set `mine`, and it does not. What a library gets the address of is open. `realloc` behind a pointer keeps nothing.
       b.write "null.c" "#include <stdlib.h>\nextern void fill(void *);\nstatic void (*mine)(void);\nstatic void (*theirs)(void);\nstatic void *(*more)(void *, size_t) = realloc;\nvoid used(void) {}\nvoid give(void *p) { fill((void *)used); fill(&theirs); more(&theirs, 8); }\nvoid one(void) { if (mine) mine(); }\nvoid two(void) { if (theirs) theirs(); }\nvoid three(void *p) { more(p, 8); }\n"
       let r ← b.run ["ask", "one", "--to", "used", "--json"]; r.says ["\"leads\": \"no\""]
+      let r ← b.run ["ask", "one", "--direct"]; r.says ["missing: none by name; what is called as a value at null.c:8 is not looked at"]
+      let r ← b.run ["ask", "used", "--direct"]; r.silent "called as a value"
       let r ← b.run ["ask", "two", "--to", "used", "--json"]; r.silent "\"leads\": \"no\""
       let r ← b.run ["ask", "three", "--to", "used", "--json"]; r.says ["\"leads\": \"no\""]
     let lean := [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"), ("lakefile.toml", "name = \"toy\"\ndefaultTargets = [\"T\"]\n[[lean_lib]]\nname = \"T\"\n"),
@@ -160,6 +167,15 @@ def outline_ : Suite where
       discard <| must l.dir "lake" #["build"]
       let r ← l.run ["unused", "T", "--lang", "lean", "--from", "fa*"]; r.code? 0
       r.says ["1 name, 1 line: theorems\n  is  T/B.lean:2", "1 name, 1 line: only an example, a `#guard` or a command uses them\n  sample  T/A.lean:2", "the rest", "  alone  T/A.lean:4"]; r.silent "  A.said "
+      r.silent "doc comment"
+      -- A theorem with a comment is a promise, so it is used and so is all that it needs. A word in the comment of a `def` says nothing.
+      l.append "T/A.lean" "def base := 5\ntheorem helper : base = 5 := rfl\n/-- It is five. -/\ntheorem promise : base = 5 := helper\n/-- No theorem or instance. -/\ndef noted := 6\n"
+      discard <| must l.dir "lake" #["build"]
+      let r ← l.run ["unused", "T", "--lang", "lean", "--from", "fa*"]; r.code? 0
+      r.says ["1 theorem with a doc comment counts as used. --all names them", "  noted  T/A.lean:9", "1 name, 1 line: theorems\n  is  "]; for n in ["promise", "helper", "base"] do r.silent s!"  {n}  "
+      let r ← l.run ["unused", "T", "--lang", "lean", "--from", "fa*", "--all"]; r.says ["counts as used:\n  promise  T/A.lean:7"]
+      let r ← l.run ["unused", "T", "--lang", "lean", "--from", "fa*", "--json"]; r.says ["\"promises\": [{\"name\": \"promise\""]
+      let r ← l.run ["unused", "T", "--lang", "lean"]; r.says ["  noted  "]
       let r ← l.run ["unused", "T", "--lang", "lean", "--from", "nobody*"]; r.code? 1; r.says ["no name fits nobody*"]
       let r ← l.run ["unused", "T", "--lang", "lean"]; r.silent "theorems"
     l.case "files that changed and do not have the word are one reason" do

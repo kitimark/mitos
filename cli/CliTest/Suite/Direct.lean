@@ -152,7 +152,7 @@ private def goCases (c : Context) : CheckM Unit := do
     r.says ["The same signature: api.Saver.Save  api/api.go:3, mem.Mem.Save  mem/mem.go:5"]
     expectEq "each line" (← (← (← items j "uses").filterM fun u => return (← text u "name") == "api.Handle").mapM (text · "at")) ["api/api.go:6", "api/api.go:9"]
     expectEq "of the interface" (← users (← p.answer 0 ["uses", "Saver.Save"])) ["api.Handle", "disk.Calls", "mem.Fill", "store.Top"]
-    let r ← p.run ["ask", "Disk.Save", "--signature"]; r.code? 1; r.says ["--signature belongs to `mitos uses`"]
+    let r ← p.run ["ask", "Disk.Save", "--signature"]; r.code? 1; r.says ["--signature belongs to `mitos uses`, or to --direct"]
   -- The call in `run` has no name of a function. The answer says where the value is, and the longer question has the call.
   let l ← c.project "list" [("go.mod", "module a\n\ngo 1.25\n"), ("mitos.toml", "use = [\"grpc\"]\n"), ("a.go", "package a\n\nfunc one(int) bool { return true }\nfunc list() []func(int) bool { return []func(int) bool{one} }\nfunc run() {\n\tfor _, f := range list() {\n\t\tf(1)\n\t}\n}\nfunc plain() { one(3) }\n")]
   l.case "a function that is called out of a list" do

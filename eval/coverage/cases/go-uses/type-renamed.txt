@@ -9,4 +9,3 @@ func main() { start() }
 == case
 form: a type of Go gets another name
 true: yes
-cause: uses-only

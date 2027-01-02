@@ -386,7 +386,9 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
         let used := us.foldl (init := (∅ : Std.HashSet String)) fun m u => (m.insertMany (u.fns.map (·.name.text))).insertMany (u.refs.flatMap fun r => [r.src.text, r.dst.text])
         let us := us.map fun u => { u with decls := u.decls.filter fun d => d.kind != "method" || used.contains d.name.text }
         let by_ := if rs.any (·.name == "ts") then some "TypeScript" else none
-        return Ir.forTests shown others read ++ Ir.placed us (Ir.named shown rels who directRefs by_ us) ++ Ir.callsFor calls shown (fun _ => []) (fun _ => []) (fun _ => []) us
+        -- TypeScript says "none that TypeScript resolves", and a call of a method looks there like one of a value. In Lean every function is a value.
+        let values := Ir.valueCalls shown who (fun f => ofGo f || rs.any fun r => r.name == "c" && named r f) us
+        return Ir.forTests shown others read ++ Ir.placed us (Ir.named shown rels who directRefs by_ us) ++ values ++ Ir.callsFor calls shown (fun _ => []) (fun _ => []) (fun _ => []) us
       let disk := Std.HashSet.ofList onDisk
       -- **Files of TypeScript that nothing connects are no one program**, and each group is solved by itself. What gets from one to another one goes through code outside, and the answer
       -- says what that can do. So two programs in one repository do not cost more than each one alone. Small ones are solved together.

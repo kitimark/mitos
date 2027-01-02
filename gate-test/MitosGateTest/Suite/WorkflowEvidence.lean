@@ -21,7 +21,7 @@ def tests := ["lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3"]
 def cheats := ["cheat-shard-0", "cheat-shard-1", "cheat-shard-2"]
 
 def groups : List (List String × List String) := [
-  (["core"], []), (["kernel"], []), (["eval", "eval-1"], []), (["cli"], []), (gates, ["gate-tests"]),
+  (["core"], []), (["kernel"], []), (["eval", "eval-1"], []), (["cli", "cli-1"], []), (gates, ["gate-tests"]),
   (tests, ["lean-tests"]), (cheats, ["cheat-shard"]), (["accept"], [])]
 
 def combinations := groups.foldr (fun g rest =>
@@ -103,6 +103,7 @@ def run (ctx : Context) : CheckM Unit := do
               "[\"core\",\"core\"]", "[\"core-0\"]", "[\"gate-tests-10\"]",
               "[\"gate-tests-1\"]", "[\"cheat-shard-0\"]", "[\"lean-tests-0\"]", "[\"run-tests-0\"]",
               "[\"eval\"]", "[\"eval-1\"]", "[\"eval-1\",\"eval-2\"]", "[\"eval\",\"eval-1\",\"eval-2\"]", "[\"eval\",\"eval\"]",
+              "[\"cli\"]", "[\"cli-1\"]", "[\"cli\",\"cli\"]",
               "[\"core\\n::error::x\"]", "[\"new-lane-0\"]"] do
     checkCli ctx s!"refuse {repr bad}" ["plan", "success", "success", "success", bad, "--accept-shards", "1"] 1
 

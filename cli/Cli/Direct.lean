@@ -50,6 +50,8 @@ structure Direct where
   inTest : State → Bool := fun _ => false
   /-- Users that no file has, such as an operation. They count in every folder. -/
   anywhere : List Hop
+  /-- Where the start calls a value, such as `c(1)`. No name there says who that is, so it is not in the list. With the signature the values were asked. -/
+  values : List Place := []
   /-- Where a use can be missing. -/
   holes : List Hole
   /-- Files that open the answer. -/
@@ -184,6 +186,12 @@ def oneLine (hops : List Hop) : List Hop :=
 /-- The name of a row. A user is a whole declaration, and what somebody uses can be a part of one, such as a field. -/
 def Wired.rowName (w : Wired) (back : Bool) (n : String) : String := if back then w.written.whole n else n
 
+/-- Where these call a value: in themselves, or in a function without a name inside. -/
+def Wired.valuesIn (w : Wired) (starts : List State) : List Place :=
+  let own := Std.HashSet.ofList (starts.map (·.name))
+  let rec inside (fuel : Nat) (n : String) : Bool := own.contains n || match fuel, around n with | k + 1, some m => inside k m | _, _ => false
+  unique (w.read.flatMap fun f => (f.links.filter fun l => l.rel == callsValue && inside 20 l.src).flatMap fun l => Place.all l.at_)
+
 /-- The users that these steps have, in the order of the files. -/
 def Wired.listed (w : Wired) (back : Bool) (start : State) (starts : List State) (steps : List (State × Link × State)) : List Hop :=
   -- One line can use two of the names that count as one. Then it is a use of the one that was asked for.
@@ -237,6 +245,7 @@ def Wired.directOf (w : Wired) (homes : Homes) (texts : List (String × Option S
            through := (a.states.filter fun s => !starts.contains s).mergeSort fun a b => a.name ≤ b.name
            siblings := others all (w.listed back start starts (group.steps q region))
            beyond := (near.map fun s => (s, (unique (((w.graph.next q s).map (·.2)).filter (region <| .name ·.name))).length)).mergeSort fun a b => a.2 ≥ b.2
+           values := if back || signature then [] else w.valuesIn starts
            holes := missing, blind := unique (missing.filterMap (·.src.name?))
            given := unique ((G.ledger.given (below.rels ++ (above.rels ++ q.rels))).flatMap (·.who)), note := w.note start back missing.isEmpty, ruleOf := w.ruleOf (direct := !overHttp start.name)
            resolves := w.resolvers start.name []
@@ -256,13 +265,13 @@ def Wired.direct (w : Wired) (root : String) (start : State) (back signature : B
   let some d := w.directOf (← w.homes root) texts.toList start back signature scope | throw (.userError "the search did not pass its check")
   return d
 
-/-- The same answer with who calls a value that can be this function. No line there has its name, so who only asks for its users does not hear of them. But a new signature breaks the call. -/
+/-- The same answer with who calls a value that can be this function, or with what a value can be that this function calls. No line there has its name, so who only asks for its users does not hear of them. But a new signature breaks the call. -/
 @[expose] def Direct.withCallers (d : Direct) (parts : List Direct) : Direct :=
   -- What only code outside can do is no matter here: no edit of this repository follows from it.
   let parts : List Direct := parts.map fun e => { e with holes := e.holes.filter fun h => (e.ruleOf h.why).effect != Book.Effect.unless }
   let key (h : Hop) := (h.after.name, h.link.place)
   -- What needs the same signature stands in a list of its own.
-  let alike := Std.HashSet.ofList (d.start.name :: d.same.map (·.1.name))
+  let alike := if d.back then Std.HashSet.ofList (d.start.name :: d.same.map (·.1.name)) else ∅
   let have_ := Std.HashSet.ofList (d.hops.map key)
   let more := (parts.flatMap (·.hops)).filter fun h => h.after.point != library && !alike.contains h.after.name && !have_.contains (key h)
   let more := (more.foldl (init := ((∅ : Std.HashSet (Name × Place)), (#[] : Array Hop))) fun (seen, out) h => if seen.contains (key h) then (seen, out) else (seen.insert (key h), out.push h)).2.toList
