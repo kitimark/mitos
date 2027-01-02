@@ -228,7 +228,7 @@ func (w *writer) through(s string, t types.Type, sel *types.Selection, f *types.
 
 // wrap makes a function that Go makes too, and that no source has: it hands what it gets to another one.
 func (w *writer) wrap(n Name, f *types.Func, recv int, to func([]Name) (Callee, []Name)) {
-	d := Fn{Name: n, Method: true}
+	d := Fn{Name: n, Line: w.at(f.Pos()), Method: true}
 	for i := range f.Signature().Params().Len() + recv {
 		q := n.sub(fmt.Sprintf("(%d)", i))
 		if i >= recv {
@@ -281,7 +281,8 @@ func (w *writer) parts(o Name, t types.Type, at cell) {
 	case *types.Struct:
 		for i := range u.NumFields() {
 			f, of := u.Field(i), typeName(t)
-			hidden := !f.Exported() && f.Pkg() != nil && w.own(f.Pkg())
+			// Of a library too: what the project has there, it gave to the library by a call.
+			hidden := !f.Exported()
 			if hidden && !f.Embedded() {
 				continue
 			}

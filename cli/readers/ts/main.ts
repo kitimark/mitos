@@ -11,7 +11,7 @@ export function reader(root: string) {
   return (q: Ask): Say => {
     try {
       switch (q.is) {
-        case "index": { const us = project().files.own; return us.length ? { is: "units", units: us, asked: project().files.asksIndex() } : { is: "failed", why: `no file is in ${root}` } }
+        case "index": { const us = project().files.own; return us.length ? { is: "units", units: us, asked: [...project().files.asksIndex(), ...project().said.behind.asks()] } : { is: "failed", why: `no file is in ${root}` } }
         case "having": return { is: "having", rows: project().files.own.flatMap(u => { const has = project().said.having(u, q.list); return has.length ? [[u, has] as [string, string[]]] : [] }) }
         case "read": return { is: "read", units: units(project(), q.list) }
         case "stop": return { is: "failed", why: "stopped" }
