@@ -148,6 +148,12 @@ def outline_ : Suite where
       let r ← b.run ["ask", "one", "--to", "used", "--json"]; r.says ["\"leads\": \"no\""]
       let r ← b.run ["ask", "two", "--to", "used", "--json"]; r.silent "\"leads\": \"no\""
       let r ← b.run ["ask", "three", "--to", "used", "--json"]; r.says ["\"leads\": \"no\""]
+    -- As in redis: make writes a file that it includes, also if it only has to say what it would do.
+    let w ← c.project "selfmade" [("Makefile", "all: main.o\nmain.o: main.c\n\tcc -c main.c\nMakefile.dep:\n\tdate +%N > Makefile.was; printf '\\043 %s\\n' \"$$(cat Makefile.was)\" > Makefile.dep\n-include Makefile.dep\n"),
+      ("Makefile.dep", "# mine\n"), ("main.c", "void step(void) {}\nint main(void) { step(); return 0; }\n")]
+    w.case "a question does not change the files of make" do
+      let r ← w.run ["ask", "main", "--to", "step"]; r.code? 0; r.says ["yes"]; r.silent "while it was read"
+      expectEq "the file is as it was" (← IO.FS.readFile (w.dir / "Makefile.dep")) "# mine\n"
     let lean := [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"), ("lakefile.toml", "name = \"toy\"\ndefaultTargets = [\"T\"]\n[[lean_lib]]\nname = \"T\"\n"),
       ("T.lean", "import T.A\nimport T.B\nimport T.C\nimport T.D\n"), ("T/A.lean", "def two : Nat := 2\n"), ("T/B.lean", "import T.A\ntheorem is : two = 2 := rfl\n"), ("T/C.lean", "def A.said := 1\nnamespace A\ndef near := said\nend A\ndef far (said : Nat) :=\n  said +\n  A.said + said\n"), ("T/D.lean", "def third := 1\n")]
     let l ← c.project "stale" lean
