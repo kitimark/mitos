@@ -313,6 +313,32 @@ def Project.servedUnread (P : Project) : List Told := P.units.flatMap fun u =>
   let uses := u.steps.filterMap fun | .call c => c.callee.static.bind fun f => if f.startsWith "get " || f.startsWith "set " then none else (Script.unreadServer f).map fun p => (p, c) | _ => none
   (uses.take 1).map fun (p, c) => { op := none, who := c.site.word, at' := c.site.text, http := true, not := [""], why := s!"{c.site.text} has {p}, and what it serves is not read" }
 
+/-- **In JavaScript a value that nobody knows can be a router**, as in `r.get("/a", list)` or `r.service(Orders, { get })` if `r` has no type. Which operation it is needs the
+place of the router, so these handlers serve one that is not known. Only a call that looks like it counts: an address, or `request` for an event, and then a function of the project. -/
+def Project.servedAny (P : Project) : List Told := P.units.flatMap fun u => if !isScript u.name then [] else
+  let words := Script.verbs ++ ["all", "use", "route", "on", "handle", "service", "rpc"]
+  let taken : HashMap Name (String × Name) := .ofList (u.steps.filterMap fun | .load d p f => if f.startsWith "." && words.contains (f.drop 1).copy then some (d, (f.drop 1).copy, p) else none | _ => none)
+  if taken.isEmpty then [] else
+  let members := u.steps.foldl (init := taken) fun m x => match x with | .copy d s => (taken[s]?).elim m fun t => m.insertIfNew d t | _ => m
+  u.steps.flatMap fun
+    | .call { callee := .value d, site, args, .. } => match members[d]? with
+      | none => []
+      | some (w, p) =>
+        let vs := P.words.others p
+        if !(vs.isEmpty || vs.any fun | .any => true | .obj o _ => o == Only.outside || o.text == "a value without a type" | _ => false) then [] else
+        let told (http : Bool) (what : String) (given : List Name) : List Told :=
+          let vs := given.flatMap P.words.vals
+          -- What is in any part of an object that is written out, `{ get }`.
+          let fs := (handlersOf P (vs ++ vs.flatMap fun | .obj o _ => P.words.others (o.sub "{*}") | _ => []) true).eraseDups
+          let why := s!"{site.text} calls {w} of a value that nobody knows, and that can register {what}"
+          if fs.isEmpty then [] else [{ op := none, who := site.word, at' := site.text, http, not := [""], handlers := fs, why }]
+        let first := (args[1]?.map P.words.vals).getD []
+        if w == "service" || w == "rpc" then told false "a service" (args.drop 2)
+        else if w == "on" then if first.contains (.text "request") then told true "a server" (args.drop 2) else []
+        else if w == "use" || w == "route" then told true "a route" (args.drop 1)
+        else if first.any isAddress then told true "a route" (args.drop 2) else []
+    | _ => []
+
 /-- As an interface, a router is also what reflection finds in its type, and that is one object for all of this type. A row made the router itself, and its routes are there. -/
 def made (V : Name → List Val) (p : Name) : List Val :=
   let vs := V p
@@ -367,7 +393,7 @@ def Project.pathed (P : Project) (routes : List Told) : List Told :=
 
 def Project.served (P : Project) (D : Ways) : List Told :=
   let routes := P.pathed (servedRoutes P D)
-  routes ++ P.servedWhole D (routes.map (·.who)) ++ P.servedUnread ++ P.spoken D true
+  routes ++ P.servedWhole D (routes.map (·.who)) ++ P.servedUnread ++ P.servedAny ++ P.spoken D true
 where servedRoutes (P : Project) (D : Ways) : List Told :=
   let inside := P.inside D
   let unused := P.unusedServers

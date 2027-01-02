@@ -144,12 +144,12 @@ private def tagged : List (String × String) := [
   ("win.go", "//go:build plan9\n\npackage t\nfunc init() { hook = other }\n"),
   ("y.go", "//go:build extra\n\npackage t\nfunc more() { other() }\n")]
 
-/-- What a library runs of what it was given is one thing, and what a known function of a library runs is code like any other: what has a row in Ir/Rows. `log.Println` has none. -/
+/-- What a library runs of what it was given is one thing, and what a known function of a library runs is code like any other. -/
 def given : List (String × String) := [("go.mod", "module v\n\ngo 1.25\n"), ("v.go", "package v
 
 import (
 	\"expvar\"
-	\"log\"
+	\"fmt\"
 	\"sort\"
 )
 
@@ -159,7 +159,7 @@ func (One) String() string { return deep() }
 func deep() string { return \"\" }
 func less(i, j int) bool { return true }
 func Says() { One{}.String() }
-func Prints() { log.Println(One{}) }
+func Prints() { fmt.Println(One{}) }
 func Both() { Says(); Prints() }
 func Sorts(x []int) { sort.Slice(x, less) }
 func Calls() { Sorts(nil); Prints() }
