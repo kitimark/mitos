@@ -150,5 +150,20 @@ def leanRuns : Suite where
       let why := "h.c:4 calls something that is not known: a function by its name"
       openFor (← n.answer 3 ["ask", "declaration:target", "--back"]) why
       openFor (← n.answer 3 ["ask", "declaration:main", "--to", "declaration:target"]) why
+    -- C keeps what Lean hands to it, and gives it back or calls it. `#include` of Lean needs its folder, and the reader reads the command as it stands.
+    let inc := (← must n.dir "lean" #["--print-prefix"]).trimAscii.copy ++ "/include"
+    let k ← c.project "kept" [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"), ("mitos.toml", "use = [\"lean\", \"grpc\"]\n"),
+      ("lakefile.toml", "name = \"h\"\ndefaultTargets = [\"H\"]\n[[lean_lib]]\nname = \"H\"\n"),
+      ("H.lean", "@[noinline] def target (n : Nat) : Nat := n + 41\n@[extern \"c_keep\"] opaque keep (f : Nat → Nat) : BaseIO Unit\n@[extern \"c_kept\"] opaque kept : BaseIO (Nat → Nat)\n" ++
+        "@[extern \"c_apply\"] opaque apply (f : @& (Nat → Nat)) (n : Nat) : Nat\n@[noinline] def back (n : Nat) : BaseIO Nat := do let f ← kept; return f n\n" ++
+        "@[noinline] def there (f : Nat → Nat) (n : Nat) : Nat := apply f n\ndef main : IO Unit := do keep target; IO.println (← back 1); IO.println (there target 1)\n"),
+      ("h.c", "#include <lean/lean.h>\nstatic lean_object *held;\nlean_obj_res c_keep(lean_obj_arg f) { lean_mark_persistent(f); held = f; return lean_box(0); }\nlean_obj_res c_kept(void) { return held; }\n" ++
+        "lean_obj_res c_apply(b_lean_obj_arg f, lean_obj_arg n) { lean_inc(f); return lean_apply_1(f, n); }\n"),
+      ("compile_commands.json", s!"[\{\"directory\": \".\", \"file\": \"h.c\", \"command\": \"clang -I{inc} -c h.c\"}]\n")]
+    discard <| must k.dir "lake" #["build"]
+    k.case "a function that goes through C" do
+      for f in ["back", "there"] do
+        let r ← k.run ["ask", s!"declaration:{f}", "--to", "declaration:target"]
+        r.code? (if has r.out "? yes" then 0 else 3); expect f (has r.out "? yes") r.show
 
 end CliTest.Suite
