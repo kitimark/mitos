@@ -77,7 +77,7 @@ C++, 60 to 90 in Go. Other runs went on beside some of them, so the times are to
 | What `checkIfStatement` runs | 2,866 to read it | `ask --direct` | – | > 300 | **rg** |
 | What is in `checker.ts` | 199,480 for all functions in it | `outline` | 5,630 | 0.7 | neither: mitos has only what stands outside of `createTypeChecker` |
 
-The same questions again after five of these things were changed, on the same `checker.ts` and on small projects (one run each, no measurement of agents):
+The same questions again after some of these things were changed, on the same `checker.ts` and on small projects (one run each, no measurement of agents):
 
 | Task | Before | After |
 |---|---|---|
@@ -87,6 +87,7 @@ The same questions again after five of these things were changed, on the same `c
 | `ask start --in k/a.cpp` for a function with a `std::vector` and a `std::string` | 45 names, 44 of them of the C++ library | 1 name, and one line that says that 44 more have no file here |
 | An answer with more than 200 names | nothing | `next:` with `--direct`, `--to` and `--in`, filled in for this question |
 | `rg -n word a.go \| mitos at a.go` | refused, with a hint | the functions |
+| `ask utils/url.mergePath --back` in hono, cut at 300,000 facts | 906 names and thousands of reasons | one line that it was cut, the 10 names that the code writes, 896 as a number, and `next:` with `mitos uses`: 2,032 characters |
 | Which use is a write | not said | not said, see below |
 
 **What it needs to say which use is a write.** Each reader knows it, and none says it: the steps have a `store`, but a use of a field is a `Ref` with a name, a place and no more. So each of the three

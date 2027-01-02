@@ -44,6 +44,8 @@ def ByItself.of (own all : Book.Lacks) : Option ByItself :=
 
 structure Report where
   asks : Book.Asks
+  /-- What a walk starts at. -/
+  name : String := ""
   /-- The question in full, and its result. -/
   head : String
   /-- The calls over HTTP with the path of the route, in lines (`chainLines`). They come before all else. -/
@@ -102,11 +104,20 @@ private def brief (all : Bool) (why : String) : String :=
 /-- With more places than these nobody reads each one. -/
 def manyPlaces : Nat := 5
 
+/-- Why the search of a walk ended before it was through, if it did, and how many other reasons there are. -/
+def Report.cut (r : Report) : Option (String × Nat) := do
+  guard ([.reaches, .reachedFrom].contains r.asks)
+  let all := (← (r.alone.map (·.lacks)).or r.lacks).opens.flatMap (·.reasons)
+  return (← all.find? fun h => (h.splitOn Book.tooMany).length > 1, all.length - 1)
+
 /-- What to do next, from the rules that the answer cites. A long list with many open places is no answer by itself, and a question about one name of it is. -/
 def Report.next (r : Report) : List String :=
   let lacks := (r.alone.map (·.lacks)).or r.lacks
   let rules := (unique ((lacks.map fun l => (l.opens ++ l.cites).map (·.rule.next)).getD [])).filter (· != "")
   let places := ((lacks.map fun l => l.opens.flatMap (·.reasons)).getD []).length
+  -- Where a part was too large, a question without values has its whole answer.
+  if r.cut.isSome then s!"`{if r.asks == .reaches then s!"mitos ask {r.name} --direct" else s!"mitos uses {r.name}"}` needs no values, so this limit does not cut it. Or let this go on for longer with MITOS_FACTS=<number>, if there is memory for it" ::
+    rules.filter (· != (Book.ofReason Book.tooMany).next) else
   rules ++ if !r.shorter.isEmpty then [s!"shorter: {"; ".intercalate r.shorter}"] else if [.reaches, .reachedFrom].contains r.asks && places > manyPlaces then [s!"if it is about one other name, `mitos ask {if r.asks == .reaches then "<this> --to <other>" else "<other> --to <this>"}` says yes, no or unknown, and shows the way"] else []
 
 /-- A line that is not longer than this. -/
@@ -258,6 +269,14 @@ def Report.body (r : Report) (all : Bool) : List String :=
   let top := if all then first.map fun l => if l.startsWith "  … and" then l.replace "(--all)" "(at the end)" else l else first
   let only := match r.alone with | some a => "  For what only a library leads to:" :: (a.opens ++ a.rest).map ("  ? " ++ ·) | none => []
   let late := if all then (if whole == first then [] else whole) ++ r.late ++ only else []
+  -- Of a part that is too large there can be hundreds of names and thousands of reasons, which say little. What the code writes is true all the same.
+  if let (some (why, others), false) := (r.cut, all) then
+    let (sure, rest) := r.groups.partition (·.grade == .written)
+    let less := (rest.map (·.names.length)).sum
+    r.head :: r.same ++ ends ++ [s!"missing: can be: {why}{if others == 0 then "" else s!". There {if others == 1 then "is 1 more reason" else s!"are {others} more reasons"} (--all)"}"] ++ r.about ++
+      sure.flatMap (fun g => s!"  {g.word}{if g.through == "" then "" else s!", {g.through}"}" :: g.lines.map ("  " ++ ·)) ++
+      (if less == 0 then [] else [s!"  less sure: {many less "name"}, not shown (--all)"]) ++ r.more
+  else
   -- The count of what only a library leads to is a part of the first line. Below the lists nobody saw it.
   r.head :: (r.groups.filter besides).map (·.through) ++ r.same ++ ends ++ doubt ++ top ++ (r.weak.map (·.2)).toList ++ r.about ++ groups ++ r.more ++ if late.isEmpty then [] else "Each place where a link can be missing:" :: late
 
