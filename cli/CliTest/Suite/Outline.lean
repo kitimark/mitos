@@ -146,6 +146,8 @@ def outline_ : Suite where
       -- Only this file can set `mine`, and it does not. What a library gets the address of is open. `realloc` behind a pointer keeps nothing.
       b.write "null.c" "#include <stdlib.h>\nextern void fill(void *);\nstatic void (*mine)(void);\nstatic void (*theirs)(void);\nstatic void *(*more)(void *, size_t) = realloc;\nvoid used(void) {}\nvoid give(void *p) { fill((void *)used); fill(&theirs); more(&theirs, 8); }\nvoid one(void) { if (mine) mine(); }\nvoid two(void) { if (theirs) theirs(); }\nvoid three(void *p) { more(p, 8); }\n"
       let r ← b.run ["ask", "one", "--to", "used", "--json"]; r.says ["\"leads\": \"no\""]
+      let r ← b.run ["ask", "one", "--direct"]; r.says ["missing: none by name; what is called as a value at null.c:8 is not looked at"]
+      let r ← b.run ["ask", "used", "--direct"]; r.silent "called as a value"
       let r ← b.run ["ask", "two", "--to", "used", "--json"]; r.silent "\"leads\": \"no\""
       let r ← b.run ["ask", "three", "--to", "used", "--json"]; r.says ["\"leads\": \"no\""]
     -- As in redis: make writes a file that it includes, also if it only has to say what it would do.
