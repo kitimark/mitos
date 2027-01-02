@@ -350,6 +350,9 @@ go/array-any	reached	reached
 go/array-compared-value	reached	reached
 go/array-field-range	reached	reached
 go/array-from-map	reached	reached
+go/array-generic-index	reached	reached
+go/array-generic-lengths	reached	reached
+go/array-generic-set	reached	reached
 go/array-in-interface	reached	reached
 go/array-in-struct-copied	reached	reached
 go/array-in-struct-pointer	reached	reached
