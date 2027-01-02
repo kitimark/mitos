@@ -15,7 +15,9 @@ open Cli Mitos
 /-- A `go` that takes its time and then builds the real reader, in the folder `bin`. While it builds, the program is there and not whole. It writes to `log` that it built, and the
 reader that it did run. `real` is the Go of this computer. -/
 private def slowGo (log bin : System.FilePath) (real : String) : String :=
-  "\n".intercalate ["#!/bin/sh", s!"[ \"$1\" = build ] || exec '{real}' \"$@\"", s!"echo build >> '{log}'",
+  "\n".intercalate ["#!/bin/sh", s!"[ \"$1\" = build ] || exec '{real}' \"$@\"",
+    -- The parser of `mitos show` is another program in Go. It says which language has the name.
+    s!"case $PWD in */show-*) exec env -u GOTOOLCHAIN '{real}' \"$@\" ;; esac", s!"echo build >> '{log}'",
     "printf '#!/bin/sh\\nexit 9\\n' > reader", "chmod +x reader", "sleep 1", s!"env -u GOTOOLCHAIN '{real}' build -o '{bin}/real' . || exit 1",
     "cat > whole <<'END'", "#!/bin/sh", s!"echo read >> '{log}'", "sleep 1", s!"exec '{bin}/real' \"$@\"", "END", "chmod +x whole", "mv whole reader", ""]
 
