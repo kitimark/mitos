@@ -96,8 +96,9 @@ theorem missing_unless {opens : Hole → Bool} {gs : List Hole} (hm : Missing.of
 
 /-! ### The line "wrong" -/
 
-/-- The hops of an answer whose links are good enough, as a ledger of its own. -/
-def strong (ok : Link → Bool) : Graph := .of { units := [], parts := [{ unit := "strong", links := (a.hops.map (·.2.1)).filter ok }] }
+/-- The hops of an answer whose links are good enough, as a ledger of its own. With `holes` it says too what this part of the walk can lack (`strong_behind`). -/
+def strong (ok : Link → Bool) (holes : List Hole := []) : Graph :=
+  .of { units := [], parts := [{ unit := "strong", links := (a.hops.map (·.2.1)).filter ok, holes }], inGroup := G.ledger.inGroup }
 
 theorem mem_hops {s t : State} {l : Link} : (s, l, t) ∈ a.hops ↔ s ∈ a.states ∧ l ∈ G.ledger.links ∧ Takes q s t l := by
   simp only [hops, List.mem_flatMap, List.mem_map, Prod.mk.injEq, Prod.exists]
@@ -111,11 +112,14 @@ theorem mem_hops {s t : State} {l : Link} : (s, l, t) ∈ a.hops ↔ s ∈ a.sta
     obtain ⟨k, hk⟩ := a.mem_states.1 hs
     exact ⟨s, k.depth, (List.mergeSort_perm _ _).mem_iff.2 (List.mem_map.2 ⟨(s, k), HashMap.mem_toList_iff_getElem?_eq_some.2 hk, rfl⟩), l, t, G.mem_next.2 ⟨hl, ht⟩, rfl, rfl, rfl⟩
 
-theorem mem_strong {ok : Link → Bool} {l : Link} : l ∈ (a.strong ok).ledger.links ↔ (∃ s t, (s, l, t) ∈ a.hops) ∧ ok l = true := by
+theorem mem_strong {ok : Link → Bool} {hs : List Hole} {l : Link} : l ∈ (a.strong ok hs).ledger.links ↔ (∃ s t, (s, l, t) ∈ a.hops) ∧ ok l = true := by
   simp [strong, Graph.of, Ledger.links]
 
+theorem mem_strong_links {ok : Link → Bool} {hs : List Hole} {l : Link} (h : l ∈ (a.strong ok hs).ledger.links) : l ∈ G.ledger.links :=
+  let ⟨⟨_, _, hh⟩, _⟩ := a.mem_strong.1 h; (a.mem_hops.1 hh).2.1
+
 /-- **The groups are exact.** A name is in the strong group if and only if a way of only strong links leads there. -/
-theorem strong_iff {ok : Link → Bool} (b : Answer (a.strong ok) q starts) {t : State} :
+theorem strong_iff {ok : Link → Bool} {hs : List Hole} (b : Answer (a.strong ok hs) q starts) {t : State} :
     t ∈ b.states ↔ Reach q (fun l => l ∈ G.ledger.links ∧ ok l = true) starts t := by
   rw [b.mem_states_iff]
   constructor
@@ -128,6 +132,27 @@ theorem strong_iff {ok : Link → Bool} (b : Answer (a.strong ok) q starts) {t :
     | hop r hl ht ih =>
       have hs := a.mem_states_iff.2 ⟨_, r.mono fun _ h => h.1⟩
       exact .hop ih (a.mem_strong.2 ⟨⟨_, _, a.mem_hops.2 ⟨hs, hl.1, ht⟩⟩, hl.2⟩) ht
+
+/-- **What the strong group lacks lies behind a hole that it met itself.** If a true way of only strong links leads to `t` and the group lacks it, then a true link that nobody found
+leaves the group under one of its own holes. So a group without one lacks nothing of this kind, whatever holes the rest of the walk met. -/
+theorem strong_behind {ok : Link → Bool} (b : Answer (a.strong ok a.holes) q starts) (ha : Accounted G.ledger a.rels W) {t : State}
+    (r : Reach q (fun l => W l ∧ ok l = true) starts t) (h : t ∉ b.states) :
+    ∃ l, W l ∧ ok l = true ∧ l ∉ G.ledger.links ∧ ∃ o ∈ b.holes, o.covers G.ledger.inGroup l = true := by
+  obtain ⟨n, r⟩ := r
+  induction r with
+  | here hs => exact absurd ((a.strong_iff b).2 ⟨0, .here hs⟩) h
+  | @hop n s t l _ hl ht ih =>
+    by_cases hs : s ∈ b.states
+    · have hr := (a.strong_iff b).1 hs
+      have hs' : s ∈ a.states := a.mem_states_iff.2 (hr.imp fun _ r => r.mono fun _ h => h.1)
+      by_cases hm : l ∈ G.ledger.links
+      · exact absurd ((a.strong_iff b).2 (hr.hop ⟨hm, hl.2⟩ ht)) h
+      · obtain ⟨o, ho, hc⟩ := (a.link_or_hole ha hs' hl.1 ht).resolve_left hm
+        have hb : Accounted (a.strong ok a.holes).ledger b.rels (· = l) := by
+          rintro _ rfl -
+          exact .inr ⟨o, by simp [strong, Graph.of, Ledger.holes, ho], hc⟩
+        exact ⟨l, hl.1, hl.2, hm, (b.link_or_hole hb hs rfl ht).resolve_left fun h => hm (a.mem_strong_links h)⟩
+    · exact ih hs
 
 /-- The way that is shown for such a name has only good links, and each is one that a source gave. -/
 theorem strong_way {ok : Link → Bool} (b : Answer (a.strong ok) q starts) {t : State} (h : t ∈ b.states) :
@@ -142,6 +167,8 @@ theorem strong_way {ok : Link → Bool} (b : Answer (a.strong ok) q starts) {t :
 #guard_msgs in #print axioms missing_unless
 /-- info: 'Mitos.Answer.strong_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms strong_iff
+/-- info: 'Mitos.Answer.strong_behind' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms strong_behind
 
 end Answer
 
