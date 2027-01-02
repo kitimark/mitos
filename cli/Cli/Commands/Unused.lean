@@ -86,16 +86,21 @@ def unused (args : List String) : IO UInt32 := do
   let names := Std.HashSet.ofList (lone.map (·.1.name))
   let owner (d : Decl) := ".".intercalate (d.name.splitOn ".").dropLast
   let alone := lone.filter fun (d, _) => !names.contains (owner d)
+  let parts := lone.length - alone.length
+  -- They have to be deleted with it.
+  let withIt (d : Decl) : Nat := (lone.filter fun (e, _) => e.name.startsWith (d.name ++ ".")).length
   -- A library calls a method through an interface, and a loop the functions of an object. Then nobody writes the name.
   let owners := Std.HashSet.ofList (all.map (·.1.name))
   let (quiet, lone) := alone.partition fun (d, l) => if d.file.endsWith ".go" then l.startsWith "func (" else codeFor "ts" d.file && owners.contains (owner d)
+  let goes := if parts == 0 then "" else s!"{many parts "more name"} {if parts == 1 then "goes" else "go"} with these, such as the parts of a type. --json says how many for each."
   let open_ := unique (seen.holes.map (·.why))
   let text := s!"{lone.length} of {many there.length "name"} in {", ".intercalate o.names}: nobody was found who comes to them from {if o.from_.isEmpty then "a main, a test, a theorem, or what Go exports" else ", ".intercalate o.from_}"
   if o.json then
-    IO.println (Lean.Json.mkObj [("result", text), ("unused", .arr (lone.map fun (d, l) => Lean.Json.mkObj ([("name", Lean.Json.str d.name), ("at", .str (Commands.placeOf d)), ("lines", .num (d.last + 1 - d.first))] ++ if groupOf d l == "" then [] else [("group", .str (groupOf d l))])).toArray), ("only_by_a_value", .arr (quiet.map fun (d, _) => Lean.Json.mkObj [("name", d.name), ("at", s!"{d.file}:{d.first}")]).toArray), ("not_known", .arr (dark.map fun (d, _) => Lean.Json.str d.name).toArray),
+    IO.println (Lean.Json.mkObj [("result", text), ("unused", .arr (lone.map fun (d, l) => Lean.Json.mkObj ([("name", Lean.Json.str d.name), ("at", .str (Commands.placeOf d)), ("lines", .num (d.last + 1 - d.first)), ("names_with_it", .num (withIt d))] ++ if groupOf d l == "" then [] else [("group", .str (groupOf d l))])).toArray), ("only_by_a_value", .arr (quiet.map fun (d, _) => Lean.Json.mkObj [("name", d.name), ("at", s!"{d.file}:{d.first}")]).toArray), ("not_known", .arr (dark.map fun (d, _) => Lean.Json.str d.name).toArray),
       ("open_because", .arr ((unread ++ open_).map Lean.Json.str).toArray)]).pretty
     return 0
   IO.println text
+  unless goes == "" do IO.println goes
   let groups := (lone.map fun (d, l) => groupOf d l).eraseDups.mergeSort
   for g in groups do
     let mine := (lone.filter fun (d, l) => groupOf d l == g).map (·.1)

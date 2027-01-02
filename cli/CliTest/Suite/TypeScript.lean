@@ -58,6 +58,14 @@ export interface Api { get(r: { id: string }): Promise<{ title: string }> }
 const api: Api = ordersClient(null!);
 export const load = () => api.get({ id: \"1\" });\n"
       reaches (← p.answer 0 ["ask", "api.load"]) "operation:shop.orders.v1.Orders/Get"
+      -- A class that gets the client sends what it calls. Who only hands the client on sends nothing.
+      p.write "web/src/repo.ts" "import type { Transport } from \"@connectrpc/connect\";
+import { ordersClient } from \"./client\";
+interface Both { get(r: { id: string }): Promise<unknown>; cancel(r: { id: string }): Promise<unknown> }
+class Repo { constructor(private api: Both) {} one() { return this.api.get({ id: \"1\" }); } }
+export const made = (t: Transport) => new Repo(ordersClient(t));\n"
+      let j ← p.answer 0 ["ask", "Repo.one"]; step j "web/src/repo.made.get" "web/src/repo.ts:4"; reaches j "operation:shop.orders.v1.Orders/Get"
+      noReach (← p.answer 0 ["ask", "repo.made"]) "operation:"
     p.case "a package of the repository that is not built" do
       p.write "kit/package.json" "{ \"name\": \"@shop/kit\", \"exports\": { \"./v2\": { \"types\": \"./dist/v2.d.ts\" } } }\n"
       p.write "kit/src/v2.ts" "export function shout(s: string) { return s + \"!\"; }\n"
@@ -431,7 +439,7 @@ export function given(x: any) { return x.get(\"a\")(); }\n")]
       q.write app old
     q.case "a generated client that is not understood" do
       q.edit "gen/keys/keys.client.ts" "methods = Keys.methods;" "methods = [...Keys.methods];"
-      expectEq "by the comments" (← whoSends "k.v1.Keys/Upload2_part") ["gen/keys/keys.client.KeysClient.upload2Part", "src/app.upload"]
+      expectEq "by the comments" (← whoSends "k.v1.Keys/Upload2_part") ["gen/keys/keys.client.IKeysClient.upload2Part", "gen/keys/keys.client.KeysClient.upload2Part", "src/app.upload"]
       q.write "gen/keys/keys.client.ts" ((← q.read "gen/keys/keys.client.ts").replace "@generated from protobuf rpc" "from")
       -- Without the comments the list of the class still says which operations there are, and each method can be each of them.
       (← q.run ["ask", "gen/keys/keys.client.KeysClient.upload2Part", "--to", "operation:k.v1.Keys/Upload2_part"]).says ["? yes"]
@@ -519,7 +527,12 @@ export function given(x: any) { return x.get(\"a\")(); }\n")]
         ("tagged", "export const t = (s: any) => hit()"),
         ("enum_like", "export const E = Object.freeze({ a: () => hit() })"),
         ("get_obj", "export const o = { get m() { hit(); return 1 } }"),
-        ("private_pub", "export class C { #p() { hit() }\n m() { this.#p() } }")]
+        ("private_pub", "export class C { #p() { hit() }\n m() { this.#p() } }"),
+        ("bind", "function f() { hit() }\nexport const g = f.bind(null)"),
+        ("proxy_get", "export const p = new Proxy({}, { get() { hit(); return 1 } })"),
+        ("proxy_ret", "export function make() { return new Proxy(() => 1, { apply() { hit() } }) }"),
+        ("define_get", "export const o = Object.defineProperty({}, 'a', { get() { hit(); return 1 } })"),
+        ("set_proto", "export const o = {}\nObject.setPrototypeOf(o, { m: () => hit() })")]
       let apart : List (String × String) := [
         ("dead_fn", "function f() { hit() }\nexport const x = 1"),
         ("dead_cls", "class K { m() { hit() } }\nexport const x = 1"),

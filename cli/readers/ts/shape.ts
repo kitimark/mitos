@@ -40,3 +40,20 @@ export function spot(f: ts.SourceFile, n: ts.Node): string {
   const x = all[a - 1]
   return !x ? `${at}` : at < x.end ? `${x.start - x.gone}:${at - x.start + 1}` : `${at - x.gone - (x.end - x.start)}`
 }
+
+/** The names that the file takes a part of or makes an object with: `F.x`, `new F`, `a.F.prototype`. */
+export function objects(f: ts.SourceFile): Set<string> {
+  let out = made.get(f)
+  if (out) return out
+  made.set(f, out = new Set())
+  const put = (e: ts.Node): void => { while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e)) e = e.expression; if (ts.isIdentifier(e)) out!.add(e.text); else if (ts.isPropertyAccessExpression(e)) out!.add(e.name.text); else if (ts.isElementAccessExpression(e) && ts.isStringLiteralLike(e.argumentExpression)) out!.add(e.argumentExpression.text) }
+  const go = (n: ts.Node): void => {
+    if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n) || ts.isNewExpression(n)) put(n.expression)
+    // `Object.assign(F, x)` and `defineProperty(F, …)` give it parts too.
+    if (ts.isCallExpression(n) && n.arguments[0] && /^(assign|define\w+|set\w*Of)$/.test(ts.isPropertyAccessExpression(n.expression) ? n.expression.name.text : "")) put(n.arguments[0])
+    ts.forEachChild(n, go)
+  }
+  go(f)
+  return out
+}
+const made = new WeakMap<ts.SourceFile, Set<string>>()
