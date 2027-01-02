@@ -423,10 +423,7 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
       return (if alone.length < 2 then [] else [.alone ["uses", "can-be", "takes"] alone]) ++ (← IO.ofExcept (solvedTogether solved)) ++ Ir.forTests shown others read
     -- It is no word about a unit, so it is not kept with the facts.
     let moved := kept.flatMap (·.moved)
-    let holes : List Fact := if moved.isEmpty then [] else
-      let why := s!"{", ".intercalate (moved.take 3)}{if moved.length > 3 then s!" and {moved.length - 3} more" else ""} changed each time while it was read, so this can be of two states. Ask again"
-      rels.map fun rel => .hole name ⟨rel, .any, .any, why⟩
-    return (rels, ← IO.ofExcept (Found.ofFacts (grounded (Ir.Carry.own name facts) ++ holes)))
+    return (rels, ← IO.ofExcept (Found.ofFacts (grounded (Ir.Carry.own name facts) ++ unsettled name rels moved)))
   catch e => return (rels, .fail "reader" name rels (((toString e).take 600).copy))
 
 /-- Where a question starts. What cannot be in one program with these readers gets only so many milliseconds. -/

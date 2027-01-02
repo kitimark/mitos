@@ -70,6 +70,12 @@ def grounded (fs : List Fact) : List Fact :=
   let ground := groundOf fs
   fs ++ fs.filterMap fun | .read u rel _ => if ground.contains u then none else some (.hole u { rel, why := groundless u }) | _ => none
 
+/-- What a reader says if files changed each time while it read them. Its own line of what it read comes with each hole: a hole of a unit that nobody read is refused. -/
+def unsettled (name : String) (rels moved : List String) : List Fact :=
+  if moved.isEmpty then [] else
+  let why := s!"{", ".intercalate (moved.take 3)}{if moved.length > 3 then s!" and {moved.length - 3} more" else ""} changed each time while it was read, so this can be of two states. Ask again"
+  rels.flatMap fun rel => [.read name rel name, .hole name ⟨rel, .any, .any, why⟩]
+
 def Found.ofFacts (fs : List Fact) : Except String Found := do
   let (homes, also) := filesOf fs
   return { parts := (← partsOf fs) ++ unreadUnits fs, groups := ← groupsOf fs, homes, also
