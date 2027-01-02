@@ -217,6 +217,7 @@ func (w *writer) through(s string, t types.Type, sel *types.Selection, f *types.
 		to = Callee{IsCallee: CalleeMethod, Method: Method{on, funcName(f)}}
 	case !have && (want || arrayOf(t) != nil):
 		w.is(x, Val{IsVal: ValObj, Obj: Obj{on, 0}})
+		w.laid(on, t, false)
 		on = x
 	case have && !want && arrayOf(r) == nil:
 		w.load(x, on, "")
