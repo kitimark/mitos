@@ -546,6 +546,9 @@ structure Solved where
   fits : String → List Name
   ok : Bool
 
+/-- A set of a unit: what its file exports, and the public members of that. Nobody outside can name the rest. -/
+def importable : String := "what others can import"
+
 /-- The functions in files of a script. -/
 def anyScript : String := "functions of JavaScript and TypeScript"
 
@@ -593,6 +596,19 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
   let reads := us.flatMap fun u => u.refs.filterMap fun r =>
     if r.how != "uses" then none else if held.contains r.src.text then some (Told.link u.name "takes" (shown r.src.text) (shown r.dst.text) r.at')
     else if held.contains r.dst.text && defined.contains r.src.text then some (Told.link u.name "uses" (shown r.src.text) (shown r.dst.text) r.at') else none
+  let sent := HashMap.ofList (us.filterMap fun u => (u.sets.lookup importable).map fun ns => (u.name, ns))
+  let canName := HashMap.ofList (sent.toList.map fun (u, ns) => (u, HashSet.ofList (ns.map (·.text))))
+  /- Code outside can name this of the unit, or its reader does not say so. The part of a class that is no object of it is named with it. -/
+  let nameable (u t : String) : Bool := (canName[u]?).all fun ns => ns.contains t || ns.contains (t.dropEnd " static".length).copy && t.endsWith " static"
+  -- What others can import gets outside with all that it leads to, and so does what such a function gives back. That counts in the second answer only.
+  let us := us.map fun u => match sent[u.name]? with
+    | none => u
+    | some ns =>
+      let fns := HashMap.ofList (u.fns.map fun F => (F.name.text, F))
+      { u with sets := u.sets.filter (·.1 != importable)
+               steps := ns.flatMap (fun n => match fns[n.text]? with | some F => F.outs.map (.copy Only.outside ·) | none => [.copy Only.outside { n with word := "" }]) ++
+                 -- Who calls one can catch what it throws. The reader writes the first place, and `fails` of the rows the second one.
+                 (if ns.isEmpty then [] else [.copy Only.outside ⟨"", "throw", "far thrown"⟩, .copy Only.outside ⟨"", "", "‹shared› thrown.it"⟩]) ++ u.steps }
   let source := us
   let own := HashSet.ofList (us.map (·.name))
   let sym := bySymbol us
@@ -617,7 +633,10 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
     | _ => []
   -- What a library has of the project, if nobody else is there.
   let lent := Told.once (has S (fun _ => false) Only.outside)
-  let out ← timed "outer" (fun o => s!"{o.size}") fun _ => outer mine S (us.filter (own.contains ·.name))
+  let uncalled ← timed "outer" (fun o => s!"{o.size}") fun _ => outer mine S (us.filter (own.contains ·.name))
+  -- **Nobody outside can call a function that no file exports and that the project gives to nobody.** What gets outside with one that is exported is seen in the second answer.
+  let homeOf := HashMap.ofList (us.flatMap fun u => u.fns.map fun F => (F.name.text, u.name))
+  let out := if sent.isEmpty then uncalled else uncalled.filter fun f => (homeOf[f]?).all (nameable · f)
   -- The first answer has no calls from outside yet, so what is outside there was given away by the project.
   -- And what stands somewhere as a value: a function that nobody calls yet can give it to who calls it from outside, as `With` gives an option.
   let gave := HashSet.ofList (((valsOf S Only.outside).filterMap fun | .func f => some f.text | _ => none) ++
@@ -637,9 +656,12 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
     { u with steps := (if all then u.fns else u.fns.filter fun F => !out.isEmpty && (open'.contains F.name.text || out.contains F.name.text && !F.line.contains ".go:")).map (fun F => .is named (.func F.name)) ++
         (Told.once ((if out.isEmpty then [] else u.fns.filter (open'.contains ·.name.text)).flatMap fun F => F.outs.flatMap fun p => (valsOf S p).filterMap fun | .inst t => some t | _ => none)).map (fun t => .is Only.outside (.inst t)) ++
         free.flatMap (fun F => (F.params.filter (·.text != "")).map (.is · Only.lib)) ++
-        (if out.isEmpty then [] else (classes.getD u.name []).map fun o => .is Only.outside (.obj o 0)) ++
-        (if out.isEmpty || u.decls.any (·.file.endsWith ".go") then [] else (Told.once (u.impls.map (·.type))).map fun t => .is Only.outside (.inst t)) ++ u.steps }
+        (if out.isEmpty then [] else ((classes.getD u.name []).filter fun o => nameable u.name (o.text.dropEnd " object".length).copy).map fun o => .is Only.outside (.obj o 0)) ++
+
+        (if out.isEmpty || u.decls.any (·.file.endsWith ".go") then [] else ((Told.once (u.impls.map (·.type))).filter (nameable u.name)).map fun t => .is Only.outside (.inst t)) ++ u.steps }
   let (S, _) ← solve L us
+  let got := HashSet.ofList (has S (fun _ => false) Only.outside)
+  let out := if sent.isEmpty then out else uncalled.filter fun f => out.contains f || got.contains f
   let ok ← timed "check" toString fun _ => Only.closed L (Only.Code.of us) S us
   let (cause, place) ← timed "places" (fun _ => "") fun _ => told us S
   let less ← timed "boxes" (fun f => s!"{f.few.length} ways") fun _ => fewer S
