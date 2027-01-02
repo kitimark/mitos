@@ -208,8 +208,16 @@ export class Files {
     for (const s of specs) {
       const r = this.ask(s, f)
       for (const m of r.missed) put({ is: "there", path: short(m) })
-      // Nothing is found, so a package that is installed later is an answer. It can be in each folder above.
-      if (!r.file) { if (!/^[./]/.test(s)) for (let d = dirname(f); ; d = dirname(d)) { put({ is: "there", path: join(d, "node_modules", ...s.split("/").slice(0, s.startsWith("@") ? 2 : 1)) }); put({ is: "there", path: join(d, "node_modules") }); if (d === ".") break } continue }
+      // A package can be in each folder above, and the first one counts. It can be a link, as in a workspace, and then the file that is found does not say where it stood. If nothing is
+      // found, one that is installed later is an answer, and then it matters too if there are packages at all.
+      if (!/^[./]/.test(s)) for (let d = dirname(f); ; d = dirname(d)) {
+        const at = join(d, "node_modules", ...s.split("/").slice(0, s.startsWith("@") ? 2 : 1))
+        put({ is: "there", path: at })
+        if (!r.file) put({ is: "there", path: join(d, "node_modules") })
+        else if (existsSync(join(this.root, at))) { put({ is: "real", path: at }); break }
+        if (d === ".") break
+      }
+      if (!r.file) continue
       const i = r.file.lastIndexOf("/node_modules/")
       if (i >= 0) { const [a = "", b = ""] = r.file.slice(i + 14).split("/"); put({ is: "file", path: short(`${r.file.slice(0, i)}/node_modules/${a.startsWith("@") ? `${a}/${b}` : a}/package.json`) }) }
     }
