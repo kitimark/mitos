@@ -129,6 +129,8 @@ It runs the `lake`, `lean` and `go` of your project, like any build. So run it o
   side to the other one, but only an operation (HTTP, gRPC) or a `[[link]]`. Nothing looks for a program that does it in another way, such as Go that runs JavaScript in its own process.
 - One step on the way from a unit of a reader to the list of `ask`. [`whole`](Ir/Whole.lean) says: if a run leads from `a` to `b`, `ask` about `a` lists `b` or says why something can be missing.
   It assumes that what `Ir/Run.lean` and `Cli/Reader.lean` do to the facts before the walk loses nothing (`Carried`), and that is proved only for facts that nobody changes.
+  The first try to prove it found a wrong `missing: none`: with Go and TypeScript in one repository, both had a group of names with the same title, so each hole that led to the group hid nothing.
+  Now each language has its own groups (`own` in [`Ir/Carry.lean`](Ir/Carry.lean)).
 - That a function that a caller hands over is followed right in the middle of a way (`Ir/Handed.lean`). `whole` has such a step only at the start. Tests check the rest.
 - The way from the list to the text that is printed.
 - `impact`, `unused`, `rules`, and the order of an answer.
