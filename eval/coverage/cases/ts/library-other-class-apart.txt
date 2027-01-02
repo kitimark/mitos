@@ -23,3 +23,5 @@ declare module "node:events" {
 form: a stream of another kind
 true: no
 compile: yes
+cause: ts-library-calls
+note: the answer says "only if a library runs what it was given". No row says that a Writable does not run what a Readable has
