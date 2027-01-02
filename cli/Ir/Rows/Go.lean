@@ -122,11 +122,12 @@ def deep (x : Own) : List Do := [at' x (.own x) " found"]
 def written (x : At) : List Do := ["Error", "String", "GoString"].map (fun m => .method x m [x] []) ++ [.foreign (l "state"), .method x "Format" [x, v "state", v "state"] []]
 
 /-- `fmt` writes these values, and what reflection finds in them. It asks for no other method, so a `Close` of a value that is printed does not run. `Errorf` has no row: its
-error keeps what it got. The steps are in a function of their own, since who prints a value does not write the name of its method. -/
+error keeps what it got. Whether a method runs is up to `fmt` and the format, so the steps are in a function
+with the name of a box (`Program.isLib`): an answer says "only if a library runs what it was given", and what is not known behind it is no doubt about the code. -/
 def printed : List Row :=
   let P (n : String) (i : Nat) (results : Nat) (to' : List Do := []) : Row :=
-    { row ("fmt." ++ n) (each "value" (a i) :: deep (l "value") ++ [.give (l "writes") "writes", run (v "writes") [] []])
-        [{ name := "writes", params := 0, outs := 0, body := to' ++ written (v "value") }] with results }
+    { row ("fmt." ++ n) (each "value" (a i) :: deep (l "value") ++ [.give (l "writes") "writes box", run (v "writes") [] []])
+        [{ name := "writes box", params := 0, outs := 0, body := to' ++ written (v "value") }] with results }
   let out' : List Do := [.foreign (l "text"), .method (a 0) "Write" [a 0, v "text"] []]
   [P "Print" 0 2, P "Println" 0 2, P "Printf" 1 2, P "Sprint" 0 1, P "Sprintln" 0 1, P "Sprintf" 1 1, P "Fprint" 1 2 out', P "Fprintln" 1 2 out', P "Fprintf" 2 2 out']
 

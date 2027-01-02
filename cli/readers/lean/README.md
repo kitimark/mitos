@@ -18,6 +18,8 @@ It reads the compiled files and the index of Lean, so the project has to be buil
 - A name that a tactic makes from a text while it runs, and a command that goes through all declarations by itself, such as a `run_cmd`
   with `getEnv`.
 - An instance that only a macro of the project copies.
+- What a function runs that somebody hands over to it. For `def app (f : Nat → Nat) := f 1` and `def user := app target`, the links say that `user` names `app` and `target`, and a question that
+  starts at `app` does not get `target`. Only if the project has functions in C that Lean calls, the compiled code is read too, and then it does.
 - What code in C outside of the project calls, and who starts a function that is no `main`: what `initialize` runs is shown for `main`.
 - A `macro_rules` for a syntax. It is not listed as a user of that syntax.
 - A coercion in a type that is written for a term by a macro. In the source, as in `(x : t)`, it is seen.

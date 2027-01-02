@@ -875,21 +875,25 @@ def solved (alone : Bool) (mine : String → Bool) (textOf : String → Option (
         if h.rel == "serves" || h.rel == "sends" then (if r.wide then some (.hole u h) else if r.net then some (.hole u { h with dst := .group (canServe u) }) else none) else some (.hole u { h with dst := .group (canCall u) })
     | f => some f
   -- **Who calls a function of a library.** No way goes on from there, and a question can start or end at one.
-  -- The reader for TypeScript writes `library util.inspect`.
+  -- The reader for TypeScript writes `library util.inspect`. A literal of a struct stands as a call of `set T`, and that is no function.
   let bareName (f : String) : String := let t := shown f; ((t.dropPrefix? "library ").map (·.copy)).getD t
+  -- A method of an interface from outside is code for a walk already, since a value of the project can be behind it. Then it stays that, and each call leads there.
+  let (ends, had) := facts.foldl (init := ((∅ : HashSet String), (∅ : HashSet (String × String)))) fun (m, p) f => match f with
+    | .link _ l => (m.insert l.dst, p.insert (l.src, l.dst)) | _ => (m, p)
   let outward := if !rels.contains callsOut then [] else source.flatMap fun u =>
     let calls := HashSet.ofList (u.steps.filterMap fun
       | .call { callee, site, .. } => match callee with
-        | .known f | .method _ f => if f.text == "" || f.unit == "" || own.contains f.unit || defined.contains f.text || Program.isBox f.text || Program.isBox site.word then none else some (site.word, f.text, site.text)
+        | .known f | .method _ f => if f.text == "" || f.unit == "" || f.text.startsWith "set " || own.contains f.unit || defined.contains f.text || Program.isBox f.text || Program.isBox site.word then none else some (site.word, f.text, site.text)
         | .value _ => none
       | _ => none)
     -- Who has it as a value can call it without its name. Only a question about the function wants to hear of that, so the place at the other end is no name of the code.
     let values := HashSet.ofList (u.steps.filterMap fun
       | .is _ (.func f) => if f.text.contains '.' && f.unit != "" && !own.contains f.unit && !defined.contains f.text && !Program.isBox f.text then some f.text else none
       | _ => none)
-    calls.toList.map (fun (a, f, at') => Told.link u.name callsOut (shown a) (bareName f) at') ++
-      values.toList.map fun f => Told.hole u.name callsOut (.name s!"a value of {u.name}") (.name (bareName f)) s!"{u.name} has {bareName f} as a value"
-  let called := outward.foldl (init := (∅ : HashSet String)) fun m f => match f with | .link _ l => m.insert l.dst | _ => m
+    calls.toList.filterMap (fun (a, f, at') => if had.contains (shown a, bareName f) then none else
+        some (Told.link u.name (if ends.contains (bareName f) then "uses" else callsOut) (shown a) (bareName f) at')) ++
+      (values.toList.filter fun f => !ends.contains (bareName f)).map fun f => Told.hole u.name callsOut (.name s!"a value of {u.name}") (.name (bareName f)) s!"{u.name} has {bareName f} as a value"
+  let called := outward.foldl (init := (∅ : HashSet String)) fun m f => match f with | .link _ l => if l.rel == callsOut then m.insert l.dst else m | _ => m
   let facts := if called.isEmpty then facts else facts.filter fun | .name _ _ n none .. => !called.contains n | _ => true
   let sets := (if symbols.isEmpty then [] else [Told.set bySymbols (us.flatMap (fun u => u.symbols.map (shown ·.2.text)) ++ handedOver.filterMap fun | .func f => some (shown f.text) | _ => none)]) ++
     reaches.toList.map (fun (u, r) => Told.set (canServe u) (operations.filter (serves r))) ++ reaches.toList.map fun (u, r) => Told.set (canCall u) (us.flatMap fun v => (v.fns.map (fun F => (F.name, F.method)) ++ v.decls.filterMap fun d => if d.kind == "func" || d.kind == "method" then some (d.name, d.kind == "method") else none).filterMap fun (f, method) =>

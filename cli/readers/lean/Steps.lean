@@ -63,7 +63,13 @@ def value (x : VarId) : IR.Expr → Steps Unit
   | .proj i y => say (.load (c.var x) (c.var y) s!".{i}")
   | .fap g ys .. => do
     -- A function of a library whose type has no function in it can call nothing of the project, and gives nothing that can be called.
-    unless !c.p.own g && (c.m.env.find? g).any fun i => isPlain c.m.env i.type do c.call x (.known (c.fn g)) (ys.toList.map c.arg) (c.var x)
+    unless !c.p.own g && (c.m.env.find? g).any fun i => isPlain c.m.env i.type do
+      c.call x (.known (c.fn g)) (ys.toList.map c.arg) (c.var x)
+      -- What a library gets beside a reference can be in it from now on, as with `r.set f`. Nobody says which function of a library writes.
+      if !c.p.own g then if let some i := c.m.env.find? g then
+        let args := (domains i.type).zip ys.toList
+        for (d, y) in args do if let .var v := y then if (holdsIn c.m.env [d]).1 then
+          for (_, z) in args do if let .var w := z then if w != v then say (.store (c.var v) "[*]" (c.var w))
   | .pap g ys .. => do
     for (y, i) in ys.toList.zipIdx do
       if let .var v := y then copy (c.param g i) (c.var v)
@@ -115,14 +121,18 @@ def Project.ran (p : Project) (m : Source) (u : Ir.Unit) : Ir.Unit := Id.run do
       -- With one argument more.
       let out := c.part c.f s!"#{k} result"
       fns := fns.push { name := c.given c.f k, line := F.line, params := [c.param c.f k], outs := [out] }
-      steps := steps.push (if k + 1 == n then .copy out (c.result c.f) else .is out (.func (c.given c.f (k + 1))))
+      -- The last argument runs the function. What it got is at its parameters already.
+      steps := steps.push (if k + 1 == n then .call { site := ⟨m.path, (c.given c.f k).text, F.line⟩, callee := .known (c.fn c.f), args := [], outs := [out] } else .is out (.func (c.given c.f (k + 1))))
     let at_ : Ir.Name := ⟨m.path, F.name.text, F.line⟩
     match d, made[c.f]? with
     -- What `initialize` gives a value: the function runs first, and its result has the value in front.
     | _, some g =>
       let r := c.here "made"
       steps := steps ++ #[.call { site := at_, callee := .known (c.fn g), args := [c.here "nothing"], outs := [r] }, .load (c.result c.f) r ".0", .copy (c.result c.f) r]
-    | .fdecl _ _ _ b _, none => steps := ((c.body b).run steps).2
+    | .fdecl _ xs _ b _, none =>
+      -- What a caller gives is at the place of the parameter, and the code reads its variable.
+      steps := steps ++ xs.mapIdx fun i x => .copy (c.var x.x) (c.param c.f i)
+      steps := ((c.body b).run steps).2
     | .extern .., none =>
       for s in externs.getD c.f [] do
         needs := s :: needs

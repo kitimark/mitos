@@ -367,7 +367,7 @@ go/atomic-value	reached	reached
 go/bufio-wraps	reached	reached
 go/build-tag-goflags	open	open
 go/capture-assign	reached	reached
-go/cgo-export	reached	reached
+go/cgo-export	open	open
 go/chan-function	reached	reached
 go/channel	reached	reached
 go/cleanup	reached	reached

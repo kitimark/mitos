@@ -102,7 +102,16 @@ def Told.reason (t : Told) (sends : Bool) : String := if t.why != "" then t.why 
   | false, true => "sends, and it is not known for which operation"
   | false, false => "serves an operation that is not known"
 
-def Project.calls (P : Project) : List Call := P.units.flatMap fun u => u.steps.filterMap fun | .call c => if P.idle c then none else some c | _ => none
+/-- The methods that somebody calls where the values say whose it is. -/
+def Project.asked (P : Project) : HashSet String := .ofList (P.units.flatMap fun u => u.steps.filterMap fun | .call { callee := .method _ m, site, .. } => if site.text == "" then none else some ((m.word.dropSuffix? (ofProject "")).map (·.copy) |>.getD m.word) | _ => none)
+/-- This is in a function that Go makes for a method of something inside a struct, such as `app.Handle` of `struct{ *http.ServeMux }`, and nobody calls one with this name by an
+interface. A call that names it goes to the router itself, so a route here is none. -/
+def unasked (asked : HashSet String) (c : Call) : Bool := c.site.text == "" && match c.site.word.dropSuffix? " (by its field)" with
+  | some f => !asked.contains ((f.copy.splitOn ".").getLastD "")
+  | none => false
+def Project.calls (P : Project) : List Call :=
+  let asked := P.asked
+  P.units.flatMap fun u => u.steps.filterMap fun | .call c => if P.idle c || unasked asked c then none else some c | _ => none
 
 /-- The functions that run if somebody runs a value of these. -/
 def handlersOf (P : Project) (vs : List Val) (deep : Bool := false) : List String :=
@@ -304,6 +313,32 @@ def Project.servedUnread (P : Project) : List Told := P.units.flatMap fun u =>
   let uses := u.steps.filterMap fun | .call c => c.callee.static.bind fun f => if f.startsWith "get " || f.startsWith "set " then none else (Script.unreadServer f).map fun p => (p, c) | _ => none
   (uses.take 1).map fun (p, c) => { op := none, who := c.site.word, at' := c.site.text, http := true, not := [""], why := s!"{c.site.text} has {p}, and what it serves is not read" }
 
+/-- **In JavaScript a value that nobody knows can be a router**, as in `r.get("/a", list)` or `r.service(Orders, { get })` if `r` has no type. Which operation it is needs the
+place of the router, so these handlers serve one that is not known. Only a call that looks like it counts: an address, or `request` for an event, and then a function of the project. -/
+def Project.servedAny (P : Project) : List Told := P.units.flatMap fun u => if !isScript u.name then [] else
+  let words := Script.verbs ++ ["all", "use", "route", "on", "handle", "service", "rpc"]
+  let taken : HashMap Name (String × Name) := .ofList (u.steps.filterMap fun | .load d p f => if f.startsWith "." && words.contains (f.drop 1).copy then some (d, (f.drop 1).copy, p) else none | _ => none)
+  if taken.isEmpty then [] else
+  let members := u.steps.foldl (init := taken) fun m x => match x with | .copy d s => (taken[s]?).elim m fun t => m.insertIfNew d t | _ => m
+  u.steps.flatMap fun
+    | .call { callee := .value d, site, args, .. } => match members[d]? with
+      | none => []
+      | some (w, p) =>
+        let vs := P.words.others p
+        if !(vs.isEmpty || vs.any fun | .any => true | .obj o _ => o == Only.outside || o.text == "a value without a type" | _ => false) then [] else
+        let told (http : Bool) (what : String) (given : List Name) : List Told :=
+          let vs := given.flatMap P.words.vals
+          -- What is in any part of an object that is written out, `{ get }`.
+          let fs := (handlersOf P (vs ++ vs.flatMap fun | .obj o _ => P.words.others (o.sub "{*}") | _ => []) true).eraseDups
+          let why := s!"{site.text} calls {w} of a value that nobody knows, and that can register {what}"
+          if fs.isEmpty then [] else [{ op := none, who := site.word, at' := site.text, http, not := [""], handlers := fs, why }]
+        let first := (args[1]?.map P.words.vals).getD []
+        if w == "service" || w == "rpc" then told false "a service" (args.drop 2)
+        else if w == "on" then if first.contains (.text "request") then told true "a server" (args.drop 2) else []
+        else if w == "use" || w == "route" then told true "a route" (args.drop 1)
+        else if first.any isAddress then told true "a route" (args.drop 2) else []
+    | _ => []
+
 /-- As an interface, a router is also what reflection finds in its type, and that is one object for all of this type. A row made the router itself, and its routes are there. -/
 def made (V : Name → List Val) (p : Name) : List Val :=
   let vs := V p
@@ -358,7 +393,7 @@ def Project.pathed (P : Project) (routes : List Told) : List Told :=
 
 def Project.served (P : Project) (D : Ways) : List Told :=
   let routes := P.pathed (servedRoutes P D)
-  routes ++ P.servedWhole D (routes.map (·.who)) ++ P.servedUnread ++ P.spoken D true
+  routes ++ P.servedWhole D (routes.map (·.who)) ++ P.servedUnread ++ P.servedAny ++ P.spoken D true
 where servedRoutes (P : Project) (D : Ways) : List Told :=
   let inside := P.inside D
   let unused := P.unusedServers
@@ -458,8 +493,23 @@ def Project.links (P : Project) : HashMap String (List String) × HashMap String
 
 /-! ### What the bridge asks for besides -/
 
+/-- A function of Lean that has some of its arguments, `f#2`. Code has one only where it makes one. -/
+def isPartial (f : String) : Bool := match f.splitOn "#" with
+  | _ :: r@(_ :: _) => let k := r.getLastD ""; k != "" && k.all Char.isDigit
+  | _ => false
+#guard isPartial "a.f#0" && isPartial "f#12" && !isPartial "C.#x" && !isPartial "f" && !isPartial "f#"
+
+/-- The names that a function of Lean can be made from by the compiler, the longest first: `a.f._boxed#0` is `a.f._boxed` with no argument yet, and that is `a.f`. -/
+def madeFrom (t : String) : List String :=
+  let whole := if isPartial t then "#".intercalate (t.splitOn "#").dropLast else t
+  let rec go : List String → List String
+    | [] | [_] => []
+    | p :: rest => if p.startsWith "_" then ".".intercalate rest.reverse :: go rest else []
+  (if whole == t then [] else [whole]) ++ go (whole.splitOn ".").reverse
+#guard madeFrom "a.f._boxed#0" == ["a.f._boxed", "a.f"] && madeFrom "a.f._lam_0._boxed" == ["a.f._lam_0", "a.f"] && madeFrom "f#1" == ["f"] && madeFrom "a.b" == [] && madeFrom "_x" == []
+
 /-- A function that nobody can name: what a row made, and a method that a struct only has by its field, if nothing calls it. So code outside does not call it either. -/
-def nobodys (called : HashSet String) (f : String) : Bool := f.startsWith "‹" || f.endsWith " (by its field)" && !called.contains f
+def nobodys (called : HashSet String) (f : String) : Bool := f.startsWith "‹" || (f.endsWith " (by its field)" || isPartial f) && !called.contains f
 /-- What something else leads to. Made once: a function that gives a function makes it again at each call. -/
 def called (X : Only.Ans) : HashSet String := X.goes.fold (init := ∅) fun m (a, b, _) => if a == b then m else m.insert b
 

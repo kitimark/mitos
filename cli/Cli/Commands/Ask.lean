@@ -252,9 +252,12 @@ private def Asking.lacking (a : Asking) (names : List (String × String)) (r : R
   return (r, (j.setObjVal! "not_read" (rows "language" (if a.w.config.extensions.isEmpty then dark else a.w.lost.map (·.2)))).setObjVal! "files_not_read" (rows "file" missed))
 
 /-- What a name means, and `true` for a request or a route that no code names. One whose address nobody knows can be that one. -/
-private def Asking.orOpen (a : Asking) (n : String) : IO (Bool × String × List Mitos.State) := do
+private def Asking.orOpen (a : Asking) (asked : String) : IO (Bool × String × List Mitos.State) := do
+  -- `operation:GET /a` is the same question as `GET /a`.
+  let (kind, n) := a.w.part asked
+  let n := if kind == some "operation" then n else asked
   -- `* /a` is a route for each method, and no pattern.
-  if (requestOf n).isNone || ((n.dropPrefix? "* ").elim n (·.copy)).contains '*' || a.w.openWire.isEmpty || !(← a.named n).1.isEmpty then return (false, ← a.find n true)
+  if (requestOf n).isNone || ((n.dropPrefix? "* ").elim n (·.copy)).contains '*' || a.w.openWire.isEmpty || !(← a.named n).1.isEmpty then return (false, ← a.find asked true)
   return (true, n, [⟨"operation", n⟩])
 
 /-- What a function of a library runs is not read, so a question that goes on from one has no answer. -/

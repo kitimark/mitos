@@ -169,7 +169,8 @@ func (w *writer) inst(to Name, t types.Type) {
 	for i := range ms.Len() {
 		f := ms.At(i).Obj().(*types.Func)
 		n := funcName(f)
-		if r := f.Signature().Recv().Type(); types.IsInterface(r) || holds(r) && !types.Identical(r, t) {
+		if r := f.Signature().Recv().Type(); types.IsInterface(r) || holds(r) && !types.Identical(r, t) || len(ms.At(i).Index()) > 1 && !w.own(f.Pkg()) && named(t) != nil && w.own(named(t).Obj().Pkg()) {
+			// The last one: a type of the project with a struct of a library inside, such as a router. What the library keeps is at that one.
 			n = w.through(s, t, ms.At(i), f)
 		}
 		w.unit.Impls = append(w.unit.Impls, Impl{s, f.Name(), n})

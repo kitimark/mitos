@@ -66,6 +66,8 @@ def Config.append (a b : Config) : Config :=
 /-- What code outside of the project got, and a function of a library that the project calls. A walk does not list them, since nobody wants to hear of each
 `fmt.Println`. A question can be about such a function. -/
 def library := "library"
+/-- From code to a function of a library that it calls. -/
+def callsOut := "calls out"
 
 /-- From an operation to a function that runs before its handler, and to what such a function runs. -/
 def middleware := "runs first"
@@ -79,7 +81,7 @@ def middlewareGives := "gives first"
 /-- The wires that lead through a library, for each kind of code. No person has to write them. -/
 def Config.withLibrary (c : Config) : Config :=
   let kinds := ((c.wires.filter fun w => w.rel == "uses" || w.rel == "runs").map (·.target)).eraseDups
-  { c with wires := (c.wires ++ kinds.flatMap fun k => ([⟨k ++ " at the start", "takes", false, library⟩, ⟨k, "gives", false, library⟩, ⟨library, "keeps", false, library⟩, ⟨library, if k == "declaration" then runsLean else "runs it", false, k⟩, ⟨k, "calls out", false, library⟩] ++
+  { c with wires := (c.wires ++ kinds.flatMap fun k => ([⟨k ++ " at the start", "takes", false, library⟩, ⟨k, "gives", false, library⟩, ⟨library, "keeps", false, library⟩, ⟨library, if k == "declaration" then runsLean else "runs it", false, k⟩, ⟨k, callsOut, false, library⟩] ++
       -- Middleware is a step on the way from an operation to its handler, and serves nothing.
       (if k != "declaration" && c.wires.any (·.target == "operation") then [⟨"operation", middleware, false, k⟩, ⟨"operation", passes, false, k ++ " at the start"⟩, ⟨"operation", middlewareFits, false, k⟩, ⟨"operation", middlewareGives, false, library⟩] else []) : List Wire)).eraseDups }
 
