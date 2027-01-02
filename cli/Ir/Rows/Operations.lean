@@ -458,8 +458,23 @@ def Project.links (P : Project) : HashMap String (List String) × HashMap String
 
 /-! ### What the bridge asks for besides -/
 
+/-- A function of Lean that has some of its arguments, `f#2`. Code has one only where it makes one. -/
+def isPartial (f : String) : Bool := match f.splitOn "#" with
+  | _ :: r@(_ :: _) => let k := r.getLastD ""; k != "" && k.all Char.isDigit
+  | _ => false
+#guard isPartial "a.f#0" && isPartial "f#12" && !isPartial "C.#x" && !isPartial "f" && !isPartial "f#"
+
+/-- The names that a function of Lean can be made from by the compiler, the longest first: `a.f._boxed#0` is `a.f._boxed` with no argument yet, and that is `a.f`. -/
+def madeFrom (t : String) : List String :=
+  let whole := if isPartial t then "#".intercalate (t.splitOn "#").dropLast else t
+  let rec go : List String → List String
+    | [] | [_] => []
+    | p :: rest => if p.startsWith "_" then ".".intercalate rest.reverse :: go rest else []
+  (if whole == t then [] else [whole]) ++ go (whole.splitOn ".").reverse
+#guard madeFrom "a.f._boxed#0" == ["a.f._boxed", "a.f"] && madeFrom "a.f._lam_0._boxed" == ["a.f._lam_0", "a.f"] && madeFrom "f#1" == ["f"] && madeFrom "a.b" == [] && madeFrom "_x" == []
+
 /-- A function that nobody can name: what a row made, and a method that a struct only has by its field, if nothing calls it. So code outside does not call it either. -/
-def nobodys (called : HashSet String) (f : String) : Bool := f.startsWith "‹" || f.endsWith " (by its field)" && !called.contains f
+def nobodys (called : HashSet String) (f : String) : Bool := f.startsWith "‹" || (f.endsWith " (by its field)" || isPartial f) && !called.contains f
 /-- What something else leads to. Made once: a function that gives a function makes it again at each call. -/
 def called (X : Only.Ans) : HashSet String := X.goes.fold (init := ∅) fun m (a, b, _) => if a == b then m else m.insert b
 
