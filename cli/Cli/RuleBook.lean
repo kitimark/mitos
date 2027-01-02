@@ -288,7 +288,7 @@ def Weak.text (w : Weak) (what : String := "names") : String :=
   let wide := if w.wide == 0 then [] else [s!"likely for {part w.wide}, each one of many that fit or behind something general"]
   let given := if w.given == 0 then [] else [s!"can be for {part w.given}: only a library can take it"]
   "wrong: " ++ (if w.fits + w.wide + w.given == 0 then s!"none, {w.by_} {if w.of_ == 1 then "it" else s!"each of the {w.of_} {what}"}" else "; ".intercalate (fits ++ wide ++ given)) ++
-    if w.apart == 0 then "" else s!"; the other {if w.apart == 1 then "one rests" else s!"{w.apart} rest"} on a library"
+    if w.apart == 0 then "" else s!"; {w.apart} more {if w.apart == 1 then "rests" else "rest"} on a library"
 
 #guard ({ of_ := 3, fits := 1 } : Weak).text == "wrong: can be for 1 of 3 names: the code gets there only through an interface or a stored function"
 
