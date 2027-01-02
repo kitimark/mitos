@@ -50,6 +50,8 @@ export const stem = (f: string) => f.replace(/\.d\.[cm]?ts$|\.[cm]?[jt]sx?$|\.(v
 /** All names of one file. */
 export class Names {
   all: Named[] = []
+  /** The functions that the code gives no name. */
+  nameless = new Set<Named>()
   private of = new Map<ts.Node, Named>()
   private p: Project; private f: ts.SourceFile; private u: string
   constructor(p: Project, f: ts.SourceFile, u: string) {
@@ -112,8 +114,12 @@ export class Names {
     }
     if (ts.isParameter(n) && ts.isParameterPropertyDeclaration(n, n.parent) && held && ts.isIdentifier(n.name)) { this.put(n, `${held.shown}.${n.name.text}`, "field"); return this.go(n, around, undefined) }
     if (isFn(n) && !ts.isConstructorDeclaration(n) || ts.isClassLike(n)) {
-      const { line, character } = this.f.getLineAndCharacterOfPosition(n.getStart(this.f)), w = memberName((n as ts.NamedDeclaration).name)
+      // `const help = (x) => …` has the name of its variable, and who uses the variable uses the function.
+      const up = whole(n).parent, holder = ts.isVariableDeclaration(up) && ts.isIdentifier(up.name) ? up : undefined
+      const { line, character } = this.f.getLineAndCharacterOfPosition(n.getStart(this.f)), w = memberName((n as ts.NamedDeclaration).name ?? holder?.name)
       const d = this.put(n, `${around.shown}.${w ?? "func"}@${line + 1}:${character + 1}`, "inner", this.fn(n))
+      if (holder) this.of.set(holder, d)
+      if (w === undefined) this.nameless.add(d)
       return this.go(n, ts.isClassLike(n) ? d : around, ts.isClassLike(n) ? d : undefined)
     }
     const passes = ts.isObjectLiteralExpression(n) || ts.isConstructorDeclaration(n) && held || ts.isVariableDeclarationList(n) || ts.isVariableStatement(n) || ts.isModuleBlock(n) || ts.isTypeLiteralNode(n) || ts.isExpressionStatement(n) && ts.isSourceFile(n.parent) || bare(n) !== n
