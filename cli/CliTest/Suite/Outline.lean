@@ -160,6 +160,15 @@ def outline_ : Suite where
       discard <| must l.dir "lake" #["build"]
       let r ← l.run ["unused", "T", "--lang", "lean", "--from", "fa*"]; r.code? 0
       r.says ["1 name, 1 line: theorems\n  is  T/B.lean:2", "1 name, 1 line: only an example, a `#guard` or a command uses them\n  sample  T/A.lean:2", "the rest", "  alone  T/A.lean:4"]; r.silent "  A.said "
+      r.silent "doc comment"
+      -- A theorem with a comment is a promise, so it is used and so is all that it needs. A word in the comment of a `def` says nothing.
+      l.append "T/A.lean" "def base := 5\ntheorem helper : base = 5 := rfl\n/-- It is five. -/\ntheorem promise : base = 5 := helper\n/-- No theorem or instance. -/\ndef noted := 6\n"
+      discard <| must l.dir "lake" #["build"]
+      let r ← l.run ["unused", "T", "--lang", "lean", "--from", "fa*"]; r.code? 0
+      r.says ["1 theorem with a doc comment counts as used. --all names them", "  noted  T/A.lean:9", "1 name, 1 line: theorems\n  is  "]; for n in ["promise", "helper", "base"] do r.silent s!"  {n}  "
+      let r ← l.run ["unused", "T", "--lang", "lean", "--from", "fa*", "--all"]; r.says ["counts as used:\n  promise  T/A.lean:7"]
+      let r ← l.run ["unused", "T", "--lang", "lean", "--from", "fa*", "--json"]; r.says ["\"promises\": [{\"name\": \"promise\""]
+      let r ← l.run ["unused", "T", "--lang", "lean"]; r.says ["  noted  "]
       let r ← l.run ["unused", "T", "--lang", "lean", "--from", "nobody*"]; r.code? 1; r.says ["no name fits nobody*"]
       let r ← l.run ["unused", "T", "--lang", "lean"]; r.silent "theorems"
     l.case "files that changed and do not have the word are one reason" do

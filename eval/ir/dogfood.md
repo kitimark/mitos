@@ -53,6 +53,50 @@ after the reader has read the project once, and the same one again.
 - The first question after a change of the reader took 87 seconds in hono while the suites ran beside it. Nobody waits for that. A walk there did not end in 100 seconds.
 - Nine stored cases ended with "2 things are named target", because a name that only the core makes counted as the second one. Repaired.
 
+# Changing a compiler: fifteen tasks
+
+Done on 2 January 2027 on Lean's C++ (`src/`, 83 files), Go's `cmd/compile` (`f5502b77`) and TypeScript's compiler (`050880ce`), with the new readers. One run each, by the one who builds the reader
+for C, who also picked the steps for `rg`. So this is no measurement of agents. 4 processors and 16 GB. Seconds are for a later question, since the first one reads the project: about 60 in Lean's
+C++, 60 to 90 in Go. Other runs went on beside some of them, so the times are too high rather than too low.
+
+| Task | rg, sed: characters | mitos: command | characters | seconds | Which one helped |
+|---|---|---|---|---|---|
+| **Lean** Who calls `type_checker::check`, to change it | 1,564 | `uses` | 2,873 | 1.5 | **mitos.** It tells the two overloads apart, and `check(` is in other names too |
+| Who can write `m_eager_reduce` | 510 | `uses` | 1,013 | 0.6 | both. rg has the two comments too. mitos does not say which use is a write |
+| What runs when the kernel checks a definition | – | `ask` | 4,705 | 56 | **neither.** 2,662 names. It is true: `reduce_native` runs the interpreter, and that can run everything |
+| The same, one step | 3,508 to read two functions | `ask --direct` | 3,347 | 31 | both |
+| Which functions does a diff touch | 382, with two names in the heads of the hunks | `impact` | 993 | 66 | both for the names. Only mitos says which program changes. It stopped the walk after 60 seconds |
+| **Go** A new signature for `mkinlcall` | 394 | `uses` | 919 | 58 | both: one caller |
+| Who can write `ir.Func.Pragma` | 7,366 | `uses` | 4,079 | 19 | **mitos.** Other types have a `Pragma`, and it leaves them out. Writes are not marked |
+| What `ssa.Compile` uses | 3,486 to read it | `ask --direct` | 3,515 | 27 | rg and sed: reading it is as short |
+| Read `ssa.Compile` and `mkinlcall` | 255 to find them, and then to read | `show` | 7,989 | 1.2 | **mitos**, one call |
+| Does `walkExpr1` come to `LookupRuntime` | 5,203 for its places in `walk` | `ask --to` | – | – | rg. mitos was stopped after 240 seconds: the machine ran out of memory, with another walk beside it |
+| **TypeScript** Read `checkGrammarModifiers` and `isTypeRelatedTo` | 249 to find them | `show` | 352 | 4.7 | **rg.** mitos says that nothing declares them |
+| Who calls `checkGrammarModifiers` | 1,705 | `uses` | – | > 657 | **rg** |
+| Who can write `links.resolvedType` | 7,950 | `uses` | – | > 300 | **rg** |
+| What `checkIfStatement` runs | 2,866 to read it | `ask --direct` | – | > 300 | **rg** |
+| What is in `checker.ts` | 199,480 for all functions in it | `outline` | 5,630 | 0.7 | neither: mitos has only what stands outside of `createTypeChecker` |
+
+Beside the table: `ask is_def_eq_core --to instantiate_rev` in Lean gave a way of 3 steps with the line of each in 0.7 seconds and 660 characters. That is the question for which rg has no answer.
+
+**What is good enough today:** `uses`, `show`, `--direct` and `--to` in Lean's C++, and `uses`, `show` and `--direct` in Go.
+
+**What stands in the way, by what it costs a person**
+
+- TypeScript's compiler gets no answer at all. The reader works out again what each of its files imports from one file that exports everything (`facts.ts`).
+- `show` and `outline` do not know a function inside of a function. In `checker.ts` that is nearly all of it: 53,000 of 54,434 lines are in `createTypeChecker`.
+- A walk in a compiler leads to a third of it or more, and that is mostly true. The short ways to ask are `--direct`, `--to` and `--in`, and the long answer does not say so.
+- `--in <file>` lets through what has no place, such as functions of the C++ library: 974 names in `type_checker.cpp`, and 72 of them are of the kernel.
+- `uses` of a field does not mark who writes it.
+- A walk over Go's compiler takes 7 GB and more, so two at once do not fit into 16 GB.
+- Of the 48 stored questions about Go, each `--direct` one that was printed (28) named all that it should. 16 of them are open now and were complete before, for the same few files that the reader
+  cannot read. The first two walks gave nothing in 10 minutes and took up to 11.4 GB.
+- When `mitos` is stopped, a reader in Node that is busy goes on. Three of them ran for an hour here.
+- `rg -n word <one file>` writes no file name, and `mitos at` refuses it. It says what to do (`rg -nH`).
+
+**Repaired on the way:** a method of C++ with an overload was not found by its name ("nothing is named T.check. Named alike: T.check"). A direct call of one was graded as if it went through an
+interface. And the value of a field in its class was put at that line of the wrong file.
+
 # Can `mitos impact` say which suites to run again?
 
 2 January 2027, one run each. Five real changes, and for each the suites that are known to have turned red by it. Two narrow changes with a fault put in on purpose, to see what turns red: the reader for C answers

@@ -14,5 +14,4 @@ form: a struct literal sets a field by its place
 true: yes
 truth: hand
 target: T.target
-cause: uses-only
 note: with one more field in front, the value goes to another one or the literal does not compile

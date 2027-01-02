@@ -286,3 +286,13 @@ test("a file is read again if what is behind its imports is another thing", () =
   assert.deepEqual(others({ "global.d.ts": "declare function late(): void" }), ["a.ts", "b.ts", "c.ts", "apart.ts"])
   assert.deepEqual(others({ "tsconfig.json": settings["tsconfig.json"].replace("true", "false") }), ["a.ts", "b.ts", "c.ts", "apart.ts"])
 })
+
+test("a file that exports all others, and the word `exports` in a module, lead to no name that is not meant", () => {
+  const n = 40, files: Files = { ...settings, "all.ts": Array.from({ length: n }, (_, i) => `export * from "./f${i}"`).join("\n") }
+  for (let i = 0; i < n; i++) files[`f${i}.ts`] = `import { ${Array.from({ length: n }, (_, j) => `g${j}`).join(", ")} } from "./all"\nexport function g${i}(s: { exports: number }) { s.exports = ${i}; return g${(i + 1) % n}(s) }\nexport const o${i} = { m: g${(i + 2) % n} }`
+  const words = read(files).get("f0.ts")!.rests.filter(w => w.startsWith("also m ="))
+  assert.deepEqual(words.sort(), Array.from({ length: n }, (_, i) => `also m = g${i}`).filter(w => words.includes(w)).sort())
+  // In CommonJS a name can be all that the file gives.
+  const u = read({ "package.json": "{}", "a.js": "exports.run = function f() {}", "b.js": "const { run } = require('./a')\nmodule.exports = { go: run }\nfunction t(x) { x.go() }" }).get("b.js")!
+  assert(u.refs.some(r => r.dst.text.includes("run") || r.dst.word === "run"))
+})
