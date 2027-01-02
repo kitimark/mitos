@@ -129,7 +129,19 @@ function get() { return {}; }\n"
       step (← p.answer 0 ["ask", "Orders/Get"]) "web/old.get" "web/old.js:4"
       -- Without the type, only the name of the member tells.
       p.edit "web/old.js" "/** @type {import('@connectrpc/connect').ConnectRouter} */ " ""
-      openFor (← p.answer 3 ["ask", "Orders/Get"]) "web/old.js:4 calls service of a value whose type is any, and that can register a service"
+      openFor (← p.answer 3 ["ask", "Orders/Get"]) "web/old.js:4 calls service of a value that nobody knows, and that can register a service"
+    p.case "a value without a type can be a router" do
+      p.write "web/any.js" "exports.a = r => r.get('/a', list);
+exports.b = r => r.use(check);
+exports.c = r => r.route({ url: '/c', handler: third });
+exports.d = s => s.on('request', all);
+exports.e = m => m.get('/e');
+function list() {}
+function check() {}
+function third() {}
+function all() {}\n"
+      for (n, line, word, what) in [("list", 1, "get", "a route"), ("check", 2, "use", "a route"), ("third", 3, "route", "a route"), ("all", 4, "on", "a server")] do
+        openFor (← p.answer 3 ["ask", s!"web/any.{n}", "--back"]) s!"web/any.js:{line} calls {word} of a value that nobody knows, and that can register {what}"
     p.case "without the packages" do
       IO.FS.removeDirAll (p.dir / "web/node_modules")
       let j ← p.answer 3 opens
