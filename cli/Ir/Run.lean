@@ -359,12 +359,13 @@ def operations (out : HashSet String) (shown : String → String) (S : Only.Ans)
     let (relays, keeps) := (P.interceptors D).partition (·.2)
     { relays := HashMap.ofList (relays.map fun (f, _) => (shown f, ((P.inside D).handed f true).map shown)), keeps := keeps.map (shown ·.1) })
 
-/-- All that middleware leads to besides the handlers, for each operation that goes through it. -/
+/-- All that middleware leads to besides the handlers, for each operation that goes through it. That one can stand around another one of its kind says nothing new, and as a step
+of its own a walk would go on from there to the handlers of all. -/
 def beside (ps : List Passed) (facts : List Cli.Fact) : List Cli.Fact :=
   let by_ := group (·.middleware) ps
   let rel (r : String) : String := if r == "can-be" then "can run first" else if r == "gives" then "gives first" else "runs first"
   if ps.isEmpty then [] else facts.flatMap fun
-    | .link u l => if l.rel == "takes" then [] else ((by_.getD l.src []).filter fun p => !p.handed.contains l.dst).map fun p => .link u { l with src := p.op, rel := rel l.rel }
+    | .link u l => if l.rel == "takes" then [] else ((by_.getD l.src []).filter fun p => l.dst != l.src && !p.handed.contains l.dst).map fun p => .link u { l with src := p.op, rel := rel l.rel }
     | .hole u h => if h.rel == "takes" then [] else ((h.src.name?.map (by_.getD · [])).getD []).map fun p => .hole u { h with src := .name p.op, rel := rel h.rel }
     | _ => []
 
@@ -774,6 +775,18 @@ def solved (most : Nat) (last : Bool) (alone : Bool) (mine : String → Bool) (t
   let spoken := HashSet.ofList (source.flatMap fun u => u.steps.filterMap fun
     | .call { callee := .known f, site, args := x :: _, .. } => if f.unit == "library" && f.text.startsWith "library js." then some (site.word, site.text, x.text) else none
     | _ => none)
+  -- But nobody can have put anything into a part of an object that never left the project, such as the `toString` that a text asks each object for.
+  let froms := us.foldl (init := (∅ : HashMap String (List (Name × Bool)))) fun m u => u.steps.foldl (init := m) fun m s => match s with
+    | .copy d s => m.alter d.text fun o => some ((s, false) :: o.getD []) | .load d p _ => m.alter d.text fun o => some ((p, true) :: o.getD [])
+    | .is d _ | .dark d _ | .join d _ _ => m.alter d.text fun o => some ((d, false) :: o.getD []) | _ => m
+  let kept (p : Name) : Bool := (valsOf S p).all fun | .obj o _ => o != Only.outside && !Only.Name.isBox o && (valsOf S (Only.gone o)).isEmpty | .any => false | _ => true
+  let closed (p : Name) : Bool :=
+    let rec back (p : Name) : Nat → Bool
+      | 0 => false
+      | n + 1 => !given'.contains p.text && match froms[p.text]? with
+        | some fs => fs.all fun (q, isLoad) => if (valsOf S q).isEmpty then q != p && back q n else isLoad && kept q
+        | none => false
+    back p 8
   let empty := source.flatMap fun u => u.steps.filterMap fun
     | .call c => if made.contains c.site.word || Program.isBox c.site.word || !c.site.text.contains ':' then none else
       let (p, dst) := match c.callee with
@@ -784,7 +797,7 @@ def solved (most : Nat) (last : Bool) (alone : Bool) (mine : String → Bool) (t
       let alien (p : Name) : Bool := match c.callee with
         | .method _ m => (valsOf S p).all (fun | .obj o _ => o == Only.outside | _ => false) && !fitting.contains (c.site.word, m.word)
         | _ => false
-      if p.any fun p => p.text != "" && ((valsOf S p).isEmpty && !byCall p || !(valsOf S p).isEmpty && alien p) && !spoken.contains (c.site.word, c.site.text, ((c.args.head?).map (·.text)).getD "") then some (Told.hole u.name "uses" (.name (shown c.site.word)) (.group dst) s!"{c.site.text} calls what only code outside of the project can put there") else none
+      if p.any fun p => p.text != "" && ((valsOf S p).isEmpty && !byCall p && !closed p || !(valsOf S p).isEmpty && alien p) && !spoken.contains (c.site.word, c.site.text, ((c.args.head?).map (·.text)).getD "") then some (Told.hole u.name "uses" (.name (shown c.site.word)) (.group dst) s!"{c.site.text} calls what only code outside of the project can put there") else none
     | _ => none
   -- A file of a script that is no library can be imported all the same, such as by a test, and its reader does not say what it exports. So each function there can come back from
   -- outside. The ones that the project itself gave away are links, and the others stand behind the line.
