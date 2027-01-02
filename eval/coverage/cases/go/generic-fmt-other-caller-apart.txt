@@ -14,3 +14,5 @@ func main() { start(); other(false) }
 form: a generic function gives its value to fmt, and only another caller has the type
 true: no
 issue: #1959
+cause: go-callers-mixed
+note: the old reader took a generic function apart for each type argument inside of one package. Now all callers of a function give their values to one place, generic or not

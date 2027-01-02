@@ -8,7 +8,7 @@ import (
 )
 
 // What is in one place has one type, so functions that can be there change their signature together. A variable of a package and a field have a name of their own.
-// Others get one here if they can hold more than one function: `pick(result)`, `main(variable m)`, and a parameter `run(f)` always, since nobody sees all callers.
+// Others get one here: a result `pick(result)` and a parameter `run(f)` always, since nobody sees all callers, and `main(variable m)` if it can hold more than one function.
 
 type placed struct {
 	value types.Object // a function, or another place
@@ -237,11 +237,12 @@ func (p *places) done(f Name) {
 			p.say(n, v, 1)
 			continue
 		}
-		n := p.name[v]
+		// Who calls a result does not name the function, so one is enough. A variable stays in the function that names it.
+		n, least := p.name[v], 1
 		if n == "" {
-			n = "variable " + v.Name()
+			n, least = "variable "+v.Name(), 2
 		}
-		p.say(Name{f.Unit, v.Name(), f.Text + "(" + n + ")"}, v, 2)
+		p.say(Name{f.Unit, v.Name(), f.Text + "(" + n + ")"}, v, least)
 	}
 }
 

@@ -88,9 +88,11 @@ type alias struct {
 	typ                *typ
 }
 type module struct {
-	inGo    bool     // it stands in a Go file, and Go calls its functions by their name, also the static ones
-	looks   []string // folders in which Clang looks for its headers
-	hash    string   // of the text of Clang
+	own     func(file string) bool // whether the file with this note is one of the project
+	strange map[string]bool        // structs of a library
+	inGo    bool                   // it stands in a Go file, and Go calls its functions by their name, also the static ones
+	looks   []string               // folders in which Clang looks for its headers
+	hash    string                 // of the text of Clang
 	name    string
 	types   map[string]*typ
 	funcs   map[string]*fun

@@ -148,6 +148,7 @@ func (w *writer) val(v ssa.Value) Name {
 		if _, ok := under(v.Type()).(*types.Pointer); ok {
 			if c := w.cell(v); c.known {
 				w.meet(c)
+				w.laid(c.at, elemOf(v), true)
 				if c.star != nil && w.unsafe { // with the address of one element it can go to the next one
 					c.at.Text, c.size = strings.TrimSuffix(c.star.Text, "[*]"), c.len
 				}
@@ -321,14 +322,18 @@ func (w *writer) instr(i ssa.Instruction, d Fn, live []bool) {
 			return
 		}
 		for _, how := range []string{"any", "far"} {
-			w.is(to, Val{IsVal: ValObj, Obj: Obj{w.field(c.field, c.of, how).sub(c.sub), 0}})
+			n := w.field(c.field, c.of, how).sub(c.sub)
+			w.is(to, Val{IsVal: ValObj, Obj: Obj{n, 0}})
+			w.laid(n, elemOf(v), false)
 		}
 	case *ssa.IndexAddr:
 		if w.cell(v).known || !matters(v.Type()) {
 			return
 		}
 		if t := elemOf(v); structOf(t) != nil {
-			w.is(to, Val{IsVal: ValObj, Obj: Obj{Name{w.unit.Name, aView, "some " + typeName(t)}, 0}})
+			n := Name{w.unit.Name, aView, "some " + typeName(t)}
+			w.is(to, Val{IsVal: ValObj, Obj: Obj{n, 0}})
+			w.laid(n, t, false)
 		} else {
 			w.copy(to, w.val(i.X))
 		}
@@ -537,7 +542,9 @@ func counted(x ssa.Value) bool {
 func (w *writer) reinterpret(to Name, t types.Type) {
 	s := structOf(t)
 	if s != nil {
-		w.is(to, Val{IsVal: ValObj, Obj: Obj{Name{w.unit.Name, aView, "some " + typeName(t)}, 0}})
+		n := Name{w.unit.Name, aView, "some " + typeName(t)}
+		w.is(to, Val{IsVal: ValObj, Obj: Obj{n, 0}})
+		w.laid(n, t, false)
 	}
 	for _, o := range w.unsafes() {
 		switch u := structOf(o); {
