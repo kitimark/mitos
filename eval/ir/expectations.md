@@ -99,3 +99,7 @@ What each caller leads to was compared with what Go runs.
 | The function without a name in `ctx.tshd.getApp = () => 2` is a thing with the same signature | `story.Story` is a user, with this line | It is the same line |
 | What only code outside can do counts as a reason that opens an answer | It stands after "unless" | No edit of this repository follows from it |
 | A route that no code names ends with "it is not known if anything is named so" | It has an answer: no code that was read serves it, and why something can be missing | The reason is the same, and an agent sees what to look at |
+| The generated client of an operation is `KeysClient.sync` | `IKeysClient.sync` stands there too | The interface is generated as well, and a change of the operation changes both |
+| `uses KeysClient.getAPIKey --signature` has `byDeclaration`, which takes the client of another version | It has not | Both methods have one shape, but no code gives this client there |
+| `nice-grpc` that is not installed: "this client of gRPC is not read" | "imports nice-grpc, which is not found" | It says what to do. The same without the packages of protobuf-ts |
+| `import { m } from "./gone"` and a call of `m` is complete, since no gRPC is near | It is open | The file can have any code |
