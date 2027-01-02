@@ -108,7 +108,7 @@ export function handed(run: (f: unknown) => void) { run(client.listApiKeys); }\n
       openFor (← p.answer 3 heading) "web/src/page.ts:3 imports ./gone, which is not found"
     p.case "a client that is not read" do
       p.edit page "\nexport class" "import { createChannel } from \"nice-grpc\";\n\nexport class"
-      openFor (← p.answer 3 opens) "web/src/page.ts:3 uses nice-grpc, and this client of gRPC is not read"
+      openFor (← p.answer 3 opens) "web/src/page.ts:3 imports nice-grpc, which is not found"
     p.case "a page with a script" do
       p.write "web/old.vue" "<script>
 import { createClient } from \"@connectrpc/connect\";
@@ -390,15 +390,15 @@ export function given(x: any) { return x.get(\"a\")(); }\n")]
         ("k.v0.Keys/delete", "first/keys.KeysClient.delete", ["app.byVersionOne"]),
         -- Only declared, so the class has no code that sends. Who calls it does, by the comment of the member.
         ("k.v2.Keys/GetAPIKey", "", ["app.byDeclaration"])] do
-        expectEq op (← whoSends op) ((if client == "" then [] else [s!"gen/{client}"]) ++ users.map ("src/" ++ ·))
+        expectEq op (← whoSends op) ((if client == "" then [] else [s!"gen/{client.replace ".KeysClient." ".IKeysClient."}", s!"gen/{client}"]) ++ users.map ("src/" ++ ·))
       step (← q.answer 0 ["ask", "server.load", "--back"]) "src/app.Page.open" "src/app.ts:23"
       reaches (← q.answer 0 ["ask", "app.Page.open"]) "operation:k.v1.Keys/GetAPIKey"
       -- The class is asked for as before. The double implements a type that is made from the interface.
       let j ← q.answer 3 ["uses", "gen/keys/keys.client.KeysClient.getAPIKey"]
       expectEq "who uses the method" (← (← items j "uses").mapM (text · "name")).eraseDups.mergeSort ["src/app.Page.open", "src/app.byClass", "src/app.setsDouble"]
       let j ← q.answer 3 ["uses", "gen/keys/keys.client.KeysClient.getAPIKey", "--signature"]
-      -- The three generated classes have methods of one shape, so each fits the interfaces of the others.
-      expectEq "with its signature" (← (← items j "uses").mapM (text · "name")).eraseDups.mergeSort ["src/app.Page.open", "src/app.byClass", "src/app.byDeclaration", "src/app.setsDouble"]
+      -- `byDeclaration` takes the client of another version. Its method has the same shape, and no code gives this one there.
+      expectEq "with its signature" (← (← items j "uses").mapM (text · "name")).eraseDups.mergeSort ["src/app.Page.open", "src/app.byClass", "src/app.setsDouble"]
       expect "the double has the same signature" ((← (← items j "same_signature").mapM (text · "name")).contains "src/app.Double.getAPIKey") j.compress
     q.case "what a client of protobuf-ts can send without showing it" do
       let ask := sends "k.v1.Keys/Sync"
@@ -425,7 +425,7 @@ export function given(x: any) { return x.get(\"a\")(); }\n")]
       (← q.run ["ask", "gen/keys/keys.client.KeysClient.upload2Part", "--to", "operation:k.v1.Keys/Upload2_part"]).says ["? yes"]
     q.case "without the packages of protobuf-ts" do
       IO.FS.removeDirAll (q.dir / "node_modules")
-      let j ← q.answer 3 (sends "k.v1.Keys/Sync"); openFor j "calls sync of a value that nobody knows"
+      let j ← q.answer 3 (sends "k.v1.Keys/Sync"); openFor j "imports @protobuf-ts/runtime, which is not found. There is no node_modules, so install the packages first"
       expect "who calls it, by the comments" ((← (← items j "uses").mapM (text · "name")).contains "src/app.Page.sync") j.compress
 
     -- `sends` and `serves` of code that nobody knows count only where a client can be.
@@ -435,7 +435,8 @@ export function given(x: any) { return x.get(\"a\")(); }\n")]
         ("src/a.ts", "import { m } from \"./gone\";\nexport const kinds = [\"GRPCRoute\"];\nexport function f(): void { m(); }\n"),
         ("docs/report.html", "<p>google.golang.org/grpc: a <script> tag was not escaped</p>\n")]
       let sends := ["ask", "p.S/M", "--back"]
-      let r ← q.run sends; r.whole; r.says ["a.f"]
+      -- The page opens nothing. The file that is not there does, since it can have any code.
+      let r ← q.run sends; r.opens "a file that is not there"; r.says ["a.f", "src/a.ts:1 imports ./gone, which is not found"]; r.silent "report.html"
       q.write "docs/report.html" "<p>google.golang.org/grpc</p><script>send()</script>\n"
       let r ← q.run sends; r.opens "a page with a script"; r.says ["gone"]
       q.write "docs/report.html" "<p>nothing</p>\n"; q.write "package.json" "{ \"dependencies\": { \"nice-grpc\": \"2\" } }\n"
