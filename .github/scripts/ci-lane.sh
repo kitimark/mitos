@@ -24,7 +24,7 @@ accept_shards=1
 accept_jobs=5
 [[ $accept_shards =~ ^[1-9][0-9]{0,2}$ && $accept_shards -le 256 && $accept_jobs =~ ^[1-9][0-9]*$ ]] || exit 2
 
-lanes() { printf '%s\n' core kernel eval eval-1 cli gate-tests-0 lean-tests-{0..3} cheat-shard-{0..2} "$@"; }
+lanes() { printf '%s\n' core kernel eval eval-1 cli cli-1 gate-tests-0 lean-tests-{0..3} cheat-shard-{0..2} "$@"; }
 pr_lanes() {
   local i
   lanes
@@ -121,6 +121,7 @@ selected_lanes() {
     select(length == ([.[]] | unique | length) and
       (map(select(test("^accept(-|$)"))) | sort | . == [] or . == ["accept"] or . == ([range($n) | "accept-\(.)"] | sort)) and
       (map(select(test("^eval(-|$)"))) | sort | . == [] or . == ["eval", "eval-1"]) and
+      (map(select(test("^cli(-|$)"))) | sort | . == [] or . == ["cli", "cli-1"]) and
       (map(select(test("^lean-tests(-|$)"))) | sort |
         . == [] or . == ["lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3"]))'
 }
@@ -216,6 +217,8 @@ scorecard() {
 # The program `mitos` of cli/ and its proofs. Its readers for Go and for C are built with the pinned Go, and the one for C runs the Clang of the
 # runner image. Without a Clang this stops at once. This runs unless the diff shows that
 # nothing of it changed, so a diff that cannot be read runs it.
+# The cases of eval/coverage take about as long as all other suites, so they have a lane of their own. The test driver puts each suite in one of
+# the two parts, a new one in the rest.
 cli_tests() {
   if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] &&
     git diff --quiet HEAD^1 HEAD -- cli mitos.toml eval/oracle/trace/testdata/status/repos '*lean-toolchain' '*lake-manifest.json' \
@@ -227,8 +230,8 @@ cli_tests() {
   PATH="$RUNNER_TEMP/go-$(tr -d '[:space:]' < eval/diff/.go-version)/go/bin:$PATH"
   clang --version
   lake --dir cli build --wfail mitos-cli-test
-  lake --dir cli test
-  lake --dir cli/proofs build --wfail
+  lake --dir cli test -- --part "$1"
+  [ "$1" = cases ] || lake --dir cli/proofs build --wfail
 }
 
 cheat_run() {
@@ -345,7 +348,11 @@ eval_mutants() {
 }
 
 cli() {
-  step "mitos passes its suites (lake --dir cli test), and its proofs on Mathlib and CSLib build, when a file that they read changed" cli_tests
+  step "mitos passes its suites but those of the cases (lake --dir cli test), and its proofs on Mathlib and CSLib build, when a file that they read changed" cli_tests rest
+}
+
+cli_cases() {
+  step "mitos has the stored result for each case of eval/coverage (lake --dir cli test), when a file that it reads changed" cli_tests cases
 }
 
 gate_tests() {
@@ -411,6 +418,7 @@ case $lane in
       eval) eval_lane ;;
       eval-1) eval_mutants ;;
       cli) cli ;;
+      cli-1) cli_cases ;;
       gate-tests-*) gate_tests "${lane#gate-tests-}" ;;
       lean-tests-*) lean_tests "${lane#lean-tests-}" ;;
       cheat-shard-*) cheat_shard "${lane#cheat-shard-}" ;;

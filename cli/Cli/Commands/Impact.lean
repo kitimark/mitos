@@ -101,6 +101,8 @@ def impact (args : List String) : IO UInt32 := do
   let o ← options "impact" args
   let root ← root
   let range ← match o.names with | [] => pure "HEAD" | [r] => pure r | _ => throw (.userError "impact takes one range of Git, such as main...HEAD, or nothing for what is not committed")
+  if (range.splitOn "HEAD").length > 1 && (← IO.Process.output { cmd := "git", args := #["rev-parse", "--verify", "-q", "HEAD"], cwd := some root }).exitCode != 0 then
+    throw (.userError "this repository has no commit yet, so there is nothing to compare the files with. After the first commit `mitos impact` says what changed since. `mitos uses <name>` works now")
   let ends := range.splitOn ".."
   let to := if ends.length > 1 then (((ends.getLastD "").dropPrefix? ".").map (·.copy)).getD (ends.getLastD "") else ""
   let diff ← sh "git" #["-c", "core.quotePath=false", "diff", "-U0", "-M", "--no-color", "--no-ext-diff", "--no-prefix", "--full-index", range, "--"] root

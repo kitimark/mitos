@@ -56,6 +56,7 @@ private def row (files : Array String) (l : String) : Except String (Decl ⊕ St
     let file ← file n
     match kind, first.toNat?, last.toNat? with
     | "named", some first, some last => .ok (.inl { name, file, first, last, broken := broken.toNat? })
+    | "inner", some first, some last => .ok (.inl { kind := .inner, name, file, first, last, broken := broken.toNat? })
     | "part", some first, some last => .ok (.inl { kind := .part, name, file, first, last, broken := broken.toNat? })
     | "unnamed", some first, some last => .ok (.inl { kind := .unnamed, name, file, first, last, broken := broken.toNat? })
     | _, _, _ => .error s!"a line that `mitos show` does not know: {l}"
@@ -85,11 +86,11 @@ private def Shower.decls (s : Shower) (root word : String) (files : List String)
       return { decls := rows.filterMap (·.getLeft?), unread := (rows.filterMap (·.getRight?)).map (· ++ " cannot be read") }
   catch e => return { unread := [s!"{many files.length "file"} of {s.language} {if files.length == 1 then "was" else "were"} not read: {((toString e).take 600).copy}"] }
 
-/-- The declarations of these files. -/
-def declsOf (root : String) (files : List String) (word : String := "") : IO Shown := do
+/-- The declarations of these files, and if `inner` those inside of a function. -/
+def declsOf (root : String) (files : List String) (word : String := "") (inner : Bool := false) : IO Shown := do
   let tasks ← showers.mapM fun s => IO.asTask (s.decls root word (files.filter s.reads))
   tasks.foldlM (init := {}) fun out t => do
     let one ← IO.ofExcept t.get
-    return { decls := out.decls ++ one.decls, unread := out.unread ++ one.unread }
+    return { decls := out.decls ++ one.decls.filter fun d => inner || d.kind != .inner, unread := out.unread ++ one.unread }
 
 end Cli

@@ -1,6 +1,7 @@
 module
 
 public import CliTest.Kit
+public import Cli.Report
 
 public section
 
@@ -23,6 +24,10 @@ private def outs (r : Ran) : List String := (r.out.splitOn "\n").filter (· != "
 def outline_ : Suite where
   name := "Outline"
   run c := do
+    let open' (asks : Cli.Book.Asks) (n : Nat) : Cli.Report := { asks, head := "", lacks := some { word := .canBe, opens := [⟨Cli.Book.place, (List.range n).map toString⟩] } }
+    expectEq "few open places are read one by one" (open' .reaches 5).next []
+    expect "and a long list with many of them about one name" (has (toString (open' .reaches 6).next) "<this> --to <other>" && has (toString (open' .reachedFrom 6).next) "<other> --to <this>")
+    expectEq "and a question about one name is that already" (open' (.leads false) 6).next []
     let p ← c.project "outline" files
     p.case "what is in a file" do
       let r ← p.run ["outline", "app/app.go"]; r.code? 0
@@ -103,11 +108,45 @@ def outline_ : Suite where
     p.case "JSON has the place of each name, and the large parts only on request" do
       let r ← p.run ["ask", "app.Server.Get", "--json"]; r.says ["\"at\": \"app/app.go:21\"", "\"left_out\"", "hops: "]; r.silent "\"hops\":"
       let r ← p.run ["ask", "app.Server.Get", "--json", "--all"]; r.says ["\"hops\":"]; r.silent "left_out"
+    let inner := "export function make(n: number) {\n  /** Checks it. */\n  function check(x: number) { return help(x); }\n  const help = (x: number) => x + 1;\n  class Box { open() { return check(1); } }\n" ++
+      String.join (List.replicate 401 "  n++;\n") ++ "  function late() { function deep() { return n; } return deep(); }\n  return { late, Box };\n}\nexport const short = () => { function one() {} one(); };\n"
+    let many_ := "package lib\n\nfunc target() {}\n" ++ String.join ((List.range 205).map fun i => s!"func f{i}() \{ target() }\n")
+    let n ← c.project "inner" [("go.mod", "module x.test/shop\n\ngo 1.24\n"), ("web/a.ts", inner), ("web/b.ts", "export function check() {}\n"), ("web/tsconfig.json", "{ \"compilerOptions\": { \"strict\": true } }\n"),
+      ("lib/many.go", many_), ("lib/keep.go", "package lib\n\nfunc Keep() {\n\tgiven := func() { target() }\n\tgiven()\n}\n")]
+    n.case "a function inside of a function" do
+      let r ← n.run ["show", "late", "help", "given", "Box"]; r.code? 0
+      r.says ["web/a.make.late@407:3  web/a.ts:407", "web/a.make.help@4:16  web/a.ts:4\n4\t  const help", "lib.Keep.given@4:11  lib/keep.go:4", "web/a.make.Box@5:3  web/a.ts:5"]; r.silent "nothing is named"
+      let r ← n.run ["show", "deep"]; r.code? 0; r.says ["web/a.make.deep@407:21"]
+      let r ← n.run ["show", "check"]; r.code? 0 "one that stands for itself is meant first"; r.says ["web/b.check  web/b.ts:1", "Inside of a function too:\n  web/a.make.check@3:3  web/a.ts:2"]
+      let r ← n.run ["show", "make.check"]; r.code? 0; r.says ["web/a.make.check@3:3  web/a.ts:2-3\n2\t  /** Checks it. */"]; r.silent "web/b.check"
+      let r ← n.run ["show", "web/a.ts:3"]; r.says ["web/a.make.check@3:3"]; r.silent "n++"
+      let r ← n.run ["show", "web/a.ts:410"]; r.code? 0 "of a short one all is shown"; r.says ["web/a.short"]; r.silent "web/a.short.one"
+    n.case "outline opens a function" do
+      let r ← n.run ["outline", "web/a.ts"]; r.code? 0; r.says ["  1-409 export function make(n: number) (4 functions inside)", "  410 export const short"]; r.silent "check"
+      let r ← n.run ["outline", "web/a.ts:make"]; r.code? 0
+      r.says ["web/a.make  web/a.ts:1-409  4 functions right inside of it\n  2-3 function check(x: number) { return help(x); }  // Checks it.\n  4 const help", "class Box", "  407 function late()"]; r.silent "function deep() {\n"
+      let r ← n.run ["outline", "web/a.ts:make", "-o", "name"]; expectEq "the names" (r.out.splitOn "\n") ["web/a.make.check@3:3", "web/a.make.help@4:16", "web/a.make.Box@5:3", "web/a.make.late@407:3", ""]
+      let r ← n.run ["outline", "web/a.ts:make", "--max", "2"]; r.says ["… and ", "more: mitos outline web/a.ts:"]
+      let r ← n.run ["outline", "web/a.ts:6-409"]; r.code? 0; r.says ["1 function right inside of it in these lines\n  407 function late()"]
+      let r ← n.run ["outline", "web/a.ts:gone"]; r.code? 1; r.says ["web/a.ts declares no gone"]
+    n.case "lines without a file, of one file" do
+      let r ← n.runGiven "3:  function check(x\n4-  const help\n407:  function late\n" ["at", "web/a.ts"]; r.code? 0
+      r.says ["web/a.ts\n  2-3 make.check@3:3  @ 3\n  407 make.late@407:3"]; r.silent "no `file:line`"
+    n.case "a very long answer says which questions are shorter" do
+      let r ← n.run ["ask", "lib.target", "--back"]; r.code? 0
+      r.says ["next: shorter: one step: `mitos ask lib.target --back --direct`; one name: `mitos ask lib.", " --to lib.target`; one folder: `mitos ask lib.target --back --in lib`"]
+      let r ← n.run ["ask", "lib.Keep"]; r.code? 0; r.silent "shorter:"
+    -- A library of C++ in a folder of its own, since not each machine has the one of its Clang.
+    let lib ← c.project "cxx-lib" [("vector.h", "namespace std { template <class T> struct vector { void push_back(T x) { last = x; } unsigned long size() { return 1; } T last; }; }\n")]
+    let k ← c.project "cxx" [("k/a.cpp", s!"#include \"{lib.dir}/vector.h\"\nstatic int near_(int x) \{ return x; }\nint start(std::vector<int> &v) \{ v.push_back(near_(1)); return (int)v.size(); }\n")]
+    k.case "what has no file is a number, and stands in no folder" do
+      let r ← k.run ["ask", "start", "--in", "k"]; r.code? 0; r.says ["what does it reach in k: 1 name\n", "k.near_", "names more have no file in this repository, such as std."]; r.silent "  std."
+      let r ← k.run ["ask", "start"]; r.code? 0; r.says ["  std.vector.push_back"]; r.silent "no file in this repository"
     let s ← c.project "sides" [("go.mod", "module x.test/shop\n\ngo 1.24\n"), ("main.go", "package main\n\nimport \"net/http\"\n\nfunc list(w http.ResponseWriter, r *http.Request) { load() }\n\nfunc load() {}\n\nfunc main() { http.HandleFunc(\"GET /api/list\", list) }\n"),
       ("web/app.ts", "export function show() { return fetch(\"/api/list\"); }\n"), ("web/tsconfig.json", "{ \"compilerOptions\": { \"strict\": true } }\n")]
     s.case "the pages beside a server that take too long open only what goes over HTTP" do
       let r ← s.runWith #[("MITOS_OTHER_SIDE_MS", some "0")] ["ask", "shop.load", "--back"]; r.code? 0 "without the pages"
-      r.says ["shop.list", "over HTTP", "the walk through ts failed: it did not end in time", "--lang typescript"]; r.silent "app.show"; r.silent "nobody read"
+      r.says ["shop.list", "over HTTP", "the walk through ts failed: it did not end in time", "--lang typescript"]; r.silent "app.show"; r.silent "nobody read"; r.silent "repair what the reader misses"
       expect "the part without HTTP is as whole as before" (has r.out "missing: none") r.show
       let r ← s.run ["ask", "shop.load", "--back"]; r.code? 0 "and then with them"; r.says ["app.show  web/app.ts:1"]; r.silent "did not end in time"
     -- Each side alone says "none", and the other one has a use.
@@ -146,6 +185,8 @@ def outline_ : Suite where
       -- Only this file can set `mine`, and it does not. What a library gets the address of is open. `realloc` behind a pointer keeps nothing.
       b.write "null.c" "#include <stdlib.h>\nextern void fill(void *);\nstatic void (*mine)(void);\nstatic void (*theirs)(void);\nstatic void *(*more)(void *, size_t) = realloc;\nvoid used(void) {}\nvoid give(void *p) { fill((void *)used); fill(&theirs); more(&theirs, 8); }\nvoid one(void) { if (mine) mine(); }\nvoid two(void) { if (theirs) theirs(); }\nvoid three(void *p) { more(p, 8); }\n"
       let r ← b.run ["ask", "one", "--to", "used", "--json"]; r.says ["\"leads\": \"no\""]
+      let r ← b.run ["ask", "one", "--direct"]; r.says ["missing: none by name; what is called as a value at null.c:8 is not looked at"]
+      let r ← b.run ["ask", "used", "--direct"]; r.silent "called as a value"
       let r ← b.run ["ask", "two", "--to", "used", "--json"]; r.silent "\"leads\": \"no\""
       let r ← b.run ["ask", "three", "--to", "used", "--json"]; r.says ["\"leads\": \"no\""]
     let lean := [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"), ("lakefile.toml", "name = \"toy\"\ndefaultTargets = [\"T\"]\n[[lean_lib]]\nname = \"T\"\n"),

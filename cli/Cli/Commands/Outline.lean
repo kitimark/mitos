@@ -1,6 +1,7 @@
 module
 
 public import Cli.Commands.Forms
+public import Cli.Commands.At.Hit
 
 public section
 
@@ -13,15 +14,59 @@ open Decl
 
 private def line (r : Row) : String :=
   let pad := String.ofList (List.replicate (2 + 2 * r.deep) ' ')
-  s!"{pad}{rangeOf r.decl} {r.head.text}{if r.members > 0 then s!" ({many r.members "member"})" else ""}{if r.decl.broken.isSome then " ?" else ""}{if r.head.comment == "" then "" else "  // " ++ r.head.comment}"
+  s!"{pad}{rangeOf r.decl} {r.head.text}{if r.members > 0 then s!" ({many r.members "member"})" else ""}{if r.inside > 0 then s!" ({many r.inside "function"} inside)" else ""}{if r.decl.broken.isSome then " ?" else ""}{if r.head.comment == "" then "" else "  // " ++ r.head.comment}"
 
 def rowJson (r : Row) : Lean.Json := .mkObj [("file", r.decl.file), ("first", r.decl.first), ("last", r.decl.last), ("line", r.head.line), ("kind", r.head.kind), ("names", .arr (r.names.map Lean.Json.str).toArray),
-  ("signature", r.head.text), ("comment", r.head.comment), ("members", r.members), ("unsure", r.decl.broken.isSome)]
+  ("signature", r.head.text), ("comment", r.head.comment), ("members", r.members), ("inside", r.inside), ("unsure", r.decl.broken.isSome)]
+
+/-- How many functions are right inside of each long one. -/
+private def counted (ds : List Decl) (rs : List Row) : List Row :=
+  rs.map fun r => if r.decl.kind != .unnamed && r.decl.long then { r with inside := (rightIn r.decl ds).length } else r
+
+/-- `a.ts:make` or `a.ts:120-900`, if there is no file with that name: the file, and the function or the lines. -/
+private def partAsked (root a : String) : IO (Option (String × String)) := do
+  let ps := a.splitOn ":"
+  if ps.length < 2 || (← System.FilePath.pathExists s!"{root}/{← fromRoot root a}") then return none
+  return some (":".intercalate ps.dropLast, ps.getLastD "")
+
+/-- What is right inside of one function, or of the long one that these lines are in. -/
+private def opened (root file part : String) (o : Options) : IO UInt32 := do
+  let p ← fromRoot root file
+  unless ← System.FilePath.pathExists s!"{root}/{p}" do throw (.userError s!"there is no file {file}")
+  let (ps, unread) ← parse root [p] true
+  let some f := ps.head? | throw (.userError s!"{file} cannot be read as text")
+  let lines := (hitOf s!"{p}:{part}").map (·.2)
+  let d ← match lines with
+    | some (n, _) => match around (f.decls.filter (·.kind != .inner)) n with
+      | some d => pure d
+      | none => throw (.userError s!"{file} has no declaration in line {n}")
+    | none => match meant [{ name := part }] f.decls with
+      | [d] => pure d
+      | [] => throw (.userError s!"{file} declares no {part}. `mitos outline {file}` says what is in it")
+      | ds => throw (.userError ("\n".intercalate (s!"{ds.length} things are named {part} there. Give a line of the one that is meant:" :: (ds.take 20).map fun d => s!"  {file}:{d.first}  {d.name}")))
+  -- The members of a class are there without this. What is in a method comes with its name.
+  let inside := (rightIn d f.decls).filter fun e => lines.all fun (a, b) => a ≤ e.first && (a == b || e.first ≤ b)
+  let rows := counted f.decls (rowsOf inside f.text true)
+  let why := unread ++ brokenIn ps
+  match o.form with
+  | "name" => for r in rows do for n in r.names do IO.println n
+              return ← sayOpen why
+  | "line" => for r in rows do IO.println s!"{p}:{r.head.line}:{r.head.text}"
+              return ← sayOpen why
+  | "json" => IO.println (Lean.Json.mkObj [("rows", .arr (rows.map rowJson).toArray), ("open_because", .arr (why.map Lean.Json.str).toArray)]).pretty; return 0
+  | _ => pure ()
+  for w in why do IO.println s!"? {w}"
+  IO.println s!"{d.name}  {d.file}:{d.first}-{d.last}  {if rows.isEmpty then "no function with a name" else many rows.length "function"} right inside of it{if lines.isSome then " in these lines" else ""}"
+  let (shown, left) := cut (fun r => (line r).length / 50) (if o.all then 1000000 else o.max.getD 400) (if o.all then 100000000 else o.max.getD 400) rows
+  for r in shown do IO.println (line r)
+  if let some r := rows[shown.length]? then IO.println s!"… and {left} more: mitos outline {file}:{r.decl.first}-{d.last}"
+  return 0
 
 def outline (args : List String) : IO UInt32 := do
   let o ← options "outline" args
   if o.names.isEmpty then throw (.userError "outline takes files and folders")
   let root ← root
+  if let [a] := o.names then if let some (file, part) := ← partAsked root a then return ← opened root file part o
   let readers ← readersOf o.lang
   let asked ← (unique o.names).mapM fun a => return (a, ← fromRoot root a)
   let mut known : List String := []
@@ -39,9 +84,9 @@ def outline (args : List String) : IO UInt32 := do
       found := found ++ [p]
     else throw (.userError s!"there is no file {a}")
   let named := Std.HashSet.ofList (asked.map (·.2))
-  let (ps, unread) ← parse root (unique found)
+  let (ps, unread) ← parse root (unique found) true
   let why := unread ++ brokenIn ps
-  let rows := ps.map fun p => (p, rowsOf p.decls p.text o.all)
+  let rows := ps.map fun p => (p, counted p.decls (rowsOf (p.decls.filter (·.kind != .inner)) p.text o.all))
   match o.form with
   | "name" => for (_, rs) in rows do for r in rs do for n in r.names do IO.println n
               return ← sayOpen why

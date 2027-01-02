@@ -86,10 +86,10 @@ private def atLine (root file : String) (line last : Nat) : IO Shows := do
   if line > text.length then throw (.userError s!"{file} has {many text.length "line"}, and no line {line}")
   let last := min last text.length
   unless showers.any (·.reads file) do return { found := [bare file (if line == last then line - 10 |> max 1 else line) (if line == last then min text.length (line + 10) else last)] }
-  let all ← declsOf root [file]
+  let all ← declsOf root [file] "" true
   unless all.unread.isEmpty do return { found := [bare file line last], notes := all.unread.map ("? " ++ ·) }
   let lines := (List.range (last + 1 - line)).map (line + ·)
-  let ds := (lines.filterMap (around all.decls)).foldl (fun out d => if out.contains d then out else out ++ [d]) []
+  let ds := (lines.filterMap (aroundIn all.decls)).foldl (fun out d => if out.contains d then out else out ++ [d]) []
   let ts := text.toArray
   let blank (n : Nat) := (ts.getD (n - 1) "").trimAscii.isEmpty
   let out := (runs (lines.filter fun n => !ds.any (·.has n))).filterMap fun (a, b) =>
@@ -120,31 +120,35 @@ private def called (w : Where) (asked : String) (room : Nat) : IO Shows := do
     let own := Std.HashSet.ofList (← withWord root false (wordOf owner))
     pure (files.filter fun f => !f.contains '/' || own.contains f || (f.splitOn (wordOf owner)).length > 1)
   let ends := if asked.contains '*' then "" else word
-  let all ← declsOf root near ends
+  let all ← declsOf root near ends true
   let mods ← if !asked.contains '/' && owner == "" then pure [] else
     (lines (← sh "git" #["ls-files", "-co", "--exclude-standard", "--", "go.mod", "*/go.mod"] root)).filterMapM fun f =>
       return (((← (IO.FS.readFile s!"{root}/{f}").toBaseIO).toOption).bind modulePath).map (·, folderOf f)
   let own (ds : List Decl) := match ds.filter (!inTest ·.file) with | [] => ds | own => own
   let rs := readings mods asked
-  let found := own (meant rs all.decls)
+  -- One that stands for itself is meant first.
+  let (inner, outer) := all.decls.partition (·.kind == .inner)
+  let found := match own (meant rs outer) with | [] => own (meant rs inner) | ds => ds
   let kinds := unique (found.map (·.name))
   let notes := all.unread.map ("? " ++ ·)
+  let hidden := if found.any (·.kind == .inner) then [] else own (meant rs inner)
+  let also := if hidden.isEmpty then [] else ["Inside of a function too:\n" ++ "\n".intercalate (list hidden 5)]
   -- A name can have several declarations: one for each system in Go, a type and a value in TypeScript.
-  if kinds.length == 1 && found.length ≤ 4 then return { found, notes }
+  if kinds.length == 1 && found.length ≤ 4 then return { found, notes, rest := also }
   -- To ask again costs more than to read one that was not meant.
-  if !found.isEmpty && kinds.length ≤ 3 && found.length ≤ 4 then return { found, notes := s!"{kinds.length} things are named {asked}. Here is each." :: notes }
+  if !found.isEmpty && kinds.length ≤ 3 && found.length ≤ 4 then return { found, notes := s!"{kinds.length} things are named {asked}. Here is each." :: notes, rest := also }
   if !found.isEmpty then
     let (near, far) := fits (fun d => d.last + 1 - d.first) (min room many_) found
     let left := if far.isEmpty then [] else [s!"Also named {asked}:" ++ "\n" ++ "\n".intercalate (list far)]
-    return { found := near, rest := left, notes := s!"{found.length} declarations are named {asked}. {if far.isEmpty then "Here is each." else s!"Here {if near.length == 1 then "is" else "are"} {near.length}, and the others are named at the end."}" :: notes }
+    return { found := near, rest := left ++ also, notes := s!"{found.length} declarations are named {asked}. {if far.isEmpty then "Here is each." else s!"Here {if near.length == 1 then "is" else "are"} {near.length}, and the others are named at the end."}" :: notes }
   -- A constructor of Lean or a function behind `where` has no place of its own here. It is in what it belongs to.
   if owner != "" then
     if let [d] := own (meant (readings mods owner) (← declsOf root (← withWord root (asked.contains '*') (wordOf owner)) (if asked.contains '*' then "" else wordOf owner)).decls) then
       let has := (d.text ((← IO.FS.readFile s!"{root}/{d.file}").splitOn "\n")).any (hasWord word ·.2)
       if has || d.file.endsWith ".lean" && word == "mk" then return { found := [d], notes := s!"nothing is declared as {asked}. This is what it can be a part of:" :: notes }
-  let all ← if near.length == files.length then pure all else declsOf root files ends
+  let all ← if near.length == files.length then pure all else declsOf root files ends true
   let broken := unique (all.decls.filterMap fun d => d.broken.map fun n => s!"? {d.file} has a syntax error in line {n}, or a text that looks like one, so {asked} can be in it")
-  let alike := own (all.decls.filter fun d => d.kind != .unnamed && lastPart (plain d.name) == word)
+  let alike := own (all.decls.filter fun d => d.kind != .unnamed && lastPart d.said == word)
   -- A slip of the pen: what is a letter away is meant, and a few others are named.
   let near ← if alike.length == 1 then pure alike else if asked.contains '*' then pure [] else do
     nearDecls root asked ((← allFiles root).filter w.has)

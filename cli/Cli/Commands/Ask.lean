@@ -2,6 +2,7 @@ module
 
 meta import Mitos.Walk
 meta import Cli.Found.Basic
+meta import Cli.Homes
 public import Cli.Commands.Options
 public import Cli.Commands.Forms
 public import Cli.Commands.Quiet
@@ -321,6 +322,22 @@ private def Asking.throughValues (a : Asking) (d : Direct) : IO Direct := do
   let parts ← (group.filter fun s => !(w.look s.name).isEmpty).mapM fun s => w.direct a.root s true false a.scope
   return d.withCallers parts
 
+/-- The code of a walk for which nobody knows a file. An operation has none either, and that is no finding. -/
+def withoutFile (homes : Homes) (w : Walked) : List String :=
+  unique ((w.answer.nearest.filter fun (s, _) => ["code", "declaration"].contains s.point && s != w.start && homes.unknown s.name).map (·.1.name))
+
+/-- Nobody reads a list of more names. -/
+def longList : Nat := 200
+
+/-- Questions with a shorter answer, with the names of this one, so that a person can copy them. -/
+def shorterThan (name : String) (back : Bool) (other : Option Mitos.State) (file : Option String) : List String :=
+  let ask := s!"mitos ask {name}{if back then " --back" else ""}"
+  [s!"one step: `{ask} --direct`"] ++ (other.map fun s => if back then s!"one name: `mitos ask {s.name} --to {name}`" else s!"one name: `mitos ask {name} --to {s.name}`").toList ++
+    (file.map fun f => s!"one folder: `{ask} --in {if folderOf f == "" then f else folderOf f}`").toList
+
+#guard shorterThan "a.F" true (some ⟨"code", "b.G"⟩) (some "a/f.go") == ["one step: `mitos ask a.F --back --direct`", "one name: `mitos ask b.G --to a.F`", "one folder: `mitos ask a.F --back --in a`"]
+#guard shorterThan "a.F" false none (some "f.go") == ["one step: `mitos ask a.F --direct`", "one folder: `mitos ask a.F --in f.go`"]
+
 /-- The answer about one name, for people and for programs. -/
 private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json) := do
   let (o, w, root) := (a.o, a.w, a.root)
@@ -392,7 +409,9 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
   -- With `short` the answer shows only steps to operations. Their grade needs no text, so no other file is read.
   let ask (w : Wired) (short : Option Code := none) : IO (Walked × Code) := do
     let walked ← w.walk s o.back
-    let walked := homes.elim walked fun homes => { walked with within := fun n => homes.inScope a.scope n, folder := a.scope.text }
+    let walked := homes.elim walked fun homes =>
+      let lost := Std.HashSet.ofList (withoutFile homes walked)
+      { walked with within := fun n => homes.inScope a.scope n && !lost.contains n, folder := a.scope.text }
     if let some code := short then return (walked.withGrades w code.writes, code)
     let code ← w.code root walked
     return (walked.judged w code.writes, code)
@@ -404,7 +423,13 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
   let apart ← if o.back && s.point == "declaration" then apartOf w s (.ofList (walked.answer.nearest.map (·.1.name))) else pure []
   let r := { r with more := apart.map (fun (x, ns, whole) =>
     s!"Its `{(x.drop (s.name.length + 1)).copy}` is used apart from it too, by {ns.length} more{if whole then "" else " or others"}: {", ".intercalate (if o.all then ns else ns.take 3)}{if o.all || ns.length ≤ 3 then "" else ", …"} (`mitos ask {x} --back`)") ++ r.more }
-  let withApart (j : Lean.Json) := if apart.isEmpty then j else j.setObjVal! "parts" (.arr (apart.map fun (x, ns, whole) => .mkObj [("name", .str x), ("reached", .arr (ns.map Lean.Json.str).toArray), ("complete", .bool whole)]).toArray)
+  -- Nobody knows a file for these, as for code of a library. They are in no folder that somebody asks about, and the answer says so.
+  let nowhere := homes.elim [] (withoutFile · walked)
+  let r := if nowhere.isEmpty then r else { r with more := r.more ++ [s!"{many nowhere.length "name"} more {if nowhere.length == 1 then "has" else "have"} no file in this repository, such as {", ".intercalate (nowhere.take 3)} (--json)"] }
+  let names := (walked.reached.filter fun s => walked.main.contains s.point || ["code", "declaration"].contains s.point)
+  let r := if names.length ≤ longList then r else { r with shorter := shorterThan s.name o.back (names.find? fun t => t.name != s.name) (if o.within.isEmpty then (w.spans.find? (·.name == s.name)).map (·.file) else none) }
+  let withApart (j : Lean.Json) := if nowhere.isEmpty then j else j.setObjVal! "without_file" (.arr (nowhere.map Lean.Json.str).toArray)
+  let withApart (j : Lean.Json) := let j := withApart j; if apart.isEmpty then j else j.setObjVal! "parts" (.arr (apart.map fun (x, ns, whole) => .mkObj [("name", .str x), ("reached", .arr (ns.map Lean.Json.str).toArray), ("complete", .bool whole)]).toArray)
   if full.still.isNone || overHttp s.name || !full.meetsHttp o.back (.ofList (s.name :: walked.answer.nearest.map (·.1.name))) then return ← a.lacking [(s.point, s.name)] r (withApart (walked.json r (same := .arr (same.map (·.json)).toArray)))
   let (http, code) ← ask full (if o.all || o.json then none else some code)
   let same := full.chains (first http) walked
@@ -548,8 +573,10 @@ partial def askNamed (command : String) (args : List String) : IO UInt32 := do
     let text ← if ← System.FilePath.pathExists s!"{root}/mitos.toml" then IO.FS.readFile s!"{root}/mitos.toml" else pure ""
     let own ← Config.load "mitos.toml" text (took.elim o.use (·.uses))
     if own.extensions.isEmpty then declaredIn root (if took.isSome then [] else own.readers) folders names else pure none
+  let here ← if o.direct then pure [] else files root
   -- A walk needs the languages that can call each other, and the other ones only if it comes to what they share.
-  let side ← if o.direct || !asked.isEmpty || !folders.isEmpty then pure none else do
+  -- With files of one language only there is no other side, so nobody has to look for the names: that starts the compiler of TypeScript once for each of them.
+  let side ← if o.direct || !asked.isEmpty || !folders.isEmpty || (spoken.filter fun (r, _, _) => reads here r).length ≤ 1 then pure none else do
     let text ← if ← System.FilePath.pathExists s!"{root}/mitos.toml" then IO.FS.readFile s!"{root}/mitos.toml" else pure ""
     let use := took.elim o.use (·.uses)
     let own ← Config.load "mitos.toml" text use

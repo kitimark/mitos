@@ -1,4 +1,4 @@
-# cli-3ec382f4
+# cli-6ef443ed918b
 # question	name	result
 raft.Step --all	COMPLETE	reached
 raft.Step --all	v3.raft.becomeFollower	reached
@@ -7,7 +7,7 @@ raft.Step --all	v3.raft.send	reached
 raft.Step --all	v3.raftLog.isUpToDate	reached
 raft.Step --all	v3.raftLog.stableTo	reached
 raft.Step --all	AT MOST	apart
-v3.raft.send --back --all	COMPLETE	open
+v3.raft.send --back --all	COMPLETE	reached
 v3.raft.send --back --all	v3.raft.Step	reached
 v3.raft.send --back --all	v3.raft.maybeSendAppend	reached
 v3.raft.send --back --all	v3.raft.sendHeartbeat	reached

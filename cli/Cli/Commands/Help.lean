@@ -24,11 +24,13 @@ def commands : List Command := [
       The end of a name is enough, and a slip of the pen finds the nearest one. With a line: the declaration around it, and with 10-40 all that
       has one of these lines. A short file is shown whole. `-` reads names or lines from standard input.
       Of what does not fit in 400 lines, or in --max, the last line says how to get the rest.")] },
-  { name := "outline", rows := [("mitos outline <file or folder>... [-o name|line|json] [--max <lines>] [--lang go|typescript|lean|c] [--all]",
+  { name := "outline", rows := [("mitos outline <file or folder>... | <file>:<function> [-o name|line|json] [--max <lines>] [--lang go|typescript|lean|c] [--all]",
 "      What is in a file: each declaration with its lines, its signature and the first line of its comment, and no code. If you know the name, `show` is
-      one call less. What does not fit in 400 lines is named with its size. --all also has members, tests and what has no name.")] },
-  { name := "at", rows := [("mitos at [<file>:<line>...] [-o name|line|json] [--lang go|typescript|lean|c]",
-"      The declaration around each of these lines, once, with the lines. Without any it reads standard input: rg -n word | mitos at")] },
+      one call less. What does not fit in 400 lines is named with its size. --all also has members, tests and what has no name.
+      With a function of a file: the functions right inside of it, in TypeScript and Go. So a file that is one long function opens too.")] },
+  { name := "at", rows := [("mitos at [<file>:<line>... | <file>] [-o name|line|json] [--lang go|typescript|lean|c]",
+"      The declaration around each of these lines, once, with the lines. Without any it reads standard input: rg -n word | mitos at
+      rg writes no file name if it got one file: rg -n word a.go | mitos at a.go")] },
   { name := "uses", rows := [("mitos uses <name>... [--signature] [--in <folder>]... [--lang go|typescript|lean|c] [-o name|line|json] [--use grpc] [--json] [--all]",
 "      All that use it directly, in the project or in the folders and files after each --in, with the line of each. Ask this before you change it.
       With --signature: all that has to change with its signature, so also who uses the other functions and methods that need the same one.

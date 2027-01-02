@@ -19,3 +19,5 @@ export function hit(op) {
 form: the method and the address depend on one condition, and never meet the other way
 true: no
 target: POST /b
+cause: http-computed
+note: each method is joined with each address, and no condition is checked

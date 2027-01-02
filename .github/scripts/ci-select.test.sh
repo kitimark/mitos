@@ -52,6 +52,10 @@ expect "the two eval lanes are kept" "$(select_with pull_request '["eval","eval-
 for bad in '["eval"]' '["eval-1"]' '["eval-1","eval-2"]' '["eval","eval-1","eval-2"]' '["eval","eval"]' '["eval","eval-1","eval-1"]'; do
   expect "a partial, retired or repeated eval lane selects every lane" "$(select_with pull_request "$bad" '' 0)" "$pr"
 done
+expect "the two cli lanes are kept" "$(select_with pull_request '["cli","cli-1"]\n' '' 0)" '["cli","cli-1"]'
+for bad in '["cli"]' '["cli-1"]' '["cli","cli-1","cli-2"]' '["cli","cli"]'; do
+  expect "a partial, retired or repeated cli lane selects every lane" "$(select_with pull_request "$bad" '' 0)" "$pr"
+done
 expect "the whole test set is kept, in any order" "$(select_with pull_request '["lean-tests-3","core","lean-tests-0","lean-tests-2","lean-tests-1"]' '' 0)" \
   '["lean-tests-3","core","lean-tests-0","lean-tests-2","lean-tests-1"]'
 expect "the selector runs under the base commit's toolchain, outside the checkout" "$(cat "$work/seen")" base-tc
@@ -280,6 +284,10 @@ expect "the eval lanes need matrix success only" "$(prove_with success '["eval",
 expect "a failed eval job blocks prove" "$(prove_with failure '["eval","eval-1"]')" fail
 for bad in '["eval"]' '["eval-1"]' '["eval","eval-1","eval-2"]' '["eval","eval"]'; do
   expect "prove rejects a partial, retired or repeated eval lane" "$(prove_with success "$bad")" fail
+done
+expect "a failed cli job blocks prove" "$(prove_with failure '["cli","cli-1"]')" fail
+for bad in '["cli"]' '["cli-1"]'; do
+  expect "prove rejects one cli lane without the other" "$(prove_with success "$bad")" fail
 done
 expect "a complete gate-tests selection verifies every shard" "$(prove_with success '["gate-tests-0"]')" "pass 1"
 expect "and it is called over every shard" "$(cat calls)" "$(verifies success success gate-tests)"

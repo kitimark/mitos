@@ -18,4 +18,3 @@ func main() { start() }
 form: a value that reflect makes and a library gets
 true: yes
 cause: go-reflect
-note: only the run knows the type of what reflect makes. The answer is open, and was a guess by the word before
