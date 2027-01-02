@@ -91,6 +91,8 @@ Beside the table: `ask is_def_eq_core --to instantiate_rev` in Lean gave a way o
 - A walk over Go's compiler takes 7 GB and more, so two at once do not fit into 16 GB.
 - Of the 48 stored questions about Go, each `--direct` one that was printed (28) named all that it should. 16 of them are open now and were complete before, for the same few files that the reader
   cannot read. The first two walks gave nothing in 10 minutes and took up to 11.4 GB.
+- argo-cd answers since the core stops after 20 million facts, but the first question takes 21 minutes, and it needs 65 million. So 7 of its 12 stored questions lack names that they had, and say
+  that this part is too large. Three about operations gave nothing in 4 to 10 minutes.
 - When `mitos` is stopped, a reader in Node that is busy goes on. Three of them ran for an hour here.
 - `rg -n word <one file>` writes no file name, and `mitos at` refuses it. It says what to do (`rg -nH`).
 
