@@ -71,11 +71,11 @@ C++, 60 to 90 in Go. Other runs went on beside some of them, so the times are to
 | What `ssa.Compile` uses | 3,486 to read it | `ask --direct` | 3,515 | 27 | rg and sed: reading it is as short |
 | Read `ssa.Compile` and `mkinlcall` | 255 to find them, and then to read | `show` | 7,989 | 1.2 | **mitos**, one call |
 | Does `walkExpr1` come to `LookupRuntime` | 5,203 for its places in `walk` | `ask --to` | – | – | rg. mitos was stopped after 240 seconds: the machine ran out of memory, with another walk beside it |
-| **TypeScript** Read `checkGrammarModifiers` and `isTypeRelatedTo` | 249 to find them | `show` | 352 | 4.7 | **rg.** mitos says that nothing declares them |
-| Who calls `checkGrammarModifiers` | 1,705 | `uses` | – | > 657 | **rg** |
-| Who can write `links.resolvedType` | 7,950 | `uses` | – | > 300 | **rg** |
-| What `checkIfStatement` runs | 2,866 to read it | `ask --direct` | – | > 300 | **rg** |
-| What is in `checker.ts` | 199,480 for all functions in it | `outline` | 5,630 | 0.7 | neither: mitos has only what stands outside of `createTypeChecker` |
+| **TypeScript** Read `checkGrammarModifiers` and `isTypeRelatedTo` | 249 to find them | `show` | 352 | 5 | **rg.** mitos says that nothing is named so. With the long name it prints the outer function |
+| Who calls `checkGrammarModifiers` | 1,705 | `uses` | 599 | 64, the first question | both: all 16 places. mitos names only `createTypeChecker` as the user |
+| Who can write `links.resolvedType` | 7,950 | `uses` | 701 | 4 | both. mitos has the lines and leaves out other fields with a longer name. Writes are not marked, 32 of 83 lines are some |
+| What `checkIfStatement` runs | 2,866 to read it | `ask --direct` | 238 | 6 | **rg. mitos is wrong**: "nothing", "missing: none". It runs at least five |
+| What is in `checker.ts` | 199,480 for all functions in it | `outline` | 5,630 | 1 | neither: mitos has only what stands outside of `createTypeChecker` |
 
 Beside the table: `ask is_def_eq_core --to instantiate_rev` in Lean gave a way of 3 steps with the line of each in 0.7 seconds and 660 characters. That is the question for which rg has no answer.
 
@@ -83,14 +83,15 @@ Beside the table: `ask is_def_eq_core --to instantiate_rev` in Lean gave a way o
 
 **What stands in the way, by what it costs a person**
 
-- TypeScript's compiler gets no answer at all. The reader works out again what each of its files imports from one file that exports everything (`facts.ts`).
+- **A wrong "none" in TypeScript.** `ask --direct` from a function inside of a function says "nothing", since the names in it are kept under the outer one. The walk (`ask`) is right. Three lines show it:
+  `function make() { function inner() { return leaf() } return { inner } }`. Not repaired: it is the reader of TypeScript or the command line.
 - `show` and `outline` do not know a function inside of a function. In `checker.ts` that is nearly all of it: 53,000 of 54,434 lines are in `createTypeChecker`.
 - A walk in a compiler leads to a third of it or more, and that is mostly true. The short ways to ask are `--direct`, `--to` and `--in`, and the long answer does not say so.
 - `--in <file>` lets through what has no place, such as functions of the C++ library: 974 names in `type_checker.cpp`, and 72 of them are of the kernel.
 - `uses` of a field does not mark who writes it.
 - A walk over Go's compiler takes 7 GB and more, so two at once do not fit into 16 GB.
 - Of the 48 stored questions about Go, each `--direct` one that was printed (28) named all that it should. 16 of them are open now and were complete before, for the same few files that the reader
-  cannot read. The first two walks gave nothing in 10 minutes and took up to 11.4 GB.
+  cannot read. GOCHANGE The first two walks gave nothing in 10 minutes and took up to 11.4 GB.
 - argo-cd answers since the core stops after 20 million facts, but the first question takes 21 minutes, and it needs 65 million. So 7 of its 12 stored questions lack names that they had, and say
   that this part is too large. Three about operations gave nothing in 4 to 10 minutes.
 - When `mitos` is stopped, a reader in Node that is busy goes on. Three of them ran for an hour here.
