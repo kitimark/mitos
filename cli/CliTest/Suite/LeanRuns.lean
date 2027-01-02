@@ -165,5 +165,20 @@ def leanRuns : Suite where
       for f in ["back", "there"] do
         let r ← k.run ["ask", s!"declaration:{f}", "--to", "declaration:target"]
         r.code? (if has r.out "? yes" then 0 else 3); expect f (has r.out "? yes") r.show
+    -- Three packages with a module `Main`, and two with modules below `Shared` that have a name in common. Lake never loads them together.
+    let chain ← IO.FS.readFile (c.cli / "lean-toolchain")
+    let exe (name root more : String) := s!"name = \"{name}\"\ndefaultTargets = [\"{root.takeWhile (· != '.')}\", \"{name}1\"]\n{more}[[lean_lib]]\nname = \"{root.takeWhile (· != '.')}\"\nroots = [\"{root}\"]\n[[lean_exe]]\nname = \"{name}1\"\nroot = \"Main\"\n"
+    let main (module what uses : String) := s!"import {module}\ndef {what} : Nat := {uses}\ndef main : IO Unit := IO.println {what}\n"
+    let s ← c.project "packages" [("lean-toolchain", chain), ("one/lean-toolchain", chain), ("two/lean-toolchain", chain), (".gitignore", ".lake/\nlake-manifest.json\n"), ("mitos.toml", "use = [\"lean\"]\n"),
+      ("lakefile.toml", exe "top" "Top" "[[require]]\nname = \"one\"\npath = \"one\"\n"), ("one/lakefile.toml", exe "one" "Shared.A" ""), ("two/lakefile.toml", exe "two" "Shared.B" ""),
+      ("one/Shared/A.lean", "def Shared.scope : Nat := 1\ndef Shared.inOne : Nat := scope + 1\n"), ("two/Shared/B.lean", "def Shared.scope : Nat := 2\ndef Shared.inTwo : Nat := scope + 2\n"),
+      ("Top.lean", "import Shared.A\ndef top : Nat := Shared.inOne\n"), ("Main.lean", main "Top" "ofTop" "top"), ("one/Main.lean", main "Shared.A" "ofOne" "Shared.inOne"),
+      ("two/Main.lean", main "Shared.B" "ofTwo" "Shared.inTwo")]
+    for d in [".", "one", "two"] do discard <| must (s.dir / d) "lake" #["build"]
+    s.case "packages with modules of one name" do
+      for (file, want) in [("Main.lean", ["ofTop", "top", "Shared.inOne", "one/Shared/A.lean/Shared.scope"]), ("one/Main.lean", ["ofOne", "Shared.inOne", "one/Shared/A.lean/Shared.scope"]),
+          ("two/Main.lean", ["ofTwo", "Shared.inTwo", "two/Shared/B.lean/Shared.scope"])] do
+        let j ← s.answer 0 ["ask", s!"{file}/main"]
+        expectEq file (← (← items j "reached").mapM (text · "name")) want
 
 end CliTest.Suite
