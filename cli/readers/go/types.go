@@ -281,7 +281,8 @@ func (w *writer) parts(o Name, t types.Type, at cell) {
 	case *types.Struct:
 		for i := range u.NumFields() {
 			f, of := u.Field(i), typeName(t)
-			hidden := !f.Exported() && f.Pkg() != nil && w.own(f.Pkg())
+			// Of a library too: what the project has there, it gave to the library by a call.
+			hidden := !f.Exported()
 			if hidden && !f.Embedded() {
 				continue
 			}
