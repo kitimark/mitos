@@ -17,14 +17,14 @@ namespace CliTest.Suite
 open Coverage
 
 /-- What is wrong with the results of a run. Nothing is, if each case has exactly its stored result. -/
-private def wrong (stored : Stored Results) (ran : List Tried) : List String :=
+private def wrong (stored : Stored Results) (ran : List Tried) (mine : String → Bool := fun _ => true) : List String :=
   (ran.filterMap fun r => match r.results with
     | .error why => some s!"{r.name} is bad: {why}"
     | .ok now =>
       let old := stored.rows.lookup r.name
       let words (x : Results) := s!"{x.to.word} and {x.back.word}"
       if change old now == .same then none else some s!"{r.name} is {words now}, and stored is {(old.map words).getD "nothing"}{String.join (r.why.map ("\n  " ++ ·))}") ++
-  (stored.rows.filter fun (n, _) => ran.all (·.name != n)).map fun (n, _) => s!"{n} is stored, and there is no such case"
+  (stored.rows.filter fun (n, _) => mine n && ran.all (·.name != n)).map fun (n, _) => s!"{n} is stored, and there is no such case"
 
 private def hint := "If this is meant: lake --dir cli exe mitos-coverage run --save <version>"
 
@@ -32,16 +32,37 @@ private def err {α : Type} (e : Except String α) : String := match e with | .o
 
 private def direct := "== a.go\npackage main\n\nfunc start() { target() }\n\nfunc target() { println(\"HIT\") }\n\nfunc main() { start() }\n== case\nform: a plain call\ntrue: yes\n"
 
+/-- The suites that share the cases, each with its languages. `http` has Go and TypeScript, and its pages are in the second one. -/
+def coverageParts : List (String × List String) := [("CoverageTs", ["ts", "http"]), ("CoverageGo", ["go"]), ("CoverageC", ["c", "cpp"]), ("CoverageLean", ["lean"])]
+
+/-- The suite that runs a case. A folder of a language that is in none of the parts stays with `Coverage`, so **no case is left out**. -/
+def partOf (case : String) : String :=
+  let l := baseOf ((case.splitOn "/").headD "")
+  ((coverageParts.find? (·.2.contains l)).map (·.1)).getD "Coverage"
+
+/-- Each case of this part has its stored result. The driver runs one part after the other, each with four cases at a time. -/
+private def sameResults (c : Context) (part : String) : CheckM Unit := do
+  let some repo := c.cli.parent | throw (.userError "cli/ has no parent")
+  let folder : Folder := ⟨repo / "eval" / "coverage"⟩
+  let mine := (← folder.names []).filter (partOf · == part)
+  let ran ← if mine.isEmpty then pure [] else folder.run (c.cli / ".lake" / "build" / "bin" / "mitos").toString mine
+  let no := wrong (← folder.today.load) ran (partOf · == part)
+  expect "each case has its stored result" no.isEmpty ("\n".intercalate (no ++ [hint]))
+
+def coverageSuites : List Suite := coverageParts.map fun (name, _) => { name, run := (sameResults · name) }
+
+/-- What the program does, and the cases of a language that no part has. -/
 def coverage : Suite where
   name := "Coverage"
   run c := do
     let some repo := c.cli.parent | throw (.userError "cli/ has no parent")
     let folder : Folder := ⟨repo / "eval" / "coverage"⟩
     let mitos := (c.cli / ".lake" / "build" / "bin" / "mitos").toString
-    let stored ← folder.today.load
-    group "each case has its stored result" do
-      let no := wrong stored (← folder.run mitos (← folder.names []))
-      expect "the same" no.isEmpty ("\n".intercalate (no ++ [hint]))
+    sameResults c "Coverage"
+    expectEq "the suite of a case" (["ts/a", "ts-uses/a", "http/a", "go/a", "go-grpc/a", "cpp-uses/a", "lean/a", "rust/a"].map partOf)
+      ["CoverageTs", "CoverageTs", "CoverageTs", "CoverageGo", "CoverageGo", "CoverageC", "CoverageLean", "Coverage"]
+    let cases ← folder.names []
+    expectEq "a part without a case" ((coverageParts.map (·.1)).filter fun p => !cases.any (partOf · == p)) []
     group "each attribute that Lean registers has a row in forms/lean.tsv" do
       -- A new Lean that brings one more fails here, until somebody has looked at it. The version of the other compilers is the one of the machine.
       expectEq "missing or wrong" (← folder.checkForms ["lean"]) []
@@ -148,7 +169,7 @@ def coverage : Suite where
       for (name, text) in [("good", text), ("no-mark", direct), ("other-line", text.replace "func main() { start() }" "func main() { start() } // target"),
           ("no-start", text.replace "func start()" "func (T) start()"), ("broken", text.replace "start() }" "stat() }"), ("not-so", text.replace "true: yes" "true: no")] do
         IO.FS.writeFile (uses / s!"{name}.txt") text
-      let r ← call ["run", "uses/", "--mitos", mitos]; r.code? 1
+      let r ← call ["run", "go-uses/", "--mitos", mitos]; r.code? 1
       let line (name why : String) := s!"{name.pushn ' ' (34 - name.length)} {why}"
       r.says [line "go-uses/good" "reached   reached", line "go-uses/no-mark" "BAD CASE: it needs `// target`", line "go-uses/other-line" "BAD CASE: it needs `// target`",
         line "go-uses/no-start" "BAD CASE: start is not declared", line "go-uses/broken" "BAD CASE: it does not compile: exit 1: ", "undefined: stat",

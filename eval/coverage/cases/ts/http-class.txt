@@ -24,4 +24,4 @@ export function hit(op) {
 == case
 form: an HTTP client that is a class behind an interface
 true: yes
-target: GET /{prefix}/users
+target: GET /api/users

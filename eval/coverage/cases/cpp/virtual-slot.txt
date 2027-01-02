@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+struct S { virtual void f() {} virtual void g() {} }; struct A : S { void f() override { target(); } void g() override {} };
+static void run(S &s) { s.g(); }
+void start() { A a; run(a); }
+== case
+form: another method of the same class
+true: no

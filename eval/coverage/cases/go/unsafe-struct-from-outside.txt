@@ -1,0 +1,16 @@
+== a.go
+package main
+import "unsafe"
+type S struct{ f func() }
+func start(s *S) { s.f() }
+func cast(p unsafe.Pointer) *S { return (*S)(p) }
+func target() { println("HIT") }
+type keep struct{ x any; p unsafe.Pointer }
+type other struct{ g func() }
+func main() {
+	o := &other{target}
+	start(cast(unsafe.Pointer(o)))
+}
+== case
+form: a struct is made of the address of another one, in a function of its own
+true: yes

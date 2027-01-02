@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+#include <functional>
+struct A { void f() { target(); } };
+void start() { A a; std::mem_fn(&A::f)(a); }
+== case
+form: std::mem_fn
+true: yes

@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+struct A { A() {} A(const A &) { target(); } };
+static void take(A) {}
+void start() { A a; take(a); }
+== case
+form: a copy constructor by an argument
+true: yes

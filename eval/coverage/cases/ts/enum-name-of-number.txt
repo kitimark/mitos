@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+enum E { a, b }
+const o: any = { a: () => {}, b: target }
+export function start() { o[E[1]]() }
+start()
+== case
+form: the name that an enum has for a number is a key
+true: yes
+compile: yes

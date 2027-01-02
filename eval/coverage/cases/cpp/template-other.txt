@@ -1,0 +1,10 @@
+== a.cpp
+#include "head.h"
+template <class T> static void run(T t) { t.f(); }
+struct A { void f() { target(); } }; struct B { void f() {} };
+void start() { run(B()); }
+void other() { run(A()); }
+== case
+form: another instance of a template
+true: no
+note: all instances of a template have one name, so that a person can ask for it. So what one instance calls counts for each

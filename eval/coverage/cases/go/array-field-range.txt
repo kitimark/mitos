@@ -1,0 +1,9 @@
+== a.go
+package main
+type T struct{ a [2]func() }
+func start() { t := &T{}; t.a[0] = target; for _, f := range t.a { if f != nil { f() } } }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: array field range
+true: yes

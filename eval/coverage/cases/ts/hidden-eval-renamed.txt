@@ -7,3 +7,4 @@ start()
 == case
 form: a text that is run and names a variable
 true: yes
+note: the text of `eval` is not run, so the answer is open at that line

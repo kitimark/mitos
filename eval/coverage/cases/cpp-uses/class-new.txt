@@ -1,0 +1,7 @@
+== a.cpp
+struct target { int a; }; // target
+void *start() { return new target; }
+== case
+form: a class that is built with new
+true: yes
+asks: name

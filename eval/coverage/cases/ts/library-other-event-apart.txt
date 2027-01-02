@@ -22,3 +22,5 @@ declare module "node:events" {
 form: a stream gets data, and somebody listens to another event
 true: no
 compile: yes
+cause: ts-library-calls
+note: the answer says "only if a library runs what it was given". No row says which event `push` runs

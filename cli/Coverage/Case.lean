@@ -1,6 +1,7 @@
 module
 
 public import Cli.Case.Words
+public import Coverage.C
 public import Coverage.Edit
 public import Coverage.Grpc
 public import Coverage.Http
@@ -24,7 +25,7 @@ A case is one text (`Cli/Case/Text.lean`). Its file `case` has one row in each l
     compile: yes        a form of TypeScript that Node cannot run by only taking out the types, such as a decorator. It can be left out
     cause: <id>         why `mitos` cannot do it: a row of `causes.tsv`. It can be left out
     issue: #<number>    can be left out. Not needed next to a cause that has it
-    asks: name          in `go-uses/`, `go-tests/` and `ts-uses/`: `start` uses `target` if only another name for it is an error there. Then `mitos uses target` is
+    asks: name          in `go-tests/` and each `-uses/`: `start` uses `target` if only another name for it is an error there. Then `mitos uses target` is
                         asked, and else `mitos uses target --signature`. It can be left out
     note: <text>        can be left out
 -/
@@ -88,6 +89,10 @@ def Language.questions (l : Language) : String × String := match l.judge with
 def languages : List Language := [
   { name := "go", common := go, judge := .run fun _ _ => ("go", #["run", "."]) },
   { name := "ts", common := ts, judge := .run fun _ _ => ("node", #["--no-warnings", "a.ts"]) },
+  { name := "c", common := cFiles, judge := .run fun _ _ => built " *.c" },
+  { name := "cpp", common := cppFiles, judge := .run fun _ _ => built " --driver-mode=g++ -std=c++20 *.cpp" },
+  { name := "c-uses", common := [⟨"mitos.toml", ["use = [\"grpc\"]"]⟩], judge := .edit (checked "") "int _" },
+  { name := "cpp-uses", common := [⟨"mitos.toml", ["use = [\"grpc\"]"]⟩, ⟨"compile_flags.txt", ["-std=c++20"]⟩], judge := .edit (checked " -std=c++20") "int _" },
   { name := "go-grpc", common := ⟨"mitos.toml", ["use = [\"grpc\"]"]⟩ :: grpcFiles, judge := .run fun _ _ => ("go", #["run", "."]) },
   { name := "http", common := go ++ ts.filter (·.path != "mitos.toml") ++ httpFiles, judge := .run fun _ _ => visited },
   { name := "go-uses", common := go, judge := .edit ("go", #["build", "-gcflags=-e", "-o", "/dev/null", "./..."]) "_ int" },
@@ -183,7 +188,7 @@ def readCase (name text : String) : Except String Case := do
   let byName ← match rows.lookup "asks", language.judge with
     | none, _ => pure false
     | some "name", .edit .. => pure true
-    | some v, _ => throw s!"`asks: {v}` can only be name, and only in go-uses/, go-tests/ and ts-uses/"
+    | some v, _ => throw s!"`asks: {v}` can only be name, and only in go-tests/ and a folder with -uses"
   let judge ← match rows.lookup "compile" with
     | none => pure (if rows.lookup "truth" == some "change" then .run fun _ _ => changed else language.judge)
     | some "yes" => if folder == "ts" then pure (.run fun _ _ => compiled) else throw s!"`compile: yes` is only for a case in ts/"

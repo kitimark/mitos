@@ -59,6 +59,7 @@ theorem nearestNames_mem {most : Nat} {asked : String} {names : List (String × 
   obtain ⟨⟨k, n⟩, hz, d, -, rfl⟩ := this
   exact mem_unique.1 hz
 
+/-- There are never more than were asked for. -/
 theorem nearestNames_length {most : Nat} {asked : String} {names : List (String × String)} : (nearestNames most asked names).length ≤ most := by
   simp [nearestNames, List.length_take]; omega
 
@@ -68,6 +69,7 @@ def inside (asked : String) (names : List (String × String)) : List (String × 
     | [] | [_] => false
     | ps => Cli.names asked (".".intercalate ps.dropLast)
 
+/-- Only names that are there. -/
 theorem inside_mem {asked : String} {names : List (String × String)} {x : String × String} (h : x ∈ inside asked names) : x ∈ names :=
   mem_unique.1 (List.mem_filter.1 h).1
 

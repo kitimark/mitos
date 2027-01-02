@@ -387,7 +387,7 @@ theorem kernel_needs_shared (hl : l ∈ select lanes paths) (hf : family l = "ke
 /-! ## Fixtures, from real pull requests -/
 
 def ciLanes : List String :=
-  ["core", "kernel", "eval", "eval-1", "cli", "gate-tests-0",
+  ["core", "kernel", "eval", "eval-1", "cli", "cli-1", "gate-tests-0",
    "lean-tests-0", "lean-tests-1", "lean-tests-2", "lean-tests-3", "cheat-shard-0", "cheat-shard-1", "cheat-shard-2",
    "accept"]
 
@@ -470,7 +470,7 @@ from the working tree. Projection is what keeps such a reader honest: the gate-t
 /- #311 and #547: mutants and scorecard work runs the eval lanes and `cli` only. -/
 #guard select ciLanes ["eval/mutants/Mutants/Output.lean", "eval/score/Score/Nightly.lean",
   "eval/diff/cases/x/module.json", "eval/fixtures/a/labels.tsv", "eval/oracle/refresh.sh",
-  "docs/process.md"] == ["eval", "eval-1", "cli"]
+  "docs/process.md"] == ["eval", "eval-1", "cli", "cli-1"]
 /- #1000, #858, #848: gate helper scripts and fixtures: the three families that read them. -/
 #guard select ciLanes ["gate/workflow-tree-check.py", "plan/phase-3.md"] ==
   ["core", "gate-tests-0", "lean-tests-0", "lean-tests-1",
@@ -536,7 +536,7 @@ workspace and every file no lane reads. -/
   ["eval/score/S.lean", "tasks/x.md", "README.md", "gate/land_capture.py"]
 #guard ["gate-tests-12", "cheat-shard-0", "core", "lean-tests-"].map family ==
   ["gate-tests", "cheat-shard", "core", "lean-tests-"]
-#guard ciLanes.map family == ["core", "kernel", "eval", "eval", "cli", "gate-tests", "lean-tests",
+#guard ciLanes.map family == ["core", "kernel", "eval", "eval", "cli", "cli", "gate-tests", "lean-tests",
   "lean-tests", "lean-tests", "lean-tests", "cheat-shard", "cheat-shard", "cheat-shard", "accept"]
 
 /-! ## The command line that ci-lane.sh calls -/

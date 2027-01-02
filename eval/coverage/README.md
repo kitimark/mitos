@@ -26,8 +26,8 @@ temporary folder, except the readers that `mitos` builds under `~/.cache/mitos` 
 such as gRPC and the TypeScript compiler.
 There is no sandbox, so read a case of somebody else before you run it.
 
-Each case is asked twice: `mitos ask start --to target`, and `mitos ask target --back --all`. One in `go-uses/`, `go-tests/` (a use in a test) or `ts-uses/` is about direct uses. It
-is asked `mitos ask start --direct` and `mitos uses target --signature`, and [the compiler decides](../../cli/Coverage/Edit.lean): `target` gets another name, and in a second
+Each case is asked twice: `mitos ask start --to target`, and `mitos ask target --back --all`. One in `go-uses/`, `go-tests/` (a use in a test), `ts-uses/`, `c-uses/` or `cpp-uses/` is about direct uses. It
+is asked `mitos ask start --direct --signature` and `mitos uses target --signature`, and [the compiler decides](../../cli/Coverage/Edit.lean): `target` gets another name, and in a second
 try one more parameter, and `start` is a user if it then has an error. A type of Go gets one more field in place of the parameter, and `target` can be a field. With `asks: name` only the other name counts, and `mitos uses target` is asked.
 
 | Result | The program gets there | `mitos` says |
@@ -76,17 +76,37 @@ lake --dir cli exe mitos-coverage random ts --seed 5000 --keep /tmp/wrong     # 
 ```
 
 In Lean there is nothing to call, so a number goes from step to step, such as an instance, a default, a macro, an option or a simp theorem
-([`RandomLean.lean`](../../cli/Coverage/RandomLean.lean)), and `truth: change` decides.
+([`RandomLean.lean`](../../cli/Coverage/RandomLean.lean)), and `truth: change` decides. For C and C++ the parts are in
+[`RandomC.lean`](../../cli/Coverage/RandomC.lean), and each program is compiled with Clang and run (`random c`, `random cpp`).
 
 The list of steps comes from a person, so a rate is about these steps, and not about real code. It is no part of CI, because 300 programs take 1 to 3 minutes, and about 10 in Lean.
 
+## Answers after an edit
+
+`mitos` keeps what its readers found, until something that they asked the disk has another answer. If a reader forgets a question, an old answer stays, and it can say that
+nothing is missing. `mitos-coverage stale` looks for that. It changes a small project by chance: a file gets another text, comes, goes or moves, also a `go.mod`, a
+`tsconfig.json`, a `compile_commands.json`, a `lakefile.toml`, or a file outside of the folder. Somebody builds, or goes to another branch. After each step the answers have
+to be those of a `mitos` that kept nothing.
+
+```bash
+lake --dir cli exe mitos-coverage stale ts --seed 100 --count 20 --steps 10
+```
+
+`pnpm` and `yarn` are projects too: a workspace in TypeScript, with the real install. With `--while` somebody edits while `mitos` reads. Then the answer has to be the one of before or
+the one of after, or to say that files changed.
+
+It makes each difference as small as it gets, and lists each edit once with the two answers. The places of a project and what can be there are in
+[`StaleWorlds.lean`](../../cli/Coverage/StaleWorlds.lean). So it finds only what one of these places shows. The suite `Stale` runs a few steps for each language, and a reader
+that forgets its questions, which has to be found.
+
 ## When `mitos` changes
 
-The suite `Coverage` of `lake --dir cli test` runs all cases with the `mitos` of the checkout. It fails if a result differs from `today.tsv`, also if it is
+The suites `CoverageTs`, `CoverageGo`, `CoverageC` and `CoverageLean` of `lake --dir cli test` run all cases with the `mitos` of the checkout, and `Coverage` those of any other language.
+CI gives them a job of their own (`--part cases`). One fails if a result differs from `today.tsv`, also if it is
 better, so the diff of a change shows what it does to these results. If the change is meant, write them again:
 
 ```bash
-lake --dir cli build mitos
+lake --dir cli build mitos      # `lake exe mitos-coverage` asks the mitos that was built last, and builds none
 lake --dir cli exe mitos-coverage run --save <version>
 ```
 
@@ -119,7 +139,7 @@ true: yes
 ```
 
 - `true: no` is for a program that does not get there, so that an answer that is too wide shows too. Give `target` another caller.
-- In `go-uses/`, `go-tests/` and `ts-uses/` each line that declares the function ends with `// target`, also the one of an interface, and `start` is declared at the left
+- In `go-uses/`, `go-tests/`, `ts-uses/`, `c-uses/` and `cpp-uses/` each line that declares the function ends with `// target`, also the one of an interface, and `start` is declared at the left
   edge. Nothing prints `HIT`.
 - `asks: name` there is for "who uses it" and not "what must I edit with a new signature".
 - `target: A.target` is for a name that would fit two things. `same: I.target` names the method of an interface that counts as one with it.
@@ -203,6 +223,7 @@ somebody else. The suite `Projects` checks only the form of the files. It fetche
 | Project | Language | Notes |
 |---|---|---|
 | [raft](projects/raft.toml) | Go | |
+| [etcd-raft](projects/etcd-raft.toml) | Go | Two answers that were too long, with a limit (`most`) |
 | [prometheus](projects/prometheus.toml) | Go | |
 | [etcd](projects/etcd.toml) | Go, gRPC | [what a trial showed](projects/etcd.md) |
 | [argo-cd](projects/argo-cd.toml) | Go, gRPC | [what a trial showed](projects/argo-cd.md) |

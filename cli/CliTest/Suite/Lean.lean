@@ -122,7 +122,7 @@ def lean : Suite where
         (← p.run ["ask", s!"only_{d}", "--back"]).says [s!"{d}/Main.lean/main  {d}/Main.lean:5"]
         (← p.run ["ask", s!"mine_{d}"]).says [s!"declaration mine_{d}", "what does it reach: nothing\n"]
       let r ← p.run ["ask", "main"]
-      r.code? 1; r.says ["2 things are named main. Which one?", "declaration:one/Main.lean/main", "declaration:two/Main.lean/main"]
+      r.code? 0; r.says ["2 things are named main. Here is each.", "one/Main.lean/main", "two/Main.lean/main"]
       -- Test data with modules of the same name. Its package cannot import the ones above, if a manifest says so.
       let needs (dirs : List String) := "{\"packages\":[" ++ ",".intercalate (dirs.map fun d => s!"\{\"type\":\"path\",\"dir\":\"{d}\"}") ++ "]}"
       p.write "data/lakefile.toml" "name = \"data\"\n"
@@ -221,7 +221,7 @@ def lean : Suite where
       expectEq "one that imports nothing of it does not matter" ((← texts j "open_because").filter (has · "Other")) []
       expectEq "one that does not write it does not matter" ((← texts j "open_because").filter (has · "Quiet")) []
       -- A name with a `*` also stands for those of a file that nobody read.
-      let r ← p.run ["ask", "Toy.big*", "--to", "Toy.alone"]; r.opens; r.says ["? not known", "cases/Late.lean is not built"]
+      let r ← p.run ["ask", "Toy.big*", "--to", "Toy.alone"]; r.opens; r.says ["? not known", "4 files of Lean are not built as the source is now: cases/Late.lean, cases/Later.lean"]
       let r ← p.run ["ask", "Toy.big*", "--to", "Toy.pick"]; r.whole; r.says ["? no\n", "basis: what Lean compiled"]; r.silent "This is about calls"
       discard <| p.answer 3 ["ask", "Toy.big*", "--to", "Toy.pick*"]
       discard <| p.answer 0 ["ask", "Toy.big", "--to", "Toy.pick*"]
@@ -337,7 +337,7 @@ def page : String := \"\n# In a text\n#guard nothing\nexample of a text\n\"\n"
       reaches (← p.answer 0 ["ask", "quoted", "--back"]) "declaration:finds"
       -- Two private names that look alike keep what tells them apart.
       let r ← p.run ["ask", "twin"]
-      r.code? 1; r.says ["2 things are named twin. Which one?", "declaration:Toy.Forget/twin", "declaration:Toy.Side/twin"]
+      r.code? 0; r.says ["2 things are named twin. Here is each.", "Toy.Forget/twin", "Toy.Side/twin"]
       -- The file itself is a user, and it leads to what is not known.
       openFor (← p.answer 3 ["ask", "pkg/src/Toy/Forget.lean"]) by_
       -- It cannot import this one.

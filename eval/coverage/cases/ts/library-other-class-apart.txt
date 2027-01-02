@@ -23,3 +23,5 @@ declare module "node:events" {
 form: a stream of another kind
 true: no
 compile: yes
+cause: ts-library-calls
+note: what a library can keep is one place for the whole library. Both streams are given to it, and no row says that a stream keeps what it gets only in itself. So the answer is yes, only if a library runs what it was given

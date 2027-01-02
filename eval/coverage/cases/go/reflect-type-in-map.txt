@@ -11,3 +11,4 @@ func main() { start() }
 form: reflect makes a value of a type that is kept in a map, and json fills it
 true: yes
 issue: #1959
+cause: go-reflect

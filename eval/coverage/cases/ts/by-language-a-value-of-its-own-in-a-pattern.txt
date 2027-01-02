@@ -1,0 +1,9 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+export function start() { let f: () => void; ({ f = target } = {} as { f?: () => void }); f() }
+on = true
+start()
+== case
+form: the language makes the call: a value of its own in a pattern
+true: yes

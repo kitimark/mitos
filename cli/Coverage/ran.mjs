@@ -11,9 +11,10 @@ import path from "node:path";
 
 const [app, project, ...folders] = process.argv.slice(2);
 const root = fs.realpathSync(project);
-const ts = createRequire(app + "/js/main.js")("typescript");
+const ts = createRequire(app + "/main.ts")("typescript");
 // The names have to be the ones of the reader. Nothing else here is shared with it.
-const { Names, isBody } = await import(app + "/js/names.js");
+const { Project } = await import(app + "/project.ts");
+const project_ = new Project(root);
 
 const out = path.join(root, ".ran");
 fs.mkdirSync(out);
@@ -46,9 +47,18 @@ const recorder = `;(globalThis as any).__ran ??= (() => {
 
 const files = execFileSync("git", ["-C", root, "ls-files", "-co", "--exclude-standard"], { encoding: "utf8" }).split("\n")
   .filter((f) => /\.[cm]?tsx?$/.test(f) && !/\.d\.[cm]?ts$/.test(f));
-const stems = new Map();
-for (const f of files) stems.set(Names.stem(f), (stems.get(Names.stem(f)) ?? 0) + 1);
-const names = new Names(root, new Set([...stems].filter(([, n]) => n > 1).map(([s]) => s)));
+/** The names of a function or a class at this place, its own one first, and whether it has one that a person types. */
+function namesOf(file, start) {
+  if (!project_.files.has.has(file)) return undefined;
+  project_.open(project_.files.confOf(file), [file]);
+  const sf = project_.sourceOf(file), all = project_.namesOf(sf);
+  const find = (n) => ((ts.isFunctionLike(n) || ts.isClassLike(n)) && n.getStart(sf) === start && all.at(n) ? n : ts.forEachChild(n, (c) => (c.pos <= start && start < c.end ? find(c) : undefined)));
+  const n = find(sf), own = n && all.at(n);
+  if (!own) return undefined;
+  let up = n;
+  while (up && (!all.at(up) || all.at(up).kind === "inner")) up = up.parent;
+  return { named: own.kind !== "inner", names: [...new Set([own.shown, all.at(up ?? sf).shown])] };
+}
 
 const functions = [];
 const isAsync = (n) => n.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) ?? false;
@@ -72,7 +82,8 @@ function rewrite(file) {
     if (!mine) return 0;
     if (!numbers.has(c)) {
       const line = sf.getLineAndCharacterOfPosition(c.getStart(sf)).line + 1;
-      functions.push([isBody(c) && !names.isNamed(c) ? "inner" : "named", `${file}:${line}`, ...new Set([names.value(c), ...names.of(c)])].join("\t"));
+      const own = namesOf(file, c.getStart(sf));
+      functions.push([own?.named ? "named" : "inner", `${file}:${line}`, ...(own?.names ?? [])].join("\t"));
       numbers.set(c, functions.length);
     }
     return numbers.get(c);

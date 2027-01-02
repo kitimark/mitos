@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT") }
+declare const g: any
+;(globalThis as any).g = { run() { this.on() } }
+export function start() { g.on = target; g.run() }
+start()
+== case
+form: a value that nothing declares gets a handler, and runs it
+true: yes

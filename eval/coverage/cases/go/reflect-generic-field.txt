@@ -1,0 +1,14 @@
+== a.go
+package main
+import "reflect"
+type C interface{ Run() }
+type A struct{ N int }
+func (*A) Run() { target() }
+type Box[T any] struct { One T }
+func start(c *Box[C]) { c.One.Run() }
+func fill(out any, c C) { *reflect.ValueOf(out).Elem().Field(0).Addr().Interface().(*C) = c }
+func target() { println("HIT") }
+func main() { c := &Box[C]{}; fill(c, &A{}); start(c) }
+== case
+form: a store through the address of a field of a generic struct, which reflection gave
+true: yes

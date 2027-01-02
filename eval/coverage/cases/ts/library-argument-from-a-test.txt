@@ -1,0 +1,12 @@
+== a.ts
+function target() { console.log("HIT") }
+export class Base { cmp() { target() } }
+export function start(b: Base) { b.cmp() }
+== a.test.ts
+import { Base, start } from "./a.ts"
+start(new Base())
+== case
+form: a function of a library gets an object, and only a test and the users of the library call it
+true: yes
+truth: hand
+note: node a.test.ts prints HIT. The program a.ts itself calls nothing

@@ -9,7 +9,8 @@ public section
 What the reader for TypeScript says of small pages that send HTTP requests, against what a server saw when they ran in Node.
 
 `testdata/pages/pages.ts` makes the pages, one for each form that real code has and then some by chance, and `run.ts` runs them. Two things count. An operation that is
-called known has to be among the requests of its page. A request that is not among the known ones has to be under a hole. How many are known is no matter here.
+called known has to be among the requests of its page, or to be one that its code writes: a variable that is set twice has both addresses, since the core has no order. So each part
+of its path, and its method, has to stand in the code. A request that is not among the known ones has to be under a hole. How many are known is no matter here.
 -/
 
 namespace CliTest.Suite
@@ -34,17 +35,25 @@ private def fits (op seen : String) : Bool :=
 private def pageOf (name : String) : Option String :=
   (name.dropPrefix? "src/").map fun rest => (rest.takeWhile fun c => c.isAlphanum).copy
 
+/-- Whether the code of a page writes each part of this operation. `code k` is the text of its files. -/
+private def written (code : String) (op : String) : Bool :=
+  let inCode (x : String) : Bool := (code.splitOn x).length > 1
+  match op.splitOn " " with
+  | [m, path] => (m == "GET" || inCode m || inCode m.toLower) && ((path.splitOn "/").all fun s => s == "" || s == "{}" || s == "{prefix}" || inCode s)
+  | _ => false
+#guard written "fetch('/k1/' + 'a', { method: 'PUT' })" "PUT /k1/a" && !written "fetch('/k1/a')" "GET /k1/b" && !written "fetch('/k1/a')" "PUT /k1/a"
+
 /-- What is wrong with what `mitos` says of these pages, and how many requests it knows. -/
-private def compare (found : Found) (seen : List (String × String)) : List String × Nat :=
+private def compare (found : Found) (code : String → String) (seen : List (String × String)) : List String × Nat :=
   let sends := found.links.filter fun l => l.rel == "sends"
   let holes := found.holes.filter fun h => h.rel == "sends"
   let known (k : String) := unique ((sends.filter fun l => pageOf l.src == some k).map (·.dst))
   let covers (k op : String) := holes.any fun h => h.src.name?.any (pageOf · == some k) && match h.dst with
-    | .group g => g == "ts: HTTP operations" || g == s!"ts: HTTP operations with {(op.splitOn " ").headD ""}"
+    | .group g => g == "ts: operations of HTTP" || g == s!"ts: {(op.splitOn " ").head!} operations of HTTP"
     | .any => true
     | .name n => fits n op
   let pages := unique (seen.map (·.1) ++ sends.filterMap (pageOf ·.src))
-  let wrong := pages.flatMap fun k => ((known k).filter fun op => !seen.any fun (p, s) => p == k && fits op s).map fun op => s!"{k}: {op} is said to be sent, and it never was"
+  let wrong := pages.flatMap fun k => ((known k).filter fun op => !written (code k) op && !seen.any fun (p, s) => p == k && fits op s).map fun op => s!"{k}: {op} is said to be sent, and it never was"
   let silent := (seen.filter fun (k, s) => !(known k).any (fits · s) && !covers k s).map fun (k, s) => s!"{k}: {s} was sent, and nothing says so"
   (wrong ++ silent, (seen.filter fun (k, s) => (known k).any (fits · s)).length)
 
@@ -64,10 +73,13 @@ def pages : Suite where
       expectEq "no page lacks a name" ((ran.err.splitOn "\n").filter (·.contains "is not defined")) []
       let seen := (ran.out.splitOn "\n").filterMap fun l => match l.splitOn " " with | k :: rest@(_ :: _) => some (k, " ".intercalate rest) | _ => none
       let onDisk := ((← p.git #["ls-files", "-co", "--exclude-standard"]).splitOn "\n").filter (· != "")
-      let found ← ts.read p.dir.toString onDisk []
+      let [(_, found)] ← readCore [ts] p.dir.toString onDisk [] false false | throw (.userError "the reader says more than one thing")
       expectEq "it is read" found.failed none
-      let (bad, known) := compare found seen
-      expectEq "nothing wrong and nothing silent" bad []
+      let src := p.dir / "src"
+      let files ← (← src.readDir).toList.mapM (m := IO) fun f => return (f.fileName, ← if ← f.path.isDir then pure "" else IO.FS.readFile f.path)
+      let code := Std.HashMap.ofList ((unique (files.filterMap fun (f, _) => pageOf ("src/" ++ f))).map fun k => (k, String.join ((files.filter fun (f, _) => pageOf ("src/" ++ f) == some k).map (·.2))))
+      let (bad, known) := compare found (code.getD · "") seen
+      expectEq "nothing silent, and nothing that the code does not write" bad []
       expect s!"it knows some" (known ≥ least) s!"{known} of {seen.length} requests are known, and {least} were"
     try_ "one page for each form" ["0"] 100
     for (files, what) in [("2", "in another file"), ("3", "behind an index file"), ("4", "behind an index file, and each class in a file of its own")] do

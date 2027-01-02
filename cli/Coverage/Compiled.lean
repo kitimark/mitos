@@ -181,7 +181,7 @@ private def goJudge (found : Cli.Found) (calls : List Call) : List Call × List 
   let holes := found.parts.flatMap (·.holes)
   (lost, lost.filter fun (a, b) => holes.any (·.covers found.inside ⟨"uses", a, b, ""⟩))
 
-private def leanRels := ["states", "computes", "proves", "names", "runs"]
+private def leanRels := ["states", "computes", "proves", "names", "runs", "uses"]
 
 /-- Lean copies small functions into others and keeps no word of it, so any way counts. A call is behind a hole if the caller gets to one that can lead to it. -/
 private def leanJudge (found : Cli.Found) (calls : List Call) : List Call × List Call :=
@@ -209,7 +209,7 @@ def compare (language checkout : String) : IO UInt32 := do
   let some l := languages.find? (·.name == language) | throw (.userError s!"there is no such check for {language}. There is one for {", ".intercalate (languages.map (·.name))}")
   let some r := Cli.readers.find? (·.name == language) | throw (.userError s!"no reader is named {language}")
   let files ← Cli.files root
-  let found ← r.read root files []
+  let found ← r.found root files
   if let some why := found.failed then throw (.userError s!"the reader failed: {why}")
   let all ← l.calls root files
   let calls := l.named found all

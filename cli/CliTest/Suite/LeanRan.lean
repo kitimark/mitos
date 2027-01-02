@@ -91,18 +91,19 @@ def leanRan : Suite where
         ("a macro that writes the syntax of an elaborator", "size", "textWrapped"), ("a tactic with a part that is optional", "depth", "deepest"),
         ("a command", "count", "made"), ("a parser that is written by hand", "height", "handed")] do
       p.case name do
-        let j ← p.answer 3 ["ask", user, "--to", value]
-        openFor j "can run an elaborator or a macro of the project"
-        openFor (← p.answer 3 ["ask", value, "--back"]) s!"{if user == "text_eq" then "text" else user} can run"
-        openFor (← p.answer 3 ["ask", user]) "can run an elaborator"
-    p.case "a name in a text, an extension, and a deriving handler" do
-      for (user, name, why) in [("found", "looked", "which name that looked up"), ("remembers", "noticed", "what that found in an extension"), ("instMadeTwo", "maker", "a deriving handler")] do
+        expectEq "forward" (← text (← p.answer 0 ["ask", user, "--to", value]) "leads") "yes"
+        reaches (← p.answer 0 ["ask", value, "--back"]) s!"declaration:{user}"
+    p.case "the only deriving handler of a class" do
+      expectEq "forward" (← text (← p.answer 0 ["ask", "instMadeTwo", "--to", "maker"]) "leads") "yes"
+      reaches (← p.answer 0 ["ask", "maker", "--back"]) "declaration:instMadeTwo"
+    p.case "a name in a text, and an extension" do
+      for (user, name, why) in [("found", "looked", "which name that looked up"), ("remembers", "noticed", "noticed is registered in kept")] do
         openFor (← p.answer 3 ["ask", user, "--to", name]) why
-        openFor (← p.answer 3 ["ask", name, "--back"]) s!"{user} can"
+        openFor (← p.answer 3 ["ask", name, "--back"]) (if user == "remembers" then why else s!"{user} can")
       discard <| p.answer 0 ["ask", "free"]
     p.case "what an attribute of Lean ties to a syntax or to a stage" do
       reaches (← p.answer 0 ["ask", "quoted"]) "declaration:checked"
-      openFor (← p.answer 3 ["ask", "byCbv", "--to", "cbvSealed"]) "cbvSealed is a cbv_simproc"
+      openFor (← p.answer 3 ["ask", "byCbv", "--to", "cbvSealed"]) "cbvSealed is a simproc"
       discard <| p.answer 0 ["ask", "bySimp"]
     p.case "an option of the project" do
       reaches (← p.answer 0 ["ask", "first"]) "declaration:loudly"
@@ -117,8 +118,22 @@ def leanRan : Suite where
     p.case "a notation, and a word that only looks like the syntax" do
       reaches (← p.answer 0 ["ask", "noted"]) "declaration:plainly"
       discard <| p.answer 0 ["ask", "apart"]
-      for n in ["noted", "apart"] do
-        let j ← p.answer 3 ["ask", "size", "--back"]
-        expect s!"{n} has no hole" ((← texts j "open_because").all (!has · s!"{n} can run"))
+      for n in ["noted", "apart"] do noReach (← p.answer 0 ["ask", "size", "--back"]) s!"declaration:{n}"
+    p.case "a class with two deriving handlers" do
+      p.write "K/Second.lean" "import K.Syntax\nopen Lean Elab\ndef nameOf (n : Name) : Name := n\ninitialize registerDerivingHandler (nameOf ``Made) fun _ => return false\n"
+      p.write "K/Third.lean" "import K.Second\nstructure Three where\n  n : Nat\nderiving Made\n"
+      discard <| must p.dir "lake" #["build"]
+      openFor (← p.answer 3 ["ask", "instMadeThree", "--to", "maker"]) "a deriving handler"
+    -- A symbol is the only name that both languages have, and it is no name of a declaration.
+    let yes (p : Project) (a b : String) : CheckM Unit := do expectEq s!"{a} to {b}" (← text (← p.answer 0 ["ask", a, "--to", b]) "leads") "yes"
+    (← c.project "lean-c" [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"), ("mitos.toml", "use = [\"lean\", \"c\"]\n"),
+      ("lakefile.toml", "name = \"k\"\ndefaultTargets = [\"L\"]\n[[lean_lib]]\nname = \"L\"\n"),
+      ("L.lean", "@[export l_back] def target (n : UInt32) : UInt32 := n + 1\n@[extern \"l_go\"] opaque start (n : UInt32) : UInt32\ndef caller (n : UInt32) : UInt32 := start n\n"),
+      ("a.c", "unsigned l_back(unsigned);\nunsigned l_go(unsigned n) { return l_back(n); }\n")]) |> fun p => p.case "from Lean to C and back" do
+      discard <| must p.dir "lake" #["build"]
+      for a in ["start", "caller", "l_go"] do yes p a "target"
+    (← c.project "go-c" [("mitos.toml", "use = [\"grpc\", \"c\"]\n"), ("go.mod", "module x\n\ngo 1.21\n"), ("a.c", "int back(void);\nint run(void) { return back(); }\n"),
+      ("main.go", "package main\n\n// int run(void);\nimport \"C\"\n\n//export back\nfunc back() C.int { return inner() }\n\nfunc inner() C.int { return 3 }\n\nfunc main() { C.run() }\n")]) |> fun p =>
+      p.case "from C to Go" do yes p "run" "inner"
 
 end CliTest.Suite

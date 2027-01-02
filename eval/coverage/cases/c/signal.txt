@@ -1,0 +1,8 @@
+== a.c
+#include "head.h"
+#include <signal.h>
+static void h(int s) { target(); }
+void start(void) { signal(SIGUSR1, h); raise(SIGUSR1); }
+== case
+form: signal
+true: yes

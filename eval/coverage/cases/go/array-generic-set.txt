@@ -1,0 +1,10 @@
+== a.go
+package main
+type pair [2]func()
+func put[T ~[2]func()](f func()) (s T) { s[0] = f; return s }
+func start() { p := put[pair](target); p[0]() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: an array of a type parameter, where a generic function writes an element
+true: yes

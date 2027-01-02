@@ -137,7 +137,7 @@ Lean.Compiler.LCNF.Decl.save --back --direct --use lean	Lean.Compiler.LCNF.Decl.
 Lean.Compiler.LCNF.Decl.save --back --direct --use lean	Lean.Compiler.LCNF.Decl.noinlineAttr	apart
 Lean.recordExtraModUseFromDecl --back --direct --use lean	COMPLETE	open
 Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Compiler.CSimp.replaceConstant?	reached
-Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Compiler.LCNF.checkTemplateVisibility.go	open
+Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Compiler.LCNF.checkTemplateVisibility	open
 Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Meta.Grind.detectGeneralizedPatterns?	reached
 Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Meta.Grind.getExtension?	reached
 Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Meta.Grind.mkGrindAttr	reached
@@ -145,7 +145,7 @@ Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Meta.Simp.recordS
 Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Meta.Sym.Simp.getSymSimpExtension?	reached
 Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Meta.expandCoe	reached
 Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Meta.getSimpExtension?	reached
-Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Meta.wrapInstance.go	open
+Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Meta.wrapInstance	open
 Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.mkFreshMVarId	open
 Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.ImportedModule	open
 Lean.Environment.addDeclCore --back --direct --use lean	COMPLETE	reached
@@ -187,7 +187,7 @@ Lean.Meta.mkCongrSimp? --back --direct --use lean	Lean.Meta.NormCast.getSimpArgs
 Lean.Meta.mkCongrSimp? --back --direct --use lean	Lean.Meta.getUInt8Value?	apart
 Lean.Meta.mkCongrSimp? --back --direct --use lean	Lean.Meta.SimpExtensionMap	apart
 Lean.Meta.whnfImp --back --direct --use lean	COMPLETE	open
-Lean.Meta.whnfImp --back --direct --use lean	Lean.Meta.whnfImp.whnfUncached	open
+Lean.Meta.whnfImp --back --direct --use lean	Lean.Meta.whnf	open
 Lean.Meta.whnfImp --back --direct --use lean	Lean.Meta.unfoldTarget	open
 Lean.Meta.whnfImp --back --direct --use lean	Lean.Meta.evalExpr'	open
 Lean.Compiler.LCNF.shouldGenerateCode --back --direct --use lean	COMPLETE	reached

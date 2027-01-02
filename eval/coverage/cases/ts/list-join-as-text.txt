@@ -1,0 +1,9 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+const o: any = [1]
+o.join = target
+function start() { return `${o}` }
+start()
+== case
+form: the text of a list comes from its own join
+true: yes

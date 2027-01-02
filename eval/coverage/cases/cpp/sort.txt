@@ -1,0 +1,7 @@
+== a.cpp
+#include "head.h"
+#include <algorithm>
+void start() { int v[] = {3, 1, 2}; std::sort(v, v + 3, [](int a, int b) { target(); return a < b; }); }
+== case
+form: std::sort with a lambda
+true: yes

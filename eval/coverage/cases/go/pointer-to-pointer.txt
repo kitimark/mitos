@@ -1,0 +1,8 @@
+== a.go
+package main
+func start() { f := func() {}; p := &f; q := &p; **q = target; f() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: pointer to pointer
+true: yes

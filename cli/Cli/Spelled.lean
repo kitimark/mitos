@@ -82,13 +82,18 @@ def filesNamed (files : List String) (path : String) : List String :=
 /-- A name with the whole import path of Go, in the form of the readers. `mods` has the path and the folder of each module. -/
 def fromImport (mods : List (String × String)) (a : String) : Option String :=
   let fits := mods.filter fun (m, _) => m != "" && (a.startsWith (m ++ "/") || a.startsWith (m ++ "."))
-  (fits.mergeSort fun x y => x.1.length ≥ y.1.length).head?.map fun (m, dir) =>
+  -- The package at the root of `x.dev/raft/v3` is `raft` in the code, and `v3` here.
+  let atRoot := mods.findSome? fun (m, dir) => match dir, (m.splitOn "/").reverse with
+    | "", v :: p :: _ => if v.startsWith "v" && v.length > 1 && (v.drop 1).all Char.isDigit then (a.dropPrefix? (p ++ ".")).map fun rest => s!"{v}.{rest}" else none
+    | _, _ => none
+  (·.or atRoot) <| (fits.mergeSort fun x y => x.1.length ≥ y.1.length).head?.map fun (m, dir) =>
     let rest := (a.drop m.length).copy
     if dir != "" then dir ++ rest else if rest.startsWith "/" then (rest.drop 1).copy else (m.splitOn "/").getLastD "" ++ rest
 
 #guard let mods := [("x.dev/shop", ""), ("x.dev/shop/api", "api/go")]
   fromImport mods "x.dev/shop/app.Server.Get" == some "app.Server.Get" && fromImport mods "x.dev/shop.Run" == some "shop.Run" &&
     fromImport mods "x.dev/shop/api/v1.Get" == some "api/go/v1.Get" && fromImport mods "x.dev/shopping.Get" == none
+#guard fromImport [("x.dev/raft/v3", "")] "raft.step" == some "v3.step" && fromImport [("x.dev/raft", "")] "raft.step" == none
 
 /-- An operation of HTTP as people write it: `/rules/:id`, `get /rules/{id}/` and `GET /files/{path...}`. Without a method it is one for each. -/
 def requestOf (asked : String) : Option (Option String × String) :=
@@ -142,8 +147,12 @@ def Wired.others (w : Wired) (homes : Homes) (mods : List (String × String)) (a
   let sent := (w.requests asked).1
   if !sent.isEmpty then sent else if a.contains '*' then [] else
     let look (n : Option String) : List State := (n.map w.look).getD []
-    let inFile := unique <| (cuts a).flatMap fun (path, name) => (filesNamed w.files path).flatMap fun f =>
-      (w.look name).filter fun s => !homes.unknown s.name && homes.inArea { at_ := f, isFile := true } s.name
+    -- The file comes first: another file can have the whole name, and this one a private `a.b` that is shown with its module.
+    let inFile := unique <| (cuts a).flatMap fun (path, name) =>
+      let fits := (w.spots.map fun (p, n) => (⟨p, n⟩ : State)).filter (w.fits name)
+      (filesNamed w.files path).flatMap fun f =>
+        let here := fits.filter fun s => !homes.unknown s.name && homes.inArea { at_ := f, isFile := true } s.name
+        firstOf [here.filter (·.name == (w.part name).2), here]
     let slash := let ps := (withDots a).splitOn "/"; "/".intercalate (ps.dropLast.dropLast ++ [".".intercalate (ps.drop (ps.length - 2))])
     firstOf [inFile, look (some a), look (fromImport mods a), look (some (withDots a)), look (some ((withDots a).replace ":" ".")), look (some slash)]
 

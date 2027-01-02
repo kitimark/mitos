@@ -1,0 +1,15 @@
+== a.c
+#include "head.h"
+#include <pthread.h>
+struct job { pthread_t t; void *r; };
+static void *work(void *p) { return (void *)target; }
+static void wait_for(struct job *j) { pthread_join(j->t, &j->r); }
+void start(void) {
+  struct job j;
+  pthread_create(&j.t, 0, work, 0);
+  wait_for(&j);
+  ((void (*)(void))j.r)();
+}
+== case
+form: a function that a thread gives back into a field
+true: yes

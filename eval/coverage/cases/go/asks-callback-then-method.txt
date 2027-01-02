@@ -1,0 +1,26 @@
+== a.go
+package main
+
+import (
+	"context"
+	"database/sql/driver"
+	"fmt"
+)
+
+type V struct{}
+
+func (V) Value() (driver.Value, error) { target(); return nil, nil }
+
+type key struct{}
+
+func start() {
+	ctx := context.WithValue(context.Background(), key{}, V{})
+	fmt.Sprint(ctx.Value(key{}).(driver.Valuer).Value())
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: the project itself calls a method of a value that a library kept for it
+true: yes

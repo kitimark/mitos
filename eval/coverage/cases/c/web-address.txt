@@ -1,0 +1,9 @@
+== a.c
+#include "head.h"
+#include <stdlib.h>
+/* A text with an address goes to a function that nobody knows. That sends nothing here, and it must not stop the answer. */
+typedef int (*log)(const char *);
+void start(void) { log l = (log)strtoul("0", 0, 10); if (l) l("https://example.test/a"); target(); }
+== case
+form: an address of the web in a text for an unknown function
+true: yes

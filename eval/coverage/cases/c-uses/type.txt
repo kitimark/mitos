@@ -1,0 +1,7 @@
+== a.c
+struct target { int a; }; // target
+void start(void) { struct target x; (void)x; }
+== case
+form: a type of a local variable
+true: yes
+asks: name

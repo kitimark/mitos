@@ -1,0 +1,26 @@
+== a.go
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+)
+
+func target(http.ResponseWriter, *http.Request) { println("HIT") }
+
+func look(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/a" {
+		target(w, r)
+	}
+}
+
+func main() {
+	r := httptest.NewRequest("GET", "/a", nil)
+	reflect.ValueOf(look).Call([]reflect.Value{reflect.ValueOf(httptest.NewRecorder()), reflect.ValueOf(r)})
+}
+== case
+form: a function that compares the path by itself, and nobody says that it is a handler
+true: yes
+start: * /a
+cause: http-by-hand

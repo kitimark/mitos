@@ -176,8 +176,12 @@ private def still : List String := ["Acts.instBEqFoo", "Acts.Foo.two", "Acts.Foo
   "Acts.slow_fast", "Acts.gauge_low", "Acts.self", "Acts.held", "Acts.big_four", "near"]
 
 /-- Names that could act in each file, as far as the reader can tell. -/
-private def always : List String := ["Acts.min_seven", "Acts.midText", "Acts.natMid", "Acts.addOdd", "Acts.hiddenOne", "Acts.noted", "Acts.marked", "Acts.inner", "Acts.close", "Acts.later", "Acts.nested", "Acts.keptOne", "Acts.turned_eq", "Acts.turned_both", "Acts.hidA", "Acts.hidB", "Acts.pad3", "Acts.documented", "Acts.Inside.markedInside",
-  "Acts.Inside.markedBehind", "Acts.real"]
+private def always : List String := ["Acts.min_seven", "Acts.midText", "Acts.natMid", "Acts.addOdd"]
+
+/-- Names that no file here can use without writing something that it does not have: an attribute that keeps nothing in the compiled file, a syntax that the file does not have,
+and a theorem for `grind` about a function that the file does not get to. -/
+private def never : List String := ["Acts.hiddenOne", "Acts.noted", "Acts.marked", "Acts.inner", "Acts.close", "Acts.later", "Acts.nested", "Acts.keptOne", "Acts.turned_eq",
+  "Acts.turned_both", "Acts.hidA", "Acts.hidB", "Acts.pad3", "Acts.documented", "Acts.Inside.markedInside", "Acts.Inside.markedBehind", "Acts.real"]
 
 def leanActs : Suite where
   name := "LeanActs"
@@ -214,6 +218,10 @@ def leanActs : Suite where
       for n in always do
         let why ← opens n
         for f in ["Acts/Plain.lean has an example or a command", "notes/None.lean is not built"] do expect s!"{n}: {f}" (why.any (·.startsWith f))
+    p.case "a name that nothing in the file leads to" do
+      for n in never do
+        let why ← opens n
+        for f in ["Acts/Plain.lean has an example or a command", "notes/None.lean is not built"] do expect s!"{n}: {f}" (!why.any (·.startsWith f))
     p.case "a file that is not built also has what another one writes that it imports" do
       -- Only `First` has `made`, and only `Second` has `big`. The theorem needs both.
       let why ← opens "Acts.big_made"
@@ -258,6 +266,28 @@ def leanActs : Suite where
       discard <| must p.dir "lake" #["build"]
       expect "in a built file" ((← opens "quietly").any (·.startsWith "Acts/Search.lean has an example"))
       p.remove "Acts/Search.lean"
+    p.case "a syntax that looks through all declarations, in a pattern and in what a macro makes" do
+      p.write "Acts/Scan.lean" ("import Lean\nimport Acts.Quiet\nopen Lean Elab Command\nsyntax (name := scanCmd) \"scan_all \" term : command\n" ++
+        "@[command_elab scanCmd] def elabScan : CommandElab\n  | `(scan_all $_) => do\n    let n := (← getEnv).constants.fold (fun k _ _ => k + 1) 0\n    if n == 0 then throwError \"none\"\n  | _ => throwUnsupportedSyntax\n")
+      discard <| must p.dir "lake" #["build"]
+      expectEq "who only asks for the syntax" (← opens "quietly") []
+      p.write "Acts/Scan2.lean" "import Acts.Scan\nopen Lean Elab Command\ndef scanned (t : TSyntax `term) : CommandElabM (TSyntax `command) := `(scan_all $t)\n"
+      discard <| must p.dir "lake" #["build"]
+      expect "who makes it" ((← opens "quietly").any (·.startsWith "scanned can run an elaborator"))
+      for f in ["Acts/Scan.lean", "Acts/Scan2.lean"] do p.remove f
+    p.case "a command that looks through all declarations" do
+      p.write "Acts/Look.lean" ("import Lean\nopen Lean Elab Command\nsyntax (name := countCmd) \"#count_all\" : command\n" ++
+        "def countAll : CommandElabM Nat := return (← getEnv).constants.fold (fun k _ _ => k + 1) 0\n@[command_elab countCmd] def elabCount : CommandElab := fun _ => do logInfo m!\"{← countAll}\"\n")
+      p.write "Acts/Looked.lean" "import Acts.Look\nimport Acts.Quiet\n#count_all\n"
+      discard <| must p.dir "lake" #["build"]
+      expectEq "who looks" (← opens "quietly") ["Acts/Looked.lean has a command that looks through all declarations"]
+      p.write "Acts/Looked.lean" "import Acts.Look\nimport Acts.Quiet\nopen Lean Elab Command in\nrun_cmd logInfo m!\"{← countAll}\"\n"
+      discard <| must p.dir "lake" #["build"]
+      expectEq "a function that looks" (← opens "quietly") ["Acts/Looked.lean has a command that looks through all declarations"]
+      p.write "Acts/Looked.lean" "import Acts.Look\nimport Acts.Quiet\n"
+      discard <| must p.dir "lake" #["build"]
+      expectEq "and only the command" (← opens "quietly") []
+      for f in ["Acts/Look.lean", "Acts/Looked.lean"] do p.remove f
     p.case "a command that is not at the margin" do
       p.write "Acts/Place.lean" "structure Spot where\n  at_ : Nat\ninstance spotAdd : Add Spot := ⟨fun a _ => a⟩\n"
       for (what, text) in [("below a section", "noncomputable section\n  variable (x : Spot) (h : x + x = x)\nend\n"), ("behind a section", "section variable (x : Spot) (h : x + x = x)\nend\n"),

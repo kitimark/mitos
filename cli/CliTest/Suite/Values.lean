@@ -1,6 +1,7 @@
 module
 
 public import CliTest.Suite.Grpc
+public import Ir.Facts
 
 public section
 
@@ -17,6 +18,8 @@ private structure Kept where
   called : List String
   /-- The functions that it must not be said to reach. -/
   never : List String := []
+  /-- What the answers are not sure of, since code outside of the project decides it. -/
+  opens : String := ""
   code : String
 
 private def cases : List Kept := [
@@ -88,6 +91,8 @@ func result() {}
 func namedResult() {}" },
   { says := "a slice, a map and a channel", caller := "Many.Run", called := ["inSlice", "copied", "inMap", "inChan"], code := "
 type Many struct { s []func(); m map[string]func(); c chan func() }
+func NewMany() *Many { return &Many{m: map[string]func(){}, c: make(chan func(), 1)} }
+func newMany() *Many { return &Many{m: map[string]func(){}, c: make(chan func(), 1)} }
 func (m *Many) add() {
 	m.s = append(m.s, inSlice); m.m[\"a\"] = inMap; m.c <- inChan
 	s := make([]func(), 1); m.s = s; copy(s, []func(){copied})
@@ -120,6 +125,7 @@ type Doer interface{ With(f func()) func() }
 type Do struct{}
 func (Do) With(f func()) func() { f(); return returned }
 func AskDoer(d Doer) { d.With(argument)() }
+func askDo() { AskDoer(Do{}) }
 func argument() {}
 func returned() {}" },
   { says := "a function that is given a function through a value", caller := "Chain.Run", called := ["next"], code := "
@@ -206,6 +212,7 @@ func collected() {}" },
 type Raw struct{ syscall.RawConn }
 func (Raw) Control(f func(uintptr)) error { f(0); return nil }
 func useRaw(c syscall.RawConn) { c.Control(controlled) }
+func rawly() { useRaw(Raw{}) }
 func controlled(uintptr) {}" },
   { says := "a method that a struct has from an interface inside of it", caller := "actOn", called := ["Impl.Act"], code := "
 type Acting interface{ Act() }
@@ -237,14 +244,17 @@ func waved() {}" },
   { says := "the same in the standard library", caller := "listens", called := ["paged"], code := "
 type Page struct{ http.HandlerFunc }
 func NewPage() Page { return Page{paged} }
-func listens(p Page) { http.Handle(\"/\", p) }
+func listens(p Page) { http.ListenAndServe(\"\", p) }
+func listening() { listens(NewPage()) }
 func paged(http.ResponseWriter, *http.Request) {}" },
   { says := "new of a value", caller := "Ptr.Run", called := ["pointed"], code := "
 type Ptr struct{ p *func() }
 func NewPtr() Ptr { return Ptr{new(pointed)} }
 func (p Ptr) Run() { (*p.p)() }
 func pointed() {}" },
-  { says := "a function in a panic", caller := "catches", called := ["thrown"], code := "
+  { says := "a function in a panic", caller := "catches", called := ["thrown"],
+    -- A library can panic with what the project gave it, as `template.Must(t, err)` does with an error. So `recover` can give back that, and a library here gives functions.
+    opens := "calls a function that code outside of the project gives", code := "
 func throws() { defer catches(); panic(thrown) }
 func catches() { recover().(func())() }
 func thrown() {}" },
@@ -276,7 +286,7 @@ type Feet int
 func (Feet) Size() {}
 type Text string
 func (Text) Size() {}
-func measures() { measure(Meters(1)) }
+func measures() { measure(Meters(1)); measure(Feet(1)) }
 func measure[T interface { ~int; Size() }](n T) { n.Size() }" },
   { says := "a method of a constraint for a pointer to another parameter", caller := "loads", called := ["Conf.Set"], code := "
 type Conf struct{}
@@ -298,13 +308,22 @@ def values : Suite where
     let p ← c.project "values" [("go.mod", "module example.test/v\n\ngo 1.26.0\n"), ("v.go", goFile imports (cases.map (·.code)))]
     for k in cases do
       p.case k.says do
+        let opens (j : Lean.Json) : CheckM Unit := unless k.opens == "" do openFor j k.opens
         let j ← p.answer 0 (ask k.caller)
+        opens j
         for f in k.called do reaches j s!"code:v.{f}"
         for f in k.never do noReach j s!"code:v.{f}"
-        for f in k.called do reaches (← p.answer 0 (ask f true)) s!"code:v.{k.caller}"
+        for f in k.called do
+          let j ← p.answer 0 (ask f true)
+          reaches j s!"code:v.{k.caller}"; opens j
+    p.case "a function fits a call with its own type" do
+      let sizes : Std.HashMap String (List Ir.Program.Shape) := .ofList [("f", ["1", "(string)()"]), ("g", ["1"]), ("h", ["1", "(?)()"])]
+      -- `g` is one whose type nobody says, and of the last one nothing is known.
+      for (call, want) in [("(string)()", [true, true, true, true]), ("(int)()", [false, true, true, true]), ("1", [true, true, true, true]), ("2", [false, false, false, true])] do
+        expectEq call (["f", "g", "h", "nobody says"].map (Ir.Program.fitting sizes call)) want
     p.case "a rule" do
       p.write "mitos.toml" "use = [\"grpc\"]\n\n[[rule]]\nsays = \"it never runs that\"\nfrom = \"B.Run\"\nnever = [\"v.field\"]\n"
-      let r ← p.run ["rules"]; r.code? 1; r.says ["[BROKEN] it never runs that", "v.B.f", "v.field"]
+      let r ← p.run ["rules"]; r.code? 1; r.says ["[BROKEN] it never runs that", "v.B.Run", "v.field"]
     -- Such a hole is about functions that are kept somewhere. `onlyCalled` is not, so nothing can lead to it unseen.
     p.case "what cannot be followed" do
       p.write "hole.go" (goFile ["reflect", "unsafe"] ["
@@ -316,13 +335,14 @@ func (c *Cast) Run() { c.f() }
 func onlyCalled() {}
 func calls() { onlyCalled() }
 func keepsItself(chan bool) { Reflected(keepsItself) }"])
-      openFor (← p.answer 3 (ask "Reflected")) "hole.go:8 calls a function through reflection"
-      openFor (← p.answer 3 (ask "Pointed")) "hole.go:9 makes a function of an unsafe pointer"
-      openFor (← p.answer 3 (ask "Cast.Run")) "hole.go:11 makes a struct of an unsafe pointer"
-      openFor (← p.answer 3 (ask "field" true)) "through reflection"
-      openFor (← p.answer 3 (ask "T.Value" true)) "through reflection"
-      openFor (← p.answer 3 (ask "keepsItself" true)) "through reflection"
+      openFor (← p.answer 3 (ask "Reflected")) "hole.go:8 calls (reflect.Value).Call"
+      openFor (← p.answer 3 (ask "Pointed")) "hole.go:9 calls a function that"
+      openFor (← p.answer 3 (ask "Cast.Run")) "hole.go:12 calls a function that"
+      openFor (← p.answer 3 (ask "field" true)) "calls (reflect.Value).Call"
+      openFor (← p.answer 3 (ask "T.Value" true)) "calls (reflect.Value).Call"
+      openFor (← p.answer 3 (ask "keepsItself" true)) "calls (reflect.Value).Call"
       reaches (← p.answer 0 (ask "onlyCalled" true)) "code:v.calls"
-      reaches (← p.answer 0 (ask "B.Run")) "code:v.field"
+      -- Reflection can change what each field has.
+      let j ← p.answer 3 (ask "B.Run"); reaches j "code:v.field"; openFor j "calls (reflect.Value).Call"
 
 end CliTest.Suite

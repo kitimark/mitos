@@ -35,20 +35,21 @@ export async function many() { outer: for await (const _ of ag()) { if (_) conti
 "
 
 /-- What really calls what, by hand. Who runs in the loop of `al` and `many` is not known, and `C.g` is a field that is called from `field`. -/
-private def truth : List (String × List String) := [("sync", ["leaf", "sync.func1"]), ("sync.func1", ["leaf"]), ("slow", ["leaf"]), ("wait", ["slow", "other", "late"]),
+private def truth : List (String × List String) := [("sync", ["leaf", "sync.func@2:42"]), ("sync.func@2:42", ["leaf"]), ("slow", ["leaf"]), ("wait", ["slow", "other", "late"]),
   ("gen", ["leaf", "late"]), ("loop", ["gen", "other"]), ("A", ["leaf"]), ("A.m", ["late"]), ("A.g", ["other"]), ("B", ["A", "A.m"]), ("make", ["B", "A.g"]),
   ("fails", ["slow2", "late"]), ("ag", ["leaf", "late"]), ("al", ["late"]), ("C", ["leaf", "other"]), ("C.g", ["late"]), ("field", ["C", "C.g"]),
-  ("dflt", ["leaf", "other", "dflt.func1"]), ("dflt.func1", ["late"]), ("strict", ["strict.func1", "late"]), ("useDflt", ["dflt"]), ("many", ["slow"])]
+  ("dflt", ["leaf", "other", "dflt.func@18:60"]), ("dflt.func@18:60", ["late"]), ("strict", ["strict.func@19:47", "late"]), ("useDflt", ["dflt"]), ("many", ["slow"])]
 
 private def tests := "import * as a from \"./a.ts\"
 a.sync(); await a.wait(); a.loop(); a.make(); await a.fails(); await a.al(); a.field(); a.useDflt(); a.strict(); await a.many()
 "
 
-/-- A getter that the reader does not find, as in `ts/getter-any-other-member` of the coverage. If the reader learns it, this needs another one. -/
+/-- A call that the reader does not find, as in `ts/cast-number-to-any` of the coverage. If the reader learns it, this needs another one. -/
 private def missed := "export function target() { return 1 }
-export interface J { size: number; other: string }
-export function start(x: J) { return x.size }
-export function main() { const x: any = { get size() { return target() } }; start(x) }
+export function main() {
+  Object.defineProperty(Object.prototype, \"zz\", { configurable: true, get: target })
+  return ({} as any).zz
+}
 "
 
 def ran : Suite where
@@ -70,7 +71,7 @@ def ran : Suite where
       let r ← (Coverage.Ran.compare p.dir.toString ["other"] node).toBaseIO
       expect "is an error" (r matches .error _)
     let q ← c.project "ran-missed" (settings ++ [("src/b.ts", missed), ("t.ts", "import { main } from \"./src/b.ts\"\nmain()\n")])
-    group "a getter that the reader lacks" do
+    group "a call that the reader lacks" do
       expectEq "is found" (← Coverage.Ran.compare q.dir.toString ["src"] node) 1
 
 end CliTest.Suite

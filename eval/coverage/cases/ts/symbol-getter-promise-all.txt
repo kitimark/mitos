@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+const o: any = { get [Symbol.iterator]() { target(); return [][Symbol.iterator].bind([]) } }
+function start() { return Promise.all(o) }
+start()
+== case
+form: Promise.all asks for an iterator that a getter gives
+true: yes

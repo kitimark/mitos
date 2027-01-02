@@ -1,0 +1,9 @@
+== a.go
+package main
+func mk() (func(func()), func()) { var g func(); return func(f func()) { g = f }, func() { g() } }
+func start() { set, run := mk(); set(target); run() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: closure returned state
+true: yes

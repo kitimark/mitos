@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT") }
+const run = Object.assign(() => { target() }, { label: "x", other() {} })
+function start() { run() }
+start()
+== case
+form: a call of a function that got members with Object.assign
+true: yes

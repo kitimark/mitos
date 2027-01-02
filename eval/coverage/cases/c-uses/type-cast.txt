@@ -1,0 +1,7 @@
+== a.c
+struct target { int a; }; // target
+int start(void *x) { return ((struct target *)x)->a; }
+== case
+form: a type in a cast
+true: yes
+asks: name

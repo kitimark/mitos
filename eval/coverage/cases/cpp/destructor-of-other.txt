@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+struct A { ~A() { target(); } }; struct B { ~B() {} };
+void start() { B b; }
+void other() { A a; }
+== case
+form: an object that is never built
+true: no

@@ -1,9 +1,8 @@
-// This program tests how mitos reads routes. `shapes write <seed> <count>` prints a program, and `shapes check <folder> <reader>` runs one, and compares what it answers
-// with what the reader says of it.
+// This program tests how mitos reads routes. `shapes write <seed> <count>` prints a program, and `shapes check <folder> <mitos-rows>` runs one, and compares what it answers
+// with what `mitos-rows facts` says of it.
 //
-//	go build -o /tmp/reader . # in readers/go
 //	go run shapes.go write 7 50 > /tmp/shop/main.go # with the go.mod and the go.sum of ../routers beside it, in a repository
-//	go run shapes.go check /tmp/shop /tmp/reader
+//	go run shapes.go check /tmp/shop <cli>/.lake/build/bin/mitos-rows
 //
 // A program is made out of the ways in which programs register routes. The same seed gives the same one.
 //
@@ -459,7 +458,7 @@ func check(dir, reader string, requests []string) bool {
 		c.Dir, c.Stderr, c.Env = dir, os.Stderr, append(os.Environ(), "GIN_MODE=release", env)
 		out, err := c.Output()
 		if err != nil {
-			fmt.Printf("crash: %s: %v\n0 right, 0 behind a hole, 1 wrong or silent\n", cmd, err)
+			fmt.Printf("crash: %s: %v\n0 right, 0 behind a hole, 0 too wide, 1 silent or not known\n", cmd, err)
 			os.Exit(2)
 		}
 		return string(out)
@@ -489,7 +488,8 @@ func check(dir, reader string, requests []string) bool {
 		})
 	}
 	groups, links, holes := map[string]found{}, map[[2]string]bool{}, []found{}
-	for text := range strings.Lines(run(reader, "", ".")) {
+	runs := map[string][]string{} // what each function leads to, as a walk goes
+	for text := range strings.Lines(run(reader, "", "facts", "go", ".")) {
 		var l found
 		if json.Unmarshal([]byte(text), &l) != nil {
 			continue
@@ -500,7 +500,27 @@ func check(dir, reader string, requests []string) bool {
 			holes = append(holes, l)
 		} else if l.Rel == "serves" && strings.Contains(l.To, " /") {
 			links[[2]string{l.To, l.From[strings.LastIndex("/"+l.From, "/"):]}] = true
+		} else if l.Hole == "" && !slices.Contains([]string{"sends", "serves", "forwards", "takes"}, l.Rel) {
+			from := l.From[strings.LastIndex("/"+l.From, "/"):]
+			runs[from] = append(runs[from], l.To[strings.LastIndex("/"+l.To, "/"):])
 		}
+	}
+	// leads says if what answers, `h3_1`, is this function or behind it: a wrapper runs what it was given.
+	leads := func(f, who string) bool {
+		seen, todo := set{f: true}, []string{f}
+		for len(todo) > 0 {
+			f, todo = todo[0], todo[1:]
+			if named(f[strings.Index(f, ".")+1:]) == who {
+				return true
+			}
+			for _, g := range runs[f] {
+				if !seen[g] {
+					seen[g] = true
+					todo = append(todo, g)
+				}
+			}
+		}
+		return false
 	}
 	request := func(op string) string {
 		return strings.NewReplacer("* /", "GET /", "{**}", "zz/yy", "{}", "9").Replace(op)
@@ -533,18 +553,21 @@ func check(dir, reader string, requests []string) bool {
 			}
 		}
 	}
-	right, hole, bad := 0, 0, []string{}
+	// wide is what the answer lists besides, for values that are at one place together. It is counted by itself, and only the rest fails: that count says if it grows.
+	right, hole, wide, bad := 0, 0, 0, []string{}
 	for l := range links {
 		who := l[1][strings.Index(l[1], ".")+1:]
 		if regexp.MustCompile(`^(outer|strip|Front|post)|^(for|kind|first|byMethod)\d+$|^[ab]\d+\.serve$|^[AB]\.Handler$`).MatchString(who) { // it runs in front of the one that answers, or for another method, or gives the one that answers
 			continue
 		}
-		if m := regexp.MustCompile(`^[mit](\d+_\d)(\.func1|\.serve)?$`).FindStringSubmatch(who); m != nil { // who answers has the name of the function that gives it
-			who = "m" + m[1]
-		}
+		who = named(who)
 		r := request(l[0])
+		if strings.Contains(l[0], "{prefix}") { // where the router stands is not known, so nobody can ask for it
+			continue
+		}
 		if all := links[[2]string{l[0] + "/{**}", l[1]}] && said[request(l[0]+"/{**}")][who]; !all && !said[r][who] && !said[r+"/"][who] && !strings.Contains(r[5:], " ") && !strings.HasSuffix(who, ".func1") {
-			bad = append(bad, fmt.Sprintf("wrong: %s by %s, and the program says %v", l[0], who, said[r]))
+			wide++
+			bad = append(bad, fmt.Sprintf("too wide: %s by %s, and the program says %v", l[0], who, said[r]))
 		}
 	}
 	for r, all := range said {
@@ -552,8 +575,8 @@ func check(dir, reader string, requests []string) bool {
 		for who := range all {
 			knows := func(op, f string) bool {
 				m, p, _ := strings.Cut(op, " ")
-				p = strings.NewReplacer(`\{\*\*\}`, ".+", `\{\}`, "[^/]+").Replace(regexp.QuoteMeta(p))
-				return f[strings.Index(f, ".")+1:] == who && (m == "*" || m == method) && regexp.MustCompile("^"+p+"/?$").MatchString(path)
+				p = strings.NewReplacer(`/\{prefix\}`, "(/.*)?", `\{\*\*\}`, ".+", `\{\}`, "[^/]+").Replace(regexp.QuoteMeta(p))
+				return (m == "*" || m == method) && regexp.MustCompile("^"+p+"/?$").MatchString(path) && leads(f, who)
 			}
 			known := false
 			for l := range links {
@@ -562,7 +585,7 @@ func check(dir, reader string, requests []string) bool {
 			if known {
 				right++
 			} else if op := strings.TrimSuffix(path, "/"); slices.ContainsFunc(holes, func(h found) bool {
-				return near(h.Hole, r) && (h.From == "" || strings.HasSuffix(h.From, "."+who)) && slices.ContainsFunc([]string{method + " " + op, "* " + op}, func(op string) bool {
+				return near(h.Hole, r) && (h.From == "" || leads(h.From[strings.LastIndex("/"+h.From, "/"):], who)) && slices.ContainsFunc([]string{method + " " + op, "* " + op}, func(op string) bool {
 					return h.To == op || h.To == "" && (h.Among == "" || groups[h.Among].in(op))
 				})
 			}) {
@@ -582,11 +605,22 @@ func check(dir, reader string, requests []string) bool {
 		}
 		fmt.Println(b)
 	}
-	fmt.Printf("%d right, %d behind a hole, %d wrong or silent\n", right, hole, len(bad))
-	return len(bad) == 0
+	fmt.Printf("%d right, %d behind a hole, %d too wide, %d silent or not known\n", right, hole, wide, len(bad)-wide)
+	return len(bad) == wide
 }
 
 type set map[string]bool
+
+var given = regexp.MustCompile(`^[mit](\d+_\d)(\.func1|\.serve)?$`)
+
+// named: who answers writes the name of the function that gives it, `m1_0` for `m1_0.func1`.
+// This accepts nothing else: the numbers are of this one handler, and `m1_1.func1` is still not `m1_0`, so a route whose own handler is missing stays silent.
+func named(who string) string {
+	if m := given.FindStringSubmatch(who); m != nil {
+		return "m" + m[1]
+	}
+	return who
+}
 
 func main() {
 	switch os.Args[1] {

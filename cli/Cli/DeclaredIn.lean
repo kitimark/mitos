@@ -9,7 +9,7 @@ public section
 /-!
 # Who says where the declarations of a file are
 
-A small program for Go and one for TypeScript, which only parse, and `LeanText` for Lean.
+A small program for Go, one for TypeScript and one for C, which only parse, and `LeanText` for Lean.
 -/
 
 namespace Cli
@@ -31,10 +31,14 @@ def showers : List Shower := [
     ("go", ["build", "-o", "reader", "."]),
   -- It is built like the reader for TypeScript, and gives the names that it gives.
   shower "show-ts" "TypeScript or JavaScript" [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"] ("node", "--version") false
-    [("main.ts", include_str ".." / "readers" / "ts" / "show.ts"), ("start.sh", include_str ".." / "readers" / "ts" / "show.sh"),
-      ("names.ts", include_str ".." / "readers" / "ts" / "names.ts"), ("tsconfig.json", include_str ".." / "readers" / "ts" / "tsconfig.json"),
-      ("package.json", include_str ".." / "readers" / "ts" / "package.json"), ("package-lock.json", include_str ".." / "readers" / "ts" / "package-lock.json")]
+    [("main.ts", include_str ".." / "readers" / "show" / "ts" / "main.ts"), ("start.sh", include_str ".." / "readers" / "show" / "ts" / "start.sh"),
+      ("names.ts", include_str ".." / "readers" / "show" / "ts" / "names.ts"), ("tsconfig.json", include_str ".." / "readers" / "show" / "ts" / "tsconfig.json"),
+      ("package.json", include_str ".." / "readers" / "show" / "ts" / "package.json"), ("package-lock.json", include_str ".." / "readers" / "show" / "ts" / "package-lock.json")]
     ("npm", ["run", "--silent", "build"]),
+  shower "show-c" "C or C++" [".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx"] ("go", "version") true
+    [("main.go", include_str ".." / "readers" / "show" / "c" / "main.go"), ("text.go", include_str ".." / "readers" / "c" / "text.go"),
+      ("go.mod", include_str ".." / "readers" / "show" / "c" / "go.mod")]
+    ("go", ["build", "-o", "reader", "."]),
   ⟨"Lean", [".lean"], none⟩]
 
 def shownLanguages : String := ", ".intercalate (showers.map (·.language))
@@ -52,6 +56,7 @@ private def row (files : Array String) (l : String) : Except String (Decl ⊕ St
     let file ← file n
     match kind, first.toNat?, last.toNat? with
     | "named", some first, some last => .ok (.inl { name, file, first, last, broken := broken.toNat? })
+    | "inner", some first, some last => .ok (.inl { kind := .inner, name, file, first, last, broken := broken.toNat? })
     | "part", some first, some last => .ok (.inl { kind := .part, name, file, first, last, broken := broken.toNat? })
     | "unnamed", some first, some last => .ok (.inl { kind := .unnamed, name, file, first, last, broken := broken.toNat? })
     | _, _, _ => .error s!"a line that `mitos show` does not know: {l}"
@@ -81,11 +86,11 @@ private def Shower.decls (s : Shower) (root word : String) (files : List String)
       return { decls := rows.filterMap (·.getLeft?), unread := (rows.filterMap (·.getRight?)).map (· ++ " cannot be read") }
   catch e => return { unread := [s!"{many files.length "file"} of {s.language} {if files.length == 1 then "was" else "were"} not read: {((toString e).take 600).copy}"] }
 
-/-- The declarations of these files. -/
-def declsOf (root : String) (files : List String) (word : String := "") : IO Shown := do
+/-- The declarations of these files, and if `inner` those inside of a function. -/
+def declsOf (root : String) (files : List String) (word : String := "") (inner : Bool := false) : IO Shown := do
   let tasks ← showers.mapM fun s => IO.asTask (s.decls root word (files.filter s.reads))
   tasks.foldlM (init := {}) fun out t => do
     let one ← IO.ofExcept t.get
-    return { decls := out.decls ++ one.decls, unread := out.unread ++ one.unread }
+    return { decls := out.decls ++ one.decls.filter fun d => inner || d.kind != .inner, unread := out.unread ++ one.unread }
 
 end Cli

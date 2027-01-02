@@ -23,10 +23,16 @@ open System (FilePath)
 A text that is not the expected JSON, and an exit code that no answer has, is an error and never a `no`. An older `mitos` ends with 3 if an answer is open.
 `complete` says that the walk met no hole, so a name that is not listed is a `no`. An answer that needs a sentence for a hole is not complete. -/
 
+/-- A name that two things have gets an answer for each. A case means the one at the left edge, which has the shortest name. -/
+private def meant (j : Json) : Json := match j with
+  | .arr xs => (xs.toList.mergeSort fun a b => size a ≤ size b).headD j
+  | j => j
+where size (j : Json) : Nat := (((j.getObjVal? "start").bind (·.getObjValAs? String "name")).toOption.map (·.length)).getD 1000000
+
 private def ended (codes : List UInt32) (code : Option UInt32) (out : String) (read : Json → Except String Said) : Said :=
   match code with
   | none => .error
-  | some c => if codes.contains c then ((Json.parse out).bind read).toOption.getD .error else .error
+  | some c => if codes.contains c then (((Json.parse out).map meant).bind read).toOption.getD .error else .error
 
 /-- What an answer without the name says: "I do not know", or "none that TypeScript resolves", which has the word `resolved`. `files` are those of the case. -/
 def saidWithout (files : List String) (j : Json) : Said :=
@@ -148,11 +154,13 @@ def runCase (mitos : String) (c : Case) : IO Tried := IO.FS.withTempDir fun tmp 
     return (judge gets said, if said == .error then [r.why] else [])
   -- What needs the same signature has to be edited too, and `mitos` lists it apart. A `mitos` without `--signature` always answers for it.
   let both := if c.byName then ["uses", "itself"] else ["uses", "same_signature", "itself"]
-  let signature := if !c.byName && ((← call mitos #["--help"]).out.splitOn "--signature").length > 1 then #["--signature"] else #[]
   let files := c.files.map (·.path)
   let ((to, why), (back, whyBack)) ← match c.language.judge with
     | .run _ => pure (← ask #["ask", c.start, "--to", c.target] (saidTo files), ← ask #["ask", c.target, "--back", "--all"] (saidIn files ["reached"] [c.start]))
-    | .edit .. => pure (← ask #["ask", c.start, "--direct"] (saidIn files both (c.target :: c.same.toList)), ← ask (#["uses", c.target] ++ signature) (saidIn files both [c.start]))
+    | .edit .. => do
+      let help ← if c.byName then pure "" else (·.out) <$> call mitos #["--help"]
+      let signature (has : String) := if (help.splitOn has).length > 1 then #["--signature"] else #[]
+      pure (← ask (#["ask", c.start, "--direct"] ++ signature "--direct [--signature]") (saidIn files both (c.target :: c.same.toList)), ← ask (#["uses", c.target] ++ signature "--signature") (saidIn files both [c.start]))
   return { name := c.name, form := c.form, results := .ok ⟨to, back⟩, why := why ++ whyBack, gets }
 
 /-! ### All cases -/
@@ -184,7 +192,7 @@ def Folder.names (f : Folder) (words : List String) : IO (List String) := do
     for e in ← d.path.readDir do
       let some name := e.fileName.dropSuffix? ".txt" | throw (.userError s!"{e.path} does not end in .txt, so it is no case")
       names := s!"{d.fileName}/{name}" :: names
-  let picked := names.filter fun n => words.isEmpty || words.any fun w => (n.splitOn w).length > 1
+  let picked := names.filter fun n => words.isEmpty || words.any fun w => if w.endsWith "/" then n.startsWith w else (n.splitOn w).length > 1
   if picked.isEmpty then throw (.userError "no case has this name")
   return picked.mergeSort
 
@@ -203,6 +211,7 @@ def needTools (mitos : String) (languages : List String) : IO Unit := do
   let has (l : String) := languages.any fun x => baseOf x == l || x == "http" && l != "lean"
   if has "go" then discard <| Cli.sh "go" #["version"]
   if has "lean" then for cmd in ["lean", "lake"] do discard <| Cli.sh cmd #["--version"]
+  if languages.any fun x => baseOf x == "c" || baseOf x == "cpp" then discard <| Cli.sh ((← IO.getEnv "CLANG").getD "clang") #["--version"]
   if has "ts" then
     discard <| Cli.sh "npm" #["--version"]
     let v := (← Cli.sh "node" #["--version"]).trimAscii.copy

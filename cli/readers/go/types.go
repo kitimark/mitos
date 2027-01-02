@@ -1,430 +1,621 @@
 package main
 
 import (
-	"go/ast"
+	"fmt"
 	"go/token"
 	"go/types"
+	"path/filepath"
+	"sync"
 
-	"golang.org/x/tools/go/packages"
+	"golang.org/x/tools/go/ssa"
 )
 
-// A type and a field are names only for a question about direct uses. `uses` leads to them from each declaration that writes the type, builds a value of it or
-// selects the field, since these are what an edit of the type is about. A walk has no use for them: nothing runs because of a type alone.
-//
-// A field stands inside the lines of its type, so who uses the field uses the type too (see `Wired.starts` in Direct.lean). A field that can hold a function
-// has no lines here: it leads on to what is put there, and that is no use of the type. For such a one there is a link to the type as well.
+// A type parameter is a place too: it holds each type that somebody gives for it. So a function with type parameters has its steps once.
 
-type typeUses struct {
-	*values
-	info   *types.Info
-	fields map[*types.Var]*types.TypeName    // the type that each field is declared in
-	given  map[*types.TypeParam][]types.Type // what each type parameter is somewhere
+func typePlace(o types.Object, i int) Name {
+	n := Name{o.Pkg().Path(), o.Name(), fmt.Sprintf("%s.%s type %d", o.Pkg().Path(), o.Name(), i)}
+	if f, ok := o.(*types.Func); ok {
+		n.Text = fmt.Sprintf("%s type %d", f.Origin().FullName(), i)
+	}
+	return n
 }
 
-// structs gives the structs that a type can be: a type parameter is each type that somebody gives it.
-func (u typeUses) structs(t types.Type) (all []*types.Struct) {
-	if t == nil {
-		return nil
+// generics says which types each type parameter of this package can be, and what this package gives to those of others.
+func (w *writer) generics() {
+	add := func(o types.Object, l *types.TypeParamList) {
+		for i := range l.Len() {
+			w.params[l.At(i)] = typePlace(o, i)
+		}
 	}
+	for _, o := range w.info.Defs {
+		switch o := o.(type) {
+		case *types.TypeName:
+			if n, ok := o.Type().(*types.Named); ok && !o.IsAlias() {
+				add(o, n.TypeParams())
+			} else if a, ok := o.Type().(*types.Alias); ok {
+				add(o, a.TypeParams())
+			}
+		case *types.Func:
+			s := o.Signature()
+			add(o, s.TypeParams())
+			if v := s.Recv(); v != nil && s.RecvTypeParams().Len() > 0 {
+				if n := named(v.Type()); n != nil {
+					add(n.Obj(), s.RecvTypeParams())
+				}
+			}
+		}
+	}
+	for _, id := range inOrder(w.info.Instances) {
+		in, o := w.info.Instances[id], w.info.Uses[id]
+		if o == nil || o.Pkg() == nil {
+			continue
+		}
+		for i := range in.TypeArgs.Len() {
+			w.give(typePlace(o, i), in.TypeArgs.At(i))
+		}
+		if a, ok := types.Unalias(in.Type).(*types.Named); ok && a.Obj() != o && a.Obj().Pkg() != nil { // an alias with parameters is another type
+			for i := range a.TypeArgs().Len() {
+				w.give(typePlace(a.Obj(), i), a.TypeArgs().At(i))
+			}
+		}
+	}
+}
+
+const pointer = " pointer"
+
+// give says that a type parameter can be this type. It has a second place with the pointers to it.
+func (w *writer) give(d Name, t types.Type) {
+	w.has(t, nil)
+	w.has(types.NewPointer(t), nil)
+	w.typeTo(d, t)
+	w.typeTo(d.sub(pointer), types.NewPointer(t))
 	if p, ok := types.Unalias(t).(*types.TypeParam); ok {
-		for _, a := range u.given[p] {
-			if _, again := types.Unalias(a).(*types.TypeParam); !again {
-				all = append(all, u.structs(a)...)
-			}
+		if q, ok := w.params[p]; ok {
+			w.copy(d.sub(pointer), q.sub(pointer))
 		}
-		return all
 	}
-	if st := structOf(t); st != nil {
-		all = append(all, st)
-	}
-	return all
+	w.show(d, t)
 }
 
-// meetings calls visit for each place where a value goes to where a type is asked for, or is compared with a value of another type.
-func (u typeUses) meetings(node ast.Node, visit func(to, from types.Type, at token.Pos)) {
-	put := func(to types.Type, e ast.Expr) { visit(to, u.info.TypeOf(e), e.Pos()) }
-	// `a, b = f()` and `g(f())`: one expression has several values.
-	several := func(e ast.Expr, to func(int) types.Type) {
-		if all, ok := u.info.TypeOf(e).(*types.Tuple); ok {
-			for i := range all.Len() {
-				visit(to(i), all.At(i).Type(), e.Pos())
-			}
-		}
+// show says what somebody with reflection finds in a value of this type, if nothing else is known of the value.
+func (w *writer) show(d Name, t types.Type) {
+	if w.rich(t) {
+		w.is(d, Val{IsVal: ValObj, Obj: Obj{w.content(t), 0}})
 	}
-	var walk func(n ast.Node, results *types.Tuple)
-	walk = func(n ast.Node, results *types.Tuple) {
-		ast.Inspect(n, func(x ast.Node) bool {
-			switch x := x.(type) {
-			case *ast.FuncDecl:
-				if f, ok := u.info.Defs[x.Name].(*types.Func); ok && x.Body != nil {
-					walk(x.Body, f.Signature().Results())
-				}
-				return false
-			case *ast.FuncLit:
-				if s, ok := u.info.TypeOf(x).(*types.Signature); ok {
-					walk(x.Body, s.Results())
-				}
-				return false
-			case *ast.ReturnStmt:
-				if len(x.Results) == results.Len() {
-					for i, e := range x.Results {
-						put(results.At(i).Type(), e)
-					}
-				} else if len(x.Results) == 1 {
-					several(x.Results[0], func(i int) types.Type { return results.At(i).Type() })
-				}
-			case *ast.AssignStmt:
-				// In `a, b := f()` one of the two can be there already. A new one has the type of its value.
-				if len(x.Lhs) == len(x.Rhs) {
-					for i, e := range x.Rhs {
-						put(u.info.TypeOf(x.Lhs[i]), e)
-					}
-				} else if len(x.Rhs) == 1 {
-					several(x.Rhs[0], func(i int) types.Type { return u.info.TypeOf(x.Lhs[i]) })
-				}
-			case *ast.RangeStmt:
-				if x.Tok == token.ASSIGN {
-					key, value := ranged(u.info.TypeOf(x.X))
-					for _, to := range []struct {
-						to   ast.Expr
-						from types.Type
-					}{{x.Key, key}, {x.Value, value}} {
-						if to.to != nil {
-							visit(u.info.TypeOf(to.to), to.from, to.to.Pos())
-						}
-					}
-				}
-			case *ast.BinaryExpr:
-				if x.Op == token.EQL || x.Op == token.NEQ {
-					put(u.info.TypeOf(x.X), x.Y)
-				}
-			case *ast.SwitchStmt:
-				if x.Tag != nil {
-					for _, c := range x.Body.List {
-						for _, e := range c.(*ast.CaseClause).List {
-							put(u.info.TypeOf(x.Tag), e)
-						}
-					}
-				}
-			case *ast.ValueSpec:
-				if x.Type != nil {
-					for _, e := range x.Values {
-						put(u.info.TypeOf(x.Type), e)
-						several(e, func(int) types.Type { return u.info.TypeOf(x.Type) })
-					}
-				}
-			case *ast.IndexExpr:
-				if t := u.info.TypeOf(x.X); t != nil {
-					if m, ok := t.Underlying().(*types.Map); ok {
-						put(m.Key(), x.Index)
-					}
-				}
-			case *ast.SendStmt:
-				if c, ok := u.info.TypeOf(x.Chan).Underlying().(*types.Chan); ok {
-					put(c.Elem(), x.Value)
-				}
-			case *ast.CompositeLit:
-				u.elements(x, put)
-			case *ast.CallExpr:
-				if to, ok := u.info.Types[x.Fun]; ok && to.IsType() && len(x.Args) == 1 {
-					put(to.Type, x.Args[0])
-				} else if s := signature(u.info.TypeOf(x.Fun)); s != nil {
-					asked := func(i int) types.Type {
-						switch last := s.Params().Len() - 1; {
-						case i < last || i == last && (!s.Variadic() || x.Ellipsis.IsValid()):
-							return s.Params().At(i).Type()
-						case s.Variadic():
-							if l, ok := s.Params().At(last).Type().(*types.Slice); ok {
-								return l.Elem()
-							}
-						}
-						return nil
-					}
-					for i, e := range x.Args {
-						put(asked(i), e)
-					}
-					if len(x.Args) == 1 {
-						several(x.Args[0], asked)
-					}
+}
+
+// under is the type behind a name. For a type parameter it is the one that all its types have, if there is one.
+func under(t types.Type) types.Type {
+	u := t.Underlying()
+	if _, ok := types.Unalias(t).(*types.TypeParam); !ok {
+		return u
+	}
+	var one types.Type
+	var in func(t types.Type) bool
+	in = func(t types.Type) bool {
+		switch t := t.(type) {
+		case *types.Union:
+			for x := range t.Terms() {
+				if !in(x.Type()) {
+					return false
 				}
 			}
 			return true
-		})
-	}
-	walk(node, nil)
-}
-
-// ranged gives what `for k, v = range` gives, if it is there.
-func ranged(t types.Type) (key, value types.Type) {
-	if t == nil {
-		return
-	}
-	u := t.Underlying()
-	if p, ok := u.(*types.Pointer); ok {
-		u = p.Elem().Underlying()
-	}
-	switch t := u.(type) {
-	case *types.Slice:
-		return nil, t.Elem()
-	case *types.Array:
-		return nil, t.Elem()
-	case *types.Map:
-		return t.Key(), t.Elem()
-	case *types.Chan:
-		return t.Elem(), nil
-	case *types.Signature: // `func(yield func(K, V) bool)`
-		if t.Params().Len() == 1 {
-			if yield, ok := t.Params().At(0).Type().Underlying().(*types.Signature); ok {
-				if n := yield.Params().Len(); n > 0 {
-					key = yield.Params().At(0).Type()
-					if n > 1 {
-						value = yield.Params().At(1).Type()
-					}
+		}
+		if i, ok := t.Underlying().(*types.Interface); ok {
+			for e := range i.EmbeddedTypes() {
+				if !in(e) {
+					return false
 				}
 			}
+			return true
 		}
+		if one == nil {
+			one = t.Underlying()
+		}
+		return types.Identical(one, t.Underlying())
 	}
-	return
+	if in(u) && one != nil {
+		return one
+	}
+	return u
 }
 
-// elements puts each value of a literal into its place.
-func (u typeUses) elements(x *ast.CompositeLit, put func(types.Type, ast.Expr)) {
-	t := u.info.TypeOf(x)
-	if t == nil {
-		return
-	}
-	if p, ok := t.Underlying().(*types.Pointer); ok {
+func named(t types.Type) *types.Named {
+	if p, ok := types.Unalias(t).(*types.Pointer); ok {
 		t = p.Elem()
 	}
-	for i, e := range x.Elts {
-		pair, keyed := e.(*ast.KeyValueExpr)
-		value := e
-		if keyed {
-			value = pair.Value
+	n, _ := types.Unalias(t).(*types.Named)
+	return n
+}
+
+// typeTo says that what is at d can have this type.
+func (w *writer) typeTo(d Name, t types.Type) {
+	deep := 0
+	u := types.Unalias(t)
+	for {
+		p, ok := u.(*types.Pointer)
+		if !ok {
+			break
 		}
-		switch t := t.Underlying().(type) {
-		case *types.Struct:
-			if keyed {
-				if id, ok := pair.Key.(*ast.Ident); ok && u.info.Uses[id] != nil {
-					put(u.info.Uses[id].Type(), value)
-				}
-			} else if i < t.NumFields() {
-				put(t.Field(i).Type(), value)
-			}
-		case *types.Slice:
-			put(t.Elem(), value)
-		case *types.Array:
-			put(t.Elem(), value)
-		case *types.Map:
-			put(t.Elem(), value)
-			if keyed {
-				put(t.Key(), pair.Key)
-			}
+		u, deep = types.Unalias(p.Elem()), deep+1
+	}
+	if p, ok := u.(*types.TypeParam); ok {
+		q, ok := w.params[p]
+		switch {
+		case !ok:
+			w.dark(d, "the type parameter "+p.String()+" has no owner")
+		case deep == 0:
+			w.copy(d, q)
+		case deep == 1:
+			w.copy(d, q.sub(pointer))
 		}
+		return // a pointer to a pointer has no methods
+	}
+	if !types.IsInterface(t) {
+		w.inst(d, t)
 	}
 }
 
-func (v *values) typeUses() {
-	if !v.r.withTests {
+// inst says that a value of this type gets into an interface, and which functions its methods are.
+func (w *writer) inst(to Name, t types.Type) {
+	s := typeName(t)
+	w.is(to, Val{IsVal: ValInst, Inst: s})
+	if w.impls[s] {
 		return
 	}
-	u := typeUses{v, nil, map[*types.Var]*types.TypeName{}, map[*types.TypeParam][]types.Type{}}
-	for _, p := range v.r.pkgs {
-		for id, i := range p.TypesInfo.Instances {
-			var params *types.TypeParamList
-			switch o := p.TypesInfo.Uses[id].(type) {
-			case *types.Func:
-				params = o.Origin().Signature().TypeParams()
-			case *types.TypeName:
-				if n, ok := types.Unalias(o.Type()).(*types.Named); ok {
-					params = n.Origin().TypeParams()
-				}
-			}
-			for k := range min(params.Len(), i.TypeArgs.Len()) {
-				u.given[params.At(k)] = append(u.given[params.At(k)], i.TypeArgs.At(k))
-			}
+	w.impls[s] = true
+	ms := types.NewMethodSet(t)
+	for i := range ms.Len() {
+		f := ms.At(i).Obj().(*types.Func)
+		n := funcName(f)
+		if r := f.Signature().Recv().Type(); types.IsInterface(r) || holds(r) && !types.Identical(r, t) || len(ms.At(i).Index()) > 1 && !w.own(f.Pkg()) && named(t) != nil && w.own(named(t).Obj().Pkg()) {
+			// The last one: a type of the project with a struct of a library inside, such as a router. What the library keeps is at that one.
+			n = w.through(s, t, ms.At(i), f)
 		}
+		w.unit.Impls = append(w.unit.Impls, Impl{s, f.Name(), n})
 	}
-	// A file is in the package with its tests and in the one without them, and other modules read it too. It says the same each time.
-	news := map[*ast.File]bool{}
-	inside := func(visit func(*packages.Package, *ast.File, ast.Decl)) {
-		for _, p := range v.r.pkgs {
-			if _, ok := v.r.dirs[p.Types]; ok {
-				u.info = p.TypesInfo
-				for _, f := range p.Syntax {
-					for _, d := range f.Decls {
-						visit(p, f, d)
-					}
-				}
-			}
-		}
-	}
-	for _, p := range v.r.pkgs {
-		for _, f := range p.Syntax {
-			name := v.r.fset.File(f.FileStart).Name()
-			news[f] = !v.r.work.typed[name]
-			if len(p.Errors) == 0 {
-				v.r.work.typed[name] = true
-			}
-		}
-	}
-	inside(func(_ *packages.Package, f *ast.File, d ast.Decl) {
-		// The types of each version are its own, so their fields are noted each time.
-		if _, inFunction := d.(*ast.FuncDecl); news[f] || !inFunction {
-			ast.Inspect(d, func(x ast.Node) bool { return u.declares(x, news[f]) })
-		}
-	})
-	inside(func(p *packages.Package, f *ast.File, d ast.Decl) {
-		if !news[f] {
-			return
-		}
-		switch d := d.(type) {
-		case *ast.FuncDecl:
-			if o := u.info.Defs[d.Name]; o != nil {
-				u.in(d, v.r.name(o))
-			}
-		case *ast.GenDecl:
-			for _, s := range d.Specs {
-				switch s := s.(type) {
-				case *ast.TypeSpec:
-					if o, ok := u.info.Defs[s.Name].(*types.TypeName); ok {
-						u.in(s, v.r.owner(o))
-					}
-				case *ast.ValueSpec:
-					for i, n := range s.Names {
-						from := v.r.name(types.NewVar(n.Pos(), p.Types, n.Name, nil))
-						if s.Type != nil {
-							u.in(s.Type, from)
-							u.meets(s, from)
-						}
-						if len(s.Values) == len(s.Names) {
-							u.in(s.Values[i], from)
-						} else if len(s.Values) == 1 {
-							u.in(s.Values[0], from)
-						}
-					}
-				}
-			}
-		}
-	})
 }
 
-// declares notes a type and its fields, and prints them if they are news.
-func (u typeUses) declares(x ast.Node, news bool) bool {
-	s, ok := x.(*ast.TypeSpec)
-	if !ok {
-		return true
+// holds says if a method on this type gets something with its receiver. A struct gives nothing: each field of it is asked for by its type.
+func holds(t types.Type) bool {
+	if p, ok := types.Unalias(t).(*types.Pointer); ok {
+		t = p.Elem()
 	}
-	t, ok := u.info.Defs[s.Name].(*types.TypeName)
-	if !ok {
-		return true
+	return structOf(t) == nil && named(t) != nil && !types.IsInterface(t) && carries(t)
+}
+
+// has says what code outside can have as a value of this type, for the receiver of its methods (`valuesOf` in Ir/Only.lean). Nil: nobody knows.
+func (w *writer) has(t types.Type, x *Name) {
+	if !holds(t) || types.NewMethodSet(t).Len() == 0 {
+		return
 	}
-	name := u.r.owner(t)
-	if news {
-		u.r.standsAt(name, s)
-		u.r.forTests(name, s.Pos())
+	if d := (Name{"", "", "values of " + typeName(t)}); x == nil {
+		w.is(d, libVal)
+	} else {
+		w.copy(d, *x)
 	}
-	st, ok := s.Type.(*ast.StructType)
-	if !ok {
-		return true
+}
+
+// through makes the function that Go makes for a method of something inside: of a field that is embedded, or behind an address. It hands the call on.
+func (w *writer) through(s string, t types.Type, sel *types.Selection, f *types.Func) Name {
+	n := Name{w.unit.Name, "", s + "." + f.Name() + " (by its field)"}
+	on := n.sub("(0)")
+	for _, i := range sel.Index()[:len(sel.Index())-1] {
+		if p, ok := t.Underlying().(*types.Pointer); ok {
+			t = p.Elem()
+		}
+		v := structOf(t).Field(i)
+		on = w.field(v, typeName(t), "any")
+		t = v.Type()
 	}
-	fields, _ := u.info.TypeOf(st).(*types.Struct)
-	i := 0
-	for _, f := range st.Fields.List {
-		for range max(1, len(f.Names)) {
-			if fields == nil || i >= fields.NumFields() {
+	r := f.Signature().Recv().Type()
+	_, have := types.Unalias(t).(*types.Pointer)
+	_, want := types.Unalias(r).(*types.Pointer)
+	to := Callee{IsCallee: CalleeKnown, Known: funcName(f)}
+	switch x := n.sub(" receiver"); {
+	case types.IsInterface(r):
+		to = Callee{IsCallee: CalleeMethod, Method: Method{on, funcName(f)}}
+	case !have && (want || arrayOf(t) != nil):
+		w.is(x, Val{IsVal: ValObj, Obj: Obj{on, 0}})
+		w.laid(on, t, false)
+		on = x
+	case have && !want && arrayOf(r) == nil:
+		w.load(x, on, "")
+		on = x
+	}
+	w.wrap(n, f, 1, func(ps []Name) (Callee, []Name) { return to, append([]Name{on}, ps[1:]...) })
+	return n
+}
+
+// wrap makes a function that Go makes too, and that no source has: it hands what it gets to another one.
+func (w *writer) wrap(n Name, f *types.Func, recv int, to func([]Name) (Callee, []Name)) {
+	d := Fn{Name: n, Line: w.at(f.Pos()), Method: true}
+	w.form(n, f.Signature(), receiver(f.Signature()))
+	for i := range f.Signature().Params().Len() + recv {
+		q := n.sub(fmt.Sprintf("(%d)", i))
+		if i >= recv {
+			q = ofType(q, f.Signature().Params().At(i-recv).Type())
+		}
+		d.Params = append(d.Params, q)
+	}
+	for i := range f.Signature().Results().Len() {
+		d.Outs = append(d.Outs, ofType(n.sub(fmt.Sprintf(" result %d", i)), f.Signature().Results().At(i).Type()))
+	}
+	callee, args := to(d.Params)
+	w.unit.Fns = append(w.unit.Fns, d)
+	w.calls(Call{Site: Name{w.unit.Name, n.Text, ""}, Callee: callee, Args: args, Outs: d.Outs})
+}
+
+// aView is the word of an object that is no variable and no list (`viewWord` in Ir/Only.lean): what reflection finds in a value, or any struct of a type.
+const aView = " view"
+
+// content is an object with all that reflection finds in a value of this type: what is in its fields, and the type of each part. Reflection calls no
+// method of a field that is not exported, but for what is in an embedded one.
+func (w *writer) content(t types.Type) Name {
+	if n, ok := w.insides.At(t).(Name); ok {
+		return n
+	}
+	n := Name{w.unit.Name, aView, fmt.Sprintf("inside %s ~%d", typeName(t), w.insides.Len())}
+	if p := homeOf(t); p != "" { // what is in a field is the same for each package, so one object is enough for all of them
+		n = Name{p, aView, "inside " + typeName(t)}
+	}
+	w.insides.Set(t, n)
+	w.parts(n, t, cell{})
+	return n
+}
+
+// homeOf is the package of the first type with a name in this one. It is none if another type can have the same text: one with type arguments, or one that a function has.
+func homeOf(t types.Type) string {
+	switch t := types.Unalias(t).(type) {
+	case *types.Named:
+		if o := t.Obj(); o.Pkg() != nil && o.Parent() == o.Pkg().Scope() && t.TypeArgs().Len() == 0 && t.TypeParams().Len() == 0 {
+			return o.Pkg().Path()
+		}
+	case *types.Pointer:
+		return homeOf(t.Elem())
+	case *types.Slice:
+		return homeOf(t.Elem())
+	case *types.Array:
+		return homeOf(t.Elem())
+	case *types.Chan:
+		return homeOf(t.Elem())
+	case *types.Map:
+		_, basic := types.Unalias(t.Key()).(*types.Basic)
+		if basic || homeOf(t.Key()) != "" {
+			return homeOf(t.Elem())
+		}
+	}
+	return ""
+}
+
+// parts: at says where the value is, if that is known.
+func (w *writer) parts(o Name, t types.Type, at cell) {
+	all, fields := o.sub("[*]"), o.sub(" fields") // what a library writes into the fields (`inside` in Ir/Only.lean)
+	part := func(t types.Type, hidden bool, x *Name) {
+		if !hidden && !types.IsInterface(t) && w.ownMethod(t) {
+			w.has(t, x)
+			w.has(types.NewPointer(t), nil)
+			w.typeTo(all, t)
+			w.typeTo(all, types.NewPointer(t))
+		} else if p, ok := types.Unalias(t).(*types.TypeParam); ok {
+			w.typeTo(all, p)
+			w.typeTo(all, types.NewPointer(p))
+		}
+		w.show(all, t)
+		if w.rich(t) {
+			w.copy(w.content(t).sub(" fields"), fields)
+		}
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Struct:
+		for i := range u.NumFields() {
+			f, of := u.Field(i), typeName(t)
+			// Of a library too: what the project has there, it gave to the library by a call.
+			hidden := !f.Exported()
+			if hidden && !f.Embedded() {
+				continue
+			}
+			var known *Name
+			if structOf(f.Type()) == nil && matters(f.Type()) && !hidden {
+				x := w.field(f, of, "any")
+				if at.known {
+					c := cell{known: true, at: at.at.sub("." + of + "." + f.Name()), field: f, of: of}
+					w.meet(c)
+					x = c.at
+				}
+				if arrayOf(f.Type()) != nil {
+					w.load(all, w.object(x, int(min(arrayOf(f.Type()).Len(), indexed)), f.Type()), "[*]")
+				} else {
+					w.copy(all, x)
+					known = &x
+					if carries(f.Type()) {
+						w.copy(w.field(f, of, "far"), fields)
+					}
+				}
+			}
+			part(f.Type(), hidden, known)
+		}
+	case *types.Pointer:
+		part(u.Elem(), false, nil)
+	case *types.Slice:
+		part(u.Elem(), false, nil)
+	case *types.Array:
+		part(u.Elem(), false, nil)
+	case *types.Chan:
+		part(u.Elem(), false, nil)
+	case *types.Map:
+		part(u.Key(), false, nil)
+		part(u.Elem(), false, nil)
+	}
+}
+
+// ownMethod says if a value of this type has a method of the project, or one of an interface that is embedded. All others are code of a library.
+func (w *writer) ownMethod(t types.Type) bool {
+	ms := types.NewMethodSet(types.NewPointer(t))
+	for i := range ms.Len() {
+		if f := ms.At(i).Obj().(*types.Func); w.own(f.Pkg()) || types.IsInterface(f.Signature().Recv().Type()) {
+			return true
+		}
+	}
+	return false
+}
+
+// rich says if reflection can find anything in a value of this type.
+func (w *writer) rich(t types.Type) bool {
+	if b, ok := w.richly.At(t).(bool); ok {
+		return b
+	}
+	seen := map[types.Type]bool{}
+	var in func(t types.Type, top bool) bool
+	in = func(t types.Type, top bool) bool {
+		if _, ok := types.Unalias(t).(*types.TypeParam); ok || seen[t] {
+			return ok && !top
+		}
+		seen[t] = true
+		if !top && (types.IsInterface(t) || w.ownMethod(t)) {
+			return true
+		}
+		switch u := t.Underlying().(type) {
+		case *types.Struct:
+			for f := range u.Fields() {
+				if in(f.Type(), false) {
+					return true
+				}
+			}
+		case *types.Pointer:
+			return in(u.Elem(), false)
+		case *types.Slice:
+			return in(u.Elem(), false)
+		case *types.Array:
+			return in(u.Elem(), false)
+		case *types.Chan:
+			return in(u.Elem(), false)
+		case *types.Map:
+			return in(u.Key(), false) || in(u.Elem(), false)
+		case *types.Signature:
+			return !top
+		}
+		return false
+	}
+	b := in(t, true)
+	w.richly.Set(t, b)
+	return b
+}
+
+// boxed says what somebody with reflection finds in a value that gets into an interface.
+func (w *writer) boxed(to Name, x ssa.Value) {
+	t, at := x.Type(), cell{}
+	if u, ok := x.(*ssa.UnOp); ok && u.Op == token.MUL {
+		at = w.cell(u.X)
+	} else if p, ok := under(t).(*types.Pointer); ok {
+		if at = w.cell(x); at.known {
+			t = p.Elem()
+		}
+	}
+	if !at.known || structOf(t) == nil {
+		w.show(to, x.Type())
+	} else if w.rich(t) {
+		o := Name{to.Unit, aView, to.Text + " inside"}
+		w.is(to, Val{IsVal: ValObj, Obj: Obj{o, 0}})
+		w.parts(o, t, at)
+	}
+}
+
+// matters says if a value of this type can hold or lead to a text, a function or an object with one. A struct of the project, and the address of one, are no
+// such values: each field of it is asked for by its type, a method by its name, and where one gets into an interface its type and what is in it are said there.
+func matters(t types.Type) bool {
+	if b, ok := mattersOf.Load(t); ok {
+		return b.(bool)
+	}
+	b := leads(t, map[types.Type]bool{})
+	mattersOf.Store(t, b)
+	return b
+}
+
+var mattersOf sync.Map
+
+// bare is a type with a name and without a field. It says nothing of itself, and a row can keep something in an object of it.
+func bare(t types.Type) bool {
+	if _, ok := types.Unalias(t).(*types.Named); !ok {
+		return false
+	}
+	s, ok := t.Underlying().(*types.Struct)
+	return ok && s.NumFields() == 0
+}
+
+func leads(t types.Type, seen map[types.Type]bool) bool {
+	if seen[t] {
+		return false
+	}
+	seen[t] = true
+	if p, ok := types.Unalias(t).(*types.TypeParam); ok {
+		return !plain(p)
+	}
+	u := t
+	switch t := t.Underlying().(type) {
+	case *types.Array:
+		if t.Len() == 0 { // the Go tool writes *[0]byte for a pointer to a function of C
+			return true
+		}
+		return leads(t.Elem(), seen)
+	case *types.Basic:
+		return t.Info()&types.IsString != 0 || t.Kind() == types.UnsafePointer
+	case *types.Tuple:
+		for v := range t.Variables() {
+			if leads(v.Type(), seen) {
 				return true
 			}
-			o := fields.Field(i)
-			i++
-			if u.fields[o] = t; news && o.Name() != "_" && !u.holds(o.Type()) {
-				u.r.standsAt(name+"."+o.Name(), f)
+		}
+		return false
+	case *types.Struct:
+		if ownStruct(u) {
+			return false
+		}
+		for f := range t.Fields() {
+			if leads(f.Type(), seen) {
+				return true
 			}
 		}
+		return false
+	case *types.Pointer:
+		return bare(t.Elem()) || leads(t.Elem(), seen)
+	case *types.Slice:
+		return leads(t.Elem(), seen)
+	case *types.Chan:
+		return leads(t.Elem(), seen)
+	case *types.Map:
+		return leads(t.Key(), seen) || leads(t.Elem(), seen)
 	}
 	return true
 }
 
-// ofField says that a declaration uses a field.
-func (u typeUses) ofField(from string, o *types.Var, at token.Pos) {
-	if t := u.fields[o.Origin()]; t != nil {
-		u.r.emit(line{Rel: "uses", From: from, To: u.r.owner(t) + "." + o.Name(), At: u.r.at(at)})
-		if u.holds(o.Origin().Type()) {
-			u.r.emit(line{Rel: "uses", From: from, To: u.r.owner(t), At: u.r.at(at)})
-		}
-	}
+// ownStruct says if a struct is of the project. One without a name is.
+func ownStruct(t types.Type) bool {
+	n, ok := types.Unalias(t).(*types.Named)
+	return !ok || isOwn(n.Obj().Pkg())
 }
 
-// meets says which fields a declaration uses because a struct goes where another type is asked for: both need the same ones.
-func (u typeUses) meets(node ast.Node, by string) {
-	u.meetings(node, func(to, from types.Type, at token.Pos) {
-		if to == nil || from == nil || types.Identical(to, from) {
-			return
-		}
-		if a, b := u.structs(to), u.structs(from); len(a) > 0 && len(b) > 0 {
-			for _, st := range append(a, b...) {
-				for f := range st.Fields() {
-					u.ofField(by, f, at)
-				}
-			}
-		}
-	})
-}
+var isOwn func(*types.Package) bool // it has a unit
 
-// in prints what one declaration uses.
-func (u typeUses) in(node ast.Node, from string) {
-	use := func(to string, at token.Pos) { u.r.emit(line{Rel: "uses", From: from, To: to, At: u.r.at(at)}) }
-	ofType := func(t *types.TypeName, at token.Pos) {
-		if t.Pkg() == nil {
-			return
-		}
-		if _, variable := t.Type().(*types.TypeParam); variable {
-			return
-		}
-		if _, inside := u.r.dirs[t.Pkg()]; inside {
-			use(u.r.owner(t), at)
-		}
+// carries says if a function or an object of the project can be in a value of this type. In a text there is none.
+func carries(t types.Type) bool {
+	if b, ok := carriesOf.Load(t); ok {
+		return b.(bool)
 	}
-	ofField := func(o *types.Var, at token.Pos) { u.ofField(from, o, at) }
-	u.meets(node, from)
-	ast.Inspect(node, func(x ast.Node) bool {
-		switch x := x.(type) {
-		case *ast.Ident:
-			switch o := u.info.Uses[x].(type) {
-			case *types.TypeName:
-				ofType(o, x.Pos())
-			case *types.Var:
-				if o.IsField() {
-					ofField(o, x.Pos())
+	seen := map[types.Type]bool{}
+	var in func(t types.Type) bool
+	in = func(t types.Type) bool {
+		if seen[t] {
+			return false
+		}
+		seen[t] = true
+		switch u := t.Underlying().(type) {
+		case *types.Basic:
+			return u.Kind() == types.UnsafePointer
+		case *types.Array:
+			return u.Len() == 0 || in(u.Elem()) // the Go tool writes *[0]byte for a pointer to a function of C
+		case *types.Slice:
+			return in(u.Elem())
+		case *types.Pointer:
+			return bare(u.Elem()) || in(u.Elem())
+		case *types.Chan:
+			return in(u.Elem())
+		case *types.Map:
+			return in(u.Key()) || in(u.Elem())
+		case *types.Struct:
+			for f := range u.Fields() {
+				if in(f.Type()) {
+					return true
 				}
 			}
-		case *ast.CompositeLit: // in `[]T{{…}}` nothing names the type
-			if t := u.info.TypeOf(x); t != nil && named(t) != nil {
-				ofType(named(t).Origin().Obj(), x.Pos())
-			}
-			// `T{1, 2}` sets each field by its place.
-			if len(x.Elts) > 0 {
-				if _, keyed := x.Elts[0].(*ast.KeyValueExpr); !keyed {
-					for _, st := range u.structs(u.info.TypeOf(x)) {
-						for i, e := range x.Elts[:min(len(x.Elts), st.NumFields())] {
-							ofField(st.Field(i), e.Pos())
-						}
-					}
-				}
-			}
-		case *ast.SelectorExpr: // the fields on the way that are only there because a struct is embedded. The last step has its name in the code.
-			if s := u.info.Selections[x]; s != nil {
-				t := s.Recv()
-				for _, i := range s.Index()[:len(s.Index())-1] {
-					st := structOf(t)
-					if st == nil || i >= st.NumFields() {
-						break
-					}
-					ofField(st.Field(i), x.Sel.Pos())
-					t = st.Field(i).Type()
-				}
-			}
+			return false
 		}
 		return true
-	})
+	}
+	b := in(t)
+	carriesOf.Store(t, b)
+	return b
+}
+
+var carriesOf sync.Map
+
+// asText says that only the text of what is at x gets to d, whatever a library puts there.
+func (w *writer) asText(d, x Name) {
+	e := w.fresh(types.Typ[types.String])
+	w.is(e, Val{IsVal: ValText})
+	w.unit.Steps = append(w.unit.Steps, Step{IsStep: StepJoin, Join: Join{d, x, e}})
+}
+
+// texts is an object of a library with nothing but texts in it, also in its parts.
+func (w *writer) texts(d Name) {
+	o := Name{w.unit.Name, aView, "texts of a library"}
+	w.is(d, Val{IsVal: ValObj, Obj: Obj{o, 0}})
+	for _, x := range []Name{o, o.sub("[*]")} {
+		w.is(x, Val{IsVal: ValObj, Obj: Obj{o, 0}})
+		w.is(x, Val{IsVal: ValMix, Mix: []string{"", ""}})
+	}
+}
+
+// plain says that a type parameter is only for numbers.
+func plain(p *types.TypeParam) bool {
+	b, ok := under(p).(*types.Basic)
+	if ok {
+		return b.Info()&types.IsString == 0 && b.Kind() != types.UnsafePointer
+	}
+	i, ok := p.Constraint().Underlying().(*types.Interface)
+	if !ok {
+		return false
+	}
+	var in func(t types.Type) bool
+	in = func(t types.Type) bool {
+		if u, ok := t.(*types.Union); ok {
+			for x := range u.Terms() {
+				if !in(x.Type()) {
+					return false
+				}
+			}
+			return true
+		}
+		switch u := t.Underlying().(type) {
+		case *types.Basic:
+			return u.Info()&types.IsString == 0 && u.Kind() != types.UnsafePointer
+		case *types.Interface:
+			for e := range u.EmbeddedTypes() {
+				if in(e) { // all of them hold, so one is enough
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return in(i)
+}
+
+func isString(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&types.IsString != 0
+}
+
+// typeName is one name for each type. With type parameters it is the one of the type without its arguments. Two functions can have types with one name.
+func typeName(t types.Type) string {
+	t = types.Unalias(t)
+	if p, ok := t.(*types.Pointer); ok {
+		return "*" + typeName(p.Elem())
+	}
+	n, ok := t.(*types.Named)
+	if !ok {
+		return types.TypeString(t, nil)
+	}
+	n = n.Origin()
+	o := n.Obj()
+	if o.Pkg() == nil {
+		return o.Name()
+	}
+	s := o.Pkg().Path() + "." + o.Name()
+	if o.Parent() != o.Pkg().Scope() {
+		p := fset.Position(o.Pos())
+		s = fmt.Sprintf("%s@%s:%d:%d", s, filepath.Base(p.Filename), p.Line, p.Column)
+	}
+	return s
 }

@@ -1,0 +1,12 @@
+== a.go
+package main
+type From struct{ f func() }
+type To struct{ f func() }
+func convert() To { return To(From{f: target}) }
+func (t To) Run() { t.f() }
+func start() { convert().Run() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: a struct becomes one of another type, and a function gives it back
+true: yes

@@ -1,0 +1,9 @@
+== a.go
+package main
+func put[T [2]func() | [3]func()](f func()) (s T) { s[1] = f; return s }
+func start() { p := put[[3]func()](target); p[1]() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: an array of a type parameter that can have two lengths
+true: yes

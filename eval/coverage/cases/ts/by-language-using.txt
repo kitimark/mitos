@@ -1,0 +1,13 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+class D { [Symbol.dispose]() { target() } }
+export function start() { using d = new D(); void d }
+on = true
+start()
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "lib": ["esnext", "dom"], "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true}}
+== case
+form: the language makes the call: using
+true: yes
+compile: yes

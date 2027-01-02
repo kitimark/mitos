@@ -1,17 +1,17 @@
-# cli-252c05b18ab7
+# cli-6ef443ed918b
 # question	name	result
-ensureLeadership --back	COMPLETE	reached
+ensureLeadership --back	COMPLETE	open
 ensureLeadership --back	server/etcdserver.EtcdServer.LeaseRenew	reached
 ensureLeadership --back	server/etcdserver.EtcdServer.revokeExpiredLeases	reached
 ensureLeadership --back	server/etcdserver.NewServer	reached
 ensureLeadership --back	etcdserverpb.Lease/LeaseKeepAlive	reached
-ensureLeadership --back	etcdserverpb.KV/Range	apart
-Lease/LeaseKeepAlive --all	COMPLETE	reached
+ensureLeadership --back	etcdserverpb.KV/Range	too-wide
+Lease/LeaseKeepAlive --all	COMPLETE	open
 Lease/LeaseKeepAlive --all	server/etcdserver.EtcdServer.ensureLeadership	reached
-Maintenance/Defragment --all	COMPLETE	reached
+Maintenance/Defragment --all	COMPLETE	open
 Maintenance/Defragment --all	server/storage/backend.backend.finishDefrag	reached
 Maintenance/Defragment --all	server/storage/backend.fsyncDBDir	reached
-mkGteRange --back	COMPLETE	reached
+mkGteRange --back	COMPLETE	open
 mkGteRange --back	server/etcdserver/txn.executeRange	reached
 mkGteRange --back	server/etcdserver/txn.applyCompare	reached
 mkGteRange --back	server/etcdserver/txn.deleteRange	reached
@@ -19,34 +19,40 @@ mkGteRange --back	etcdserverpb.KV/Range	reached
 mkGteRange --back	etcdserverpb.KV/RangeStream	reached
 mkGteRange --back	etcdserverpb.KV/DeleteRange	reached
 mkGteRange --back	etcdserverpb.KV/Txn	reached
-NewTimeoutTransport --back	COMPLETE	reached
+NewTimeoutTransport --back	COMPLETE	open
 NewTimeoutTransport --back	server/etcdserver/api/rafthttp.NewRoundTripper	reached
 NewTimeoutTransport --back	server/etcdserver/api/rafthttp.newStreamRoundTripper	reached
 NewTimeoutTransport --back	tests/framework/integration.Member.Metric	reached
 NewTimeoutTransport --back	tools/etcd-dump-metrics.fetchMetrics	reached
-storeTxnWrite.put	COMPLETE	reached
+storeTxnWrite.put	COMPLETE	open
 storeTxnWrite.put	server/storage/mvcc.index.Get	reached
 storeTxnWrite.put	server/storage/mvcc.index.Put	reached
 storeTxnWrite.put	server/lease.Lessor.GetLease	reached
 storeTxnWrite.put	server/lease.Lessor.Attach	reached
 storeTxnWrite.put	server/lease.Lessor.Detach	reached
 storeTxnWrite.put	server/storage/backend.UnsafeWriter.UnsafeSeqPut	reached
-storeTxnWrite.put	server/storage/mvcc.storeTxnWrite.End	apart
+storeTxnWrite.put	server/storage/mvcc.storeTxnWrite.End	too-wide
 server/storage.BackendQuota.Cost --back --direct	COMPLETE	reached
 server/storage.BackendQuota.Cost --back --direct	server/etcdserver/apply.applierV3Capped.Txn	reached
 server/storage.BackendQuota.Cost --back --direct	server/storage.BackendQuota.Available	reached
-server/storage.BackendQuota.Cost --back --direct	server/storage.Quota.Cost	missed
-server/storage.BackendQuota.Cost --back --direct	server/storage.passthroughQuota.Cost	missed
-tools/etcd-dump-logs.passIRRLeaseCheckpoint --back --direct	COMPLETE	reached
-tools/etcd-dump-logs.passIRRLeaseCheckpoint --back --direct	tools/etcd-dump-logs.evaluateEntrytypeFlag	reached
-tools/etcd-dump-logs.passIRRLeaseCheckpoint --back --direct	tools/etcd-dump-logs.listEntriesType	reached
-tools/etcd-dump-logs.passIRRLeaseCheckpoint --back --direct	tools/etcd-dump-logs.passIRRPut	missed
-tools/etcd-dump-logs.passIRRLeaseCheckpoint --back --direct	tools/etcd-dump-logs.passIRRTxn	missed
+server/storage.BackendQuota.Cost --back --direct	server/storage.Quota.Cost	reached
+server/storage.BackendQuota.Cost --back --direct	server/storage.passthroughQuota.Cost	reached
+tools/etcd-dump-logs.passIRRLeaseCheckpoint --back --direct --signature	COMPLETE	reached
+tools/etcd-dump-logs.passIRRLeaseCheckpoint --back --direct --signature	tools/etcd-dump-logs.evaluateEntrytypeFlag	reached
+tools/etcd-dump-logs.passIRRLeaseCheckpoint --back --direct --signature	tools/etcd-dump-logs.listEntriesType	reached
+tools/etcd-dump-logs.passIRRLeaseCheckpoint --back --direct --signature	tools/etcd-dump-logs.passIRRPut	reached
+tools/etcd-dump-logs.passIRRLeaseCheckpoint --back --direct --signature	tools/etcd-dump-logs.passIRRTxn	reached
 client/pkg/types.URLs.String --back --direct	COMPLETE	open
 client/pkg/types.URLs.String --back --direct	server/etcdmain.startEtcdOrProxyV2	reached
 client/pkg/types.URLs.String --back --direct	server/config.ServerConfig.VerifyBootstrap	too-wide
 client/pkg/types.URLs.String --back --direct	server/config.ServerConfig.VerifyJoinExisting	too-wide
-client/pkg/types.URLs.String --back --direct	server/etcdserver/api/etcdhttp.serveVars	too-wide
+client/pkg/types.URLs.String --back --direct	server/etcdserver/api/etcdhttp.serveVars	open
 client/pkg/types.URLs.String --back --direct	server/etcdserver.bootstrapNewClusterNoWAL	too-wide
-etcdutl.main --all	COMPLETE	reached
-etcdutl.main --all	server/storage/mvcc.BytesToBucketKey	missed
+etcdutl.main --all	COMPLETE	open
+etcdutl.main --all	server/storage/mvcc.BytesToBucketKey	reached
+server/storage/mvcc.watchableStore.notify --all	COMPLETE	open
+server/storage/mvcc.watchableStore.notify --all	server/storage/mvcc.newWatcherBatch	reached
+server/storage/mvcc.watchableStore.notify --all	server/storage/mvcc.watcher.send	reached
+server/storage/mvcc.watchableStore.notify --all	server/storage/mvcc.watchableStore.addVictim	reached
+server/storage/mvcc.watchableStore.notify --all	server/storage/mvcc.watcherGroup.delete	reached
+server/storage/mvcc.watchableStore.notify --all	AT MOST	apart

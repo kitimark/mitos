@@ -1,0 +1,8 @@
+== a.ts
+function target() { console.log("HIT"); return 1 }
+const d: any = { get enumerable() { target(); return true } }
+function start() { return Object.defineProperty({}, "a", d) }
+start()
+== case
+form: defineProperty reads a description that has a getter
+true: yes

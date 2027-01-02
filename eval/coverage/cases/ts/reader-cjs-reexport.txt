@@ -1,0 +1,14 @@
+== a.ts
+import b from "./b.cjs"
+export function start() { b.g() }
+start()
+== b.cjs
+module.exports = require("./c.cjs")
+== c.cjs
+function target() { console.log("HIT") }
+exports.g = target
+== tsconfig.json
+{"compilerOptions": {"strict": true, "target": "es2022", "module": "nodenext", "noEmit": true, "allowImportingTsExtensions": true, "allowJs": true}}
+== case
+form: a file in CommonJS hands on what it requires
+true: yes

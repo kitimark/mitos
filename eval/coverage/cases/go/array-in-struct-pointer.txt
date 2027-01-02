@@ -1,0 +1,10 @@
+== a.go
+package main
+type T struct{ a [2]func() }
+func set(t *T) { t.a[1] = target }
+func start() { var t T; set(&t); t.a[1]() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: array in struct pointer
+true: yes

@@ -1,0 +1,12 @@
+== A.lean
+structure Own where
+  n : Nat
+inductive At where
+  | own (o : Own) | none
+instance target : Coe Own At := ⟨.own⟩
+def start (o : Own) : List At := [.own o, o]
+== case
+form: a coercion beside what it leaves, written by hand
+true: yes
+truth: hand
+note: without target the definition fails. The term has At.own two times, and the source writes it once

@@ -50,4 +50,16 @@ globs = ["CliTest.+"]
 [[lean_exe]]
 name = "mitos-cli-test"
 root = "CliTest.Main"
-needs = ["mitos", "mitos-coverage", "Mitos", "Cli"]
+needs = ["mitos", "mitos-coverage", "mitos-rows", "Mitos", "Cli"]
+
+[[lean_lib]]
+name = "Ir"
+globs = ["Ir.+"]
+
+[[lean_exe]]
+name = "mitos-ir"
+root = "Ir.Main"
+
+[[lean_exe]]
+name = "mitos-rows"
+root = "Ir.Rows.Main"

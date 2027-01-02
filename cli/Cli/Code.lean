@@ -54,7 +54,7 @@ def Code.line (c : Code) (p : Place) : Option String := do
 
 /-- How the files of each reader end. -/
 def endingsOf : List (String × List String) :=
-  [("go", ["go"]), ("lean", ["lean"]), ("ts", ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"])]
+  [("go", ["go"]), ("lean", ["lean"]), ("ts", ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"]), ("c", ["c", "cc", "cpp", "cxx", "h", "hh", "hpp"])]
 
 /-- What an answer is said to rest on. TypeScript is left out if the answer has names and all of it is code of another language: each link and each reason has a
 place, and none is in a file of TypeScript. A code link never goes from one language to another, only an operation can join them. In JSON `given` still has all. -/
@@ -109,12 +109,44 @@ where lastFile (n : String) : String := (n.splitOn "/").getLastD ""
 
 #guard unwritable "a.New.func1" && unwritable "src/a" && unwritable "a.run(f)" && !unwritable "a.function" && !unwritable "src/a.f"
 
+/-- The first of these lines, and the next ones as long as a bracket is open. -/
+def statement (ls : List String) : List String :=
+  let rec go (open_ : Int) : List String → List String
+    | [] => []
+    | l :: ls =>
+      let open_ := l.foldl (fun n c => if c == '(' then n + 1 else if c == ')' then n - 1 else n) open_
+      l :: if open_ > 0 then go open_ ls else []
+  go 0 ls
+
+#guard statement ["f(a,", "  b)", "g(c)"] == ["f(a,", "  b)"] && statement ["f(a)", "g(c)"] == ["f(a)"]
+
+/-- Whether what stands on the first line goes on in the second one: a bracket is open, or one of them has the sign for it at that end. -/
+def goesOn (l next : String) : Bool :=
+  let (a, b) := (l.trimAscii.copy, next.trimAscii.copy)
+  (statement [l, next]).length == 2 || [".", ",", "=", "&&", "||", "+", "?", ":", "=>", "return", "<", "["].any (a.endsWith ·) || [".", "?", ":", "&&", "||", "+", "="].any (b.startsWith ·)
+
+#guard goesOn "  return api" "    .load()" && goesOn "f(" "x)" && goesOn "const a =" "  b" && !goesOn "func a() { f() }" "func b() { g() }"
+
+/-- A name without the place that tells it apart from another one with that name: `T.check` for `T.check@a.h:12`. -/
+def unplaced (n : String) : String := match n.splitOn "@" with
+  | [base, place] => if base != "" && place.contains ':' then base else n
+  | _ => n
+
+/-- In C++ a constructor, a destructor and an operator run without their name in the text, and no stored function can be a constructor or a destructor. -/
+def silent (n : String) : Bool := match ((unplaced n).splitOn ".").reverse with
+  | last :: before => last.startsWith "~" || last.startsWith "operator" || before.head? == some last
+  | [] => false
+
+#guard unplaced "n.T.check@a/b.h:12" == "n.T.check" && unplaced "a@b" == "a@b" && silent "n.T.T@a.h:1" && silent "n.T.~T" && silent "n.T.operator=" && !silent "n.T.check"
+
 /-- Whether the code writes the name that a link leads to, at one of the places of the link. A call can go on in the next line. Only Go and TypeScript are looked at,
 with the relation of their readers: Lean says itself that a term has a name, also if a tactic put it there. A file that cannot be shown counts as one that does. -/
 def Code.writes (c : Code) (l : Link) : Bool :=
-  l.rel != "uses" || l.place.line == 0 || l.place.path.endsWith ".lean" || unwritable l.dst || match c.files[l.place.path]? with
+  l.rel != "uses" || l.place.line == 0 || l.place.path.endsWith ".lean" || unwritable l.dst ||
+  [".cc", ".cpp", ".cxx", ".h", ".hpp"].any (l.place.path.endsWith ·) && silent l.dst || match c.files[l.place.path]? with
     | none => true
-    | some ls => (Place.all l.at_).any fun p => mentions p.path [word l.dst] ((ls[p.line - 1]?).getD "") || mentions p.path [word l.dst] ((ls[p.line]?).getD "")
+    | some ls => (Place.all l.at_).any fun p => mentions p.path [word (unplaced l.dst)] ((ls[p.line - 1]?).getD "") ||
+      goesOn ((ls[p.line - 1]?).getD "") ((ls[p.line]?).getD "") && mentions p.path [word (unplaced l.dst)] ((ls[p.line]?).getD "")
 
 /-- The lines of a declaration without its comment, and the number of the first. -/
 private def Code.lines (c : Code) (s : Span) : List (String × Nat) :=
@@ -176,7 +208,8 @@ def Code.found (c : Code) (root : String) (words : List String) (files : List St
   let inside := c.spans.fold (init := (∅ : Std.HashMap String (List Span))) fun m _ s => m.insert s.file (s :: m.getD s.file [])
   let mut out := #[]
   let mut any := false
-  for f in files do
+  -- In the order of the names, whatever a reader read first.
+  for f in files.mergeSort do
     -- Not every name at the start of a link is a file.
     let some t ← (if f.contains '.' then textOf s!"{root}/{f}" else pure none) | continue
     any := true

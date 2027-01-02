@@ -1,0 +1,10 @@
+== a.go
+package main
+type T struct{ f func() }
+type U struct{ f func() }
+func start() { t := T{target}; u := U(t); u.f() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: struct converted
+true: yes

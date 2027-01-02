@@ -1,0 +1,10 @@
+== a.go
+package main
+type From struct{ f func() }
+type To struct{ f func() }
+func start(t *To) { t.f() }
+func target() { println("HIT") }
+func main() { p := &From{}; q := (*To)(p); p.f = target; start(q) }
+== case
+form: the address of a struct becomes one of another type, and the old one is used too
+true: yes

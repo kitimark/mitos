@@ -1,0 +1,21 @@
+== a.go
+package main
+
+type check func(int) bool
+
+func target(n int) bool { return n == 1 } // target
+
+func pick() []check { return []check{target} }
+
+func start() {
+	for _, c := range pick() {
+		c(1)
+	}
+}
+
+func main() { start() }
+== case
+form: a function is called from a list that another function gives back, and no line of the call has its name
+true: yes
+truth: hand
+note: with one more parameter in target, pick does not compile, and then the call in start does not either. mitos is asked with --signature from both ends

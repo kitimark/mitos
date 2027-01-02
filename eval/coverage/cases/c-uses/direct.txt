@@ -1,0 +1,7 @@
+== a.c
+static void target(void) {} // target
+void start(void) { target(); target(); }
+== case
+form: a plain call
+true: yes
+asks: name

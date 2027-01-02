@@ -1,0 +1,10 @@
+== a.c
+#include "head.h"
+#include <threads.h>
+static tss_t k;
+static void gone(void *p) { target(); }
+static int work(void *p) { tss_set(k, &k); return 0; }
+void start(void) { thrd_t t; tss_create(&k, gone); thrd_create(&t, work, 0); thrd_join(t, 0); }
+== case
+form: what runs at the end of a thread
+true: yes

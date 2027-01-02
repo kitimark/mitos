@@ -1,0 +1,19 @@
+== a.go
+package main
+import "container/heap"
+type I interface{ At() int }
+type A struct{ N int }
+func (*A) At() int { target(); return 1 }
+type H []I
+func (h H) Len() int { return len(h) }
+func (h H) Swap(i, j int) { h[i], h[j] = h[j], h[i] }
+func (h H) Less(i, j int) bool { return h[i].At() < h[j].At() }
+func target() { println("HIT") }
+func (h *H) Push(x any) { *h = append(*h, x.(I)) }
+func (h *H) Pop() any { o := *h; n := len(o); x := o[n-1]; *h = o[:n-1]; return x }
+type M struct { h H; all []I }
+func start(m *M) { for _, x := range m.all { heap.Push(&m.h, x) } }
+func main() { start(&M{all: []I{&A{1}, &A{2}}}) }
+== case
+form: a library calls a method of a list in a field, and the method calls the elements
+true: yes

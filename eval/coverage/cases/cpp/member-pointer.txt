@@ -1,0 +1,8 @@
+== a.cpp
+#include "head.h"
+struct A { void f() { target(); } void g() {} };
+static void run(A &a, void (A::*p)()) { (a.*p)(); }
+void start() { A a; run(a, &A::f); }
+== case
+form: a pointer to a method
+true: yes

@@ -1,0 +1,7 @@
+== a.c
+#define target 3 // target
+int start(void) { return target; }
+== case
+form: a macro with a value
+true: yes
+asks: name

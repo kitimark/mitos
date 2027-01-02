@@ -11,3 +11,5 @@ func main() { last = E{}; start(); if len(last.Error()) > 0 { E{}.String() } }
 == case
 form: fmt gets a variable of type error, and prints it with Error and not with String
 true: no
+cause: go-library-not-read
+note: fmt calls Error and not String for a type that has both. The row says both, since no row can ask what else a type has

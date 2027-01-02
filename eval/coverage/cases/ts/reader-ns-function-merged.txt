@@ -1,0 +1,10 @@
+== a.ts
+function target() { console.log("HIT") }
+function g() {}
+namespace g { export const f = target }
+export function start() { g.f() }
+start()
+== case
+form: a namespace that is one with a function
+true: yes
+compile: yes

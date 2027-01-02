@@ -2,6 +2,7 @@ module
 
 public import Cli.Proofs.Apart
 public import Cli.Proofs.Assemble
+public import Cli.Proofs.Cut
 public import Cli.Proofs.Found
 public import Cli.Proofs.Lead
 public import Cli.Proofs.Routes
@@ -132,13 +133,33 @@ theorem Honest.wider (h : Honest G real T has) : ∀ p ∈ G.assemble.graph.ledg
 /-- **`mitos ask A`** and **`--back`**. It always answers, and what a `COMPLETE` answer does not list, nothing that runs comes to: it stays in one program until a
 link such as a call of gRPC leaves it (`Mitos.Runs`). If no reader says anything of programs, this is each way through the code (`Reach.runs`). A thing that is
 followed only from the start (`code at the start`) is listed as itself (`shownState`). Backward, the walk begins at the parts of a generic name too, and they are not
-listed (`Wired.withParts`, `isPart`). -/
+listed (`Wired.withParts`, `isPart`). What a library got, and a function of a library (both `library`), is walked through and not listed: it is no code of the project. -/
 theorem ask_complete (h : Honest G real T has) (start : State) (back : Bool) : ∃ out : Walked, G.assemble.walk start back = pure out ∧
-    (out.answer.complete = true → ∀ t, shownState (shownState t) = shownState t → shownState t ≠ start → (back = true → isPart start (shownState t) = false) →
+    (out.answer.complete = true → ∀ t, shownState (shownState t) = shownState t → shownState t ≠ start → (shownState t).point ≠ library → (back = true → isPart start (shownState t) = false) →
       shownState t ∉ out.reached →
       ∀ i, ¬ Runs (G.assemble.query back) (G.Code T) G.assemble.staying has (G.assemble.config.begin (G.assemble.from_ back [start])) i t) := by
   obtain ⟨out, ho, hs⟩ := G.assemble.walk_sound (has := has) start back
   exact ⟨out, ho, fun hc => hs T (.inl hc) (fun p hp _ => h.wider p hp) (fun p hp _ => h.wider p hp) h.programs⟩
+
+/-- **The two lists of `mitos ask`**: what the code comes to by itself, and what only a library leads to, if it runs what it was given. Together they are the list of `ask_complete`, no
+name is in both, and a name is in the first if and only if a way of known links leads there without a step that only a library can take (`ofLibrary`). Of a function of a library that a row
+knows it is known what it runs, so its steps are no such ones. So the second list is not less true than the first one. It only says what it rests on. -/
+theorem ask_apart (G : Gathered) (start : State) (back : Bool) : ∃ out : Walked, G.assemble.walk start back = pure out ∧
+    (∀ s, s ∈ out.reached ↔ s ∈ out.byItself ∨ s ∈ out.byLibrary) ∧ (∀ s ∈ out.byItself, s ∉ out.byLibrary) ∧
+    ∀ s ∈ out.reached, shownState s = s → (s ∈ out.byItself ↔ ∃ t, shownState t = s ∧
+      Reach (G.assemble.asks (G.assemble.from_ back [start]) [] back).query (fun l => l ∈ G.assemble.graph.ledger.links ∧ ofLibrary l = false)
+        (G.assemble.asks (G.assemble.from_ back [start]) [] back).starts t) :=
+  G.assemble.walk_apart start back
+
+/-- **The first list of `mitos ask` lacks nothing that the code comes to by itself**, if no hole that the line "missing" has for it hides a link that nobody found. So with "missing: none for
+what the code reaches by itself" nobody has to look on, whatever is open of what only a library leads to. It holds forward and for `--back`. -/
+theorem ask_itself (h : Honest G real T has) (start : State) (back : Bool) : ∃ out : Walked, G.assemble.walk start back = pure out ∧
+    ((∀ o ∈ out.alone.answer.holes, ∀ l, G.Code T l → ofLibrary l = false → o.covers G.assemble.graph.ledger.inGroup l = true → l ∈ G.assemble.graph.ledger.links) →
+      ∀ t, shownState (shownState t) = shownState t → shownState t ≠ start → (shownState t).point ≠ library → (back = true → isPart start (shownState t) = false) →
+      shownState t ∉ out.byItself →
+      ∀ i, ¬ Runs (G.assemble.query back) (fun l => G.Code T l ∧ ofLibrary l = false) G.assemble.staying has (G.assemble.config.begin (G.assemble.from_ back [start])) i t) := by
+  obtain ⟨out, ho, hs⟩ := G.assemble.walk_itself (has := has) start back
+  exact ⟨out, ho, fun hc => hs T hc (fun p hp _ => h.wider p hp) (fun p hp _ => h.wider p hp) h.programs⟩
 
 /-- What is true in the code, without each link to or from an operation of HTTP. -/
 def Gathered.Calls (G : Gathered) (T : String → World) : World := fun l => ∃ u ∈ G.assemble.graph.ledger.units, T u l ∧ httpLink l = false
@@ -179,7 +200,7 @@ theorem Gathered.still_same (G : Gathered) : (∃ g, G.assemble.butHttp = { G.as
 /-- **What an answer says without HTTP stays true, whatever is not known of a page or a route.** This is the first part of an answer to `mitos ask`: if it is `COMPLETE`, what it does
 not list, nothing that runs comes to without a step over HTTP. It says the same as before HTTP was followed. -/
 theorem ask_calls (h : Honest G real T has) (start : State) (back : Bool) : ∃ out : Walked, G.assemble.butHttp.walk start back = pure out ∧
-    (out.answer.complete = true → ∀ t, shownState (shownState t) = shownState t → shownState t ≠ start → (back = true → isPart start (shownState t) = false) →
+    (out.answer.complete = true → ∀ t, shownState (shownState t) = shownState t → shownState t ≠ start → (shownState t).point ≠ library → (back = true → isPart start (shownState t) = false) →
       shownState t ∉ out.reached →
       ∀ i, ¬ Runs (G.assemble.query back) (G.Calls T) G.assemble.staying has (G.assemble.config.begin (G.assemble.from_ back [start])) i t) := by
   obtain ⟨out, ho, hs⟩ := G.assemble.butHttp.walk_sound (has := has) start back
@@ -230,18 +251,18 @@ in the list of a `COMPLETE` answer to `mitos ask It.At --back`, or it is the nam
 theorem ask_parts (h : Honest G real T has) (start p : State) (hp : (p.point, p.name) ∈ G.assemble.spots) (hpart : isPart start p = true) :
     ∃ out : Walked, G.assemble.walk start true = pure out ∧ (out.answer.complete = true → ∀ i t, shownState (shownState t) = shownState t →
       Runs (G.assemble.query true) (G.Code T) G.assemble.staying has (G.assemble.config.begin [p]) i t →
-      shownState t ∈ out.reached ∨ shownState t = start ∨ isPart start (shownState t) = true) := by
+      shownState t ∈ out.reached ∨ shownState t = start ∨ (shownState t).point = library ∨ isPart start (shownState t) = true) := by
   obtain ⟨out, ho, hs⟩ := ask_complete h start true
   refine ⟨out, ho, fun hc i t h1 hr => Classical.byContradiction fun hn => ?_⟩
   simp only [not_or, Bool.not_eq_true] at hn
-  refine hs hc t h1 hn.2.1 (fun _ => hn.2.2) hn.1 i (hr.mono fun s hs => ?_)
+  refine hs hc t h1 hn.2.1 hn.2.2.1 (fun _ => hn.2.2.2) hn.1 i (hr.mono fun s hs => ?_)
   exact Config.mem_begin.2 ⟨p, Wired.mem_withParts.2 (.inr ⟨hp, start, List.mem_cons_self, hpart⟩), hs⟩
 
 /-- **"missing: none, unless …"** of `mitos ask`. What it does not list, nothing that runs comes to, if no hole that the walk met hides a link. The answer has a sentence for
 each of these holes (`lacks_unless`). The sentences that belong to no hole are no part of it (see the top of this file). That the sentence in words is about the same links as the hole is for a person to judge. -/
 theorem ask_unless (h : Honest G real T has) (start : State) (back : Bool) : ∃ out : Walked, G.assemble.walk start back = pure out ∧
     ((∀ o ∈ out.answer.holes, ∀ l, G.Code T l → o.covers G.assemble.graph.ledger.inGroup l = true → l ∈ G.assemble.graph.ledger.links) →
-      ∀ t, shownState (shownState t) = shownState t → shownState t ≠ start → (back = true → isPart start (shownState t) = false) → shownState t ∉ out.reached →
+      ∀ t, shownState (shownState t) = shownState t → shownState t ≠ start → (shownState t).point ≠ library → (back = true → isPart start (shownState t) = false) → shownState t ∉ out.reached →
         ∀ i, ¬ Runs (G.assemble.query back) (G.Code T) G.assemble.staying has (G.assemble.config.begin (G.assemble.from_ back [start])) i t) := by
   obtain ⟨out, ho, hs⟩ := G.assemble.walk_sound (has := has) start back
   exact ⟨out, ho, fun hc => hs T (.inr hc) (fun p hp _ => h.wider p hp) (fun p hp _ => h.wider p hp) h.programs⟩
@@ -282,6 +303,28 @@ theorem ask_no (h : Honest G real T has) (asked goal : String) (A₀ B₀ : List
   refine ⟨out, ho, fun g hn => ?_⟩
   cases (hg g).1 hn
   exact Wired.decide_no h.programs hr (listed_assemble G) hA hB (Ledger.accounted _ _ T fun p hp => h.wider p (List.mem_filter.1 hp).1)
+
+/-- **"No by the code itself"**: what `mitos ask A --to B` says without the steps that only a library can take (`Wired.butLibrary`). Such a `NO` is one in the code for each way without one. -/
+theorem ask_no_itself (h : Honest G real T has) (asked goal : String) (A₀ B₀ : List State) (back : Bool) {fits : String → State → Bool} {A B : List State} (he : G.assemble.ends A₀ B₀ back = (A, B))
+    (hA : ∀ s, s ∈ A ↔ Meant fits asked A s ∧ (s.point, s.name) ∈ G.assemble.spots) (hB : ∀ s, s ∈ B ↔ Meant fits goal B s ∧ (s.point, s.name) ∈ G.assemble.spots) :
+    ∃ out : Led, G.assemble.butLibrary.lead asked goal A₀ B₀ back = pure out ∧ ∀ g, out.result = .no g → ∀ s t, Meant fits asked A s → Meant fits goal B t → s ≠ t →
+      ∀ s' ∈ G.assemble.config.begin [s], ∀ t' ∈ G.assemble.config.begin [t],
+        ∀ i, ¬ Runs (G.assemble.query back) (fun l => G.Code T l ∧ ofLibrary l = false) G.assemble.staying has [s'] i t' := by
+  obtain ⟨r, hr⟩ := G.assemble.butLibrary.decide_isSome asked goal A B back
+  obtain ⟨out, ho, hg⟩ := Wired.lead_eq (A₀ := A₀) (B₀ := B₀) (by rw [show G.assemble.butLibrary.ends A₀ B₀ back = (A, B) from he]; exact hr)
+  refine ⟨out, ho, fun g hn => ?_⟩
+  cases (hg g).1 hn
+  have links : ∀ l ∈ G.assemble.butLibrary.graph.ledger.links, l ∈ G.assemble.graph.ledger.links := by
+    intro l hl
+    simp only [Wired.butLibrary, Ledger.links, List.mem_flatMap, List.mem_map] at hl ⊢
+    obtain ⟨_, ⟨p, hp, rfl⟩, hl⟩ := hl
+    exact ⟨p, hp, (List.mem_filter.1 hl).1⟩
+  have true_ := Ledger.accounted G.assemble.butLibrary.graph.ledger (G.assemble.config.wires.map (·.rel)).eraseDups (fun u l => T u l ∧ ofLibrary l = false) fun p hp => by
+    obtain ⟨k, hk, rfl⟩ := List.mem_map.1 (List.mem_filter.1 hp).1
+    intro l hl hr
+    exact (h.wider k hk l hl.1 hr).imp (fun hm => List.mem_filter.2 ⟨hm, by simp [hl.2]⟩) id
+  exact Wired.decide_no (w := G.assemble.butLibrary) (W := fun l => G.Code T l ∧ ofLibrary l = false) h.programs hr (fun l hl => listed_assemble G l (links l hl)) hA hB
+    fun l ⟨⟨u, hu, ht⟩, hk⟩ hr => true_ l ⟨u, hu, ht, hk⟩ hr
 
 /-- **Whoever leads to a part of a generic name leads to that name.** If `a` leads to `b` is a `NO`, then `a` leads to no listed part `p` of `b` either. -/
 theorem ask_no_part (h : Honest G real T has) {asked goal : String} {a b p : State} (ha : asked.contains '*' = false) (hb : goal.contains '*' = false)
@@ -338,6 +381,16 @@ theorem left_out_opens {u r : String} (h : G.LeftOut u r) (hu : u ∈ G.assemble
     ∃ o ∈ G.assemble.graph.ledger.holes G.rels, o.rel = r ∧ o.src = .any ∧ o.dst = .any :=
   Gathered.left_out h hu
 
+/-- info: 'Cli.Wired.walk_cut' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Wired.walk_cut
+/-- info: 'Cli.Wired.decide_cut' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Wired.decide_cut
+/-- info: 'Cli.ask_itself' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ask_itself
+/-- info: 'Cli.ask_no_itself' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ask_no_itself
+/-- info: 'Cli.ask_apart' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ask_apart
 /-- info: 'Cli.ask_complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ask_complete
 /-- info: 'Cli.ask_calls' depends on axioms: [propext, Classical.choice, Quot.sound] -/

@@ -1,0 +1,7 @@
+== a.ts
+function target() { console.log("HIT") }
+export function start() { Promise.all([Promise.reject({ m: target })]).catch((e: any) => e.m()) }
+start()
+== case
+form: `Promise.all` fails with what one of its promises fails with
+true: yes

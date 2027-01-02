@@ -1,0 +1,8 @@
+== a.cpp
+struct A { virtual void target() {} }; // target
+void start(A &a) { a.target(); }
+== case
+form: a virtual method by its base
+true: yes
+asks: name
+target: A.target

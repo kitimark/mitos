@@ -3,6 +3,7 @@ module
 public import CliTest.Kit
 public import CliTest.Suite.Grpc
 public import Cli.Reader
+public import Cli.Assemble
 
 public section
 
@@ -11,39 +12,39 @@ public section
 namespace CliTest.Suite
 open Cli Mitos
 
-/-- A `go` that takes its time. While it builds, the program is there and not whole. Its reader knows two functions. Both
-write to `log` that they ran. -/
-private def slowGo (log : System.FilePath) : String :=
-  let line (rest : String) := "{\"unit\":\"u\"," ++ rest ++ "}"
-  let out := [line "\"rel\":\"uses\",\"name\":\"p.main\"", line "\"rel\":\"uses\",\"name\":\"p.other\""] ++
-    ["uses", "can-be", "takes", "sends", "serves", "forwards"].map (fun r => line s!"\"rel\":\"{r}\",\"read\":true") ++ [line "\"asked\":\"file\",\"path\":\"go.mod\""]
-  "\n".intercalate ["#!/bin/sh", "[ \"$1\" = build ] || exit 0", s!"echo build >> '{log}'",
-    "printf '#!/bin/sh\\nexit 9\\n' > reader", "chmod +x reader", "sleep 1", "cat > reader <<'END'", "#!/bin/sh",
-    s!"echo read >> '{log}'", "sleep 1", "cat <<'LINES'"] ++ "\n" ++ "\n".intercalate out ++ "\nLINES\nEND\n"
+/-- A `go` that takes its time and then builds the real reader, in the folder `bin`. While it builds, the program is there and not whole. It writes to `log` that it built, and the
+reader that it did run. `real` is the Go of this computer. -/
+private def slowGo (log bin : System.FilePath) (real : String) : String :=
+  "\n".intercalate ["#!/bin/sh", s!"[ \"$1\" = build ] || exec '{real}' \"$@\"",
+    -- The parser of `mitos show` is another program in Go. It says which language has the name.
+    s!"case $PWD in */show-*) exec env -u GOTOOLCHAIN '{real}' \"$@\" ;; esac", s!"echo build >> '{log}'",
+    "printf '#!/bin/sh\\nexit 9\\n' > reader", "chmod +x reader", "sleep 1", s!"env -u GOTOOLCHAIN '{real}' build -o '{bin}/real' . || exit 1",
+    "cat > whole <<'END'", "#!/bin/sh", s!"echo read >> '{log}'", "sleep 1", s!"exec '{bin}/real' \"$@\"", "END", "chmod +x whole", "mv whole reader", ""]
 
 /-- Questions of several agents, when nothing is built or read yet. -/
 private def atOnce (c : Context) : CheckM Unit := do
-  let p ← c.project "once" [("go.mod", "module x\n")]
+  let p ← c.project "once" [("go.mod", "module x\n\ngo 1.24\n"), ("p/p.go", "package p\n\nfunc main() {}\n\nfunc other() {}\n")]
   let bin := c.tmp / "slow"
-  let log := c.tmp / "log"
+  -- Not beside the project: a new file in the folder above it counts as an edit while the reader ran, and then nothing is kept.
+  let log := bin / "log"
   IO.FS.createDirAll bin
-  IO.FS.writeFile (bin / "go") (slowGo log)
+  IO.FS.writeFile (bin / "go") (slowGo log bin (← must c.tmp "sh" #["-c", "command -v go"]).trimAscii.copy)
   discard <| must bin "chmod" #["+x", "go"]
   let path := (← IO.getEnv "PATH").getD ""
   let ask (name cache : String) := exec p.dir "env"
-    #[s!"PATH={bin}:{path}", s!"XDG_CACHE_HOME={c.tmp / cache}", p.mitos.toString, "ask", name, "--use", "grpc"]
+    #[s!"PATH={bin}:{path}", s!"XDG_CACHE_HOME={bin / cache}", p.mitos.toString, "ask", name, "--use", "grpc"]
   p.case "six questions at once" do
     let tasks ← (List.range 6).mapM fun i => IO.asTask (ask (if i % 2 == 0 then "p.main" else "p.other") "once-cache") .dedicated
     for t in tasks do
       let r ← IO.ofExcept t.get
       r.whole; r.says ["missing: none"]; r.silent "nothing is named"; r.silent "failed"
     expectEq "one of them builds and reads, and the others wait for it" (← IO.FS.readFile log) "build\nread\n"
-    let left := (← (p.dir / ".git/mitos-read").readDir).filter (·.fileName.startsWith "tmp-")
-    expectEq "no temporary file is left" (left.map (·.fileName)) #[]
+    let left := (← (p.dir / ".mitos").walkDir).filter fun f => (f.fileName.getD "").startsWith "tmp-"
+    expectEq "no temporary file is left" left #[]
   p.case "an answer that cannot be kept" do
-    IO.FS.removeDirAll (p.dir / ".git/mitos-read")
+    IO.FS.removeDirAll (p.dir / ".mitos")
     -- A file in the place of the folder stops root too, and a folder without rights does not.
-    p.write ".git/mitos-read" ""
+    p.write ".mitos" ""
     let r ← ask "p.main" "once-cache"
     r.whole; r.says ["missing: none", "could not be kept"]
 
@@ -75,26 +76,27 @@ private def oneWorkspace (c : Context) : CheckM Unit := do
     let r ← p.run ["uses", "alone.C", "--use", "grpc"]; r.code? 0; r.says ["func A()"]
   p.case "a module that does not compile" do
     p.append "b/b.go" "func D() { missing() }\n"
-    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 0; r.says ["func G()", "func B()", "missing: none that Go resolves. Not resolved", "does not compile"]
+    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 0; r.says ["func G()", "func B()", "missing: can be, for this reason", "b does not compile"]
     let r ← p.run ["uses", "alone.C", "--use", "grpc"]; r.code? 0; r.says ["func A()"]
   p.case "a go.mod that cannot be read" do
     p.append "b/go.mod" "require (\n"
-    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 0; r.says ["func G()", "missing: none that Go resolves. Not resolved", "b/go.mod could not be loaded"]
+    let r ← p.run ["uses", "a.F", "--use", "grpc"]; r.code? 0; r.says ["func G()", "missing: can be", "b/go.mod could not be loaded", "b/b.go:5  func B() { a.F() }"]
 
 /-- After an update of Go the reader is built again, since one that an older Go built refuses newer code. -/
 private def newGo (c : Context) : CheckM Unit := do
-  let p ← c.project "newgo" [("go.mod", "module x\n")]
+  let real := (← must c.tmp "sh" #["-c", "command -v go"]).trimAscii.copy
+  let p ← c.project "newgo" [("go.mod", "module x\n\ngo 1.24\n"), ("p/p.go", "package p\n\nfunc main() {}\n")]
   let bin := c.tmp / "newgo-bin"
-  let log := c.tmp / "newgo-log"
+  let log := bin / "log" -- not beside the project, as above
   IO.FS.createDirAll bin
   let go (version : String) := do
-    IO.FS.writeFile (bin / "go") (s!"#!/bin/sh\nif [ \"$1\" = version ]; then echo 'go version {version} linux/amd64'; exit; fi\n" ++ (slowGo log).replace "echo build" "echo build $GOTOOLCHAIN" |>.replace "sleep 1" ":")
+    IO.FS.writeFile (bin / "go") (s!"#!/bin/sh\nif [ \"$*\" = version ]; then echo 'go version {version} linux/amd64'; exit; fi\n" ++ (slowGo log bin real).replace "echo build" "echo build $GOTOOLCHAIN" |>.replace "sleep 1" ":")
     discard <| must bin "chmod" #["+x", "go"]
   let path := (← IO.getEnv "PATH").getD ""
   let ask : CheckM Unit := do
     -- What was kept is still right. So it goes, and the reader has to run.
-    if ← (p.dir / ".git/mitos-read").pathExists then IO.FS.removeDirAll (p.dir / ".git/mitos-read")
-    let r ← exec p.dir "env" #["-u", "GOTOOLCHAIN", s!"PATH={bin}:{path}", s!"XDG_CACHE_HOME={c.tmp / "newgo-cache"}", p.mitos.toString, "ask", "p.main", "--use", "grpc"]
+    if ← (p.dir / ".mitos").pathExists then IO.FS.removeDirAll (p.dir / ".mitos")
+    let r ← exec p.dir "env" #["-u", "GOTOOLCHAIN", s!"PATH={bin}:{path}", s!"XDG_CACHE_HOME={bin / "cache"}", p.mitos.toString, "ask", "p.main", "--use", "grpc"]
     r.code? 0
   p.case "an update of Go" do
     go "go1.90.1"; ask; ask
@@ -140,17 +142,20 @@ private def edits (p : Project) (reader : String) (ask : List String) (all : Lis
   let run : IO Ran := do
     let r ← exec p.dir "env" (env ++ p.mitos.toString :: ask).toArray
     return { r with command := " ".intercalate ("mitos" :: ask) }
+  -- Each read writes the shelf of its reader again.
   let written : IO (Option (String × IO.FS.SystemTime)) := do
-    let some e := (← (p.dir / ".git/mitos-read").readDir).find? (fun e => [s!"{reader}-", s!"direct-{reader}-"].any (e.fileName.startsWith ·)) | return none
-    return some (e.fileName, (← e.path.metadata).modified)
+    let some e := (← (p.dir / ".mitos").readDir).find? (·.fileName.startsWith s!"{reader}-") | return none
+    return some (e.fileName, (← (e.path / "shelf").metadata).modified)
   let mut last ← run
   for (name, again, edit) in all do
     let before ← written
     edit
+    -- What is written in the same moment as a reading begins is never kept.
+    IO.sleep 30
     let r ← run
     expect s!"{name}: {if again then "it reads again" else "it reads nothing"}" (((← written) != before) == again) r.show
     if again then expect s!"{name}: the edit matters" (r.out != last.out) s!"{last.show}\n{r.show}"
-    IO.FS.removeDirAll (p.dir / ".git/mitos-read")
+    IO.FS.removeDirAll (p.dir / ".mitos")
     let fresh ← run
     expect s!"{name}: the answer is the one of a new read" (r.code == fresh.code && r.out == fresh.out) s!"{r.show}\nand a new read says\n{fresh.show}"
     last := fresh
@@ -168,7 +173,7 @@ private def askedByGo (c : Context) : CheckM Unit := do
   let config := c.tmp / "goenv"
   IO.FS.writeFile config ""
   let uses := " import \"x/f\"\n\n"
-  edits p "direct-go" ["uses", "f.F", "--use", "grpc"] (env := [s!"GOENV={config}"]) [
+  edits p "go" ["uses", "f.F", "--use", "grpc"] (env := [s!"GOENV={config}"]) [
     ("nothing", false, pure ()),
     ("a README", false, p.append "README.md" "y\n"),
     ("a new README", false, p.write "f/README.md" "y\n"),
@@ -187,8 +192,32 @@ private def askedByGo (c : Context) : CheckM Unit := do
   -- Git then counts one more module, which Go reads by itself.
   p.write "other/go.mod" "module other\ngo 1.24\n"
   p.write "other/o.go" "package other\n\nfunc F() {}\n"
-  edits p "direct-go" ["uses", "F", "--use", "grpc"] (env := [s!"GOENV={config}"]) [
+  edits p "go" ["uses", "F", "--use", "grpc"] (env := [s!"GOENV={config}"]) [
     ("a file that Git ignores from now on", true, p.write ".git/info/exclude" "other/\n")]
+  let p ← c.project "asked-replace/app" [("go.mod", "module x\n\ngo 1.24\n\nrequire ex.test/lib v1.0.0\n\nreplace ex.test/lib => ../lib\n"),
+    ("a.go", "package x\n\nimport \"ex.test/lib\"\n\nfunc A() { lib.Go() }\n")]
+  edits p "go" ["ask", "x.A", "--use", "grpc"] [
+    ("the folder of a `replace` that was not there", true, do
+      IO.FS.createDirAll (c.tmp / "asked-replace/lib")
+      IO.FS.writeFile (c.tmp / "asked-replace/lib/go.mod") "module ex.test/lib\n\ngo 1.24\n"
+      IO.FS.writeFile (c.tmp / "asked-replace/lib/l.go") "package lib\n\nfunc Go() {}\n")]
+  -- No file of a unit that stays changes here, but what it imports comes from somewhere else, or has another text.
+  let z (body : String) := "package z\n\nimport \"io\"\n\nvar W io.Writer\n\nfunc Run(x any) { " ++ body ++ " }\n"
+  let p ← c.project "asked-vendor" [("go.mod", "module x\n\ngo 1.24\n\nrequire example.com/z v1.0.0\n"), ("vendor/modules.txt", "# example.com/z v1.0.0\n## explicit; go 1.24\nexample.com/z\n"),
+    ("vendor/example.com/z/z.go", z ""), ("a.go", "package x\n\nimport \"example.com/z\"\n\ntype T struct{}\n\nfunc (T) Zip() { target() }\n\nfunc target() {}\n\nfunc a() { z.Run(T{}) }\n\nfunc init() { a() }\n")]
+  edits p "go" ["ask", "x.a", "--to", "x.target", "--use", "grpc"] [
+    ("an edit in `vendor`", true, p.write "vendor/example.com/z/z.go" (z "x.(interface{ Zip() }).Zip()"))]
+  let lib (body : String) := "package lib\n\nfunc Run(f func()) { " ++ body ++ " }\n"
+  let mod (to : String) := "module x\n\ngo 1.24\n\nrequire ex.test/lib v0.0.0\n\nreplace ex.test/lib => " ++ to ++ "\n"
+  let p ← c.project "asked-two" [("go.mod", mod "./one"), ("one/go.mod", "module ex.test/lib\n\ngo 1.24\n"), ("one/l.go", lib "f()"), ("two/go.mod", "module ex.test/lib\n\ngo 1.24\n"), ("two/l.go", lib ""),
+    ("a.go", "package x\n\nimport \"ex.test/lib\"\n\nfunc A() { lib.Run(F) }\n\nfunc F() {}\n")]
+  let r ← p.run ["ask", "x.A", "--use", "grpc"]; r.code? 0; r.says ["ex.test/lib is also in this folder, for another module, and only one was read"]
+  p.write "two/go.mod" "module two\n\ngo 1.24\n"
+  edits p "go" ["ask", "x.A", "--use", "grpc"] [
+    ("the two folders have their names the other way round", true, do
+      p.write "one/go.mod" "module two\n\ngo 1.24\n"
+      p.write "two/go.mod" "module ex.test/lib\n\ngo 1.24\n"
+      p.write "go.mod" (mod "./two"))]
 
 /-- The same for TypeScript, which asks Node for each file that it looks for. -/
 private def askedByTypeScript (c : Context) : CheckM Unit := do
@@ -237,30 +266,27 @@ private def askedByLean (c : Context) : CheckM Unit := do
 
 /-- A read without a question would make an old answer possible, and nobody would see it. So all of Lean's go through one file, and TypeScript's through the one
 that stands in front of Node. Go does not say what it reads, so each place where the reader itself looks at the disk is listed here with the reason why
-`asked.go` has it. A new one fails until somebody looks. -/
+it is asked for (`asked` and `modules` in `index.go`). A new one fails until somebody looks. -/
 private def noOtherWay (c : Context) : CheckM Unit := do
   let texts (folder ending : String) : IO (List (String × String)) := do
     let es := (← (c.cli / "readers" / folder).readDir).toList.filter (·.fileName.endsWith ending)
     es.mapM fun e => return (e.fileName, ← IO.FS.readFile e.path)
   let ways (words : List String) (text : String) := (text.splitOn "\n").filter fun l => !l.trimAscii.startsWith "//" && words.any (CliTest.has l ·)
-  for (f, text) in ← texts "lean" ".lean" do unless f == "Asks.lean" do
-    expectEq s!"readers/lean/{f} reads through Asks.lean" (ways ["IO.FS.", "pathExists", "IO.Process", "readDir", "isDir", "etadata", "realPath"] text |>.filter (!CliTest.has · "IO.FS.Stream")) []
-  for (f, text) in ← texts "ts" ".ts" do unless f == "asked.ts" do
-    expectEq s!"readers/ts/{f} reads through asked.ts" (ways ["child_process", "node:fs/promises", "process.env", "fetch("] text) []
+  -- A name in a list reads nothing, and neither does the end of the program.
+  let words (text : String) := (text.replace "``IO.FS." "").replace "IO.Process.exit" ""
+  for (f, text) in ← texts "lean" ".lean" do unless f == "Disk.lean" do
+    expectEq s!"readers/lean/{f} reads through Disk.lean" (ways ["IO.FS.", "pathExists", "IO.Process", "readDir", "isDir", "etadata", "realPath"] (words text) |>.filter (!CliTest.has · "IO.FS.Stream")) []
+  for (f, text) in ← texts "ts" ".ts" do unless ["files.ts", "start.ts", "reader.test.ts"].contains f do
+    expectEq s!"readers/ts/{f} reads through files.ts" (ways ["child_process", "node:fs/promises", "process.env", "fetch("] text) []
   let known : List (String × Nat × String) := [
-    ("asked.go", 4, "it is the list itself"),
-    ("broken.go", 1, "a file of a package, whose folder is a question"),
-    ("brokenends.go", 2, "the same"),
+    ("index.go", 17, "`go env` once more, go.mod, go.sum and go.work, the list of each go.mod from Git, a folder that `walked` looks through, `go list`, the files of a unit for their words, the head of
+      a file that a tool wrote, and the folder of a `replace` (the cases in `askedByGo` are about the last two)"),
+    ("leftout.go", 1, "a file that a build tag leaves out, which `asked` has"),
+    ("speaks.go", 1, "the source of libraries that are not read, as in `libs.go`"),
+    ("libs.go", 3, "the source of libraries, for which the list of them stands (`libWord`), also once more for one that somebody can edit, and `go list` once more"),
     ("linked.go", 1, "assembly of a package"),
-    ("load.go", 3, "a folder of a package, and where Go keeps its code"),
-    ("main.go", 3, "the root, and the list of each go.mod from Git"),
-    ("programs.go", 1, "the question `beside`"),
-    ("reachable.go", 2, "a folder of a module, and one of GOROOT"),
-    ("repair.go", 4, "go.mod, go.work, and what the cache of Go lacks"),
-    ("repository.go", 5, "go.mod and go.sum, the settings of Go, and the files of a module"),
-    ("testonly.go", 2, "the list of Go files from Git, and each of them"),
-    ("tests.go", 3, "`go list`, which is what asked.go follows"),
-    ("workspace.go", 1, "the go.work at the root")]
+    ("read.go", 3, "`go list` once more, and the size of a file that is read"),
+    ("unread.go", 3, "the files of a module that Go does not load")]
   for (f, text) in ← texts "go" ".go" do
     let found := (ways ["os.Read", "os.Open", "os.Stat", "os.Lstat", "exec.Command", "filepath.Walk", "filepath.Glob", "filepath.EvalSymlinks", "parser.ParseFile(token", "packages.Load("] text).length
     expectEq s!"readers/go/{f}: each look at the disk has a question, see `noOtherWay`" found ((known.find? (·.1 == f)).elim 0 (·.2.1))
@@ -271,17 +297,23 @@ private def damaged (c : Context) : CheckM Unit := do
   let ask := p.run ["uses", "x.B", "--use", "grpc"]
   let good ← ask
   good.code? 0; good.says ["x.A", "x.C"]
-  let some file := (← (p.dir / ".git/mitos-read").readDir).find? (·.fileName.startsWith "direct-go-") | throw (.userError "nothing was kept")
-  let kept ← IO.FS.readBinFile file.path
-  let damage (name : String) (bytes : ByteArray) : CheckM Unit := group name do
-    IO.FS.writeBinFile file.path bytes
-    let r ← ask
-    expectEq "the answer" (r.code, r.out) (good.code, good.out)
-    expect "it is whole again" ((← IO.FS.readBinFile file.path) == kept)
-  damage "an empty file" .empty
-  damage "a file that was cut" (kept.extract 0 (kept.size / 2))
-  damage "one changed byte" (kept.set! (kept.size / 2) (kept.get! (kept.size / 2) ^^^ 1))
-  damage "a missing part" (kept.extract 0 (kept.size / 2) ++ kept.extract (kept.size / 2 + 5) kept.size)
+  let kept ← (← (p.dir / ".mitos").walkDir).filterM fun f => return !(← f.isDir) && !((f.fileName.getD "").startsWith "lock-") && f.fileName != some ".gitignore"
+  -- The list of the units, each unit, and what was found of them.
+  let facts := kept.filter fun f => f.parent == some (p.dir / ".mitos")
+  expect "each kind is kept" (kept.size > 2 && facts.size == 1 && kept.any (·.fileName == some "shelf"))
+  for file in kept do group (if facts.contains file then "what was found" else if file.fileName == some "shelf" then "the shelf" else "a unit") do
+    let bytes ← IO.FS.readBinFile file
+    let damage (name : String) (bad : ByteArray) : CheckM Unit := group name do
+      IO.FS.writeBinFile file bad
+      -- A unit is only read if what was found of them is not there.
+      unless facts.contains file do for f in facts do if ← f.pathExists then IO.FS.removeFile f
+      let r ← ask
+      expectEq "the answer" (r.code, r.out) (good.code, good.out)
+      expect "it is whole again" ((← IO.FS.readBinFile file) == bytes)
+    damage "an empty file" .empty
+    damage "a file that was cut" (bytes.extract 0 (bytes.size / 2))
+    damage "one changed byte" (bytes.set! (bytes.size / 2) (bytes.get! (bytes.size / 2) ^^^ 1))
+    damage "a missing part" (bytes.extract 0 (bytes.size / 2) ++ bytes.extract (bytes.size / 2 + 5) bytes.size)
 
 /-- A place is a path and a line, but a reader can print any text. The table gives each fact back as it was. -/
 private def table : CheckM Unit := do
@@ -300,26 +332,24 @@ private def table : CheckM Unit := do
   expect "every cut is noticed" ((List.range 400).all fun k => (Snapshot.load (kept.extract 0 k)).isNone && (Snapshot.load (kept.extract 0 (kept.size - 1 - k))).isNone)
   expect "a table with something behind it" (Snapshot.load (Sealed.close ((kept.extract 16 kept.size).push 0))).isNone
 
-/-- The reader reads a file that then goes back to what it was. What it printed is not kept for that. -/
+/-- The reader reads a file that then goes back to what it was. What it read is no answer, and is not kept (`Speak.edits`). -/
 private def editedWhileItReads (c : Context) : CheckM Unit := do
-  let line (rest : String) := "{\"unit\":\"u\"," ++ rest ++ "}\n"
-  let read := String.join (["uses", "can-be", "takes", "sends", "serves", "forwards"].map fun r => line s!"\"rel\":\"{r}\",\"read\":true") ++ line "\"asked\":\"file\",\"path\":\"lines\""
-  let names := line "\"rel\":\"uses\",\"name\":\"p.main\"" ++ line "\"rel\":\"uses\",\"name\":\"p.other\""
-  let whole := names ++ line "\"rel\":\"uses\",\"from\":\"p.main\",\"to\":\"p.other\",\"at\":\"a.go:1\"" ++ read
-  let p ← c.project "race" [("go.mod", "module x\n"), ("lines", whole)]
-  p.write ".git/less" (names ++ read)
+  let less := "package x\n\nfunc A() {}\n\nfunc B() {}\n"
+  let p ← c.project "race" [("go.mod", "module x\n\ngo 1.24\n"), ("a.go", less.replace "A() {}" "A() { B() }")]
+  p.write ".git/less" less
   let bin := c.tmp / "race-bin"
   IO.FS.createDirAll bin
-  -- The first time, somebody saves another text right before the reader opens the file.
-  IO.FS.writeFile (bin / "go") ("#!/bin/sh\n[ \"$1\" = build ] || exit 0\ncat > reader <<'END'\n#!/bin/sh\n" ++
-    "[ -e \"$1/.git/less\" ] && mv \"$1/.git/less\" \"$1/lines\"\ncat \"$1/lines\"\nEND\nchmod +x reader\n")
+  let real := (← must c.tmp "sh" #["-c", "command -v go"]).trimAscii
+  IO.FS.writeFile (bin / "go") ("\n".intercalate ["#!/bin/sh", s!"[ \"$1\" = build ] || exec '{real}' \"$@\"", s!"'{real}' build -o '{bin}/real' . || exit 1",
+    s!"printf '#!/bin/sh\\nexec \"%s\" --reader edits \"%s\" \"$@\"\\n' '{← IO.appPath}' '{bin}/real' > reader", "chmod +x reader", ""])
   discard <| must bin "chmod" #["+x", "go"]
   let path := (← IO.getEnv "PATH").getD ""
-  let ask := exec p.dir "env" #[s!"PATH={bin}:{path}", s!"XDG_CACHE_HOME={c.tmp / "race-cache"}", p.mitos.toString, "ask", "p.main", "--use", "grpc"]
+  let ask := exec p.dir "env" #[s!"PATH={bin}:{path}", s!"XDG_CACHE_HOME={bin / "cache"}", p.mitos.toString, "ask", "x.A", "--use", "grpc"]
   group "an edit while the reader runs" do
-    let r ← ask; r.code? 0; r.says ["what does it reach: nothing"]
-    p.write "lines" whole
-    let r ← ask; r.code? 0; r.says ["p.other"]; r.silent "reach: nothing"
+    -- The first reading saw the other text, so the file is read once more.
+    let r ← ask; r.code? 0; r.says ["x.B"]; r.silent "reach: nothing"
+    expectEq "the file is what it was" (← IO.FS.readFile (p.dir / "a.go")) (less.replace "A() {}" "A() { B() }")
+    let r ← ask; r.code? 0; r.says ["x.B"]; r.silent "reach: nothing"
 
 private def link := "{\"unit\":\"u\",\"rel\":\"r\",\"from\":\"a\",\"to\":\"b\",\"at\":\"f.go:7\"}\n"
 private def hole := "{\"unit\":\"u\",\"rel\":\"r\",\"hole\":\"why\",\"from\":\"a\"}\n"
@@ -338,7 +368,7 @@ private def inAFolderOfGo (c : Context) : CheckM Unit := do
   let code := "package main\n\nfunc main() { start() }\nfunc start() { target() }\nfunc target() {}\nfunc other() {}\n"
   let p ← c.project "ofgo/app" [("go.mod", "module x\ngo 1.24\n"), ("main.go", code)]
   discard <| p.run ["ask", "x.main", "--use", "grpc"] -- builds the reader with the real folder
-  IO.FS.removeDirAll (p.dir / ".git/mitos-read")
+  IO.FS.removeDirAll (p.dir / ".mitos")
   let ask (to : String) := exec p.dir "env" #[s!"GOMODCACHE={c.tmp / "ofgo"}", p.mitos.toString, "ask", "x.main", "--to", to, "--use", "grpc"]
   group "a repository in a folder where Go keeps libraries" do
     let r ← ask "x.target"; r.code? 0; r.says ["? yes"]
@@ -383,6 +413,14 @@ def reader : Suite where
       expectEq "a group of a group" (["b.T.Get", "b.F", "c.T.Get"].map (f.inside "go: w")) [true, false, false]
       expectEq "a name whose file nobody knows still needs the word" (["b.New.Get", "b.New.Put"].map (f.inside "go: w")) [true, false]
       expect "a group that nobody described has every name" (f.inside "go: other" "x")
+    -- Two languages that are read apart describe a group with the same words.
+    let side (who fn : String) : Except String Found := Found.ofFacts <| Ir.Carry.own who [.read who "r" who, .group { name := "g", names := some [fn] }, .hole who ⟨"r", .group "g", .group "g", "why"⟩]
+    match side "go" "a.F", side "ts" "b.g" with
+    | .ok a, .ok b =>
+      let w := ({ config := { wires := [⟨"code", "r", false, "code"⟩] }, read := (apartFrom [a, b]).map (⟨["r"], ·⟩), wrote := [], files := [] } : Gathered).assemble
+      let covers (x y : String) := (w.graph.ledger.holes ["r"]).any (·.covers w.graph.ledger.inGroup ⟨"r", x, y, ""⟩)
+      expectEq "each has its own names in its group" [covers "a.F" "a.F", covers "b.g" "b.g", covers "a.F" "b.g"] [true, true, false]
+    | .error e, _ | _, .error e => expect "a group of each language" false e
     refused "a group with two meanings" (group "p" "\"in\":[]" ++ group "p" "\"in\":[]") "described twice"
     for f in ["", ".", "a/", "/a", "./a", "a/*"] do
       refused s!"a group under the folder `{f}`" (group "p" s!"\"under\":[\"{f}\"]") "Leave `under` out for every name"
@@ -403,6 +441,8 @@ def reader : Suite where
     expectEq "a unit with a file is" (unit (link ++ done ++ asked "a.go")) (some [])
     refused "a question of a new kind" ("{\"asked\":\"moon\"}\n" ++ done) "nobody can ask for a moon"
     refused "a question with a field too many" ("{\"asked\":\"file\",\"path\":\"a\",\"at\":\"b\"}\n" ++ done) "has `at`"
+    expectEq "each word of a line in which Go gives a symbol" (symbolsOfGo "//export Save\n//go:linkname now a/b.time_now\nC.twice\n") ["Save", "now", "a/b.time_now", "time_now", "C.twice", "twice"]
+    expectEq "files that change each time are a hole in each relation, and not a failure" (((Found.ofFacts (unsettled "go" ["r", "q"] ["file a"])).toOption.map fun f => f.holes.map (·.rel))) (some ["r", "q"])
     let f := Found.fail "reader" "go" ["r", "q"] "gone"
     expectEq "a reader that failed is a hole in each relation" (f.holes.map (·.rel)) ["r", "q"]
     -- A `go` that builds a reader which the system stops in the middle of its output.
@@ -416,6 +456,15 @@ def reader : Suite where
       let r ← exec p.dir "env" #[s!"PATH={bin}:{path}", s!"XDG_CACHE_HOME={c.tmp / "cache"}", p.mitos.toString, "ask", "main", "--use", "grpc"]
       r.code? 1; r.says ["it is not known if anything is named main", "the reader go failed", "was stopped by signal 9", "memory runs out"]
       r.silent "nothing is named"; r.silent "half of a line"
+    -- All readers are started in the same way, and this one starts a program itself, as `go list` or Clang is.
+    p.case "a reader goes when mitos is killed" do
+      let path := (← IO.getEnv "PATH").getD ""
+      let pids := c.tmp / "left"
+      IO.FS.writeFile (bin / "go") s!"#!/bin/sh\n[ \"$1\" = build ] || exit 0\nprintf '#!/bin/sh\\nsleep 300 &\\necho $$ $! > {pids}\\nwait\\n' > reader\nchmod +x reader\n"
+      let r ← exec p.dir "sh" #["-c", s!"PATH={bin}:$1 XDG_CACHE_HOME={c.tmp / "left-cache"} {p.mitos} ask main --use grpc >/dev/null 2>&1 & m=$!
+i=0; while [ ! -s {pids} ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; sleep 0.2; kill -0 $(cat {pids}) || exit 7; kill -9 $m; wait $m; sleep 3
+for q in $(cat {pids}); do if kill -0 $q 2>/dev/null; then echo left $q; kill -9 $q; fi; done", "sh", path]
+      expectEq "it ran before" r.code 0; expectEq "nobody is left" r.out ""
     atOnce c
     samePlace c
     sameOrder c

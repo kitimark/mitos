@@ -1,0 +1,8 @@
+== a.go
+package main
+func start() { var x any = [1]func(){target}; x.([1]func())[0]() }
+func target() { println("HIT") }
+func main() { start() }
+== case
+form: array in interface
+true: yes

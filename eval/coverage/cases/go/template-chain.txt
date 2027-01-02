@@ -1,0 +1,26 @@
+== a.go
+package main
+
+import (
+	"os"
+	"text/template"
+)
+
+type A struct{}
+
+func (A) Next() B { return B{} }
+
+type B struct{}
+
+func (B) Last() string { target(); return "" }
+
+func start() {
+	template.Must(template.New("").Parse("{{.a.Next.Last}}")).Execute(os.Stdout, map[string]any{"a": A{}})
+}
+
+func target() { println("HIT") }
+
+func main() { start() }
+== case
+form: a template finds a method by its name in what another method that it found gives back
+true: yes

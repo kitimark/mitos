@@ -2,6 +2,7 @@ module
 
 public import Lean.Data.Json
 public import Cli.Repo
+public import Cli.RuleBook
 
 public section
 
@@ -193,15 +194,27 @@ def Project.runWith (p : Project) (env : Array (String × Option String)) (args 
   let out ← IO.Process.output { cmd := p.mitos.toString, args := args.toArray, cwd := some p.dir, env }
   return { code := out.exitCode, out := out.stdout, err := out.stderr, command := "mitos " ++ " ".intercalate args }
 
+/-- The same with this on standard input. -/
+def Project.runGiven (p : Project) (input : String) (args : List String) : IO Ran := do
+  let out ← IO.Process.output { cmd := p.mitos.toString, args := args.toArray, cwd := some p.dir } (some input)
+  return { code := out.exitCode, out := out.stdout, err := out.stderr, command := "mitos " ++ " ".intercalate args }
+
 /-- Run with `--json`, and give the answer. `code` is 0 if nothing can be missing, and 3 if something can be. `mitos checks` ends with it. `ask` and `uses` end with 0
 for each answer, and say it in the answer. -/
 def Project.answer (p : Project) (code : UInt32) (args : List String) : CheckM Json := do
-  let r ← p.run (args ++ ["--json"])
+  let r ← p.run (args ++ if ["ask", "uses"].contains (args.headD "") then ["--json", "--all"] else ["--json"])
   let asks := ["ask", "uses"].contains (args.headD "")
   r.code? (if asks then 0 else code)
   match Json.parse r.out with
   | .ok j =>
-    let complete ← flag j "complete"
+    let raw ← flag j "complete"
+    -- What code outside of the project can give is a remark for a person. Here it counts as complete: nothing of the project can be missing.
+    let complete := raw || (← match ← (key j "missing").toBaseIO with
+      | .ok m => do
+        if (m.getObjValAs? String "word").toOption != some "unless" then pure false else
+          let held ← (← items m "unless").filterM fun u => return !(← texts u "reasons").isEmpty
+          held.allM fun u => return [Cli.Book.strangers, Cli.Book.gives].contains (← text u "says")
+      | .error _ => pure false)
     -- What a type checker resolves is never called all, so then it counts whether a place was not resolved.
     let missing := (key j "missing").toBaseIO
     let resolved ← match ← missing with
@@ -218,8 +231,8 @@ def Project.answer (p : Project) (code : UInt32) (args : List String) : CheckM J
     if asks then
       if let .ok w := (← key j "missing").getObjValAs? String "word" then
         -- An answer that needs only sentences is open if one of them belongs to a hole.
-        let held ← (← items (← key j "missing") "unless").anyM fun u => return !(← texts u "reasons").isEmpty
-        expect "`missing` agrees with `complete`" ((w == "can be" || w == "resolved" || w == "unless" && held) == !complete) r.show
+        let held ← (← items (← key j "missing") "unless").anyM fun u => return !(← texts u "reasons").isEmpty && (← text u "says") != Cli.Book.strangers
+        expect "`missing` agrees with `complete`" ((w == "can be" || w == "resolved" || w == "unless" && held) == !raw) r.show
     return j
   | .error e => throw (.userError s!"no JSON: {e}\n{r.show}")
 

@@ -19,7 +19,7 @@ def Seen.into (a : Seen) : Std.HashMap State Hop :=
 
 /-- Reached states without the start, nearest first. For who leads to a generic name, its parts are the start too. -/
 def Walked.reached (w : Walked) : List State :=
-  (w.answer.nearest.map (·.1)).filter fun s => s != w.start && !(w.back && isPart w.start s) && w.within s.name
+  (w.answer.nearest.map (·.1)).filter fun s => s.point != library && s != w.start && !(w.back && isPart w.start s) && w.within s.name
 
 /-- The nearest of `shown` whose ways fit into `room` lines, at least one, and the others. -/
 private def nearest (ways : List (State × List State)) (room : Nat) : List State × List State := Id.run do
@@ -93,6 +93,19 @@ private def Walked.lines (w : Walked) (code : Code) (seen : Seen) (ok : Link →
     (if more.isEmpty then [] else (if direct.isEmpty then [] else ["  Through them:"]) ++ more.map fun s => s!"  {kind s}{(into[s]?).elim s.name at_}") ++
     if hidden == 0 then [] else [s!"  … and {hidden} more{if more.isEmpty && direct.length ≤ left then " through them" else ""} (--all)"]
 
+/-- The names that the code comes to without a step that only a library can take, and the others. `Cli.ask_apart` says what these two are. -/
+def Walked.byItself (w : Walked) : List State := w.reached.filter fun s => w.itself.any (·.marks.contains s)
+def Walked.byLibrary (w : Walked) : List State := w.reached.filter fun s => !w.itself.any (·.marks.contains s)
+
+/-- So many names that only a library leads to are listed, and of more there is the count. -/
+def givenShown : Nat := 10
+
+/-- Where the last step to this is in the code. What a library runs is where it got something. -/
+def Walked.reachedAt (w : Walked) (s : State) : String :=
+  match ((w.answer.way s).map (·.2)).reverse with
+  | [] => ""
+  | l :: ls => if ofLibrary l then ((ls.find? fun k => k.rel == "gives" && k.at_ != "").map (·.at_)).getD l.at_ else l.at_
+
 /-- The names that are listed, each with how sure it is. A part, such as a function after `where`, is used by the one around it. -/
 def Walked.graded (w : Walked) (code : Code) : List (State × Book.Grade) :=
   let whole (s : State) : State := if w.main.contains s.point then s else { s with name := code.whole s.name }
@@ -115,9 +128,13 @@ def Walked.openOver (w near : Walked) : String := let (soft, hard) := (w.doubtsO
 whole without HTTP stays as it was, and this stands under it. `told` are operations of the first lines (`chainLines`), which need no second line here. -/
 def Walked.overHttp (w near : Walked) (code : Code) (all : Bool) (told : List Name := []) : List String :=
   let known := Std.HashSet.ofList near.reached
+  -- What only a library leads to is a count here too.
+  let (full, w) := (w, if all then w else w.alone)
   let new := w.reached.filter (!known.contains ·)
   let doubts := w.doubtsOver near
-  if new.isEmpty && doubts.isEmpty then [] else
+  let others := (full.reached.length - w.reached.length) - (near.reached.length - near.alone.reached.length)
+  let others := if others == 0 then [] else [s!"over HTTP, and only if a library runs what it was given: {many others "name"} (--all)"]
+  if new.isEmpty && doubts.isEmpty then others else
     let count (ss : List State) := ", ".intercalate <| (unique (ss.map (·.point))).map fun p => many (ss.filter (·.point == p)).length (if p == "code" then "name" else p)
     let (soft, hard) := doubts.partition w.aside
     let open_ := if !hard.isEmpty then s!". Links can be missing there, for {many hard.length "reason"}"
@@ -141,7 +158,7 @@ def Walked.overHttp (w near : Walked) (code : Code) (all : Bool) (told : List Na
     let sorts := cutTo 4 ((bySort hard ++ bySort soft).map ("  ? " ++ sortLine ·))
     s!"over HTTP: {if new.isEmpty then "nothing more" else count new ++ " more"}{open_}{if all then "" else " (--all)"}" ::
       (if all then w.lines code w.answer (fun _ => true) new new.length true ++ sorts ++ deadEnds w.back (w.stuck.filter fun s => !near.stuck.contains s) true
-       else sorts ++ near2 ++ deadEnds w.back stuck false)
+       else sorts ++ near2 ++ deadEnds w.back stuck false) ++ others
 
 /-- The line "missing", with the nearest places first: those that say the word that was asked for, and then those after few steps. -/
 def Walked.lacks (w : Walked) : Book.Lacks :=
@@ -155,7 +172,10 @@ def Walked.lacks (w : Walked) : Book.Lacks :=
     l.sorted fun why => if w.back && hasWord x why then 0 else far.getD why 1000000 + 1
 
 /-- Whether nothing can be missing. -/
-def Walked.complete (w : Walked) : Bool := w.answer.complete && w.resolves.isEmpty
+def Walked.complete (w : Walked) : Bool := w.resolves.isEmpty && w.answer.holes.all fun h => w.ruleOf h.why == Book.told Book.strangers
+
+/-- What code outside of the project can add. -/
+def Walked.unless (w : Walked) : List String := unique (w.answer.holes.filterMap fun h => if w.ruleOf h.why == Book.told Book.strangers then some h.why else none)
 
 /-- `same` are the lines of the calls with the path of the route, if there are some. They are what is looked for, so the others have fewer lines. -/
 def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) (same : List String := []) : Report :=
@@ -164,7 +184,7 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) (same : L
   let graded := w.graded code
   let count (ss : List State) := ", ".intercalate <| (unique (ss.map (·.point))).map fun p => many (ss.filter (·.point == p)).length (if p == "code" then "name" else p)
   let of (g : Book.Grade) := (graded.filter (·.2 == g)).map (·.1)
-  let (sure, likely, wide) := (of .written, of .fits, of .wide)
+  let (sure, likely, wide, given) := (of .written, of .fits, of .wide, of .given)
   let main := w.main
   -- What is shown comes first in the count.
   let (shown, rest) := (graded.map (·.1)).partition fun s => main.contains s.point
@@ -173,7 +193,7 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) (same : L
   let head := s!"{start.point} {start.name}{place}, {asks.text}{if w.folder == "" then "" else s!" in {w.folder}"}: " ++
     if graded.isEmpty then "nothing" else
       let shownFirst (ss : List State) := let (a, b) := ss.partition fun s => main.contains s.point; count (a ++ b)
-      if !same.isEmpty && Cli.overHttp start.name then s!"{count (shown ++ rest)}, the calls with the same path first" else Book.counts rowsShown sure.length (likely.length + wide.length) (count (shown ++ rest)) (shownFirst sure) (shownFirst (likely ++ wide))
+      if !same.isEmpty && Cli.overHttp start.name then s!"{count (shown ++ rest)}, the calls with the same path first" else Book.counts rowsShown sure.length (likely.length + wide.length + given.length) (count (shown ++ rest)) (shownFirst sure) (shownFirst (likely ++ wide ++ given))
   let part (g : Book.Grade) (seen : Option Seen) (names : List State) (room : Nat) : List Graded :=
     if names.isEmpty then [] else [{ grade := g, names := names.map (·.name), lines := w.lines code (seen.getD w.answer) (fun l => (w.grade l).rank ≤ g.rank) names room all }]
   -- Of many that fit few are meant, so they have a count, where they come from and three names.
@@ -189,32 +209,48 @@ def Walked.report (w : Walked) (c : Config) (code : Code) (all : Bool) (same : L
   let apart := match apart with
     | none => []
     | some (why, ss) => [({ grade := .wide, through := s!"{count ss} of these only through {why}", names := ss.map (·.name), lines := few ss } : Graded)]
-  let stuck := deadEnds w.back w.stuck all
+  -- Nobody read what a library does with what it gets. A few of these names are shown, and of many the count says enough.
+  let apartNames := given.length
+  let given := if given.isEmpty then [] else
+    if all || given.length ≤ givenShown then
+      let line (s : State) :=
+        let p := (Place.all (w.reachedAt s)).head?.filter (·.path != "")
+        s!"  {if s.point == "code" then "" else s.point ++ " "}{s.name}" ++ p.elim "" fun p => s!"  {p.text}" ++ (code.line p).elim "" ("   " ++ short · 100)
+      [({ grade := .given, names := given.map (·.name), lines := given.map line, through := (Book.onlyByLibrary.drop 2).copy } : Graded)]
+    else
+      -- A name says more here than an operation that it stands behind.
+      let (a, b) := given.partition fun s => s.point == "code"
+      let (head, more) := if graded.length == given.length then ("", "") else ("and ", " more")
+      [({ grade := .given, names := given.map (·.name), lines := []
+          through := s!"{head}{count (a ++ b)}{more}{Book.onlyByLibrary}, such as {", ".intercalate (((a ++ b).take 3).map (·.name))} (--all)" } : Graded)]
+  let first := if all then w else w.alone
+  let stuck := deadEnds w.back first.stuck all
   let text := match code.text with
     | none => []
     | some [] => if word start.name == "" then [] else [s!"No file that opens the answer has the word `{word start.name}` in another place of its text."]
     | some ps => s!"Found as text in files that open the answer:" :: cutTo (if all then 100000 else 5) (ps.map fun (p, line) => s!"  {p.text}  {line}")
   -- A reader that knows the operation of a request has a link `sends` from the same place, and then the walk goes on.
-  let sent := Std.HashSet.ofList ((w.hops.filter (·.link.rel == "sends")).map fun h => (h.before, h.link.at_))
-  let ends := if w.back then [] else unique <| (w.hops.filter fun h => Book.sendsHttp h.after.name && !sent.contains (h.before, h.link.at_)).map fun h =>
+  let sent := Std.HashSet.ofList ((first.hops.filter (·.link.rel == "sends")).map fun h => (h.before, h.link.at_))
+  let ends := if w.back then [] else unique <| (first.hops.filter fun h => Book.sendsHttp h.after.name && !sent.contains (h.before, h.link.at_)).map fun h =>
     let p := h.link.place
     (h.before.name, p.text ++ (code.line p).elim "" ("   " ++ short · 100))
-  let weak : Book.Weak := { by_ := Book.sureBy c.readers, of_ := graded.length, fits := likely.length, wide := wide.length, routes := w.hops.any fun h => h.link.rel == meets && w.grade h.link == .fits }
+  let weak : Book.Weak := { by_ := Book.sureBy c.readers, of_ := sure.length + likely.length + wide.length, fits := likely.length, wide := wide.length, apart := apartNames, routes := w.hops.any fun h => h.link.rel == meets && w.grade h.link == .fits }
   let lacks := w.lacks
-  { asks, head, ends, lacks := some lacks, same, sorts := Cli.overHttp start.name
-    weak := if graded.isEmpty then none else some (weak, weak.text), about := (code.head start.name).drop 1
-    groups := part .written w.written sure (roomOf likely.length wide.length rows) ++ part .fits w.fits likely (roomLeft sure.length wide.length rows) ++ apart ++ crowd
+  { asks, name := start.name, head, ends, lacks := some lacks, alone := ByItself.of w.alone.lacks lacks, same, sorts := Cli.overHttp start.name
+    weak := if (sure ++ likely ++ wide).isEmpty then none else some (weak, weak.text), about := (code.head start.name).drop 1
+    groups := part .written w.written sure (roomOf likely.length wide.length rows) ++ part .fits w.fits likely (roomLeft sure.length wide.length rows) ++ apart ++ crowd ++ given
     more := stuck ++ text ++ (if lacks.word == .resolved && !lacks.cites.isEmpty then [s!"The places of one name: `mitos uses {start.name}`"] else []), basis := Book.basis (said w.given (w.answer.nearest.map (·.1.point)) (w.hops.flatMap (Place.all ·.link.at_)) (w.doubts.map placeOf)) c.notFollowed.isSome c.http }
 
 /-- `more` is the walk with HTTP, if the answer itself is the one without. -/
 def Walked.json (w : Walked) (r : Report) (more : Option Walked := none) (same : Lean.Json := .arr #[]) : Lean.Json :=
   let s (s : State) (more : List (String × Lean.Json) := []) : Lean.Json := .mkObj ([("kind", (s.point : Lean.Json)), ("name", s.name)] ++ more)
   let strs (xs : List String) : Lean.Json := .arr (xs.map Lean.Json.str).toArray
-  .mkObj (r.json ++ ([("complete", w.complete), ("open_because", strs w.doubts), ("given", strs w.given), ("not_followed", strs w.note.toList),
+  .mkObj (r.json ++ ([("complete", w.complete), ("unless", strs w.unless), ("open_because", strs (w.doubts.filter (!w.unless.contains ·))), ("given", strs w.given), ("not_followed", strs w.note.toList),
     ("start", s w.start), ("back", w.back), ("same_path", same),
     ("apart", match w.apart (w.reached.filter (w.main.contains ·.point)) with
       | none => .null
       | some (why, ss) => .mkObj [("through", why), ("names", .arr (ss.map (s ·)).toArray)]), ("dead_ends", .arr (w.stuck.map (s ·)).toArray),
+    ("only_by_a_library", .arr (w.byLibrary.map (s ·)).toArray),
     ("reached", .arr (w.reached.map fun x => s x [("grade", (w.best x).1.word)]).toArray),
     ("hops", .arr (w.hops.map fun h => .mkObj [("from", s h.before), ("rel", h.link.rel), ("to", s h.after), ("at", h.link.at_), ("grade", (w.grade h.link).word)]).toArray)] : List (String × Lean.Json)) ++
     match more with

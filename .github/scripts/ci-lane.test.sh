@@ -26,7 +26,8 @@ work=$scratch/live
 must='core|mitos-gate core --paranoid
 core|mitos-gate imports
 kernel|lake check
-cli|lake --dir cli test
+cli|lake --dir cli test -- --part rest
+cli-1|lake --dir cli test -- --part cases
 cli|lake --dir cli/proofs build --wfail
 cheat-shard-0|mitos-gate cheats
 eval-1|--jobs 2 --skip eval/mutants/MutantsTest/Suite/A.lean --record-dir
@@ -53,7 +54,7 @@ STUB
 chmod +x "$scratch/stub"
 
 # The tree that a lane runs in: stubs for all that ci-lane.sh and oracles.sh start, and a little to read.
-stubs=(bin/{lake,lean,python3,ldd} .lake/build/bin/mitos-{gate,test} eval/score/.lake/build/bin/mitos-score
+stubs=(bin/{lake,lean,python3,ldd,clang} .lake/build/bin/mitos-{gate,test} eval/score/.lake/build/bin/mitos-score
   eval/oracle/{test.sh,trace/fetch-pins.sh})
 mapfile -t -O "${#stubs[@]}" stubs < <(cd "$here" && git ls-files '.github/scripts/*.sh' '.claude/scripts/*.sh')
 (
@@ -249,6 +250,8 @@ mutate no-unit-runs $pr.core "$sh" 'if skipped "$1"; then' 'if true; then'
 mutate one-skipped-is-all skips "$sh" '|| return 1; done' '&& return; done; false'
 mutate skipped-units-run skips "$sh" 'if skipped "$1"; then' 'if false; then'
 mutate lane-runs-another "$pr.eval $pr.eval-1" "$sh" 'eval-1) eval_mutants ;;' 'eval-1) eval_lane ;;'
+mutate cases-run-twice $pr.cli "$sh" 'cli_tests rest' 'cli_tests cases'
+mutate cases-not-run $pr.cli-1 "$sh" 'cli-1) cli_cases ;;' 'cli-1) cli ;;'
 mutate shard-is-fixed "$pr.cheat-shard-0 $pr.cheat-shard-1" "$sh" '--shard "$1/$cheat_shards"' '--shard 0/3'
 mutate lane-not-listed $pr.core "$sh" 'core kernel eval eval-1' 'core eval eval-1'
 mutate acceptance-not-listed $pr.core "$sh" '  for ((i = 0; i < accept_shards; i++)); do' '  for ((i = 0; i < 0; i++)); do'

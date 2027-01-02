@@ -1,0 +1,13 @@
+== a.ts
+let on = false
+export function target() { if (on) console.log("HIT") }
+export function other() {}
+function last(g: () => void) { g(); }
+function run(f: () => void) { last(() => f()); }
+export function start() { run(() => { other() }) }
+export function two() { run(() => { target() }) }
+on = true
+start()
+== case
+form: another caller gives a function: a function without a name that is handed on
+true: no

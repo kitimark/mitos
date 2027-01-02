@@ -28,10 +28,10 @@ def Wired.part (w : Wired) (asked : String) : Option String × String :=
     | k :: rest => if rest != [] && kinds.contains k then (some k, ":".intercalate rest) else (none, asked)
     | [] => (none, asked)
 
-/-- Whether a question can mean this. -/
+/-- Whether a question can mean this. What a library got has no name that a person knows, but a function of a library that the code calls has one. A pattern is about code of the project. -/
 def Wired.fits (w : Wired) (asked : String) (s : State) : Bool :=
   let (kind, name) := w.part asked
-  kind.all (· == s.point) && names name s.name
+  kind.all (· == s.point) && names name s.name && (s.point != library || !asked.contains '*' && w.graph.ledger.links.any fun l => l.dst == s.name && l.rel == callsOut)
 
 /-- What is listed and fits. An exact name wins over the ends of longer ones. -/
 def Wired.find (w : Wired) (asked : String) : List State :=
@@ -43,13 +43,6 @@ def Wired.find (w : Wired) (asked : String) : List State :=
 
 A call through a generic interface leads to a name of its own for the arguments of the type, such as `It.At(of int)`. So that call is no link to `It.At`. A question
 about `It.At` is about each of these names too. -/
-
-/-- The generic name of which this one is a part: `It.At` for `It.At(of int)`. -/
-def genericOf (n : String) : Option String := match n.splitOn "(of " with
-  | whole :: _ :: _ => some whole
-  | _ => none
-
-#guard genericOf "a.It.At(of []int, string)" == some "a.It.At" && genericOf "a.It.At" == none
 
 /-- Whether `x` is a part of `s`. -/
 def isPart (s x : State) : Bool := x.point == s.point && genericOf x.name == some s.name

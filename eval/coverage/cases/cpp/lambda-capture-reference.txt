@@ -1,0 +1,6 @@
+== a.cpp
+#include "head.h"
+void start() { void (*f)() = nullptr; auto run = [&] { f(); }; f = target; run(); }
+== case
+form: a lambda that keeps a reference
+true: yes

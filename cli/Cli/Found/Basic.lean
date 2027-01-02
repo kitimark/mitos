@@ -122,8 +122,35 @@ structure Found where
   /-- Why it read nothing at all. -/
   failed : Option String := none
 
+/-- A library runs a function of Lean. With Go or C beside it, a name is of one of them, and the relation says of which. -/
+def runsLean := "runs Lean"
+
+/-- How the name of something begins that code outside of the project got. -/
+def libraryHead := "what a library got: "
+
+/-- The relation of a function with itself where it calls a value. No search asks for it. -/
+def callsValue := "calls a value"
+
+/-- How a function is inside of another one, which the code gives a name or not. Each use belongs to the nearest function. No search goes along these. -/
+def encloses := "encloses"
+def enclosesNameless := "encloses, without a name"
+/-- Whether this is code of a library of which nobody knows what it runs. What a row says of one is known, and its name has this sign after the head. -/
+@[expose] def unknownLibrary (n : Name) : Bool := n.startsWith libraryHead && !n.startsWith (libraryHead ++ "‹")
+/-- Whether only a library can take this step, with what it was given. -/
+@[expose] def ofLibrary (l : Link) : Bool := unknownLibrary l.src
+
+/-- Why code that a test has, or that only tests import, is told apart. -/
+def onlyTests := "code that nothing but a test of this repository imports"
+
 /-- The end of a name, as a source writes it. -/
 def lastPart (name : String) : String := (((name.splitOn "/").getLastD "").splitOn ".").getLastD ""
+
+/-- The generic name of which this one is a part: `It.At` for `It.At(of int)`. -/
+def genericOf (n : String) : Option String := match n.splitOn "(of " with
+  | whole :: _ :: _ => some whole
+  | _ => none
+
+#guard genericOf "a.It.At(of []int, string)" == some "a.It.At" && genericOf "a.It.At" == none
 
 /-- Whether a name is in a folder, or in one below it. -/
 def inFolder (name folder : String) : Bool :=
@@ -141,14 +168,15 @@ def unique {α : Type} [BEq α] [Hashable α] (xs : List α) : List α :=
 /-- Each file that a name was listed with. -/
 def Found.homesOf (f : Found) (n : String) : List String := (f.homes[n]?).toList ++ f.also.getD n []
 
-/-- A name whose file nobody listed could be in any file, and be registered. It has the word that a text needs, or not. -/
+/-- A name whose file nobody listed could be in any file, and be registered. It has the word that a text needs, or not. A list of names has those that are in it, and no other one:
+who gives a list says that it is whole (`Ir.Told.Covers`). -/
 def Found.inside (f : Found) (group : String) (n : Name) : Bool :=
   match f.groups[group]? with
   | none => true
   | some g => let homes := f.homesOf n
     !(g.own && f.strangers.contains n) && g.under.all (·.any (inFolder n)) && (homes.isEmpty || homes.any fun h => g.files.all (·.contains h)) &&
       (g.words.isNone && !g.registered && g.names.isNone || g.registered && (homes.isEmpty || f.registered.contains n) ||
-        g.names.any (fun ns => homes.isEmpty || ns.contains n) || g.words.any (·.contains (if g.loosely then spelling (lastPart n) else lastPart n)))
+        g.names.any (·.contains n) || g.words.any (·.contains (if g.loosely then spelling (lastPart n) else lastPart n)))
 
 /-- **A place of one language hides nothing of another one.** A group that has only names of its own language does not have a name that this reader does not list and another one
 does. So `x.check()` in TypeScript is no place where a `check` of Go can be used. Over HTTP or gRPC it can, and those groups have operations. -/

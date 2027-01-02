@@ -27,11 +27,13 @@ inductive Grade where
   | fits
   /-- One of many that fit, or only something general leads there. -/
   | wide
+  /-- Only a library leads there, if it runs what it was given. Nobody read what it does with that. -/
+  | given
   deriving DecidableEq, Repr, Inhabited, Hashable
 
-def Grade.word : Grade → String | .written => "written" | .fits => "fits" | .wide => "wide"
+def Grade.word : Grade → String | .written => "written" | .fits => "fits" | .wide => "wide" | .given => "only by a library"
 
-def Grade.rank : Grade → Nat | .written => 0 | .fits => 1 | .wide => 2
+def Grade.rank : Grade → Nat | .written => 0 | .fits => 1 | .wide => 2 | .given => 3
 
 /-- A way is as sure as its weakest step. -/
 def Grade.with (a b : Grade) : Grade := if a.rank ≤ b.rank then b else a
@@ -55,7 +57,7 @@ def many : Nat := 10
 
 def names : Rule := ⟨"names", "the code names it", .finds .written, ""⟩
 def fits : Rule := ⟨"fits", "it goes through an interface or a stored function, and this one fits", .finds .fits, ""⟩
-def handed : Rule := ⟨"handed", "the line does not write its name, as where a library gets the value and can call it", .finds .fits, ""⟩
+def handed : Rule := ⟨"handed", "the line does not write its name, as where a library is known to call the value", .finds .fits, ""⟩
 def oneOfMany : Rule := ⟨"one-of-many", s!"it is one of more than {many} that fit there", .finds .wide, ""⟩
 /-- `Route.clear_narrowest`. -/
 def route : Rule := ⟨"route", "the route takes each request that is sent there, and no narrower one is known", .finds .written, ""⟩
@@ -92,20 +94,28 @@ def clients : List String := ["github.com/go-resty/resty", "resty.dev", "github.
 /-- What tells a browser to send the next request. -/
 def redirects : List String := ["net/http.Redirect", "net/http.RedirectHandler", "github.com/gin-gonic/gin.Context.Redirect", "github.com/labstack/echo/v4.Context.Redirect"]
 
-/-- The same, and what only makes a request: another function can send it, or a test hands it to a server itself. No reader for Go says which operation it is, so each one is a doubt. -/
+/-- The same, and what only makes a request: another function can send it, or a test hands it to a server itself. No reader for Go says which operation it is, so each one is a doubt.
+That of `httptest.NewRequest` is none here: the rows follow it to what serves it, and say a doubt of their own (`Project.madeRequests` in Ir/Rows/Operations.lean). -/
 def asksHttp (name : String) : Bool :=
   -- Few names of a project are of this library.
-  name.startsWith "net/http" && (sendsHttp name || ["net/http.NewRequest", "net/http.NewRequestWithContext", "net/http/httptest.NewRequest", "net/http/httptest.NewRequestWithContext", "net/http.ReadRequest"].contains name) ||
+  name.startsWith "net/http" && (sendsHttp name || ["net/http.NewRequest", "net/http.NewRequestWithContext", "net/http.ReadRequest"].contains name) ||
     redirects.contains name || clients.any fun c => (name.dropPrefix? c).any fun rest => rest.isEmpty || rest.startsWith "." || rest.startsWith "/"
 
-#guard asksHttp "net/http.Get" && asksHttp "net/http/httptest.NewRequest" && asksHttp "net/http/httputil.ReverseProxy.ServeHTTP" && !asksHttp "net/http.HandleFunc" && asksHttp "github.com/go-resty/resty/v2.Request.Get" && asksHttp "net/http.Redirect" && asksHttp "github.com/valyala/fasthttp.Do" && !asksHttp "github.com/valyala/fasthttp.Server.Serve"
+#guard asksHttp "net/http.Get" && !asksHttp "net/http/httptest.NewRequest" && asksHttp "net/http/httputil.ReverseProxy.ServeHTTP" && !asksHttp "net/http.HandleFunc" && asksHttp "github.com/go-resty/resty/v2.Request.Get" && asksHttp "net/http.Redirect" && asksHttp "github.com/valyala/fasthttp.Do" && !asksHttp "github.com/valyala/fasthttp.Server.Serve"
 
 /-! The rules of holes. A reader gives a reason in words and no rule yet, so `signs` are the words by which a reason is known. The first that fits counts. -/
 
+/-- What is said of a part of a project whose values nobody could follow to the end. -/
+def tooMany : String := "this part of the project has too many values to follow"
+
 private def opened : List (List String × Rule) := [
+  ([tooMany], ⟨"too-large", "a part of the project is too large to follow", .opens, "ask `mitos uses`, which needs no values, or let it go on for longer with MITOS_FACTS=<number> if there is memory for it"⟩),
+  -- Nothing is to be repaired there. The reason itself says how to wait for it.
+  (["did not end in time"], ⟨"too-slow", "a reader needs longer", .opens, ""⟩),
   ([" failed: "], ⟨"reader-failed", "a reader did not run", .opens, "repair what the reader misses (`mitos doctor`), then ask again"⟩),
   (["could not be loaded"], ⟨"not-loaded", "a part of the code could not be loaded", .opens, "make that part load, or read it yourself"⟩),
   (["is not built", "changed since it was built", "was built before"], ⟨"not-built", "a file is not built", .opens, "build the project, then ask again"⟩),
+  (["Clang is here without its own headers"], ⟨"clang-headers", "Clang has no headers of its own", .opens, "install the headers of Clang, or name another Clang in CLANG"⟩),
   (["does not compile"], ⟨"broken", "code does not compile", .opens, "repair that code, or read it yourself"⟩),
   (["and no reader says anything of it"], ⟨"not-read", "a file that no reader reads has the word", .opens, "read the lines of these files that are listed here as text"⟩),
   (["There is no node_modules"], ⟨"no-packages", "the packages are not installed", .opens, "install the packages, then ask again: without them many types are `any`"⟩),
@@ -120,6 +130,21 @@ def ofReason (why : String) : Rule := ((opened.find? fun (signs, _) => signs.any
 
 /-- What a reader itself says of a hole: a sentence that a person can check once. If it is true, no link is missing there. -/
 def told (sentence : String) : Rule := ⟨"reader: " ++ sentence, sentence, .unless, ""⟩
+
+/-- What nothing in the project calls, somebody else can call: a library is made for that. -/
+def strangers : String := "a test or code outside of the project calls what nothing here calls"
+
+/-- And one that somebody calls here too can get something else from there. That is a way that nobody here knows, so an answer with it is not complete. -/
+def gives : String := "code outside of the project gives a function something else than what is given here"
+
+/-- Whether a sentence is about code outside of the project. -/
+def Rule.outside (r : Rule) : Bool := r == told strangers || r == told gives
+
+/-- Why somebody can call it. -/
+def uncalled : String := "nothing that was read calls this"
+
+/-- Why somebody can give it something else. -/
+def given : String := "can get something else from code outside of the project"
 
 def book : List Rule := [names, fits, handed, oneOfMany, route, oneRoute, strangeRoute, general, data, noTrace] ++ opened.map (·.2) ++ [place]
 
@@ -171,6 +196,7 @@ def Doubt.sorted (far : String → Nat) (d : Doubt) : Doubt :=
   let rows := d.reasons.map fun r => (far r, r)
   { d with reasons := (rows.mergeSort fun a b => a.1 ≤ b.1).map (·.2) }
 
+/-- Another order of the reasons has the same reasons. -/
 theorem Doubt.sorted_mem {far : String → Nat} {d : Doubt} {r : String} : r ∈ (d.sorted far).reasons ↔ r ∈ d.reasons := by
   simp [Doubt.sorted, List.mem_mergeSort]
 
@@ -183,25 +209,46 @@ def Lacks.sorted (far : String → Nat) (l : Lacks) : Lacks :=
   let l : Lacks := { word := .canBe, opens := [⟨names, ["a", "b"]⟩, ⟨fits, ["c", "near"]⟩] }
   ((l.sorted far).opens.map fun d => (d.rule.id, d.reasons)) == [("fits", ["near", "c"]), ("names", ["a", "b"])]
 
-/-- After "missing: none" and after "no": the same words, so the two never say different things. -/
-def Lacks.cited (l : Lacks) : String :=
-  if l.word == .resolved then s!", as far as {" and ".intercalate l.by_} resolves" else
+/-- A sentence, and where it is about. -/
+def Doubt.cited (d : Doubt) : String :=
   -- One place that can be read says more than a number, and a reason starts with its place.
   let at_ (d : Doubt) := ((d.reasons.headD "").splitOn " ").headD "" |> fun p => if p.contains ':' then some p else none
-  let one (d : Doubt) := d.rule.says ++ match d.reasons.length, at_ d with
+  d.rule.says ++ match d.reasons.length, at_ d with
     | 0, _ | 1, none => ""
     | 1, some p => s!", as at {p}"
     | n, none => s!" ({n} places)"
     | n, some p => s!" ({n} places, such as {p})"
-  if l.cites.isEmpty then "" else s!", unless {", or ".intercalate ((l.cites.take 4).map one ++ if l.cites.length > 4 then [s!"{l.cites.length - 4} more sentences do not hold (--json)"] else [])}"
 
-def Lacks.text (l : Lacks) : String := match l.word with
+/-- After "missing: none" and after "no": the same words, so the two never say different things. -/
+def Lacks.cited (l : Lacks) : String :=
+  if l.word == .resolved then s!", as far as {" and ".intercalate l.by_} resolves" else
+  if l.cites.isEmpty then "" else s!", unless {", or ".intercalate ((l.cites.take 4).map (·.cited) ++ if l.cites.length > 4 then [s!"{l.cites.length - 4} more sentences do not hold (--json)"] else [])}"
+
+/-- Whether code outside of the project can change the answer. -/
+def Lacks.free (l : Lacks) : Bool := l.cites.any (·.rule.outside)
+
+/-- For a question from one thing of the project to another one it does not matter that somebody else calls something on the way. It only does what that one hands over. -/
+def Lacks.within (l : Lacks) : Lacks :=
+  let cites := l.cites.filterMap fun d => if d.rule != told strangers then some d else
+    match d.reasons.filter (!·.endsWith uncalled) with | [] => none | rs => some { d with reasons := rs }
+  { l with cites, word := if l.word == .unless && cites.isEmpty then .none else l.word }
+
+/-- What code outside can do is no doubt about the code that was read, so it has a line of its own. -/
+def Lacks.text (l : Lacks) : String :=
+  let (free, rest) := l.cites.partition (·.rule.outside)
+  let others := { l with cites := rest }
+  match l.word with
   | .none => "missing: none"
-  | .unless => "missing: none" ++ l.cited
+  | .unless => (if rest.isEmpty then "missing: none in the code that was read" else "missing: none" ++ others.cited) ++ String.join (free.map fun d => s!"\nunless {d.cited}")
   | .resolved => s!"missing: none that {" or ".intercalate l.by_} resolves" ++ if l.cites.isEmpty then "" else ". Not resolved, and can reach it:"
   | .canBe =>
     let n := (l.opens.map (·.reasons.length)).sum
-    s!"missing: can be, for {if n == 1 then "this reason" else s!"{n} reasons"}{if l.cites.isEmpty || !l.by_.isEmpty then "" else s!". Else none{l.cited}"}"
+    s!"missing: can be, for {if n == 1 then "this reason" else s!"{n} reasons"}{if rest.isEmpty || !l.by_.isEmpty then "" else s!". Else none{others.cited}"}"
+
+#guard let a : Doubt := ⟨told strangers, ["a.go:3 x"]⟩; let b : Doubt := ⟨noTrace, []⟩
+  ({ word := .unless, cites := [a] } : Lacks).text == s!"missing: none in the code that was read\nunless {strangers}, as at a.go:3" &&
+    ({ word := .unless, cites := [a, b] } : Lacks).text == s!"missing: none, unless {noTrace.says}\nunless {strangers}, as at a.go:3" &&
+    ({ word := .canBe, opens := [⟨place, ["y"]⟩], cites := [a] } : Lacks).text == "missing: can be, for this reason"
 
 /-! ### The first line -/
 
@@ -224,6 +271,12 @@ structure Weak where
   wide : Nat := 0
   /-- Whether one of them is a route that only can take a request. -/
   routes : Bool := false
+  /-- Whether a library got one of them, in an answer that has no list of its own for these. -/
+  library : Bool := false
+  /-- Steps that only a library can take. -/
+  given : Nat := 0
+  /-- Names that only a library leads to. They are apart in a list, and no part of `of_`. -/
+  apart : Nat := 0
 
 /-- Where a sure link stands. In Lean it is in a term, also if a tactic put it there and no line writes it, or in an attribute that the compiled file keeps, such
 as the C name of an `extern`, or only in the source. -/
@@ -232,14 +285,19 @@ def sureBy : (readers : List String) → String
   | ["lean"] => "the compiled files or the source have"
   | _ => "the code writes"
 
+/-- What is said of a way that only a library can go on. -/
+def onlyByLibrary : String := ", only if a library runs what it was given"
+
 /-- `what` is "names" or "steps". -/
 def Weak.text (w : Weak) (what : String := "names") : String :=
   let part (n : Nat) := if n == w.of_ && n > 1 then s!"all {n} {what}" else s!"{n} of {w.of_} {what}"
-  let fits := if w.fits == 0 then [] else [s!"can be for {part w.fits}: the code gets there only through an interface or a stored function, or a library gets the value{if w.routes then ", or a request can also go to another route" else ""}"]
+  let fits := if w.fits == 0 then [] else [s!"can be for {part w.fits}: the code gets there only through an interface or a stored function{if w.library then ", or a library gets the value" else ""}{if w.routes then ", or a request can also go to another route" else ""}"]
   let wide := if w.wide == 0 then [] else [s!"likely for {part w.wide}, each one of many that fit or behind something general"]
-  "wrong: " ++ if w.fits + w.wide == 0 then s!"none, {w.by_} {if w.of_ == 1 then "it" else s!"each of the {w.of_} {what}"}" else "; ".intercalate (fits ++ wide)
+  let given := if w.given == 0 then [] else [s!"can be for {part w.given}: only a library can take it"]
+  "wrong: " ++ (if w.fits + w.wide + w.given == 0 then s!"none, {w.by_} {if w.of_ == 1 then "it" else s!"each of the {w.of_} {what}"}" else "; ".intercalate (fits ++ wide ++ given)) ++
+    if w.apart == 0 then "" else s!"; {w.apart} more {if w.apart == 1 then "rests" else "rest"} on a library"
 
-#guard ({ of_ := 3, fits := 1 } : Weak).text == "wrong: can be for 1 of 3 names: the code gets there only through an interface or a stored function, or a library gets the value"
+#guard ({ of_ := 3, fits := 1 } : Weak).text == "wrong: can be for 1 of 3 names: the code gets there only through an interface or a stored function"
 
 /-- A way in the code is not a run. -/
 def conditions : String := ". Whether its conditions hold is not checked"

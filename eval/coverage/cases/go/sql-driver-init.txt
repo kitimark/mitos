@@ -10,4 +10,4 @@ func main() { start() }
 == case
 form: the driver is registered in init, and start only opens it
 true: yes
-note: cli/README.md says that this is not followed: a library is followed from where the value is given
+note: once not followed: a library is followed from where the value is given

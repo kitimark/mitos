@@ -42,7 +42,7 @@ def _root_.Mitos.Mark.before (a : Mark) (s : State) (b : Mark) (t : State) : Boo
 def isShown (m : Marks) (s : State) : Bool :=
   (pointsOf s).all fun t => match m[t]?, m[s]? with | some b, some a => !b.before t a s | _, _ => true
 
-private def _root_.Mitos.Answer.seen {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) (holes : List Hole) : Seen :=
+def _root_.Mitos.Answer.seen {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) (holes : List Hole) : Seen :=
   let shown := isShown a.marks
   let marks := a.marks.fold (init := (∅ : Marks)) fun m s k =>
     if shown s then m.insert (shownState s) { k with parent := k.parent.map fun (p, l) => (shownState p, l) } else m
@@ -81,6 +81,9 @@ structure Walked where
   /-- The walk over the links that the code writes, and over these and what fits. -/
   written : Option Seen := none
   fits : Option Seen := none
+  /-- The walk without a step that only a library can take, with the holes that it meets, and who resolves a name on it. -/
+  itself : Option Seen := none
+  itselfResolves : List String := []
 
 /-- Who an answer trusts. -/
 def givenOf {G : Graph} {q : Query} {starts : List State} (a : Answer G q starts) : List String :=
@@ -108,27 +111,37 @@ def Wired.walk (w : Wired) (start : State) (back : Bool) : IO Walked := do
   -- One link can lead on in the program of the start and in another one.
   let hops := (if asked.query.wires.length == w.config.wires.length then hops else unique hops).map fun (s, l, t) => ⟨s, l, t⟩
   let plain (s : State) := { s with point := cutOff own s.point }
+  let alone := ask (a.strong (!ofLibrary ·) holes) asked.query asked.starts
   return { start, back, answer := a.seen holes, hops, doubts := unique (holes.map (·.why)), given := givenOf a
            stuck := unique ((a.stuck fun s => must.contains (plain s).point && !leads.contains (shownState s) && !(back && overHttp s.name)).map plain), note := w.note start back holes.isEmpty
            only := fun ok => (ask (a.strong ok) asked.query asked.starts).map (·.seen [])
-           ruleOf := w.ruleOf, aside := w.unresolved, resolves := w.resolvers start.name (a.states.map (·.name)), why := w.why, main := (w.config.points.filter (·.main)).map (·.name) }
+           ruleOf := w.ruleOf, aside := w.unresolved, resolves := w.resolvers start.name (a.states.map (·.name)), why := w.why, itself := alone.map fun b => b.seen b.holes
+           itselfResolves := (alone.map fun b => w.resolvers start.name (b.states.map (·.name))).getD [], main := (w.config.points.filter (·.main)).map (·.name) }
 
 /-- The answer with how sure each link is, and not each name. -/
 def Walked.withGrades (a : Walked) (w : Wired) (writes : Link → Bool) : Walked :=
   let grades := w.grades a.start (a.hops.map (·.link)) writes
-  { a with grade := (grades.getD · .wide) }
+  { a with grade := fun l => if ofLibrary l then .given else grades.getD l .wide }
 
 /-- The answer with how sure each name is. -/
 def Walked.judged (a : Walked) (w : Wired) (writes : Link → Bool) : Walked :=
   let a := a.withGrades w writes
-  { a with written := a.only (a.grade · == .written), fits := a.only (a.grade · != .wide) }
+  { a with written := a.only (a.grade · == .written), fits := a.only fun l => (a.grade l).rank ≤ Book.Grade.fits.rank }
+
+/-- What the code comes to by itself, as an answer of its own: without a step that only a library can take, and with the holes that are met so. -/
+def Walked.alone (w : Walked) : Walked := match w.itself with
+  | none => w
+  | some x =>
+    let has (s : State) := x.marks.contains (shownState s)
+    { w with answer := x, hops := w.hops.filter fun h => !ofLibrary h.link && has h.before, doubts := unique (x.holes.map (·.why)), stuck := w.stuck.filter has, resolves := w.itselfResolves }
 
 /-- The surest walk that has this, and how sure it is. -/
 def Walked.best (w : Walked) (s : State) : Book.Grade × Seen :=
   let has (x : Option Seen) := x.filter (·.marks.contains s)
-  match has w.written, has w.fits with
-  | some x, _ => (.written, x)
-  | none, some x => (.fits, x)
-  | none, none => (.wide, w.answer)
+  match has w.written, has w.fits, has w.itself with
+  | some x, _, _ => (.written, x)
+  | none, some x, _ => (.fits, x)
+  | none, none, some x => (.wide, x)
+  | none, none, none => (.given, w.answer)
 
 end Cli
