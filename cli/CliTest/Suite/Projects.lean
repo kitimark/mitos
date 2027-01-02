@@ -80,8 +80,11 @@ def projects : Suite where
       IO.FS.writeFile (dir / "a.toml") ((toml "https://a.invalid/a" commit).replace "config =" "prepare = \"echo no; exit 3\"\nconfig =")
       let r ← call ask; r.code? 1; r.says ["exit 3: no"]; r.silent "missed"
       let r ← call ["project", "b"]; r.code? 1; r.says ["no project is called b. There are a"]
-      let q : Question := ⟨"f", ["a"], ["b"]⟩
+      let q : Question := { ask := "f", has := ["a"], lacks := ["b"] }
       expectEq "an answer that stopped" ((judgeAnswer q none "{\"reached\": [], \"complete\": true}").map (·.2)) [.error, .error, .error]
       expectEq "an open answer" ((judgeAnswer q (some 3) "{\"reached\": [{\"name\": \"b\"}], \"complete\": false}").map (·.2)) [.open_, .open_, .tooWide]
+      let long := "{\"reached\": [{\"name\": \"a\", \"grade\": \"written\"}, {\"name\": \"c\", \"grade\": \"fits\"}, {\"name\": \"d\", \"grade\": \"only by a library\"}], \"complete\": true}"
+      expectEq "an answer with more names than it may have" ((judgeAnswer { q with most := some 1 } (some 0) long).map (·.2)) [.reached, .reached, .apart, .tooWide]
+      expectEq "what only a library can run does not count" ((judgeAnswer { q with most := some 2 } (some 0) long).map (·.2)) [.reached, .reached, .apart, .apart]
 
 end CliTest.Suite

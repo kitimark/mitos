@@ -222,6 +222,7 @@ somebody else. The suite `Projects` checks only the form of the files. It fetche
 | Project | Language | Notes |
 |---|---|---|
 | [raft](projects/raft.toml) | Go | |
+| [etcd-raft](projects/etcd-raft.toml) | Go | Two answers that were too long, with a limit (`most`) |
 | [prometheus](projects/prometheus.toml) | Go | |
 | [etcd](projects/etcd.toml) | Go, gRPC | [what a trial showed](projects/etcd.md) |
 | [argo-cd](projects/argo-cd.toml) | Go, gRPC | [what a trial showed](projects/argo-cd.md) |
