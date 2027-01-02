@@ -1,4 +1,4 @@
-// The form of the contract (cli/Ir/Basic.lean): numbers with seven bits in a byte, and each text once. Written by hand, as cli/ir-go/pen.go and schema.go are.
+// The form of the contract (cli/Ir/Basic.lean): numbers with seven bits in a byte, and each text once. Written by hand, as cli/readers/go/pen.go is.
 export type Name = { unit: string; word: string; text: string }
 export type Val = { is: "any" } | { is: "text"; text: string } | { is: "func"; func: Name } | { is: "obj"; at: Name; size: number } | { is: "inst"; type: string } | { is: "mix"; pieces: string[] }
 export type Callee = { is: "known"; f: Name } | { is: "value"; p: Name } | { is: "method"; p: Name; m: Name }
