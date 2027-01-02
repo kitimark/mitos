@@ -256,13 +256,13 @@ def Wired.direct (w : Wired) (root : String) (start : State) (back signature : B
   let some d := w.directOf (← w.homes root) texts.toList start back signature scope | throw (.userError "the search did not pass its check")
   return d
 
-/-- The same answer with who calls a value that can be this function. No line there has its name, so who only asks for its users does not hear of them. But a new signature breaks the call. -/
+/-- The same answer with who calls a value that can be this function, or with what a value can be that this function calls. No line there has its name, so who only asks for its users does not hear of them. But a new signature breaks the call. -/
 @[expose] def Direct.withCallers (d : Direct) (parts : List Direct) : Direct :=
   -- What only code outside can do is no matter here: no edit of this repository follows from it.
   let parts : List Direct := parts.map fun e => { e with holes := e.holes.filter fun h => (e.ruleOf h.why).effect != Book.Effect.unless }
   let key (h : Hop) := (h.after.name, h.link.place)
   -- What needs the same signature stands in a list of its own.
-  let alike := Std.HashSet.ofList (d.start.name :: d.same.map (·.1.name))
+  let alike := if d.back then Std.HashSet.ofList (d.start.name :: d.same.map (·.1.name)) else ∅
   let have_ := Std.HashSet.ofList (d.hops.map key)
   let more := (parts.flatMap (·.hops)).filter fun h => h.after.point != library && !alike.contains h.after.name && !have_.contains (key h)
   let more := (more.foldl (init := ((∅ : Std.HashSet (Name × Place)), (#[] : Array Hop))) fun (seen, out) h => if seen.contains (key h) then (seen, out) else (seen.insert (key h), out.push h)).2.toList

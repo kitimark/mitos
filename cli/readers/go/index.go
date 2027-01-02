@@ -760,7 +760,7 @@ func (r *reader) wordsOf(u string) map[string]bool {
 	return w
 }
 
-// aStore is the word of each unit with a step `store` (`storeWord` in Ir/Mean.lean).
+// aStore is the word of each unit with a step `store`.
 const aStore = "a store"
 
 // part: a write to an element, or through an address.

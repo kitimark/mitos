@@ -343,6 +343,8 @@ def callers : Suite where
       (← shown q ["ask", "Run"]).says ["2 things are named Run. Here is each.\n", "code v.Run (v.go:3), what does it reach: 2 names\n", "code v.T.Run (v.go:"]
     q.case "one step" do
       (← shown q ["ask", "v.Run", "--direct"]).says ["missing: none", "v.Run (v.go:3), what does it use: 1 name\n"]
+      -- It calls its parameter, and the line has no name of what that can be.
+      (← shown q ["ask", "v.Run", "--direct", "--signature"]).says ["what does it use: 3 names", "  v.x  v.go:3", "  v.y  v.go:3"]
       let users (more : List String) := do (← items (← q.answer 0 (["uses", v "y", "--json"] ++ more)) "uses").mapM (text · "name")
       expectEq "who names y, and who calls the parameter that it is given to" (← users []) ["v.Run", "v.B"]
       expectEq "and who has to change with its signature: A gives x to the same parameter" (← users ["--signature"]) ["v.Run", "v.A", "v.B"]

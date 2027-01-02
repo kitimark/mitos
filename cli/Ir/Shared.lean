@@ -59,6 +59,7 @@ def table (u : Unit) : HashSet Name × HashSet String :=
   fns := u.fns.map fun F => { F with name := f F.name, params := F.params.map f, outs := F.outs.map f } }
 def Unit.shared (u : Unit) : Unit := let t := table u; u.map (one t.1) (one t.2)
 
+/-- Equal names as one object in memory: the unit is the same. -/
 theorem Unit.shared_eq (u : Unit) : u.shared = u := by
   have hf : one (table u).1 = id := funext (one_eq _)
   have hg : one (table u).2 = id := funext (one_eq _)
