@@ -238,6 +238,7 @@ end Sch
 
 /-- The bytes of the contract lose nothing: what a Lean writer sends, a Lean reader gets. -/
 theorem say_back (x : Say) : decode say (encode say x) = some x := decode_encode _ x
+/-- And the other way: what Mitos asks. -/
 theorem ask_back (x : Ask) : decode ask (encode ask x) = some x := decode_encode _ x
 
 /-- info: 'Ir.say_back' depends on axioms: [propext, Classical.choice, Quot.sound] -/
