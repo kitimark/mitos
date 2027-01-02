@@ -1,0 +1,13 @@
+== a.c
+#include "head.h"
+#include <stdarg.h>
+struct s { int n; void (*f)(void); };
+static struct s kept;
+static void nothing(void) { puts("nothing"); }
+static void set(void **at, void *v) { *at = v; }
+static void run(int n, ...) { va_list l; va_start(l, n); void (*f)(void) = va_arg(l, void (*)(void)); va_end(l); f(); }
+void other(void) { set((void **)&kept.f, (void *)target); kept.f(); }
+void start(void) { run(1, nothing); }
+== case
+form: an argument without a name, and another function that goes through a void pointer
+true: no
