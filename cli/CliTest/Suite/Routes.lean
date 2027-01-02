@@ -178,6 +178,13 @@ def routes : Suite where
     let mods := c.cli / "CliTest/testdata/routers"
     let e ← c.project "inside" [("go.mod", ← IO.FS.readFile (mods / "go.mod")), ("go.sum", ← IO.FS.readFile (mods / "go.sum")),
       ("main.go", ← IO.FS.readFile (c.cli / "CliTest/testdata/inside/main.go"))]
+    let t ← c.copy "made" (c.cli / "CliTest/testdata/made")
+    t.case "a request that a test makes is a doubt only if a router gets it that nobody reads" do
+      let j ← t.answer 0 (ask "p.own"); reaches j "code:p.one"
+      let why (at' : String) := s!"{at'} makes a request with httptest.NewRequest, and what serves it is not known"
+      openFor (← t.answer 3 (ask "p.strange")) (why "p/p.go:22")
+      -- Behind a helper, and with another context.
+      openFor (← t.answer 3 (ask "q.behind")) (why "q/q.go:17")
     e.case "a router inside a struct, and a route that is registered by an interface on it" do compare e servers ask [("GET /in/a", "* /in/a"), ("GET /c/b", "GET /c/b")]
     let reader := (c.cli / ".lake/build/bin/mitos-rows").toString
     let shapes := (c.tmp / "shapes").toString

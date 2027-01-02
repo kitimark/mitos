@@ -94,13 +94,14 @@ def clients : List String := ["github.com/go-resty/resty", "resty.dev", "github.
 /-- What tells a browser to send the next request. -/
 def redirects : List String := ["net/http.Redirect", "net/http.RedirectHandler", "github.com/gin-gonic/gin.Context.Redirect", "github.com/labstack/echo/v4.Context.Redirect"]
 
-/-- The same, and what only makes a request: another function can send it, or a test hands it to a server itself. No reader for Go says which operation it is, so each one is a doubt. -/
+/-- The same, and what only makes a request: another function can send it, or a test hands it to a server itself. No reader for Go says which operation it is, so each one is a doubt.
+That of `httptest.NewRequest` is none here: the rows follow it to what serves it, and say a doubt of their own (`Project.madeRequests` in Ir/Rows/Operations.lean). -/
 def asksHttp (name : String) : Bool :=
   -- Few names of a project are of this library.
-  name.startsWith "net/http" && (sendsHttp name || ["net/http.NewRequest", "net/http.NewRequestWithContext", "net/http/httptest.NewRequest", "net/http/httptest.NewRequestWithContext", "net/http.ReadRequest"].contains name) ||
+  name.startsWith "net/http" && (sendsHttp name || ["net/http.NewRequest", "net/http.NewRequestWithContext", "net/http.ReadRequest"].contains name) ||
     redirects.contains name || clients.any fun c => (name.dropPrefix? c).any fun rest => rest.isEmpty || rest.startsWith "." || rest.startsWith "/"
 
-#guard asksHttp "net/http.Get" && asksHttp "net/http/httptest.NewRequest" && asksHttp "net/http/httputil.ReverseProxy.ServeHTTP" && !asksHttp "net/http.HandleFunc" && asksHttp "github.com/go-resty/resty/v2.Request.Get" && asksHttp "net/http.Redirect" && asksHttp "github.com/valyala/fasthttp.Do" && !asksHttp "github.com/valyala/fasthttp.Server.Serve"
+#guard asksHttp "net/http.Get" && !asksHttp "net/http/httptest.NewRequest" && asksHttp "net/http/httputil.ReverseProxy.ServeHTTP" && !asksHttp "net/http.HandleFunc" && asksHttp "github.com/go-resty/resty/v2.Request.Get" && asksHttp "net/http.Redirect" && asksHttp "github.com/valyala/fasthttp.Do" && !asksHttp "github.com/valyala/fasthttp.Server.Serve"
 
 /-! The rules of holes. A reader gives a reason in words and no rule yet, so `signs` are the words by which a reason is known. The first that fits counts. -/
 
