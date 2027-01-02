@@ -45,7 +45,8 @@ def handle (h : At) (args : List At) : List Do := [run h args, .method h (ofProj
 def serverOf (h : At) : List Do :=
   atRoot h ++ [.tell "serves each HTTP" [h], .foreign (l "w"), .make (l "request") "request", to (v "request") " root" (v "root")] ++ handle h [v "w", v "request"]
 /-- A request that comes through this router, by this path. It stands between the two like a router. -/
-def through (self : At) (path : Option At) : List Do := .make (l "request") "request" :: below (v "request") self path
+def through (self : At) (path : Option At) (within : Option At := none) : List Do :=
+  .make (l "request") "request" :: below (v "request") self path ++ within.toList.map (to (v "request") " within")
 
 /-- The fact of a route. Who registers it leads to the handler: requests come because of that. `runs` is what a request starts, and `handler` the part of it that is for this route alone. -/
 def route (dialect : String) (self : At) (method path handler : At) (runs : List Do) : List Do × List Made :=
@@ -55,8 +56,8 @@ def route (dialect : String) (self : At) (method path handler : At) (runs : List
 
 def request : List At := [v "w", v "request"]
 /-- Middleware that gets a handler and gives one: `func(http.Handler) http.Handler`. -/
-def wrapped (self h : At) : List Do :=
-  through self none ++ line self ++ [at' (l "around") (v "line") " around", .put (l "h") h, run (v "around") [v "h"] [l "h"]] ++ handle (v "h") request
+def wrapped (self h : At) (within : Option At := none) : List Do :=
+  through self none within ++ line self ++ [at' (l "around") (v "line") " around", .put (l "h") h, run (v "around") [v "h"] [l "h"]] ++ handle (v "h") request
 /-- Middleware that gets the same as the handler. -/
 def beside (self h : At) : List Do := line self ++ [at' (l "around") (v "line") " around", at' (l "each") h "[*]", run (v "around") [v "w"], run (v "each") [v "w"], run h [v "w"]]
 
@@ -77,7 +78,8 @@ def netServer : List Row :=
     row s!"net/http.{name}" ([.shared (l "mux") "net/http.DefaultServeMux"] ++ atRoot shared ++ b ++ mounted (a 1) shared (some (a 0)) ++ [to shared " top" shared]) made
   let read (body : At) : List Do := [.foreign (l "bytes"), .method body "Read" [body, v "bytes"] [], .method body "Close" [body] []]
   -- A router in a router of this kind sees the whole path, so it stands at the same place.
-  [row "net/http.NewServeMux" (router out), adds mux "Handle" "go" (some "") 0 1 2 wrapped (mounted (a 2) (a 0) none), adds mux "HandleFunc" "go" (some "") 0 1 2 wrapped, top "Handle", top "HandleFunc",
+  -- It gets only the requests that the pattern takes (` within`).
+  [row "net/http.NewServeMux" (router out), adds mux "Handle" "go" (some "") 0 1 2 (wrapped · · (some (a 1))) (mounted (a 2) (a 0) none ++ [to (v "stood") " within" (a 1)]), adds mux "HandleFunc" "go" (some "") 0 1 2 (wrapped · ·), top "Handle", top "HandleFunc",
    -- The handler behind it gets its place from the request, and the prefix is only for what comes through here.
    row "net/http.StripPrefix" [.give out "strip"],
    row "net/http/httptest.NewRequest" (.make out "request" :: .tell "makes a request" [.own out] :: atRoot (.own out) ++ read (a 2)), row "net/http/httptest.NewRequestWithContext" (.make out "request" :: .tell "makes a request" [.own out] :: atRoot (.own out) ++ read (a 3)),
@@ -113,7 +115,7 @@ def short (d : Own) : List Do := router d ++ [.text (l "yes") "yes", to d " rela
 def chi : List Row :=
   ["Mux", "Router"].flatMap fun t =>
     let T := s!"github.com/go-chi/chi.{t}"
-    let A (n : String) (m : Option String) (k p h : Nat) (more : List Do := []) := adds T n "brace" m k p h wrapped more
+    let A (n : String) (m : Option String) (k p h : Nat) (more : List Do := []) := adds T n "brace" m k p h (wrapped · ·) more
     let part (path : Option At) : List Do := short out ++ below out (a 0) path
     let rs := verbs.map (fun (n, m) => A n (some m) 0 1 2) ++
       [A "Handle" (some "") 0 1 2, A "HandleFunc" (some "") 0 1 2, A "Method" none 1 2 3, A "MethodFunc" none 1 2 3, A "NotFound" (some "") 0 9 1, A "MethodNotAllowed" (some "") 0 9 1,

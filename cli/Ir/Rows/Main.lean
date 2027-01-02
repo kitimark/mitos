@@ -212,7 +212,9 @@ def facts (reader root : String) : IO UInt32 := do
   for (_, f) in ← Cli.readCore [r] root ((git.stdout.splitOn "\n").filter (· != "")) [] false false do
     if let some why := f.failed then IO.eprintln why; bad := true
     let line (xs : List (String × String)) := IO.println (Lean.Json.mkObj (xs.map fun (k, v) => (k, Lean.Json.str v))).compress
-    IO.println (Lean.Json.mkObj [("group", Lean.Json.str (Ir.Carry.owned reader Ir.httpGroup)), ("under", Lean.Json.arr (["GET ", "HEAD ", "POST ", "PUT ", "PATCH ", "DELETE ", "OPTIONS ", "* "].map Lean.Json.str).toArray)]).compress
+    let list (xs : List String) := Lean.Json.arr (xs.map Lean.Json.str).toArray
+    for (name, g) in f.groups.toList do if name.startsWith (Ir.Carry.owned reader Ir.httpGroup) then
+      IO.println (Lean.Json.mkObj ([("group", Lean.Json.str name), ("under", list (g.under.headD []))] ++ (g.words.map fun ws => ("words", list ws.toList)).toList)).compress
     for l in f.links do line [("rel", l.rel), ("from", l.src), ("to", l.dst), ("at", l.at_)]
     for h in f.holes do
       line ([("rel", h.rel), ("hole", h.why), ("from", h.src.name?.getD "")] ++ match h.dst with | .name n => [("to", n)] | .group g => [("among", g)] | .any => [])
