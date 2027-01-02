@@ -154,12 +154,13 @@ def runCase (mitos : String) (c : Case) : IO Tried := IO.FS.withTempDir fun tmp 
     return (judge gets said, if said == .error then [r.why] else [])
   -- What needs the same signature has to be edited too, and `mitos` lists it apart. A `mitos` without `--signature` always answers for it.
   let both := if c.byName then ["uses", "itself"] else ["uses", "same_signature", "itself"]
-  let help := (← call mitos #["--help"]).out
-  let signature (has : String) := if !c.byName && (help.splitOn has).length > 1 then #["--signature"] else #[]
   let files := c.files.map (·.path)
   let ((to, why), (back, whyBack)) ← match c.language.judge with
     | .run _ => pure (← ask #["ask", c.start, "--to", c.target] (saidTo files), ← ask #["ask", c.target, "--back", "--all"] (saidIn files ["reached"] [c.start]))
-    | .edit .. => pure (← ask (#["ask", c.start, "--direct"] ++ signature "--direct [--signature]") (saidIn files both (c.target :: c.same.toList)), ← ask (#["uses", c.target] ++ signature "--signature") (saidIn files both [c.start]))
+    | .edit .. => do
+      let help ← if c.byName then pure "" else (·.out) <$> call mitos #["--help"]
+      let signature (has : String) := if (help.splitOn has).length > 1 then #["--signature"] else #[]
+      pure (← ask (#["ask", c.start, "--direct"] ++ signature "--direct [--signature]") (saidIn files both (c.target :: c.same.toList)), ← ask (#["uses", c.target] ++ signature "--signature") (saidIn files both [c.start]))
   return { name := c.name, form := c.form, results := .ok ⟨to, back⟩, why := why ++ whyBack, gets }
 
 /-! ### All cases -/
