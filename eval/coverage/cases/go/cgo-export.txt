@@ -20,3 +20,4 @@ import "C"
 form: C calls a function that Go exports
 true: yes
 cause: go-outside
+note: the C in a Go file is not read if the project has no file of C, so the answer is open there and says so

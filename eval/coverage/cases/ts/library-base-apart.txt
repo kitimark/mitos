@@ -13,3 +13,4 @@ start(new M());
 == case
 form: a method of a Map, and a subclass that replaces another one
 true: no
+note: from the end: `other` is exported, and who calls it from outside can give it a Map of another class. From the start the answer is right
