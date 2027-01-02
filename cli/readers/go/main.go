@@ -25,7 +25,7 @@ func main() {
 	r := &reader{root: abs(os.Args[1])}
 	defer func() {
 		for _, m := range r.temporary {
-			os.RemoveAll(filepath.Dir(strings.TrimPrefix(m.flags[1], "-modfile=")))
+			os.RemoveAll(m.temporary)
 		}
 	}()
 	in, out := bufio.NewReader(os.Stdin), bufio.NewWriter(os.Stdout)
