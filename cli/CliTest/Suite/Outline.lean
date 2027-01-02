@@ -133,6 +133,13 @@ def outline_ : Suite where
       discard <| must l.dir "lake" #["build"]
       let r ← l.run ["uses", "A.said"]; r.code? 0; r.says ["A.near  T/C.lean:3   def near := said", "far  T/C.lean:7   A.said + said"]; r.silent "and 6"; r.silent "T/C.lean:5"
       let r ← l.run ["uses", "A.said", "-o", "line"]; expectEq "two lines" (outs r).length 2
+    l.case "what no chosen start comes to, by its kind" do
+      l.append "T/A.lean" "def sample := 3\n#guard sample == 3\ndef alone := 4\n"
+      discard <| must l.dir "lake" #["build"]
+      let r ← l.run ["unused", "T", "--lang", "lean", "--from", "fa*"]; r.code? 0
+      r.says ["1 name, 1 line: theorems\n  is  T/B.lean:2", "1 name, 1 line: only an example, a `#guard` or a command uses them\n  sample  T/A.lean:2", "the rest", "  alone  T/A.lean:4"]; r.silent "  A.said "
+      let r ← l.run ["unused", "T", "--lang", "lean", "--from", "nobody*"]; r.code? 1; r.says ["no name fits nobody*"]
+      let r ← l.run ["unused", "T", "--lang", "lean"]; r.silent "theorems"
     l.case "files that changed and do not have the word are one reason" do
       discard <| must l.dir "lake" #["build"]
       for f in ["C", "D"] do l.append s!"T/{f}.lean" "def more := 2\n"
