@@ -40,6 +40,8 @@ macros, overloads, templates, conversions and layouts. Mitos builds the reader w
   one can get something from outside, and stays open.
 - **A variable that is only declared in a file** (`extern struct server s;`) has no type in Clang's notes there. The notes of another file say it. Without them each field would be joined with
   all places whose type nobody knows.
+- **A pointer to a struct says with its type what is behind it**, so its value does not go along. If the struct is from the header of a library in C, its value does: another language can
+  have made it, as Lean makes a `lean_object`.
 - **An argument without a name** (`va_arg`) is one of those that the calls of this function have, and nothing else in memory.
 - **C in a Go file** is read if the C reader runs. It starts for a file that ends in `.c`, `.cc`, `.cpp` or `.cxx`, so a project whose only C stands in such comments stays open.
 

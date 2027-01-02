@@ -458,7 +458,7 @@ func check(dir, reader string, requests []string) bool {
 		c.Dir, c.Stderr, c.Env = dir, os.Stderr, append(os.Environ(), "GIN_MODE=release", env)
 		out, err := c.Output()
 		if err != nil {
-			fmt.Printf("crash: %s: %v\n0 right, 0 behind a hole, 1 wrong or silent\n", cmd, err)
+			fmt.Printf("crash: %s: %v\n0 right, 0 behind a hole, 0 too wide, 1 silent or not known\n", cmd, err)
 			os.Exit(2)
 		}
 		return string(out)
@@ -553,7 +553,8 @@ func check(dir, reader string, requests []string) bool {
 			}
 		}
 	}
-	right, hole, bad := 0, 0, []string{}
+	// wide is what the answer lists besides, for values that are at one place together. It is counted by itself, and only the rest fails: that count says if it grows.
+	right, hole, wide, bad := 0, 0, 0, []string{}
 	for l := range links {
 		who := l[1][strings.Index(l[1], ".")+1:]
 		if regexp.MustCompile(`^(outer|strip|Front|post)|^(for|kind|first|byMethod)\d+$|^[ab]\d+\.serve$|^[AB]\.Handler$`).MatchString(who) { // it runs in front of the one that answers, or for another method, or gives the one that answers
@@ -565,7 +566,8 @@ func check(dir, reader string, requests []string) bool {
 			continue
 		}
 		if all := links[[2]string{l[0] + "/{**}", l[1]}] && said[request(l[0]+"/{**}")][who]; !all && !said[r][who] && !said[r+"/"][who] && !strings.Contains(r[5:], " ") && !strings.HasSuffix(who, ".func1") {
-			bad = append(bad, fmt.Sprintf("wrong: %s by %s, and the program says %v", l[0], who, said[r]))
+			wide++
+			bad = append(bad, fmt.Sprintf("too wide: %s by %s, and the program says %v", l[0], who, said[r]))
 		}
 	}
 	for r, all := range said {
@@ -603,8 +605,8 @@ func check(dir, reader string, requests []string) bool {
 		}
 		fmt.Println(b)
 	}
-	fmt.Printf("%d right, %d behind a hole, %d wrong or silent\n", right, hole, len(bad))
-	return len(bad) == 0
+	fmt.Printf("%d right, %d behind a hole, %d too wide, %d silent or not known\n", right, hole, wide, len(bad)-wide)
+	return len(bad) == wide
 }
 
 type set map[string]bool

@@ -7,6 +7,7 @@ go-named-not-called	-	A function that is only named, compared or printed as an a
 go-interface-all-types	#1939	A call through an interface leads to each type that fits, also to one that cannot be there
 go-generic-by-name	#1962	The methods of generic types fit an interface by their name alone
 go-callers-mixed	#1942	The callers of a helper are mixed: a second helper, an iterator or a closure that is given back is between
+go-library-not-read	-	No row says what a library does with what it gets, so it can run more than it does
 go-containers-mixed	-	Two values of one type share their fields, so what one holds counts for the other
 uses-only	-	`mitos uses` lists this use, and `mitos ask A --direct` from the other end does not: a type, a field, or a function that has to keep the same signature
 grpc-interceptors	#1960	An interceptor of gRPC that does not go on counts as if it did

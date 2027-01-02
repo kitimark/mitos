@@ -62,7 +62,7 @@ def asksFor (X : Only.Ans) (units : List Unit) : List Name := Id.run do
         todo := more
         if routers.contains o then continue
         routers := routers.insert o
-        out := out ++ #[o.sub " at", o.sub " root", o.sub " up", o.sub " via", o.sub " alone", o.sub " mounted", o.sub " relative"]
+        out := out ++ #[o.sub " at", o.sub " within", o.sub " root", o.sub " up", o.sub " via", o.sub " alone", o.sub " mounted", o.sub " relative"]
         todo := objs (o.sub " up") ++ objs (o.sub " via") ++ todo
   return out.toList
 
@@ -91,6 +91,8 @@ structure Told where
   steps : List String := []
   /-- The methods that an operation without a name can have. Empty: each one. -/
   methods : List String := []
+  /-- The last parts that the path of an operation without a name can have. Empty: each one. -/
+  lasts : List String := []
   /-- Why the operation has no name, if that is not because of a part that nobody knows. -/
   why : String := ""
   deriving Inhabited, BEq
@@ -464,7 +466,7 @@ where servedRoutes (P : Project) (D : Ways) : List Told :=
       let (behind, steps) := if router then (none, []) else inside.handlers scope given fs
       let (hs, more) : List String × List String := match behind with | some ms => ((ms.map Served.fn).eraseDups, (ms.flatMap Served.makers).eraseDups) | none => (here, [])
       let makers := if router then [] else if behind.isSome then more else (given.flatMap fun g => (D.rests w c.site.word 24 [] 0 g {}).makers).eraseDups
-      (Web.serves (apart.vals P (made V)) { c with args := c.args.take 5 }).flatMap fun o => fs.map fun f => { op := o.map Web.name, who := f, at' := D.line c w, http := true, not := all.filter (!here.contains ·), makers, handlers := hs, steps }).eraseDups
+      (Web.serves (apart.vals P (made V)) { c with args := c.args.take 5 }).flatMap fun o => fs.map fun f => { op := o.map Web.name, who := f, at' := D.line c w, http := true, not := all.filter (!here.contains ·), makers, handlers := hs, steps, lasts := if o.isSome then [] else Web.lasts (made V) c }).eraseDups
   else if told c "serves one gRPC" then if unused.contains c.site.word then [] else
     let hs := (c.args[1]?.map P.words.vals).getD []
     let fs := hs.filterMap fun | .func f => some f.text | _ => none
