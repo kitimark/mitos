@@ -519,7 +519,12 @@ export function given(x: any) { return x.get(\"a\")(); }\n")]
         ("tagged", "export const t = (s: any) => hit()"),
         ("enum_like", "export const E = Object.freeze({ a: () => hit() })"),
         ("get_obj", "export const o = { get m() { hit(); return 1 } }"),
-        ("private_pub", "export class C { #p() { hit() }\n m() { this.#p() } }")]
+        ("private_pub", "export class C { #p() { hit() }\n m() { this.#p() } }"),
+        ("bind", "function f() { hit() }\nexport const g = f.bind(null)"),
+        ("proxy_get", "export const p = new Proxy({}, { get() { hit(); return 1 } })"),
+        ("proxy_ret", "export function make() { return new Proxy(() => 1, { apply() { hit() } }) }"),
+        ("define_get", "export const o = Object.defineProperty({}, 'a', { get() { hit(); return 1 } })"),
+        ("set_proto", "export const o = {}\nObject.setPrototypeOf(o, { m: () => hit() })")]
       let apart : List (String × String) := [
         ("dead_fn", "function f() { hit() }\nexport const x = 1"),
         ("dead_cls", "class K { m() { hit() } }\nexport const x = 1"),
