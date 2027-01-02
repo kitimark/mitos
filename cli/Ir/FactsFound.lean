@@ -146,9 +146,13 @@ theorem facts_open (closed : Only.closed P.rules (.of P.units) P.ans P.units = t
       fun unit => by simp only [ofWay, ite_true]; exact List.mem_flatMap.2 ⟨r, hr, by simp [n]⟩
     exact .inl ⟨u, _, h⟩
   | some fs =>
+    by_cases t : P.unbuilt a w = true
+    · obtain ⟨u, h⟩ := of_way closed h (by simp [nb]) (by simp [through]) (f := fun unit => hole unit (rel a dark) (.name (P.name a)) r (P.says a w))
+        fun unit => by simp only [ofWay, ite_true]; exact List.mem_flatMap.2 ⟨r, hr, by simp [n, t]⟩
+      exact .inl ⟨u, _, h⟩
     refine .inr ⟨fs, rfl, fun f hf => ?_⟩
     obtain ⟨u, h⟩ := of_way closed h (by simp [nb]) (by simp [through]) (f := fun unit => link unit (how P.rels a f lent) (P.name a) (P.name f) (P.place a f))
-      fun unit => by simp only [ofWay, ite_true]; exact List.mem_flatMap.2 ⟨r, hr, by simp only [n]; exact List.mem_map.2 ⟨f, hf, rfl⟩⟩
+      fun unit => by simp only [ofWay, ite_true]; exact List.mem_flatMap.2 ⟨r, hr, by simp only [n, t]; exact List.mem_map.2 ⟨f, hf, rfl⟩⟩
     exact ⟨u, _, h⟩
 
 theorem ends_some (T : Sites) (a w : String) : ends T a w ≠ [] := by unfold ends; split <;> simp_all

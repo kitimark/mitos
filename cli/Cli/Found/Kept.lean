@@ -113,9 +113,6 @@ def fact : Codec Fact :=
       | .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr b)))))))))))) => .resolves b)
     (by intro f; cases f <;> rfl)
 
-/-- It changes with each change of a file that says how the table is written. A table of another version is never read as one of this. -/
-def version : UInt64 := hash [include_str "Kept.lean", include_str "Line.lean", include_str "Basic.lean", include_str ".." / "Asked.lean", include_str ".." / "Codec.lean"]
-
 end Kept
 
 /-- What is kept of one reader: each question with the hash of its answer, and what it found. -/

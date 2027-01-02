@@ -38,8 +38,6 @@ def Query.rels (q : Query) : List String := (q.wires.map (·.rel)).eraseDups
 /-- The same question from the other end. -/
 def Query.flip (q : Query) : Query := ⟨q.wires.map Wire.flip, q.skip⟩
 
-def Query.without (q : Query) (m : State) : Query := ⟨q.wires, fun s => q.skip s || s == m⟩
-
 /-- The link `l` takes the question `q` from `s` to `t`. -/
 def Takes (q : Query) (s t : State) (l : Link) : Prop :=
   q.skip t = false ∧ ∃ w ∈ q.wires, w.source = s.point ∧ l.rel = w.rel ∧ l.near w.given = s.name ∧

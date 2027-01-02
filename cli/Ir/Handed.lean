@@ -34,7 +34,8 @@ structure Need where
 /-- Where a value comes from. -/
 inductive Source where
   | param (fn : String) (at' : Nat) (path : List String)
-  | vals (vs : List Val) (path : List String)
+  | place (q : Name) (path : List String)
+  | val (v : Val) (path : List String)
 
 inductive Def where
   | copy (s : Name)
@@ -56,17 +57,39 @@ structure World where
   /-- A place that can outlive a call. -/
   lasting : Name → Bool
 
-def World.follow (W : World) (vs : List Val) : List String → List Val
-  | [] => vs
-  | x :: p => W.follow ((fun (xs : List Val) => (HashSet.ofList xs).toList) <| vs.flatMap fun -- many objects share their parts, and without this each step would multiply them
-      | .obj o n => if o == Only.outside || Only.Name.isBox o then [] else (parts x n).flatMap fun y => W.vals (o.sub y)
-      | _ => []) p
-
+/-- What a question finds: the functions that run. -/
 def World.targets (W : World) (ask : Ask) (vs : List Val) : List String :=
   (vs.flatMap fun v => match ask, v with
     | .run _, .func f => if W.fns.contains f.text then [f.text] else []
     | .method m, .inst t => ((W.impls.getD (t, m.word) []).filter (W.stands m)).map (·.text)
     | _, _ => []).eraseDups
+
+/-- The answers so far. Many objects share their parts, so each place is looked at once for each path and question. -/
+abbrev Memo := HashMap (Name × List String × Ask) (List String)
+
+/-- What a question finds at a place, in the part that the path names. -/
+def World.at (W : World) (ask : Ask) : List String → Name → StateM Memo (List String)
+  | [], q => return W.targets ask (W.vals q)
+  | x :: p, q => do
+    if let some out := (← get)[(q, x :: p, ask)]? then return out
+    let mut out : List String := []
+    let mut seen : HashSet Name := ∅
+    for v in W.vals q do
+      let .obj o n := v | continue
+      if o == Only.outside || Only.Name.isBox o then continue
+      for y in parts x n do
+        let q' := o.sub y
+        if seen.contains q' then continue
+        seen := seen.insert q'
+        for f in ← W.at ask p q' do unless out.contains f do out := f :: out
+    modify (·.insert (q, x :: p, ask) out)
+    return out
+
+def World.from (W : World) (ask : Ask) (v : Val) : List String → StateM Memo (List String)
+  | [] => return W.targets ask [v]
+  | x :: p => match v with
+    | .obj o n => if o == Only.outside || Only.Name.isBox o then return [] else return (← (parts x n).mapM fun y => W.at ask p (o.sub y)).flatten.eraseDups
+    | _ => return []
 
 def World.of (stands : Name → Name → Bool) (vals : Name → List Val) (us : List Unit) : World := Id.run do
   let fns := group (·.name.text) (us.flatMap (·.fns))
@@ -104,20 +127,28 @@ def World.of (stands : Name → Name → Bool) (vals : Name → List Val) (us : 
     calls := calls.push (c, to)
   return { W with calls, callers }
 
-/-- Where the value at a place comes from, by the steps of its function. A long way is not followed. -/
-def World.trace (W : World) : Nat → Name → List String → List Name → List Source
-  | 0, q, path, _ => [.vals (W.vals q) path]
-  | n + 1, q, path, seen =>
-    if seen.contains q then [] else
+/-- Where the value at a place comes from, by the steps of its function. Each place is looked at once for each path: two branches that come together would double the work each time.
+What is too far is not followed, and there the source is all that the place can have. -/
+def World.trace (W : World) (q : Name) (path : List String) : List Source := Id.run do
+  let mut seen : HashSet (Name × List String) := ∅
+  let mut todo := [(q, path)]
+  let mut out : List Source := []
+  repeat
+    let (q, path) :: rest := todo | break
+    todo := rest
+    if seen.contains (q, path) then continue
+    seen := seen.insert (q, path)
     let here := match W.params[q]? with | some (f, i) => [Source.param f i path] | none => []
-    if path.length > 3 || here.isEmpty && W.lasting q then [.vals (W.vals q) path] else
-    match W.defs.getD q [] with
-    | [] => if here.isEmpty then [.vals (W.vals q) path] else here
-    | ds => here ++ ds.flatMap fun
-      | .copy s => W.trace n s path (q :: seen)
-      | .load p x => W.trace n p (x :: path) (q :: seen)
-      | .val v => [.vals [v] path]
-      | .other => [.vals (W.vals q) path]
+    let ds := W.defs.getD q []
+    if path.length > 3 || seen.size > 2000 || here.isEmpty && (W.lasting q || ds.isEmpty) then out := .place q path :: out; continue
+    out := here ++ out
+    for d in ds do match d with
+      | .copy s => todo := (s, path) :: todo
+      | .load p x => todo := (p, x :: path) :: todo
+      | .val v => out := .val v path :: out
+      | .other => pure ()
+    if ds.any (· matches .other) then out := .place q path :: out
+  return out
 
 /-- The ways of the calls, each from one function to another one. -/
 structure Ways where
@@ -132,7 +163,7 @@ structure Ways where
 private def put (m : HashMap String (HashMap String String)) (a at' : String) (bs : List String) : HashMap String (HashMap String String) :=
   if bs.isEmpty then m else m.alter a fun o => some (bs.foldl (·.insertIfNew · at') (o.getD ∅))
 
-def World.ways (W : World) (escapes : HashSet String) : Ways := Id.run do
+def World.ways (W : World) (escapes : HashSet String) : StateM Memo Ways := do
   let mut w : Ways := {}
   let mut seen : HashSet Need := ∅
   let mut todo : List Need := []
@@ -143,11 +174,12 @@ def World.ways (W : World) (escapes : HashSet String) : Ways := Id.run do
       | .known _ => w := { w with own := put w.own a at' to }; continue
       | .value p => pure (p, Ask.run c.args.length)
       | .method p m => pure (p, Ask.method m)
-    for s in W.trace 40 p [] [] do match s with
-      | .vals vs path => w := { w with own := put w.own a at' (W.targets ask (W.follow vs path)) }
+    for s in W.trace p [] do match s with
+      | .place q path => w := { w with own := put w.own a at' (← W.at ask path q) }
+      | .val v path => w := { w with own := put w.own a at' (← W.from ask v path) }
       | .param f i path =>
         let some q := (W.fns.getD f []).head?.bind (·.params[i]?) | continue
-        let ts := W.targets ask (W.follow (W.vals q) path)
+        let ts ← W.at ask path q
         if a != f then w := { w with inner := w.inner.insert (a, f) }
         if escapes.contains a then w := { w with own := put w.own a at' ts } else
           w := { w with takes := put w.takes a at' ts }
@@ -157,7 +189,7 @@ def World.ways (W : World) (escapes : HashSet String) : Ways := Id.run do
     let n :: rest := todo | break
     todo := rest
     let some q := (W.fns.getD n.fn []).head?.bind (·.params[n.at']?) | continue
-    let all := W.targets n.ask (W.follow (W.vals q) n.path)
+    let all ← W.at n.ask n.path q
     let mut got : HashSet String := ∅
     w := { w with takes := put w.takes n.fn "" all }
     for k in W.callers.getD n.fn [] do
@@ -165,12 +197,13 @@ def World.ways (W : World) (escapes : HashSet String) : Ways := Id.run do
       let (a, at') := (c.site.word, c.site.text)
       let some r := c.args[n.at']? | continue
       if r.text == "" then continue
-      got := got.insertMany (W.targets n.ask (W.follow (W.vals r) n.path))
-      for s in W.trace 40 r n.path [] do match s with
-        | .vals vs path => w := { w with own := put w.own a at' (W.targets n.ask (W.follow vs path)) }
+      got := got.insertMany (← W.at n.ask n.path r)
+      for s in W.trace r n.path do match s with
+        | .place q path => w := { w with own := put w.own a at' (← W.at n.ask path q) }
+        | .val v path => w := { w with own := put w.own a at' (← W.from n.ask v path) }
         | .param f i path =>
           let some q := (W.fns.getD f []).head?.bind (·.params[i]?) | continue
-          let ts := W.targets n.ask (W.follow (W.vals q) path)
+          let ts ← W.at n.ask path q
           if a != f then w := { w with inner := w.inner.insert (a, f) }
           if escapes.contains a then w := { w with own := put w.own a at' ts } else
             w := { w with takes := put w.takes a at' ts }
@@ -212,7 +245,8 @@ def of (L : Only.Rules) (S : Only.Ans) (vals' : Name → List Val) (starts : Lis
       front := if front == "" then part else front ++ c.toString ++ part
     return false
   if !starts.isEmpty then for (f, _) in W.fns do if within f '$' || within f '.' then escapes := escapes.insert f
-  let mut w := W.ways escapes
+  let (w0, memo0) := (W.ways escapes).run ∅
+  let mut (w, memo) := (w0, memo0)
   let mut inner := w.inner
   repeat
     -- Who calls such a function by itself has to live in the same call: it is the one with the parameter, or another function in that one that stays there.
@@ -224,7 +258,7 @@ def of (L : Only.Rules) (S : Only.Ans) (vals' : Name → List Val) (starts : Lis
     if new.isEmpty && inner.size == (owners.fold (fun n _ xs => n + xs.length) 0) then break
     unless new.isEmpty do
       escapes := escapes.insertMany new
-      w := W.ways escapes
+      (w, memo) := (W.ways escapes).run memo
       inner := inner.insertMany w.inner
   -- Who takes such a function has also what that one takes.
   let mut takes := w.takes
