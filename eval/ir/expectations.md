@@ -88,3 +88,12 @@ What each caller leads to was compared with what Go runs.
 | Before | Now | Why |
 |---|---|---|
 | `uses operation:X` lists the generated client next to its callers | The callers. The generated client has a line of its own | Nobody edits generated code. Who calls it is what a person wants to know |
+
+## TypeScript
+
+| Before | Now | Why |
+|---|---|---|
+| `value.loose`, which nobody calls, reaches each function that is a value somewhere | It has the sentence about what code outside can give it | Each function is as likely as any other. A list of them says nothing |
+| `uses b.e` has `runAll` under "the same signature" | `uses b.e --signature` has it as a user | It calls `e` out of a list. That is a call that has to change, and no function of the same kind |
+| The function without a name in `ctx.tshd.getApp = () => 2` is a thing with the same signature | `story.Story` is a user, with this line | It is the same line |
+| What only code outside can do counts as a reason that opens an answer | It stands after "unless" | No edit of this repository follows from it |
