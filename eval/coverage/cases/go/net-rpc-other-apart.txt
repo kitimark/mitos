@@ -10,3 +10,5 @@ func main() { start(); if len(rpc.DefaultRPCPath) == 0 { T{}.Close() } }
 == case
 form: net/rpc offers no method that has not its shape
 true: no
+cause: go-library-not-read
+note: net/rpc has no row and finds methods by reflection, so each exported one counts
