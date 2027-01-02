@@ -48,6 +48,8 @@ def sync : List Row :=
   let M (t : String) (ms : List String) (b : List Do) := ms.map fun m => row s!"(*sync.{t}).{m}" b
   let key : Part := .key " value" (a 1)
   M "Once" ["Do"] [run (a 1)] ++ M "WaitGroup" ["Go"] [run (a 1)] ++ M "WaitGroup" ["Add", "Done", "Wait"] [] ++ M "Mutex" ["Lock", "Unlock", "TryLock"] [] ++
+  -- It gives what somebody put into it, or what its own `New` makes. The reader says what is in that field of each pool (`laid` in readers/go/place.go).
+  M "Pool" ["Put"] [to (a 0) " value" (a 1)] ++ M "Pool" ["Get"] [at' out (a 0) " value", at' (l "new") (a 0) ".sync.Pool.New", run (v "new") [] [out]] ++
   M "RWMutex" ["Lock", "Unlock", "RLock", "RUnlock", "TryLock", "TryRLock"] [] ++ M "Cond" ["Wait", "Signal", "Broadcast"] [] ++
   [row "sync.OnceFunc" [.give out "once"] [{ name := "once", params := 0, outs := 0, body := [run (a 0)] }],
    row "sync.OnceValue" [.give out "once"] [{ name := "once", params := 0, body := [run (a 0) [] [.res "once" 0]] }],
