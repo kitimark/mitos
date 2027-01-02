@@ -132,5 +132,16 @@ def sends : Suite where
       ("page.ts", "import { load } from \"sends\";\nconst o = { at: { u: \"/api/a\" } };\nexport function page() { const { at } = o; return load(`${at.u}`); }\n")]
     alone.case "only a library gets the address" do
       openFor (← alone.answer 3 ["ask", "page.page"]) "page.ts:3 sends an HTTP request whose operation is not known"
+    -- Both readers have a group of the functions that are used as a value, each with its own names.
+    let both ← c.project "both" [("mitos.toml", "use = [\"http\"]\n"), ("go.mod", "module a\n\ngo 1.24\n"), ("package.json", "{\"type\": \"module\"}\n"),
+      ("tsconfig.json", "{\"compilerOptions\": {\"strict\": true, \"target\": \"es2022\", \"module\": \"nodenext\", \"noEmit\": true}}\n"), ("page.ts", "export const page = () => fetch(\"/x\");\n"),
+      ("a.go", "package main\n\nimport (\n\t\"net/http\"\n\t\"reflect\"\n)\n\ntype box struct{ F func() }\n\nfunc put(b *box, v any) { reflect.ValueOf(b).Elem().Field(0).Set(reflect.ValueOf(v)) }\n\nfunc target() {}\n\n" ++
+        "func serve(http.ResponseWriter, *http.Request) { b := &box{}; put(b, target); b.F() }\n\nfunc main() { http.HandleFunc(\"GET /x\", serve) }\n")]
+    both.case "a language beside it hides no open place" do
+      let why := "a.go:10 calls (reflect.Value).Set, which can put anything anywhere"
+      openFor (← both.answer 3 ["ask", "a.target", "--back"]) why
+      openFor (← both.answer 3 ["ask", "a.serve"]) why
+      both.remove "page.ts"
+      openFor (← both.answer 3 ["ask", "a.target", "--back"]) why
 
 end CliTest.Suite
