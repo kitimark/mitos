@@ -116,10 +116,15 @@ export class Said {
   /** What the members and the exports of a file hold, if that has another name of its own. An import is followed to what it is. */
   private othersOf(u: string): Map<string, Set<string>> {
     const f = this.of(u), out = new Map<string, Set<string>>()
-    const handed = (from: string, name: string) => { const t = this.target(u, from), ws = new Set([name]); if (t) this.exported(t, name, ws, new Set()); return ws }
+    // A module as a whole is no function that somebody can call, but for what CommonJS gives.
+    const handed = (from: string, name: string) => {
+      const t = this.target(u, from), ws = new Set([name])
+      if (t) { const e = this.exported(t, name); for (const w of e.words) ws.add(w); for (const m of e.wholes) for (const w of this.exported(m, "export=").words) ws.add(w) }
+      return ws
+    }
     const means = (w: string) => {
       const ws = new Set([w])
-      for (const x of ws) { for (const [a, b] of f.holds) if (a === x) ws.add(b); for (const i of f.imports) if (i.as === x && i.name !== undefined) for (const y of handed(i.from, i.name)) ws.add(y) }
+      for (const x of ws) { for (const [a, b] of f.holds) if (a === x) ws.add(b); for (const i of this.importsAs(u, x)) if (i.name !== undefined) for (const y of handed(i.from, i.name)) ws.add(y) }
       return ws
     }
     const put = (a: string, ws: Iterable<string>) => { for (const b of ws) if (a !== b && b !== "default") { const s = out.get(a); if (s) s.add(b); else out.set(a, new Set([b])) } }
@@ -170,8 +175,8 @@ export class Said {
   /** Besides the words of the source: what it says, and the words of each thing of another file that it can name without its name: a default export, another name, a module as a whole. */
   private words(u: string): Set<string>[] {
     this.any("way", "")
-    const f = this.of(u), ws = new Set(this.saysOf(u)), all = [ws]
-    const take = (from: string, name?: string) => { const t = this.target(u, from); if (t) { if (name === undefined) all.push(this.whole(t)); else this.exported(t, name, ws, new Set()) } }
+    const f = this.of(u), ws = new Set(this.saysOf(u)), all = [ws], wholes = new Set<string>()
+    const take = (from: string, name?: string) => { const t = this.target(u, from); if (t) { if (name === undefined) all.push(this.whole(t)); else { const e = this.exported(t, name); for (const w of e.words) ws.add(w); for (const m of e.wholes) wholes.add(m) } } }
     for (const t of f.tests) for (const w of Said.test(f, basename(t))) ws.add(w)
     for (const t of this.targets(u)) { ws.add(`module ${t}`); if (this.isOutside(u)) ws.add(`outside ${t}`) }
     for (const [a, to] of this.othersOf(u)) { ws.add(`also ${a}`); ws.add(Said.also(a, to)) }
@@ -179,9 +184,11 @@ export class Said {
     for (const e of f.exports) { ws.add(e.word); if (e.from !== undefined) take(e.from, e.whole ? undefined : e.word) }
     for (const s of f.stars) take(s)
     if (f.says.apart.has("=default")) {
-      if (!this.default) { this.default = new Set(); for (const o of this.files.own) this.exported(o, "default", this.default, new Set()) }
+      if (!this.default) { this.default = new Set(); for (const o of this.files.own) { const e = this.exported(o, "default"); for (const w of e.words) this.default.add(w); for (const m of e.wholes) for (const w of this.whole(m)) this.default.add(w) } }
       all.push(this.default)
     }
+    // The words of a module as a whole are kept once, and not copied for each name that leads to it.
+    for (const m of wholes) all.push(this.whole(m))
     return all
   }
   /** The file, and those that it hands on with `export *`. */
@@ -192,18 +199,39 @@ export class Said {
   }
   private starred = new Map<string, Set<string>>()
   private by?: Map<string, [string, Export][]>
-  /** The words of what a file exports by this name. */
-  private exported(u: string, name: string, out: Set<string>, seen: Set<string>): void {
-    if (seen.has(`${u} ${name}`)) return
-    seen.add(`${u} ${name}`)
+  private names = new Map<string, { words: Set<string>; wholes: Set<string> }>()
+  /** The words of what a file exports by this name, and the modules that it can be as a whole. */
+  private exported(u: string, name: string): { words: Set<string>; wholes: Set<string> } {
+    const key = `${u}\0${name}`
+    let out = this.names.get(key)
+    if (out) return out
+    this.names.set(key, out = { words: new Set(), wholes: new Set() })
     if (!this.by) { this.by = new Map(); for (const v of this.files.own) for (const e of this.of(v).exports) { const l = this.by.get(e.name); if (l) l.push([v, e]); else this.by.set(e.name, [[v, e]]) } }
-    const stars = this.stars(u)
-    for (const n of [name, "export="]) for (const [v, e] of this.by.get(n) ?? []) if (stars.has(v)) this.follow(v, e, out, (t, n) => { if (n === undefined) for (const w of this.whole(t)) out.add(w); else this.exported(t, n, out, seen) })
+    const seen = new Set([key]), todo: [string, string][] = [[u, name]]
+    for (let x; (x = todo.pop());) {
+      const [u, name] = x, stars = this.stars(u)
+      for (const n of [name, "export="]) for (const [v, e] of this.by.get(n) ?? []) if (stars.has(v)) this.follow(v, e, out.words, (t, n) => {
+        if (n === undefined) { out!.wholes.add(t); return }
+        const k = `${t}\0${n}`, old = this.names.get(k)
+        if (seen.has(k)) return
+        seen.add(k)
+        // One that is finished has all. One that is at work is this one, so it is in `seen`.
+        if (old) { for (const w of old.words) out!.words.add(w); for (const m of old.wholes) out!.wholes.add(m) } else todo.push([t, n])
+      })
+    }
+    return out
   }
   private follow(u: string, e: Export, out: Set<string>, on: (t: string, name?: string) => void) {
     out.add(e.word)
     if (e.from !== undefined) { const t = this.target(u, e.from); if (t && e.whole) { out.add(`module ${t}`); const c = this.files.beside(t); if (c) out.add(`module ${c}`) } if (t) on(t, e.whole ? undefined : e.word) }
-    else for (const i of this.of(u).imports) if (i.as === e.word) { const t = this.target(u, i.from); if (t) on(t, i.name) } // an import that is exported
+    else for (const i of this.importsAs(u, e.word)) { const t = this.target(u, i.from); if (t) on(t, i.name) } // an import that is exported
+  }
+  private as = new Map<string, Map<string, Facts["imports"]>>()
+  /** What a file imports under this name. */
+  private importsAs(u: string, name: string): Facts["imports"] {
+    let m = this.as.get(u)
+    if (!m) { this.as.set(u, m = new Map()); for (const i of this.of(u).imports) if (i.as !== undefined) { const l = m.get(i.as); if (l) l.push(i); else m.set(i.as, [i]) } }
+    return m.get(name) ?? []
   }
   private wholes = new Map<string, Set<string>>()
   /** The words of all that a file exports. */
@@ -211,11 +239,17 @@ export class Said {
     let out = this.wholes.get(u)
     if (!out) {
       this.wholes.set(u, out = new Set())
-      const files = new Set(this.stars(u))
-      for (const v of files) for (const e of this.of(v).exports) this.follow(v, e, out, (t, n) => { if (n === undefined) for (const x of this.stars(t)) files.add(x); else this.exported(t, n, out!, new Set()) })
+      const files = new Set(this.stars(u)), more = (t: string) => { for (const x of this.stars(t)) files.add(x) }
+      for (const v of files) for (const e of this.of(v).exports) this.follow(v, e, out, (t, n) => { if (n === undefined) more(t); else { const e = this.exported(t, n); for (const w of e.words) out!.add(w); e.wholes.forEach(more) } })
     }
     return out
   }
+}
+
+function givesExports(f: ts.SourceFile): boolean {
+  const is = (e: ts.Node): boolean => ts.isIdentifier(e) ? e.text === "exports" : ts.isPropertyAccessExpression(e) && (e.name.text === "exports" && ts.isIdentifier(e.expression) && e.expression.text === "module" || is(e.expression)) || ts.isElementAccessExpression(e) && is(e.expression)
+  const go = (n: ts.Node): boolean => ts.isBinaryExpression(n) && isAssign(n.operatorToken.kind) && is(bare(n.left)) || ts.isCallExpression(n) && n.arguments.some(a => is(bare(a))) || !!ts.forEachChild(n, c => go(c) || undefined)
+  return go(f)
 }
 
 function read(files: Files, u: string, id: (w: string) => number): Facts {
@@ -254,7 +288,7 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
   const own = (n: ts.Node): string => { const d = (n as ts.NamedDeclaration).name; return d && ts.isIdentifier(d) ? d.text : `default ${u}` }
   const spec = (e: ts.Node | undefined): string | undefined => { if (!e || !ts.isStringLiteralLike(e)) return; out.specs.add(e.text); return e.text }
   const bound = (n: ts.BindingName): string[] => ts.isIdentifier(n) ? [n.text] : n.elements.flatMap(e => ts.isOmittedExpression(e) ? [] : bound(e.name))
-  const tops = new Set<string>()
+  const tops = new Set<string>(), inner = new Set<string>()
   for (const x of f.statements) {
     if (ts.isVariableStatement(x)) for (const d of x.declarationList.declarations) for (const w of bound(d.name)) tops.add(w)
     if ((ts.isFunctionDeclaration(x) || ts.isClassDeclaration(x) || ts.isEnumDeclaration(x)) && x.name) tops.add(x.name.text)
@@ -329,6 +363,7 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
     }
     if (ts.isEnumMember(n)) out.consts.push([n.name.getText(f).replace(/^["']|["']$/g, ""), n.initializer ? keyText(n.initializer) : undefined])
     // What a script of CommonJS exports can have any name.
+    if ((ts.isClassExpression(n) || ts.isFunctionExpression(n)) && n.name) inner.add(n.name.text) // `exports.run = function f() {}`
     if (ts.isClassLike(n) || ts.isFunctionExpression(n)) { const p = n.parent; if (ts.isBinaryExpression(p) && ts.isPropertyAccessExpression(p.left) && p.left.name.text === "exports") out.exports.push({ name: "export=", word: own(n) }) }
     ts.forEachChild(n, go)
   }
@@ -337,8 +372,10 @@ function read(files: Files, u: string, id: (w: string) => number): Facts {
   out.refers = [...f.referencedFiles.map(r => ({ is: "path" as const, text: r.fileName })), ...f.typeReferenceDirectives.map(r => ({ is: "types" as const, text: r.fileName }))]
   for (const e of out.exports) name(`=${e.name}`)
   // What a file in CommonJS gives can have the word of each thing in it.
-  const common = /\bexports\b/.test(c.text)
+  // A module with an import or an export does that only if it writes into `exports` or hands it to somebody: `symbol.exports` is something else.
+  const common = /\bexports\b/.test(c.text) && (!ts.isExternalModule(f) || givesExports(f))
   if (common) for (const s of out.specs) out.exports.push({ name: "export=", word: "export=", from: s, whole: true })
+  if (common) for (const w of inner) out.exports.push({ name: "export=", word: w })
   if (common) for (const k of [...says.names, ...says.makes, `=default ${u}` as const]) if (k?.[0] === "=") out.exports.push({ name: "export=", word: k.slice(1) })
   for (const [all, m = ""] of c.text.matchAll(/["'`]([^\s"'`]+\.(?:test|spec))(?:\.[cm]?[jt]sx?)?["'`]/g)) if (!m.includes("://") && (all[0] !== "`" || m.includes("/"))) out.tests.push(m) // no address, and no name in a comment
   if (c.text.includes("@") && tags(c.text).length) out.ways.add(ways.tag)
