@@ -63,7 +63,7 @@ private def ofValues : List (String × String) :=
 private def ofGo : List (String × String) := [
   ("GET /web/home", "* /web/home"), ("GET /web/about", "* /web/about"), ("GET /exact/", "* /exact/"), ("GET /page", "* /page"), ("PUT /made", "* /made"),
   ("GET /table/a", "* /table/a"), ("GET /table/b", "* /table/b"), ("GET /inner/x", "* /inner/x"), ("GET /v2/b", "* /v2/b"),
-  ("GET /static/a/b", "* /static/{**}"), ("GET /static/", "* /static"),
+  ("GET /static/a/b", "* /static/{**}"), ("GET /static/", "* /static/{**}"),
   ("GET /api/v1/items", "GET /api/v1/items"), ("POST /api/v1/items", "POST /api/v1/items"), ("GET /api/v1/items/7", "GET /api/v1/items/{}"),
   ("DELETE /api/v1/items/7", "DELETE /api/v1/items/{}"), ("GET /api/v1/items/7/files/a/b", "GET /api/v1/items/{}/files/{**}"),
   ("GET /api/v1/stats", "* /api/v1/stats"), ("GET /api/v1/health", "* /api/v1/health")]
