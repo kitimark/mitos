@@ -36,7 +36,7 @@ def answer (args : List String) : IO UInt32 := do
       | "setup" =>
         let o ← options name as
         unless o.names.isEmpty do throw (.userError s!"setup takes no name. A language stands after --use")
-        setup (← root) o.force o.use; discard <| doctor (← root); return 0
+        setup (← root) o.force o.use; tell (← root) o.agents; discard <| doctor (← root); return 0
       | "doctor" =>
         unless (← options name as).names.isEmpty do throw (.userError "doctor takes no name")
         doctor (← root)

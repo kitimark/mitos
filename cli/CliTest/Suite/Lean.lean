@@ -38,7 +38,7 @@ def openedToo (c : Crate) : Nat := match c with\n  | ⟨⟨k⟩⟩ => k + 1\n
 theorem parts (x : Option Nat) : near x = x.getD 0 := by unfold near; split <;> rfl\n
 def builds : List String → Bool\n  | \"lake\" :: \"build\" :: _ => true\n  | _ => false\n
 def flags : List String → Nat\n  | \"exe\" :: _ => 0\n  | \"--dir\" :: _ :: ws => flags ws\n  | _ :: ws => flags ws\n  | [] => 1\ntermination_by ws => ws.length\n
-theorem flags_exe (ws : List String) : flags (\"exe\" :: ws) = 0 := by unfold flags; split <;> simp_all\n\nend Toy\n")]
+theorem flags_exe (ws : List String) : flags (\"exe\" :: ws) = 0 := by unfold flags; split <;> simp_all\n\ndef wide (a : Nat) : Nat := " ++ String.join (List.replicate 40 "a + ") ++ "two\n\ndef wider (b : Nat) : Nat :=\n  " ++ String.join (List.replicate 40 "b + ") ++ "two +\n  two\n\nend Toy\n")]
 
 /-- The relations of the links between two names. -/
 private def ways (j : Lean.Json) (a b : String) : IO (List String) := do
@@ -79,6 +79,9 @@ def lean : Suite where
       (← p.run ["ask", "Toy.two", "--back"]).says ["  Toy.big  pkg/src/Toy/Use.lean:22   two * 2", "Through them:", "  Toy.bigger  pkg/src/Toy/Use.lean:26\n"]
       -- Lean keeps no place for a use that is not written. Then it is the head, and not the comment above it.
       (← p.run ["ask", "Toy.two", "--back"]).says ["  Toy.quiet  pkg/src/Toy/Use.lean:29   theorem quiet : True :="]
+      let r ← p.run ["uses", "Toy.two"]; r.says ["  Toy.quiet  pkg/src/Toy/Use.lean:29   only in the compiled code, no line of it has the word two"]
+      expectEq "and who writes it has its line" ((r.out.splitOn "\n").filter fun l => has l "Toy.big " && has l "only in the compiled").length 0
+      expectEq "a long line has the part with the name, and the next line is there too" ((r.out.splitOn "\n").filterMap fun l => if has l "  Toy.wide" then some (l.endsWith "a + two", has l "(and ", l.endsWith "b + two +") else none) [(true, false, false), (false, true, true)]
       -- Only what a theorem says.
       let r ← p.run ["ask", "Toy.unfolds"]
       r.says ["    theorem unfolds : two < 3 := by\n  written\n"]

@@ -37,6 +37,7 @@ structure Options where
   wait : Nat := 9
   stop : Bool := false
   force : Bool := false
+  agents : Bool := false
   before : Option String := none
   direct : Bool := false
   within : List String := []
@@ -85,6 +86,7 @@ where
     | "--before", c :: as => go known as { o with before := some c }
     | "--in", [] | "--before", [] | "--to", [] | "--base", [] | "--wait", [] => throw (.userError s!"{a} needs a value")
     | "--force", _ => go known as { o with force := true }
+    | "--agents", _ => go known as { o with agents := true }
     | "--stop", _ => go known as { o with stop := true }
     | "--back", _ => go known as { o with back := true }
     | "--json", _ => go known as { o with json := true, form := "json" }

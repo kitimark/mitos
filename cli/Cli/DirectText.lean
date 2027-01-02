@@ -100,7 +100,7 @@ def Direct.report (d : Direct) (conf : Config) (c : Code) (all : Bool) : Report 
   let place? (h : Hop) (p : Place) := if d.back then c.place h.before.name h.after.name p else p
   -- Lean gives one place for each user. The other lines of that one with the word are of the same use, and who edits needs them.
   let also_ (h : Hop) (p : Place) : List Place := if !d.back || !p.path.endsWith ".lean" then [] else match c.spans[h.after.name]?, c.files[p.path]? with
-    | some s, some ls => if s.file != p.path || !(c.line p).any (hasWord (word h.before.name)) then [] else
+    | some s, some ls => if s.file != p.path || !(c.whole? p).any (hasWord (word h.before.name)) then [] else
         let bare := bareIn h.before.name h.after.name ls
         (List.range (s.last + 1 - p.line)).filterMap fun i => if i > 0 && usesAgain h.before.name bare p.path (ls.getD (p.line + i - 1) "") then some ⟨p.path, p.line + i⟩ else none
     | _, _ => []
@@ -119,11 +119,11 @@ def Direct.report (d : Direct) (conf : Config) (c : Code) (all : Bool) : Report 
     let more := if others.length > shown.length then s!" and {others.length - shown.length} more lines" else ""
     let also := if others.isEmpty then "" else s!" (and {", ".intercalate (shown.map toString)}{more})"
     -- Lean does not say where a use is that nobody wrote. The head of its user is not worth a line.
-    let unwritten := p.path.endsWith ".lean" && c.spans.contains h.after.name && !(c.line p).any (hasWord (word h.before.name))
+    let unwritten := p.path.endsWith ".lean" && c.spans.contains h.after.name && !(c.whole? p).any fun l => hasWord (word h.before.name) l || l.startsWith "deriving "
     let sure := sure.getD (n, p.path) .wide
     let mark := if d.inTest h.after && sure != .written then s!" [{sure.word}]" else ""
     let part := (partAt parts h.after.name p).elim "" fun x => s!"  in its {x}"
-    s!"  {n}  {p.text}{also}{part}{mark}" ++ if unwritten then "" else (c.line p).elim "" ("   " ++ short · 100)
+    s!"  {n}  {p.text}{also}{part}{mark}" ++ if unwritten then (if d.back && c.unnamed h.before.name h.after.name then s!"   only in the compiled code, no line of it has the word {word h.before.name}" else "") else (c.whole? p).elim "" ("   " ++ near (word h.before.name) ·)
   -- A person edits the program first, so the tests come after it, and they are one group.
   let (tests, own) := rows.partition fun (h, _, _) => d.inTest h.after
   let of (g : Book.Grade) := own.filter fun (_, n, p) => sure.getD (n, p.path) .wide == g

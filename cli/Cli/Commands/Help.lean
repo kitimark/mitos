@@ -67,9 +67,10 @@ def commands : List Command := [
 "      Whether a check also fails without the change. It runs in a copy of the files from where the change began.")] },
   { name := "rules", rows := [("mitos rules [--use grpc] [--all]",
 "      Whether the [[rule]] rows of mitos.toml hold.")] },
-  { name := "setup", rows := [("mitos setup [--use go|typescript|javascript|lean] [--force]",
+  { name := "setup", rows := [("mitos setup [--use go|typescript|javascript|lean] [--agents] [--force]",
 "      Draft mitos.toml for the languages that are here, so --use is seldom needed. For Lean also with the checks of CI, and install the skills for
-      agents. It never replaces a mitos.toml.")] },
+      agents. It never replaces a mitos.toml. An agent seldom uses what nobody tells it of: --agents adds a few lines to
+      CLAUDE.md and AGENTS.md, at the end.")] },
   { name := "doctor", rows := [("mitos doctor",
 "      What the tool cannot read here, which programs it misses, and which Lean files no check builds.")] },
   { name := "trial", rows := [("mitos trial [check <folder or file> [--run]]",
@@ -104,7 +105,7 @@ where choice := "mitos: read code by its names, follow its links, and say when s
 Which command:
   You know a name            mitos show <name>...          not `outline` first, and not a range of lines
   You know only the file     mitos outline <file>
-  You have lines of rg       rg -n word | mitos at
+  You have lines of rg       rg -n word | mitos at         also for who prints a message, then `mitos ask <name> --back`
   You change a name          mitos uses <name>             and --signature if its type changes
   What leads where           mitos ask <name> [--back]     or `ask A --to B`
   You changed code           mitos impact                  then `mitos run` for the checks"

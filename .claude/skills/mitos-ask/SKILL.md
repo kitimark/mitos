@@ -9,22 +9,22 @@ description: "Shows code by name, and lists every place that uses a Lean declara
 |---|---|
 | a name, to read it | `mitos show Name Other.name` all in one call |
 | only a file | `mitos outline a.go` |
-| lines of `rg` | `rg -n word \| mitos at` |
+| a word or a message | `rg -n word \| mitos at`: whose it is. Then `ask --back` |
+| "how does it work" | first its README and the files, not `outline` or `show` |
 | a name to change | `mitos uses Name`, with `--signature` if its type changes |
 | a start | `mitos ask Name`, `--back` for what rests on it, `--to B` for "does it reach B" |
 | a change you made | `mitos impact`: what has to run again |
 | a request | `mitos ask "GET /api/5" --back` |
 
-If you know the name, skip the outline and the range of lines. Other words are for `rg`.
-The end of a name is enough. `a.go:120` is a name too. `--in folder` keeps to a folder.
+Skip the outline if you know the name. Its end is enough. `a.go:120` is a name too. `--in folder` keeps to one.
 
-For `uses` and `ask` read the line `missing`:
+In `uses` and `ask` read `missing`:
 
-- `none`: no name is missing, so do not search again. `unless …`: check that once.
+- `none`: no name is missing, so do not search again. `unless …`: check that.
 - `none that TypeScript resolves`: each resolved use is here. A `?` place can hide more.
 - `can be`: read the first `?` place, and the lines under `Found as text`.
 
-Names under `written` are in the code at that line. Check a line under `fits`. `wide` is mostly wrong.
+Names under `written` are sure. Check a line under `fits`. `wide` is mostly wrong.
 `same path` is the likely caller and handler. `not known` is no "no".
 `=>` comes after an operation. `DEAD END`: nothing here serves it.
 

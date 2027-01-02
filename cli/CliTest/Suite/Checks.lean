@@ -53,6 +53,17 @@ private def without (table : Project) : CheckM Unit := do
     p.append skill "mine\n"
     let r ← p.run ["setup"]; r.code? 0 "again"; r.says ["kept     mitos.toml", "it differs"]
     expect "keeps what a person changed" (has (← p.read skill) "mine")
+    r.says ["CLAUDE.md does not tell agents to use mitos"]; expect "and nothing is written unasked" !(← System.FilePath.pathExists (p.dir / "CLAUDE.md"))
+    let mine := "# Mine\r\n\tkeep  \nno end"
+    p.write "CLAUDE.md" mine; p.write "AGENTS.md" "Agents.\n"
+    let r ← p.run ["setup", "--agents"]; r.code? 0 "told"; r.says ["added to CLAUDE.md", "added to AGENTS.md"]
+    let told ← p.read "CLAUDE.md"
+    expect "what a person wrote is still there, to the letter" (told.startsWith (mine ++ "\n\n## ") && has told "mitos uses Name") told
+    let r ← p.run ["setup", "--agents"]; r.silent "added to"; expectEq "only once" (← p.read "CLAUDE.md") told
+    p.write "CLAUDE.md" "@AGENTS.md\n"; p.write "AGENTS.md" "Agents.\n"
+    discard <| p.run ["setup", "--agents"]; expectEq "one that only points to the other" (← p.read "CLAUDE.md") "@AGENTS.md\n"; expect "is enough" (has (← p.read "AGENTS.md") "mitos uses Name")
+    p.remove "CLAUDE.md"; p.remove "AGENTS.md"
+    discard <| p.run ["setup", "--agents"]; expect "a new file" ((← p.read "CLAUDE.md").startsWith "## "); p.remove "CLAUDE.md"
     let r ← p.run ["setup", "--force"]; r.code? 0 "by force"; r.says ["kept     mitos.toml"]
     expectEq "by force it is replaced" (← p.read skill) written
     openFor (← p.answer 3 ["checks", "a/A/Base.lean"]) "a draft"

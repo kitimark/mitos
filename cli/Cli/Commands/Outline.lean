@@ -95,6 +95,9 @@ def outline (args : List String) : IO UInt32 := do
   | "json" => IO.println (Lean.Json.mkObj [("rows", .arr (rows.flatMap (·.2.map rowJson)).toArray), ("open_because", .arr (why.map Lean.Json.str).toArray)]).pretty; return 0
   | _ => pure ()
   for w in why do IO.println s!"? {w}"
+  -- Why code is as it is stands there, and no list of names says it.
+  let about := unique (← asked.filterMapM fun (_, p) => readmeOf root p)
+  unless about.isEmpty do IO.println s!"How it works: {", ".intercalate (about.take 3)}"
   let most := if o.all then 1000000 else o.max.getD 400
   let mut room := most
   let mut left : Array (String × Nat × Nat) := #[]
@@ -107,7 +110,12 @@ def outline (args : List String) : IO UInt32 := do
     room := room - need
     let quiet := if o.all then 0 else (p.decls.filter (·.kind == .unnamed)).length - (rs.filter (·.decl.kind == .unnamed)).length
     IO.println s!"{p.file}  {many size "line"}{if quiet > 0 then s!", {quiet} without a name not shown (--all)" else ""}"
-    for r in rs do IO.println (line r)
+    let mut space := ""
+    for r in rs do
+      if r.deep == 0 && p.file.endsWith ".lean" then if let some s := spaceOf r.decl.name r.head.text then
+        if s != space then IO.println (if s == "" then "no namespace" else s!"namespace {s}")
+        space := s
+      IO.println (line r)
   let (tests, big) := left.toList.partition fun (f, _, _) => inTest f && !named.contains f
   unless big.isEmpty do
     IO.println s!"Not shown, for more than {most} lines (--max <lines>, or ask for one of them):"

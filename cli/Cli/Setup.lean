@@ -71,6 +71,39 @@ def setup (root : String) (force : Bool) (asked : List String := []) : IO Unit :
   let dirs := [".claude/skills"] ++ (if ← System.FilePath.pathExists s!"{root}/.agents" then [".agents/skills"] else [])
   for d in dirs do for (name, text) in skills do discard <| place root s!"{d}/{name}/SKILL.md" text force
 
+/-- What an agent has to be told. In a trial of two models 9 of 11 runs did not use a `mitos` that was only installed, and all 20 that were told did. For how something works it
+is not the first tool: there a small model found less with it. -/
+def guide : String := "## Questions about code
+
+- Who uses a name, or what a change can break: `mitos uses Name` or `mitos ask Name --back`, before `grep`. If it says `missing: none`, do not search again.
+- To read one declaration: `mitos show Name`.
+- How something works: read the README and the files first. Use `mitos` there only to look up a name.
+"
+
+/-- The files that agents read at the start and that do not say it yet. `files` has those that are there, with their text. If there is none, it is a new `CLAUDE.md`. -/
+def untold (files : List (String × String)) : List String :=
+  let says (text what : String) := (text.splitOn what).length > 1
+  if files.isEmpty then ["CLAUDE.md"] else
+    (files.filter fun (n, t) => !says t "mitos uses" && !(n == "CLAUDE.md" && says t "@AGENTS.md" && files.any (·.1 == "AGENTS.md"))).map (·.1)
+
+#guard untold [] == ["CLAUDE.md"] && untold [("AGENTS.md", "x"), ("CLAUDE.md", "y")] == ["AGENTS.md", "CLAUDE.md"] && untold [("AGENTS.md", "x"), ("CLAUDE.md", "@AGENTS.md")] == ["AGENTS.md"] &&
+  untold [("CLAUDE.md", "@AGENTS.md")] == ["CLAUDE.md"] && untold [("CLAUDE.md", "- `mitos uses X`")] == []
+
+/-- Say or write what an agent has to be told. These files belong to a person, so it is written only when asked for, at the end, and nothing else in them changes. -/
+def tell (root : String) (write : Bool) : IO Unit := do
+  let there := (← ["AGENTS.md", "CLAUDE.md"].mapM fun n => do
+    let f : System.FilePath := s!"{root}/{n}"
+    -- One can be a link to the other.
+    if ← f.pathExists then return some (n, (← IO.FS.realPath f).toString, ← IO.FS.readFile f) else return none).filterMap id
+  let there := (there.foldl (fun out x => if out.any (·.2.1 == x.2.1) then out else out ++ [x]) []).map fun (n, _, t) => (n, t)
+  for n in untold there do
+    if write then
+      let text := (there.lookup n).getD ""
+      let gap := if text == "" then "" else if text.endsWith "\n" then "\n" else "\n\n"
+      IO.FS.withFile s!"{root}/{n}" .append fun h => h.putStr (gap ++ guide)
+      IO.println s!"  {if text == "" then "written " else "added to"} {n}"
+    else IO.println s!"  {n} does not tell agents to use mitos, and few find it by themselves. `mitos setup --agents` adds {(guide.splitOn "\n").length - 1} lines at its end"
+
 /-- A program that reads a language, and what has no answer without it. -/
 structure Tool where
   command : String

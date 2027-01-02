@@ -47,10 +47,13 @@ def short (line : String) (most : Nat := 140) : String :=
   let l := line.trimAscii.copy
   if l.length > most then (l.take most).copy ++ " …" else l
 
-def Code.line (c : Code) (p : Place) : Option String := do
-  let l := short (← (← c.files[p.path]?)[p.line - 1]?)
+/-- All of a line, without the spaces around it. -/
+def Code.whole? (c : Code) (p : Place) : Option String := do
+  let l := (← (← c.files[p.path]?)[p.line - 1]?).trimAscii.copy
   guard (p.line != 0 && l != "")
   return l
+
+def Code.line (c : Code) (p : Place) : Option String := (c.whole? p).map short
 
 /-- How the files of each reader end. -/
 def endingsOf : List (String × List String) :=
@@ -90,6 +93,17 @@ def hasWord (word line : String) : Bool :=
 #guard !hasWord "cut" "shortcut cuts cut'"
 #guard hasWord "cut" "cuts cut"
 #guard hasWord "cut" "if !cut() {" && !hasWord "cut" "cut! xs"
+
+/-- At most about so many signs of a line: its start, or the first part that has the word if that comes later. -/
+def near (word line : String) (most : Nat := 100) : String :=
+  let l := line.trimAscii.copy
+  if l.length ≤ most || hasWord word (l.take most).copy then short l most else
+    let cs := l.toList
+    match (List.range (l.length / 30 + 1)).find? fun i => hasWord word (.ofList ((cs.drop (30 * i)).take most)) with
+    | some i => "… " ++ short (.ofList (cs.drop (30 * i))) most
+    | none => short l most
+
+#guard near "f" "a f b" 10 == "a f b" && near "cut" ("".pushn 'x' 90 ++ " := cut 3 " ++ "".pushn 'y' 90) 50 == "… " ++ "".pushn 'x' 30 ++ " := cut 3 " ++ "".pushn 'y' 10 ++ " …" && near "cut" ("".pushn 'x' 90) 50 == "".pushn 'x' 50 ++ " …"
 
 /-- Whether a line of this file has one of the words, and is no comment to its end as Go and TypeScript write it. Only in Lean can
 `!` or `?` end a name: `cut!()` and `cut?.()` of TypeScript call `cut`. -/
@@ -176,6 +190,14 @@ def Code.place (c : Code) (name user : String) (p : Place) : Place :=
     let (_, n) ← (lines.find? fun (l : String × Nat) => hasWord (lastPart name) l.1) <|> lines.head?
     return ({ p with line := n } : Place)
   better.getD p
+
+/-- No line of `user` has the word, and its text is the one that was read. So only the compiled code has this use. -/
+def Code.unnamed (c : Code) (name user : String) : Bool := match c.spans[user]? with
+  | some s => s.file.endsWith ".lean" && c.files.contains s.file && !(c.lines s).isEmpty && !(c.lines s).any fun l => hasWord (word name) l.1
+  | none => false
+
+#guard let c : Code := { files := .ofList [("a.lean", #["def f := 1", "theorem g : 1 = 1 := by", "  exact f_eq", "theorem h : f = 1 := rfl"])], spans := .ofList [("g", ⟨"g", "a.lean", 2, 3, ""⟩), ("h", ⟨"h", "a.lean", 4, 4, ""⟩), ("x", ⟨"x", "b.lean", 1, 1, ""⟩)] }
+  c.unnamed "f" "g" && !c.unnamed "f" "h" && !c.unnamed "f" "x" && !c.unnamed "f" "gone"
 
 /-- The same with the line of code. -/
 def Code.use (c : Code) (name user : String) (p : Place) (gap : String := "\n      ") : String :=

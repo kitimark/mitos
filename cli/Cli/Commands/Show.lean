@@ -149,6 +149,11 @@ private def called (w : Where) (asked : String) (room : Nat) : IO Shows := do
   let all ← if near.length == files.length then pure all else declsOf root files ends true
   let broken := unique (all.decls.filterMap fun d => d.broken.map fun n => s!"? {d.file} has a syntax error in line {n}, or a text that looks like one, so {asked} can be in it")
   let alike := own (all.decls.filter fun d => d.kind != .unnamed && lastPart d.said == word)
+  -- A part in the middle was left out, such as a namespace. Each name that has all the others is shown, and never one that only looks like it.
+  let full := alike.filter fun d => fuller (withDots (tidy asked)) (plain d.name)
+  if !full.isEmpty && full.length ≤ 3 && broken.isEmpty && notes.isEmpty then
+    return { found := full, notes := [s!"nothing is named {asked}. {if full.length == 1 then "One name has" else s!"{full.length} names have"} all its parts: {", ".intercalate (full.map (·.name))}"] }
+  let alike := full ++ alike.filter (!full.contains ·)
   -- A slip of the pen: what is a letter away is meant, and a few others are named.
   let near ← if alike.length == 1 then pure alike else if asked.contains '*' then pure [] else do
     nearDecls root asked ((← allFiles root).filter w.has)

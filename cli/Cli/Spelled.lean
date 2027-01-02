@@ -49,6 +49,8 @@ def Wired.hidden (w : Wired) (asked : String) : List State :=
 
 /-- A name without what only its language needs: `(*T).M`, `Map[K].Get`, `T.M()`, `T.prototype.m` and `./a`. -/
 def tidy (asked : String) : String :=
+  -- Lean says so that a name stands in no namespace.
+  let asked := ((asked.dropPrefix? "_root_.").map (·.copy)).getD asked
   let a := ((asked.dropPrefix? "./").map (·.copy)).getD asked
   let a := ((a.dropPrefix? "/").map (·.copy)).getD a
   -- What is called stands before its arguments. In `(*T).M` nothing stands before the bracket but a dot.
@@ -60,7 +62,7 @@ def tidy (asked : String) : String :=
   (((a.replace "(*" "").replace "(" "").replace ")" "").replace ".prototype." "."
 
 #guard ["(*Server).Get", "Server.Get()", "Server.Get(ctx, id)", "(Server).Get", "Server[K, V].Get", "./Server.Get", "Server.prototype.Get"].all (tidy · == "Server.Get")
-#guard tidy "app.(*Server).Get" == "app.Server.Get" && tidy "/shop.Orders/Get" == "shop.Orders/Get" && tidy "app.run" == "app.run"
+#guard tidy "app.(*Server).Get" == "app.Server.Get" && tidy "_root_.A.b" == "A.b" && tidy "/shop.Orders/Get" == "shop.Orders/Get" && tidy "app.run" == "app.run"
 
 /-- `#` and `::` in place of the dot between a type and its method. -/
 def withDots (a : String) : String := (a.replace "::" ".").replace "#" "."

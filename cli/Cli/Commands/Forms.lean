@@ -42,6 +42,31 @@ def shortName (d : Decl) : String :=
   -- In C and C++ a class and a namespace stand in the name too, and only a folder before it.
   if d.kind == .unnamed || d.file.endsWith ".lean" || Head.tongue d.file == .c && !d.file.contains '/' then d.name else let ps := last.splitOn "."; if ps.length > 1 then ".".intercalate (ps.drop 1) else last
 
+/-- What stands before a name of Lean and is not written at it: `Ir.Only` for `def Net.take` that is `Ir.Only.Net.take`. Nothing if its line does not have the name, as in an
+instance without one. -/
+def spaceOf (name head : String) : Option String :=
+  let words := ((head.map fun c => if "([{:⦃".contains c then ' ' else c).splitOn " ").map fun w => if w.endsWith "." then (w.dropEnd 1).copy else w
+  words.findSome? fun w => if w == "" then none else if name == w then some "" else
+    if name.endsWith ("." ++ w) then some (name.dropEnd (w.length + 1)).copy else none
+
+#guard spaceOf "Ir.Only.Net.take" "def Net.take (N : Net σ) : Nat" == some "Ir.Only" && spaceOf "twice" "def twice (n : Nat)" == some "" && spaceOf "A.b" "theorem b.{u} (x : A.b)" == some "A" &&
+  spaceOf "A.instX" "instance : X Y" == none
+
+/-- The folders around a path, the nearest first, and the path itself before them. -/
+def foldersOf (path : String) : List String :=
+  let ps := (path.splitOn "/").filter (· != "")
+  (List.range (ps.length + 1)).map fun i => "/".intercalate (ps.take (ps.length - i))
+
+#guard foldersOf "a/b/c.go" == ["a/b/c.go", "a/b", "a", ""] && foldersOf "" == [""]
+
+/-- The `README.md` that says how this file or folder works: the nearest one. That of the whole repository only if that was asked for. -/
+def readmeOf (root path : String) : IO (Option String) := do
+  for f in foldersOf path do
+    if f == "" && path != "" then return none
+    let r := if f == "" then "README.md" else f ++ "/README.md"
+    if ← System.FilePath.pathExists s!"{root}/{r}" then return some r
+  return none
+
 /-- Whether this is worth a line though it has no name: a test in TypeScript. -/
 private def isTest (d : Decl) : Bool := ["describe", "it", "test"].any fun w => d.name.startsWith (w ++ "(") || d.name.startsWith (w ++ ".")
 

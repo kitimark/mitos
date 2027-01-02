@@ -11,7 +11,8 @@ This is an experiment. Names, files and answers change without notice.
 |---|---|
 | A name, and want its code | `mitos show Server.Get Config.load`, several in one call |
 | Only a file | `mitos outline app/server.go` |
-| Lines of `rg` | `rg -n word \| mitos at` |
+| Lines of `rg`, also of a message that is printed | `rg -n word \| mitos at`, then `mitos ask Name --back` |
+| The question how something works | Its README and its files first. `mitos` only for a name in them |
 | A name to change | `mitos uses Server.Get`, with `--signature` if its type changes |
 | The question what leads where | `mitos ask Server.Get`, `--back` for what leads to it, `--to B` for whether it leads to B |
 | A change | `mitos impact`: declarations, theorems, tests and checks that it touches |
@@ -26,7 +27,7 @@ enough to skip another one.
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kitimark/mitos/main/cli/get.sh | bash   # a download, into ~/.local/bin
 cd <your project>
-mitos uses Server.Get     # works at once. `mitos setup` writes a mitos.toml, and installs three skills for agents
+mitos uses Server.Get     # works at once. `mitos setup` writes a mitos.toml, and installs three skills for agents. `--agents` also tells them in CLAUDE.md
 mitos doctor              # what it cannot read here, and which program it misses
 ```
 

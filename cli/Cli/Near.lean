@@ -63,6 +63,13 @@ theorem nearestNames_mem {most : Nat} {asked : String} {names : List (String × 
 theorem nearestNames_length {most : Nat} {asked : String} {names : List (String × String)} : (nearestNames most asked names).length ≤ most := by
   simp [nearestNames, List.length_take]; omega
 
+/-- Whether a name has all parts that were asked for, in their order and with the same end, and more in between: `Ir.Only.Net.take` for `Ir.Net.take`. -/
+def fuller (asked name : String) : Bool :=
+  let parts (s : String) := (s.replace "/" ".").splitOn "."
+  asked != name && (parts asked).length > 1 && (parts asked).getLast? == (parts name).getLast? && (parts asked).isSublist (parts name)
+
+#guard fuller "Ir.Net.take" "Ir.Only.Net.take" && fuller "Ir.ext" "Ir.Only.ext" && !fuller "Ir.ext" "Ir.text" && !fuller "Net.Ir.take" "Ir.Only.Net.take" && !fuller "take" "Net.take" && !fuller "Ir.Only" "Ir.Only.take"
+
 /-- The names that are right in what was asked for: the methods of a type, or what a package has. -/
 def inside (asked : String) (names : List (String × String)) : List (String × String) :=
   (unique names).filter fun (_, n) => match n.splitOn "." with
