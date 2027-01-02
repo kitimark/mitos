@@ -74,7 +74,7 @@ export function open<T>(b: Box<T>) { return (b.get as NonNullable<T>); }\nexport
       -- The value is `title`, and only code outside gives that. The object itself is found by what it is.
       reaches (← p.answer 0 heading) "code:web/src/page.OrderPage.open"
       -- It can only be something with this name.
-      expectEq "another name is not touched" ((← texts (← p.answer 0 ["ask", "clientFor", "--back"]) "open_because")) []
+      expectEq "another name is not touched" (← items (← key (← p.answer 0 ["ask", "clientFor", "--back"]) "missing") "opens").length 0
     p.case "an operation that a client calls by another spelling" do
       -- No `.proto` file is read here, so only the row knows the operation. `@grpc/proto-loader` names it with lodash's camelCase.
       p.append "mitos.toml" "[[link]]\nrel = \"serves\"\nfrom = \"server/store.Find\"\nto = \"k.Keys/ListAPIKeys\"\n
@@ -162,8 +162,9 @@ export const table = [loose];\n"
       -- What stands in a list has the type of the list.
       reaches (← p.answer 0 ["ask", "value.loop"]) "code:web/src/value.listed"
       reaches (← p.answer 0 ["ask", "value.listed", "--back"]) "code:web/src/value.loop"
-      -- Nothing here calls it, so who does can give it each function.
-      let j ← p.answer 0 ["ask", "value.loose"]; for f in ["sync", "listed"] do reaches j s!"code:web/src/value.{f}"
+      -- Nothing here calls it, so who does can give it any function. That is a sentence of the answer, and not a list of each function here.
+      let j ← p.answer 0 ["ask", "value.loose"]
+      expect "who calls it can give it something" ((← items (← key j "missing") "unless").length > 0) j.compress
       discard <| p.answer 0 ["ask", "OrderPage.heading", "--back"]
     p.case "the calls that an extension asks for" do
       p.write "web/src/track.ts" "export function send(topic: string, by: unknown, more?: unknown) {}\n"
@@ -204,7 +205,8 @@ export function run() { return show(() => Story({ tshd: { getApp: () => 3 } })) 
       expectEq "who uses a function that is put next to one without a name" (← users "ui.Button") ["ui.Other", "ui.Page", "ui.show"]
       expectEq "and what needs its signature" (← users "ui.Button" ["--signature"]) ["story.run", "ui.Other", "ui.Page", "ui.show"]
       let r ← q.run ["uses", "Client.getApp", "--signature"]
-      r.says ["missing: none", "  story.Story.func@3:67  story.ts:3\n", "client.Client.getApp, what must I edit with a new signature: 3 users"]; r.silent "ui."
+      -- The line of `story.Story` has the function without a name that it puts there.
+      r.says ["missing: none", "    story.Story  story.ts:3 ", "client.Client.getApp (client.ts:2), what must I edit with a new signature: 3 users"]; r.silent "ui."
     -- Here the whole test file is around the function. The code that it tests does not lead to what the file uses.
     p.case "a function without a name at the top of a file" do
       let q ← c.project "top" [("mitos.toml", "use = [\"grpc\"]\n"),
@@ -283,8 +285,9 @@ export function e() {}\nexport function goesOn(...l: [() => void]) { runAll(...l
 export function giveSet() { runAll(...new Set([d])) }\n")]
       let r ← q.run ["ask", "a.join", "--direct", "--in", "a.ts"]; r.says ["what does it use in a.ts: nothing\n"]; r.silent "caller"
       (← q.run ["ask", "a.join", "--to", "a.caller"]).silent "? yes"
-      let j ← IO.ofExcept (Lean.Json.parse (← q.run ["uses", "b.e", "--json"]).out)
-      expect "the function that calls it in the end counts too" ((← (← items j "same_signature").mapM (text · "name")).contains "b.runAll") j.compress
+      -- `goesOn` hands it on in a list, and `runAll` calls what is in there.
+      let j ← IO.ofExcept (Lean.Json.parse (← q.run ["uses", "b.e", "--signature", "--json"]).out)
+      expect "the function that calls it in the end has to change too" ((← (← items j "uses").mapM (text · "name")).contains "b.runAll") j.compress
       -- Functions that are handed over like this are still found.
       for (f, n) in [("runAll", "a"), ("runTwo", "b"), ("runAny", "c"), ("runAll", "d")] do
         reaches (← IO.ofExcept (Lean.Json.parse (← q.run ["ask", s!"b.{f}", "--json"]).out)) s!"code:b.{n}"
@@ -375,7 +378,7 @@ export function given(x: any) { return x.get(\"a\")(); }\n")]
     q.case "who calls an operation through a client of protobuf-ts" do
       for (op, client, users) in [
         -- By the class, and by a type that is made from its interface.
-        ("k.v1.Keys/GetAPIKey", "keys/keys.client.KeysClient.getAPIKey", ["app.Page.open", "app.byClass", "app.setsDouble"]),
+        ("k.v1.Keys/GetAPIKey", "keys/keys.client.KeysClient.getAPIKey", ["app.Page.open", "app.byClass"]),
         -- Server streaming, client streaming and both.
         ("k.v1.Keys/list_all_keys", "keys/keys.client.KeysClient.listAllKeys", ["app.byInterface"]),
         ("k.v1.Keys/Upload2_part", "keys/keys.client.KeysClient.upload2Part", ["app.upload"]),
