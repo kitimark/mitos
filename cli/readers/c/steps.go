@@ -1980,7 +1980,7 @@ func kindWord(t *typ) string {
 }
 
 func (w *writer) site(x *instr) Name {
-	return Name{w.m.name, w.name.Text, w.from + ":" + w.m.spots[x.dbg].line}
+	return Name{w.m.name, w.name.Text, w.r.fileAt(w.m, x.dbg, w.from) + ":" + w.m.spots[x.dbg].line}
 }
 
 // callees says what this value calls. A table of virtual functions is asked by the class.

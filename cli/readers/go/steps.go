@@ -640,6 +640,16 @@ func (w *writer) closure(i *ssa.MakeClosure, to Name) {
 	})
 }
 
+// reflected says what `reflect.New` can make of this type: a pointer to one. The row of New hands it on, and that what it gives is not known stays as it is.
+func (w *writer) reflected(d Name, t types.Type) {
+	if p, ok := types.Unalias(t).(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	if _, ok := types.Unalias(t).(*types.TypeParam); !ok && !types.IsInterface(t) && w.ownMethod(t) {
+		w.typeTo(d, types.NewPointer(t))
+	}
+}
+
 func (w *writer) call(i ssa.CallInstruction) {
 	c := i.Common()
 	if b, ok := c.Value.(*ssa.Builtin); ok {
@@ -691,6 +701,13 @@ func (w *writer) call(i ssa.CallInstruction) {
 			w.give(d, t)
 			s.Args = append(s.Args, d)
 		}
+	}
+	if v := i.Value(); v != nil && f != nil && f.Pkg != nil && f.Pkg.Pkg.Path() == "reflect" && strings.HasPrefix(f.Name(), "TypeOf") {
+		if x, ok := args[0].(*ssa.MakeInterface); ok {
+			w.reflected(w.here(v), x.X.Type())
+		}
+	} else if v != nil && f != nil && f.Origin() != nil && f.Origin().String() == "reflect.TypeFor" && len(f.TypeArgs()) == 1 {
+		w.reflected(w.here(v), f.TypeArgs()[0])
 	}
 	if v := i.Value(); v != nil {
 		n := c.Signature().Results().Len()

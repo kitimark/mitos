@@ -119,7 +119,7 @@ func (m *module) config(mode packages.LoadMode) *packages.Config {
 	return c
 }
 
-// offline takes what is in the cache of Go, and asks nobody for a sum.
+// offline takes what is in the cache of Go, and asks nobody for a sum. With GOSUMDB=off a Go that starts another version of itself refuses to.
 var offline = []string{"GOPROXY=off", "GONOSUMDB=*"}
 
 // copied gives a new folder with a copy of a file that Go may change, and the one with the sums.
@@ -301,10 +301,12 @@ func (r *reader) walked(dirs []string) {
 func folder(dir string) Folder { return Folder{dir, append([]string{"go.mod"}, built...)} }
 
 // noSum: a package has no go.sum entry, so Go reads nothing of it, also if it is in the cache. Or it is for this reason that Go has no package.
-func noSum(ps []*packages.Package, why string) (found bool) {
+func noSum(ps []*packages.Package, why string) (found error) {
 	packages.Visit(ps, nil, func(p *packages.Package) {
 		for _, e := range p.Errors {
-			found = found || strings.Contains(e.Msg, nothing) || strings.Contains(e.Msg, why)
+			if found == nil && (strings.Contains(e.Msg, nothing) || strings.Contains(e.Msg, why)) {
+				found = e
+			}
 		}
 	})
 	return
@@ -324,11 +326,14 @@ func (r *reader) again(m *module, list func(*module, string) ([]*packages.Packag
 		if env != nil && without == nil {
 			unless = "disabled by GOPROXY=off" // it can be that somebody has it
 		}
-		if err == nil && !noSum(ps, unless) {
+		if err == nil {
+			err = noSum(ps, unless)
+		}
+		if err == nil {
 			err = take(c, ps)
-			if err == nil {
-				return true
-			}
+		}
+		if err == nil {
+			return true
 		}
 		why = err
 		return false
@@ -407,7 +412,7 @@ func (r *reader) index(through []string) ([]string, error) {
 		}
 		m := r.module(d, false, nil)
 		ps, err := list(m, "./...")
-		if err == nil && !noSum(ps, nothing) {
+		if err == nil && noSum(ps, nothing) == nil {
 			if err = take(m, ps); err == nil {
 				continue
 			}
