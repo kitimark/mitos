@@ -96,3 +96,11 @@ ask = "etcdutl.main --all"
 why = "Does etcdutl reach the parser of a key that panics on a bad one? The command is added in an init."
 truth = "run"
 has = ["server/storage/mvcc.BytesToBucketKey"]
+
+# 4,507 names before. What a library can run of all that it was given stands apart now.
+[[question]]
+ask = "server/storage/mvcc.watchableStore.notify --all"
+why = "What happens for the watchers when a write is done?"
+truth = "hand"
+has = ["server/storage/mvcc.newWatcherBatch", "server/storage/mvcc.watcher.send", "server/storage/mvcc.watchableStore.addVictim", "server/storage/mvcc.watcherGroup.delete"]
+most = 60

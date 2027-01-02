@@ -45,7 +45,7 @@ structure Reader where
   fits : Bool := false
 
 /-- Between a declaration of Lean and a function of C. No reader has one by itself, and nobody has to miss it. -/
-def crossing : List String := ["calls", "calls Lean", "runs Lean"]
+def crossing : List String := ["calls", "calls Lean", "runs Lean", "calls out"]
 
 def readers : List Reader := [
   { name := "go", file := "go.mod", rels := ["uses", "can-be", "takes", "sends", "serves", "forwards"] ++ crossing
