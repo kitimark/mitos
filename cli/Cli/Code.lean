@@ -195,7 +195,8 @@ def Code.found (c : Code) (root : String) (words : List String) (files : List St
   let inside := c.spans.fold (init := (∅ : Std.HashMap String (List Span))) fun m _ s => m.insert s.file (s :: m.getD s.file [])
   let mut out := #[]
   let mut any := false
-  for f in files do
+  -- In the order of the names, whatever a reader read first.
+  for f in files.mergeSort do
     -- Not every name at the start of a link is a file.
     let some t ← (if f.contains '.' then textOf s!"{root}/{f}" else pure none) | continue
     any := true

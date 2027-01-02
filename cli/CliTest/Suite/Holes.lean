@@ -50,5 +50,14 @@ def holes : Suite where
       p.edit "status/cmd/north/main.go" "import (" "import (\n\t\"context\"\n\thealthpb \"google.golang.org/grpc/health/grpc_health_v1\""
       let j ← p.answer 0 ["ask", "Health/Check", "--back", "--use", "grpc"]
       reaches j "code:status/cmd/north.healthy"
+    -- A walk ends at a function of a library. It is not listed, and a question can be about it.
+    p.case "a function of a library" do
+      p.append north "\nfunc told() { say() }\nfunc say() { fmt.Println(1) }\n"
+      p.edit north "import (" "import (\n\t\"fmt\""
+      let j ← p.answer 0 ["ask", "fmt.Println", "--back", "--use", "grpc"]
+      reaches j "code:status/cmd/north.say"; reaches j "code:status/cmd/north.told"
+      noReach (← p.answer 0 ["ask", "north.told", "--use", "grpc"]) "fmt.Println"
+      let r ← p.run ["ask", "north.told", "--to", "fmt.Println", "--use", "grpc"]; r.says ["yes, in 2 steps", "The end is library fmt.Println."]
+      let r ← p.run ["ask", "fmt.Println", "--use", "grpc"]; r.says ["nobody knows what it reaches"]
 
 end CliTest.Suite

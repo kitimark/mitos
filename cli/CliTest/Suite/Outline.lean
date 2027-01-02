@@ -98,7 +98,7 @@ def outline_ : Suite where
       p.write "package.json" "{\"name\": \"shop\", \"type\": \"module\"}\n"; p.write "node_modules/elysia/package.json" "{\"name\": \"elysia\", \"version\": \"4.0.0\", \"types\": \"index.d.ts\"}\n"
       p.write "node_modules/elysia/index.d.ts" "export declare class Elysia { get(path: string, f: (c: unknown) => unknown): this }\n"; p.write ".gitignore" "node_modules/\n"
       p.write "web/serve.ts" "import { Elysia } from \"elysia\";\nconst show = (c: unknown) => c;\nconst app = new Elysia();\napp.get(\"/stream\", show);\nexport default app;\n"
-      let r ← p.run ["ask", "GET /stream"]; r.code? 1; r.says ["it is not known if anything is named GET /stream", "web/serve.ts:3 has elysia, and what it serves is not read"]
+      let r ← p.run ["ask", "GET /stream"]; r.code? 0; r.says ["missing: can be, for this reason", "DEAD END, no code that was read serves it", "web/serve.ts:3 has elysia, and what it serves is not read"]
     p.case "JSON has the place of each name, and the large parts only on request" do
       let r ← p.run ["ask", "app.Server.Get", "--json"]; r.says ["\"at\": \"app/app.go:21\"", "\"left_out\"", "hops: "]; r.silent "\"hops\":"
       let r ← p.run ["ask", "app.Server.Get", "--json", "--all"]; r.says ["\"hops\":"]; r.silent "left_out"
@@ -110,6 +110,10 @@ def outline_ : Suite where
       let r ← q.run ["uses", "app.twice"]; r.code? 0 "no export"; r.says ["app.main", "missing: none"]
       let r ← q.run ["uses", "twice", "--lang", "c"]; r.code? 0 "of C"; r.says ["missing: can be", "main.go:10  func twice() int { return int(C.twice(2)) }"]
       let r ← q.run ["uses", "once", "--lang", "c"]; r.code? 0 "nobody"; r.says ["nobody", "missing: none"]
+      -- C that stands in the comment before `import "C"`, with a function that only Go calls.
+      q.write "own.go" "package main\n\n/*\n#cgo CFLAGS: -DN=1\nextern void Save(void);\nvoid keep(void) { Save(); }\nstatic int half(int x) {\n  return x / 2;\n}\n*/\nimport \"C\"\n\nfunc own() int { C.keep(); return int(C.half(2)) }\n"
+      let r ← q.run ["ask", "app.own", "--to", "app.Save", "--use", "grpc"]; r.code? 0 "through a comment"; r.says ["yes, in", "own.go:6"]
+      let r ← q.run ["uses", "half", "--lang", "c"]; r.code? 0 "a static one"; r.says ["own.go:13"]
     -- As in a fresh clone: the build makes a header, and nobody has run it. Two such files in one folder are a case of its own.
     let b ← c.project "unbuilt" [("lib.c", "#include \"made.h\"\nstatic int secret(int x) { return x; }\nint step(int x) { return secret(x); }\n"), ("other.c", "#include \"made.h\"\nint two(void) { return 2; }\n"),
       ("main.c", "#include <unistd.h>\n#include <sys/syscall.h>\nint step(int);\nstruct h { void (*cb)(void); };\nstatic void timer(void) {}\nstatic struct h t = { timer };\nvoid info(void) { syscall(SYS_sysinfo, &t); }\n" ++

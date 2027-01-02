@@ -6,6 +6,7 @@ public import Cli.Passed
 public import Cli.Store
 public import Cli.Found.Kept
 public import Cli.Units
+public import Ir.Carry
 -- The reader for Lean has the text of these, so a change of one has to build this file again.
 import Cli.Registered.Needs
 import Cli.Registered.Runs
@@ -44,7 +45,7 @@ structure Reader where
   fits : Bool := false
 
 /-- Between a declaration of Lean and a function of C. No reader has one by itself, and nobody has to miss it. -/
-def crossing : List String := ["calls", "calls Lean", "runs Lean"]
+def crossing : List String := ["calls", "calls Lean", "runs Lean", "calls out"]
 
 def readers : List Reader := [
   { name := "go", file := "go.mod", rels := ["uses", "can-be", "takes", "sends", "serves", "forwards"] ++ crossing
@@ -76,12 +77,14 @@ def readers : List Reader := [
       ("cxx.go", include_str ".." / "readers" / "c" / "cxx.go"),
       ("debug.go", include_str ".." / "readers" / "c" / "debug.go"),
       ("go.mod", include_str ".." / "readers" / "c" / "go.mod"),
+      ("gofile.go", include_str ".." / "readers" / "c" / "gofile.go"),
       ("llvm.go", include_str ".." / "readers" / "c" / "llvm.go"),
       ("main.go", include_str ".." / "readers" / "c" / "main.go"),
       ("names.go", include_str ".." / "readers" / "c" / "names.go"),
       ("pen.go", include_str ".." / "readers" / "c" / "pen.go"),
       ("project.go", include_str ".." / "readers" / "c" / "project.go"),
       ("schema.go", include_str ".." / "readers" / "c" / "schema.go"),
+      ("search.go", include_str ".." / "readers" / "c" / "search.go"),
       ("steps.go", include_str ".." / "readers" / "c" / "steps.go"),
       ("views.go", include_str ".." / "readers" / "c" / "views.go"),
       ("track.go", include_str ".." / "readers" / "c" / "track.go"), ("words.go", include_str ".." / "readers" / "c" / "words.go"), ("text.go", include_str ".." / "readers" / "c" / "text.go")]
@@ -367,7 +370,7 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
     let holes : List Fact := if moved.isEmpty then [] else
       let why := s!"{", ".intercalate (moved.take 3)}{if moved.length > 3 then s!" and {moved.length - 3} more" else ""} changed each time while it was read, so this can be of two states. Ask again"
       rels.map fun rel => .hole name ⟨rel, .any, .any, why⟩
-    return (rels, ← IO.ofExcept (Found.ofFacts (grounded facts ++ holes)))
+    return (rels, ← IO.ofExcept (Found.ofFacts (grounded (Ir.Carry.own name facts) ++ holes)))
   catch e => return (rels, .fail "reader" name rels (((toString e).take 600).copy))
 
 /-- What all of these found. In a question about names nothing runs, so each language stands for itself. `others`: more languages are here, and the question does not come to them. -/
