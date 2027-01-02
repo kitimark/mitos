@@ -153,6 +153,14 @@ private def goCases (c : Context) : CheckM Unit := do
     expectEq "each line" (← (← (← items j "uses").filterM fun u => return (← text u "name") == "api.Handle").mapM (text · "at")) ["api/api.go:6", "api/api.go:9"]
     expectEq "of the interface" (← users (← p.answer 0 ["uses", "Saver.Save"])) ["api.Handle", "disk.Calls", "mem.Fill", "store.Top"]
     let r ← p.run ["ask", "Disk.Save", "--signature"]; r.code? 1; r.says ["--signature belongs to `mitos uses`"]
+  -- The call in `run` has no name of a function. The answer says where the value is, and the longer question has the call.
+  let l ← c.project "list" [("go.mod", "module a\n\ngo 1.25\n"), ("mitos.toml", "use = [\"grpc\"]\n"), ("a.go", "package a\n\nfunc one(int) bool { return true }\nfunc list() []func(int) bool { return []func(int) bool{one} }\nfunc run() {\n\tfor _, f := range list() {\n\t\tf(1)\n\t}\n}\nfunc plain() { one(3) }\n")]
+  l.case "a function that is called out of a list" do
+    expectEq "who names it" (← users (← l.answer 0 ["uses", "a.one"])) ["a.list", "a.plain"]
+    (← l.run ["uses", "a.one"]).says ["It is a value in a.list(result). Who calls it out of there does not write its name, and is not in this list: `mitos uses a.one --signature` has them"]
+    expectEq "for programs" (← texts (← l.answer 0 ["uses", "a.one"]) "value_in") ["a.list(result)"]
+    expectEq "with a new signature" (← users (← l.answer 0 ["uses", "a.one", "--signature"])) ["a.list", "a.plain", "a.run"]
+    (← l.run ["uses", "a.one", "--signature"]).silent "It is a value in"
   p.case "a name that is not there" do
     for (asked, near) in [("Disk.Sav", "disk.Disk.Save  disk/disk.go:5"), ("disk.save", "disk.Disk.Save  disk/disk.go:5"), ("Dsk.Save", "disk.Disk.Save  disk/disk.go:5"), ("handel", "api.Handle  api/api.go:5")] do
       let r ← p.run ["uses", asked]; r.code? 1
