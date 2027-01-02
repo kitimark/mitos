@@ -168,7 +168,7 @@ def Direct.report (d : Direct) (conf : Config) (c : Code) (all : Bool) : Report 
   let n := rows.length
   let countOf (what : String) := Book.counts rowsShown written.length (fits.length + wide.length) (many own.length what) (many written.length what) (many (fits.length + wide.length) what)
   let weak : Book.Weak := { by_ := Book.sureBy conf.readers, of_ := n, fits := count .fits, wide := count .wide, library := d.hops.any (ofLibrary ·.link), routes := d.hops.any fun h => h.link.rel == meets && grade h == .fits }
-  { asks := d.asks, head := s!"{d.start.name}{place}, {d.asks.text}{here}: {if n == 0 then (if d.back then "nobody" else "nothing") else if !d.back && tests.isEmpty then countOf "name" else if !d.back then many n "name" else if tests.isEmpty then countOf "user" else if own.isEmpty then s!"nobody but {many n "test"}" else s!"{countOf "user"}, and {tests.length} in tests"}"
+  { asks := d.asks, values := d.values.map (·.text), head := s!"{d.start.name}{place}, {d.asks.text}{here}: {if n == 0 then (if d.back then "nobody" else "nothing") else if !d.back && tests.isEmpty then countOf "name" else if !d.back then many n "name" else if tests.isEmpty then countOf "user" else if own.isEmpty then s!"nobody but {many n "test"}" else s!"{countOf "user"}, and {tests.length} in tests"}"
     lacks := some ((lacks d.ruleOf d.holes (if d.note.isSome then [Book.noTrace] else []) d.resolves).sorted (c.far d.words)), weak := if n == 0 then none else some (weak, weak.text)
     groups := group .written written (room (roomOf fits.length wide.length)) ++ group .fits fits (room (roomLeft written.length wide.length)) ++ wideGroup ++ testGroup
     more := itself ++ notHere ++ anywhere ++ same ++ beyond ++ siblings ++ kept ++ callers ++ text, basis := Book.basis (said d.given (d.start.point :: (d.hops ++ d.anywhere).flatMap fun h => [h.before.point, h.after.point]) ((d.hops ++ d.anywhere).flatMap (Place.all ·.link.at_)) (d.doubts.map placeOf)) false }
@@ -185,6 +185,6 @@ def Direct.json (d : Direct) (c : Code) (r : Report) : Lean.Json :=
     ("direct", true), ("in", match d.scope.folders with | [f] => .str f.at_ | fs => strs (fs.map (·.at_))), ("itself", .arr (d.itself.map fun p => .mkObj (s d.start ++ [("at", .str p.text)])).toArray), ("same_signature", .arr (d.same.map fun (x, p) => .mkObj (s x ++ [("at", .str p.text)])).toArray),
     ("not_listed", .arr (d.beyond.map fun (x, n) => .mkObj (s x ++ [("uses", (n : Lean.Json))])).toArray),
     ("uses", .arr (rows (fun h => [("grade", .str (grade h).word)]) (d.hops ++ d.anywhere)).toArray),
-    ("through", .arr (d.standsIn.map fun t => .mkObj (s t)).toArray), ("value_in", strs d.keptIn), ("only_same_signature", .arr (rows (fun _ => []) d.siblings).toArray)] : List (String × Lean.Json)))
+    ("through", .arr (d.standsIn.map fun t => .mkObj (s t)).toArray), ("value_in", strs d.keptIn), ("calls_of_values", strs (d.values.map (·.text))), ("only_same_signature", .arr (rows (fun _ => []) d.siblings).toArray)] : List (String × Lean.Json)))
 
 end Cli
