@@ -1,6 +1,7 @@
 module
 
 public import CliTest.Kit
+public import Cli.Report
 
 public section
 
@@ -23,6 +24,10 @@ private def outs (r : Ran) : List String := (r.out.splitOn "\n").filter (· != "
 def outline_ : Suite where
   name := "Outline"
   run c := do
+    let open' (asks : Cli.Book.Asks) (n : Nat) : Cli.Report := { asks, head := "", lacks := some { word := .canBe, opens := [⟨Cli.Book.place, (List.range n).map toString⟩] } }
+    expectEq "few open places are read one by one" (open' .reaches 5).next []
+    expect "and a long list with many of them about one name" (has (toString (open' .reaches 6).next) "<this> --to <other>" && has (toString (open' .reachedFrom 6).next) "<other> --to <this>")
+    expectEq "and a question about one name is that already" (open' (.leads false) 6).next []
     let p ← c.project "outline" files
     p.case "what is in a file" do
       let r ← p.run ["outline", "app/app.go"]; r.code? 0
