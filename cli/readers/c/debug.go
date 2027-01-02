@@ -340,7 +340,9 @@ func (m *module) index() {
 			}
 		}
 	}
-	for id, n := range m.info {
+	m.ids = sorted(m.info)
+	for _, id := range m.ids {
+		n := m.info[id]
 		if n.kind != "structure_type" && n.kind != "union_type" {
 			continue
 		}
@@ -560,4 +562,10 @@ func (m *module) shown(id string) string {
 		k = o.scope
 	}
 	return s
+}
+
+// notes gives all notes, always in the same order.
+func (m *module) notes() []string {
+	m.index()
+	return m.ids
 }

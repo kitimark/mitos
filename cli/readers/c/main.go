@@ -56,6 +56,9 @@ type reader struct {
 	holds    map[Name][]value_
 	exposed  map[Name]bool
 	sites    map[Name][]site_
+	helpOnce sync.Once
+	help     []string  // flags that show Clang the headers of a compiler
+	bare     bool      // and nobody here has them
 	failed   []*module // the files that do not compile
 	first    bool
 	bodiless map[string]string          // the names of virtual methods, by their symbol
@@ -140,6 +143,7 @@ func (r *reader) index() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	cs = append(cs, r.goFiles()...)
 	if r.after != nil {
 		defer r.after()
 	}
@@ -172,13 +176,17 @@ func (r *reader) index() ([]string, error) {
 			slots <- true
 			defer func() { <-slots }()
 			m, err := r.compile(c, name)
+			if err == nil {
+				m.looks = r.looks(c, flagsOf(c), m.deps)
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil { // the unit is there, and says that it was not read
 				m = newModule(name)
-				m.failed = strings.ReplaceAll(err.Error(), r.root+"/", "")
-				m.dir, m.cpp = c.Directory, filepath.Ext(r.fileOf(c)) != ".c"
+				m.failed = r.why(err.Error())
+				m.dir, m.cpp, m.inGo = c.Directory, filepath.Ext(r.fileOf(c)) != ".c", c.Go != ""
 				m.deps = r.headers(c)
+				m.looks = r.looks(c, flagsOf(c), m.deps)
 				if b, err := os.ReadFile(r.fileOf(c)); err == nil {
 					m.words = wordsIn(string(b))
 				}
@@ -352,6 +360,17 @@ func (r *reader) fileOf(c command) string {
 }
 
 func (r *reader) nameOf(c command) string {
+	if c.Go != "" {
+		return c.Go + " (its C)"
+	}
+	return r.sourceOf(c)
+}
+
+// sourceOf gives the file that a person knows.
+func (r *reader) sourceOf(c command) string {
+	if c.Go != "" {
+		return c.Go
+	}
 	file := r.fileOf(c)
 	if s, err := filepath.Rel(r.root, file); err == nil && !strings.HasPrefix(s, "..") {
 		return s
@@ -417,7 +436,7 @@ func (r *reader) compileWith(c command, name string, flags []string) (*module, e
 		defer f.Close()
 		return parse(name, f)
 	}
-	keep := append(slices.Clone(flags), "-O0", "-g", "-S", "-emit-llvm", "-w", "-flto", "-fwhole-program-vtables", "-Xclang", "-disable-llvm-passes", "-o", "-", file)
+	keep := append(slices.Concat(flags, r.helped()), "-O0", "-g", "-S", "-emit-llvm", "-w", "-flto", "-fwhole-program-vtables", "-Xclang", "-disable-llvm-passes", "-o", "-", file)
 	deps, err := os.CreateTemp("", "mitos-c")
 	if err != nil {
 		return nil, err
@@ -425,7 +444,7 @@ func (r *reader) compileWith(c command, name string, flags []string) (*module, e
 	deps.Close()
 	defer os.Remove(deps.Name())
 	keep = append(keep, "-MMD", "-MF", deps.Name())
-	x := exec.Command(clang(), keep...)
+	x := exec.Command(clangOf(), keep...)
 	x.Dir = c.Directory
 	var errs strings.Builder
 	x.Stderr = &errs
@@ -440,13 +459,18 @@ func (r *reader) compileWith(c command, name string, flags []string) (*module, e
 	m, err := parse(name, io.TeeReader(p, text))
 	if m != nil {
 		m.hash = string(text.Sum(nil))
-		m.dir = c.Directory
+		m.dir, m.inGo = c.Directory, c.Go != ""
 	}
 	defer func() {
 		if b, err := os.ReadFile(deps.Name()); err == nil && m != nil {
 			m.deps = []string{}
 			for _, f := range madeOf(string(b)) {
-				m.deps = append(m.deps, r.rel(m.at_(f)))
+				if f = m.at_(f); f == file && c.Go != "" {
+					f = filepath.Join(r.root, c.Go)
+				} else if c.Go != "" && filepath.Dir(f) == filepath.Dir(file) {
+					continue // it is made for this
+				}
+				m.deps = append(m.deps, r.rel(f))
 			}
 		}
 	}()
@@ -461,38 +485,17 @@ func (r *reader) compileWith(c command, name string, flags []string) (*module, e
 	return m, err
 }
 
-// clang is the compiler: what CLANG says, or the first one in PATH that has the headers of C. Lean brings a clang without them, and `lake` puts it first.
-var clang = sync.OnceValue(func() string {
-	if c := os.Getenv("CLANG"); c != "" {
-		return c
-	}
-	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
-		c, err := exec.LookPath(filepath.Join(d, "clang"))
-		if err != nil {
-			continue
-		}
-		dir, err := exec.Command(c, "-print-resource-dir").Output()
-		if err != nil {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join(strings.TrimSpace(string(dir)), "include", "stddef.h")); err == nil {
-			return c
-		}
-	}
-	return "clang"
-})
-
 // headers gives the source and the headers of a file that does not compile. One that is missing stays away.
 func (r *reader) headers(c command) []string {
-	x := exec.Command(clang(), append(flagsOf(c), "-w", "-MM", "-MG", r.fileOf(c))...)
+	x := exec.Command(clangOf(), append(slices.Concat(flagsOf(c), r.helped()), "-w", "-MM", "-MG", r.fileOf(c))...)
 	x.Dir = c.Directory
 	b, _ := x.Output()
-	out := []string{r.nameOf(c)}
+	out := []string{r.sourceOf(c)}
 	for _, f := range madeOf(string(b)) {
 		if !filepath.IsAbs(f) {
 			f = filepath.Join(c.Directory, f)
 		}
-		if _, err := os.Stat(f); err == nil && !slices.Contains(out, r.rel(f)) {
+		if _, err := os.Stat(f); err == nil && !(c.Go != "" && filepath.Dir(f) == filepath.Dir(c.File)) && !slices.Contains(out, r.rel(f)) {
 			out = append(out, r.rel(f))
 		}
 	}
