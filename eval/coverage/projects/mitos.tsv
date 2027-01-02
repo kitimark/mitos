@@ -1,4 +1,4 @@
-# cli-9a628f8607c7
+# cli-29456adfc29b
 # question	name	result
 Cli.Gathered.Calls --back --direct --use lean	COMPLETE	reached
 Cli.Gathered.Calls --back --direct --use lean	Cli.uses_calls	reached
@@ -36,12 +36,12 @@ Cli.Check.packages --back --direct --use lean	Cli.Commands.run	apart
 Cli.Check.packages --back --direct --use lean	Cli.Commands.checks	apart
 Cli.Case.Want.holds --back --direct --use lean	COMPLETE	open
 Cli.Case.Want.holds --back --direct --use lean	Cli.Commands.checkCase	reached
-Cli.parts_of --back --direct --use lean	COMPLETE	open
+Cli.parts_of --back --direct --use lean	COMPLETE	reached
 Cli.parts_of --back --direct --use lean	Cli.Found.unit_kept	reached
 Cli.parts_of --back --direct --use lean	Cli.Found.keeps	reached
 Cli.parts_of --back --direct --use lean	Cli.Found.part_true	reached
-Cli.parts_of --back --direct --use lean	Cli.ask_unless	open
-Cli.parts_of --back --direct --use lean	Cli.ask_parts	open
+Cli.parts_of --back --direct --use lean	Cli.ask_unless	apart
+Cli.parts_of --back --direct --use lean	Cli.ask_parts	apart
 Cli.hasLean --back --direct --use lean	COMPLETE	reached
 Cli.hasLean --back --direct --use lean	Cli.usesFor	reached
 Cli.hasLean --back --direct --use lean	Cli.doctor	reached
@@ -67,7 +67,7 @@ Cli.Scope --back --direct --use lean	Cli.uses_calls	reached
 Cli.Scope --back --direct --use lean	Cli.uses_behind	reached
 Cli.Scope --back --direct --use lean	Cli.Homes.region_wide	reached
 Cli.Scope --back --direct --use lean	Cli.Wired.apart_all	reached
-Mitos.ReachIn.mono --back --direct --use lean	COMPLETE	open
+Mitos.ReachIn.mono --back --direct --use lean	COMPLETE	reached
 Mitos.ReachIn.mono --back --direct --use lean	Mitos.Answer.strong_iff	reached
 Cli.nameWords --back --use lean	COMPLETE	reached
 Cli.nameWords --back --use lean	Cli.runChecks	reached
@@ -92,12 +92,12 @@ Mitos.Answer.Solid --back --use lean	COMPLETE	reached
 Mitos.Answer.Solid --back --use lean	Mitos.Answer.complete_iff	reached
 Mitos.Answer.Solid --back --use lean	Mitos.Answer.hole_matters	reached
 Mitos.Answer.Solid --back --use lean	Mitos.Answer.fresh	apart
-Cli.Wired.direct_all --back --use lean	COMPLETE	open
+Cli.Wired.direct_all --back --use lean	COMPLETE	reached
 Cli.Wired.direct_all --back --use lean	Cli.uses_complete	reached
 Cli.Wired.direct_all --back --use lean	Cli.uses_calls	reached
-Cli.Wired.direct_all --back --use lean	Cli.Wired.apart_all	open
-Cli.Wired.direct_all --back --use lean	Cli.round_keeps	open
-Cli.Book.route --back --use lean	COMPLETE	open
+Cli.Wired.direct_all --back --use lean	Cli.Wired.apart_all	apart
+Cli.Wired.direct_all --back --use lean	Cli.round_keeps	apart
+Cli.Book.route --back --use lean	COMPLETE	reached
 Cli.Book.route --back --use lean	Cli.Wired.direct_or	reached
 Cli.Book.route --back --use lean	Cli.uses_apart	reached
 Cli.Book.route --back --use lean	Cli.uses_calls	reached

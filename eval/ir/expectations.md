@@ -116,3 +116,24 @@ them as the goal.
   `etcdutl.main`. In the first two, a library got functions of etcd with the same number of arguments as a call of something from outside has, so it could be one of them. The others were not read.
 - **Right before, and too wide now (2 names):** `KV/Range` for `ensureLeadership --back`, and `storeTxnWrite.End` from `storeTxnWrite.put`. Both stand
   only in the list of what runs "only if a library runs what it was given": a handler that Prometheus could call, and a function that zap could. The result counts that list as the answer.
+
+## Stored results of the other large projects
+
+Each project got one hour. Batteries and cslib have the same results as before. In mitos 8 lines are better and in lean4 15, and none is worse. Prometheus:
+
+- **Found now, and missed before (8 names):** the seven that reach `discovery/file.SDConfig.UnmarshalYAML`, and this name itself from `config.LoadFile`. So these two answers said before that they are complete, and
+  they were not.
+- **Complete before, and open now (6 answers):** all of them. They go through places where Prometheus calls a function that a library gives, such as `storage/remote/write_handler.go:283`, or gives a library
+  something that is not known. Nobody here can read what runs there.
+- **Right before, and not named now (1 name):** `reloader.reloader` for `tracing.buildTracerProvider --back`. It is a field that holds a function. The walk goes through the value in it, and names only what runs.
+  `reloadConfig`, which calls it, and `main` are found.
+
+Its results are from a run with `MITOS_OTHER_SIDE_MS=0`. Without it, the first question does not end within its 10 minutes: after the 6 minutes for Go it waits as long again, and one minute more, for the
+TypeScript of the web pages, and no question here starts there.
+
+These keep the results of the old core, since they did not end within the hour:
+
+- **TypeScript:** 26 of its questions ended, and none of them misses a name. 27 names of functions that hold others, such as `createTypeChecker`, were right before and are open now. The answer names the function
+  inside (`a.outer.inner@3:3`), so the questions need the new names. Its walks (`--all`) take too long.
+- **Go:** 28 questions ended, and 27 of them miss nothing. The first one did not end within its 10 minutes. The walk from `noder.writePkgStub` ran for 7 minutes and was not at its end.
+- **argo-cd:** it did not end, and nothing of it was kept.

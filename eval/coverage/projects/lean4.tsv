@@ -1,4 +1,4 @@
-# cli-683f0e3e8c27
+# cli-29456adfc29b
 # question	name	result
 Lean.Meta.whnfImp --back --use lean	COMPLETE	open
 Lean.Meta.whnfImp --back --use lean	Lean.Meta.whnfForall	reached
@@ -112,15 +112,15 @@ Lean.Meta.recordSynthPendingFailure --back --direct --use lean	COMPLETE	reached
 Lean.Meta.recordSynthPendingFailure --back --direct --use lean	Lean.Meta.synthPendingImp	reached
 Lean.Meta.recordSynthPendingFailure --back --direct --use lean	Lean.Meta.smartUnfoldingReduce?	apart
 Lean.Meta.recordSynthPendingFailure --back --direct --use lean	Lean.Meta.getSparseCasesOnInfo	apart
-Lean.Meta.synthInstance? --back --direct --use lean	COMPLETE	open
+Lean.Meta.synthInstance? --back --direct --use lean	COMPLETE	reached
 Lean.Meta.synthInstance? --back --direct --use lean	Lean.Meta.Grind.getLawfulBEqInst?	reached
 Lean.Meta.synthInstance? --back --direct --use lean	Lean.Meta.Grind.propagateUnitConstFuns	reached
 Lean.Meta.synthInstance? --back --direct --use lean	Lean.Meta.finalize	reached
 Lean.Meta.synthInstance? --back --direct --use lean	Lean.Meta.synthInstance	reached
 Lean.Meta.synthInstance? --back --direct --use lean	Lean.Meta.synthPendingImp	reached
 Lean.Meta.synthInstance? --back --direct --use lean	Lean.Meta.trySynthInstance	reached
-Lean.Meta.synthInstance? --back --direct --use lean	Lean.Meta.ParamInfo	open
-Lean.Meta.synthInstance? --back --direct --use lean	Lean.Meta.canUnfoldDefault	open
+Lean.Meta.synthInstance? --back --direct --use lean	Lean.Meta.ParamInfo	apart
+Lean.Meta.synthInstance? --back --direct --use lean	Lean.Meta.canUnfoldDefault	apart
 Lean.Meta.getUnfoldableConst? --back --direct --use lean	COMPLETE	reached
 Lean.Meta.getUnfoldableConst? --back --direct --use lean	Lean.Meta.getConstInfo?	reached
 Lean.Meta.getUnfoldableConst? --back --direct --use lean	Lean.Meta.isDeltaCandidate?	reached
@@ -135,9 +135,9 @@ Lean.Compiler.LCNF.Decl.save --back --direct --use lean	COMPLETE	reached
 Lean.Compiler.LCNF.Decl.save --back --direct --use lean	Lean.Compiler.LCNF.LambdaLifting.mkAuxDecl	reached
 Lean.Compiler.LCNF.Decl.save --back --direct --use lean	Lean.Compiler.LCNF.Decl.check	apart
 Lean.Compiler.LCNF.Decl.save --back --direct --use lean	Lean.Compiler.LCNF.Decl.noinlineAttr	apart
-Lean.recordExtraModUseFromDecl --back --direct --use lean	COMPLETE	open
+Lean.recordExtraModUseFromDecl --back --direct --use lean	COMPLETE	reached
 Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Compiler.CSimp.replaceConstant?	reached
-Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Compiler.LCNF.checkTemplateVisibility	open
+Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Compiler.LCNF.checkTemplateVisibility	reached
 Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Meta.Grind.detectGeneralizedPatterns?	reached
 Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Meta.Grind.getExtension?	reached
 Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Meta.Grind.mkGrindAttr	reached
@@ -145,9 +145,9 @@ Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Meta.Simp.recordS
 Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Meta.Sym.Simp.getSymSimpExtension?	reached
 Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Meta.expandCoe	reached
 Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Meta.getSimpExtension?	reached
-Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Meta.wrapInstance	open
-Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.mkFreshMVarId	open
-Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.ImportedModule	open
+Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.Meta.wrapInstance	reached
+Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.mkFreshMVarId	apart
+Lean.recordExtraModUseFromDecl --back --direct --use lean	Lean.ImportedModule	apart
 Lean.Environment.addDeclCore --back --direct --use lean	COMPLETE	reached
 Lean.Environment.addDeclCore --back --direct --use lean	Lean.Environment.addDeclAux	reached
 Lean.Environment.addDeclCore --back --direct --use lean	Lean.Environment.replay	apart
@@ -173,23 +173,23 @@ Lean.Meta.reduceNat? --back --direct --use lean	Lean.Meta.isDefEqNat	reached
 Lean.Meta.reduceNat? --back --direct --use lean	Lean.Meta.whnfImp	reached
 Lean.Meta.reduceNat? --back --direct --use lean	Lean.Meta.withCanUnfoldPred	apart
 Lean.Meta.reduceNat? --back --direct --use lean	Lean.Meta.withInstImplicitAsImplicit	apart
-Lean.getExportNameFor? --back --direct --use lean	COMPLETE	open
+Lean.getExportNameFor? --back --direct --use lean	COMPLETE	reached
 Lean.getExportNameFor? --back --direct --use lean	Lean.Compiler.LCNF.toCInitName	reached
 Lean.getExportNameFor? --back --direct --use lean	Lean.Compiler.LCNF.toCName	reached
 Lean.getExportNameFor? --back --direct --use lean	Lean.IR.EmitLLVM.toCInitName	reached
 Lean.getExportNameFor? --back --direct --use lean	Lean.IR.EmitLLVM.toCName	reached
 Lean.getExportNameFor? --back --direct --use lean	Lean.isExport	reached
-Lean.getExportNameFor? --back --direct --use lean	Lean.mkConstWithLevelParams	open
-Lean.getExportNameFor? --back --direct --use lean	Lean.ExtraModUse	open
+Lean.getExportNameFor? --back --direct --use lean	Lean.mkConstWithLevelParams	apart
+Lean.getExportNameFor? --back --direct --use lean	Lean.ExtraModUse	apart
 Lean.Meta.mkCongrSimp? --back --direct --use lean	COMPLETE	reached
 Lean.Meta.mkCongrSimp? --back --direct --use lean	Lean.MVarId.congr?	reached
 Lean.Meta.mkCongrSimp? --back --direct --use lean	Lean.Meta.NormCast.getSimpArgs	reached
 Lean.Meta.mkCongrSimp? --back --direct --use lean	Lean.Meta.getUInt8Value?	apart
 Lean.Meta.mkCongrSimp? --back --direct --use lean	Lean.Meta.SimpExtensionMap	apart
-Lean.Meta.whnfImp --back --direct --use lean	COMPLETE	open
-Lean.Meta.whnfImp --back --direct --use lean	Lean.Meta.whnf	open
-Lean.Meta.whnfImp --back --direct --use lean	Lean.Meta.unfoldTarget	open
-Lean.Meta.whnfImp --back --direct --use lean	Lean.Meta.evalExpr'	open
+Lean.Meta.whnfImp --back --direct --use lean	COMPLETE	reached
+Lean.Meta.whnfImp --back --direct --use lean	Lean.Meta.whnf	reached
+Lean.Meta.whnfImp --back --direct --use lean	Lean.Meta.unfoldTarget	apart
+Lean.Meta.whnfImp --back --direct --use lean	Lean.Meta.evalExpr'	apart
 Lean.Compiler.LCNF.shouldGenerateCode --back --direct --use lean	COMPLETE	reached
 Lean.Compiler.LCNF.shouldGenerateCode --back --direct --use lean	Lean.Compiler.LCNF.PassManager.run	reached
 Lean.Compiler.LCNF.shouldGenerateCode --back --direct --use lean	Lean.Compiler.LCNF.checkWithPtrEqType	apart
