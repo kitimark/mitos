@@ -13,6 +13,8 @@ macros, overloads, templates, conversions and layouts. Mitos builds the reader w
 | `cxx.go` | Virtual calls, exceptions and casts of C++ |
 | `names.go`, `words.go` | Declarations and who names them. What leaves no code, such as a macro, a constant, `sizeof` or a template that nobody uses, is found in the text, by `text.go`, which `mitos show` has too |
 | `asked.go` | What an answer rests on |
+| `search.go` | In which folders Clang looks for headers, and its own headers if it is here without them |
+| `gofile.go` | The C in a Go file, in the comment before `import "C"` |
 
 ## The rules
 
@@ -30,6 +32,11 @@ macros, overloads, templates, conversions and layouts. Mitos builds the reader w
 - **`extern "C"` in C++** is there for other languages, so anybody can call it, also in a program with a `main`.
 - **A file that does not compile is a gap** with the error. Its functions and what they call come from its text, so a question can still start there, and each of them is open.
 - **A file that is compiled more than once** is read once if Clang makes the same text of it, as for a library that is built shared and static.
+
+- **A header that comes later** can change what a file says. So each folder in which Clang can look for one of its headers is asked for its names. In 1,400 edits by chance no old
+  answer stayed (`mitos-coverage stale c`).
+- **A Clang without its own headers** (`stddef.h`), as with a copied program, gets those of another Clang or of GCC, if one is here. If not, the answer says which package to install.
+- **C in a Go file** is read if the C reader runs. It starts for a file that ends in `.c`, `.cc`, `.cpp` or `.cxx`, so a project whose only C stands in such comments stays open.
 
 ## In a fresh clone
 

@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 )
@@ -48,8 +47,7 @@ func (r *reader) texts() {
 	for _, u := range sorted(r.mods) {
 		for _, f := range r.mods[u].deps {
 			if _, ok := r.text[f]; !ok && own(f) {
-				b, _ := os.ReadFile(r.root + "/" + f)
-				r.text[f] = tokens(string(b))
+				r.text[f] = tokens(textOf(r.root + "/" + f))
 				files = append(files, f)
 				for _, t := range r.text[f] {
 					if t.name {
@@ -169,7 +167,7 @@ func (r *reader) texts() {
 			s := span{first: x.first, last: x.last, name: n, kind: x.kind, word: w, member: x.kind == "func" && len(x.path) > 1, text: x.kind == "func", begin: x.begin, end: x.end}
 			if s.text {
 				static := slices.ContainsFunc(r.text[f][x.begin:min(x.end, len(r.text[f]))], func(t token) bool { return t.line <= x.first && t.text == "static" })
-				if m := r.mods[n.Unit]; m != nil && m.failed != "" && !m.cpp && !static { // for the linker it is there
+				if m := r.mods[n.Unit]; m != nil && m.failed != "" && !m.cpp && (!static || m.inGo) { // for the linker it is there
 					s.symbol = true
 					if t := (Name{n.Unit, w, w}); len(r.defs[w]) == 0 && !taken[w] {
 						taken[w], n, s.name = true, t, t
@@ -318,6 +316,13 @@ func (w *writer) words() {
 		}
 		top := Name{"", "file " + f, "file " + f}
 		w.unit.Decls = append(w.unit.Decls, Decl{Name: top, Shown: f, File: f, Kind: "module"})
+		for _, c := range cIn(r.root + "/" + f) { // what the Go around it names
+			for _, x := range r.known[c.word] {
+				if x.kind != "field" && x.kind != "method" {
+					w.names.ref(top, x.name, "uses", place(f, c.line))
+				}
+			}
+		}
 		ts := r.text[f]
 		lines := around(r.spans[f], ts)
 		for i, t := range ts {

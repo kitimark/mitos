@@ -111,6 +111,10 @@ def outline_ : Suite where
       if (← exec q.dir "sh" #["-c", "command -v clang"]).code == 0 then
         let r ← q.run ["uses", "twice", "--lang", "c"]; r.code? 0 "of C"; r.says ["missing: can be", "main.go:10  func twice() int { return int(C.twice(2)) }"]
         let r ← q.run ["uses", "once", "--lang", "c"]; r.code? 0 "nobody"; r.says ["nobody", "missing: none"]
+        -- C that stands in the comment before `import "C"`, with a function that only Go calls.
+        q.write "own.go" "package main\n\n/*\n#cgo CFLAGS: -DN=1\nextern void Save(void);\nvoid keep(void) { Save(); }\nstatic int half(int x) {\n  return x / 2;\n}\n*/\nimport \"C\"\n\nfunc own() int { C.keep(); return int(C.half(2)) }\n"
+        let r ← q.run ["ask", "app.own", "--to", "app.Save", "--use", "grpc"]; r.code? 0 "through a comment"; r.says ["yes, in", "own.go:6"]
+        let r ← q.run ["uses", "half", "--lang", "c"]; r.code? 0 "a static one"; r.says ["own.go:13"]
     -- As in a fresh clone: the build makes a header, and nobody has run it. Two such files in one folder are a case of its own.
     let b ← c.project "unbuilt" [("lib.c", "#include \"made.h\"\nstatic int secret(int x) { return x; }\nint step(int x) { return secret(x); }\n"), ("other.c", "#include \"made.h\"\nint two(void) { return 2; }\n"),
       ("main.c", "#include <unistd.h>\n#include <sys/syscall.h>\nint step(int);\nstruct h { void (*cb)(void); };\nstatic void timer(void) {}\nstatic struct h t = { timer };\nvoid info(void) { syscall(SYS_sysinfo, &t); }\n" ++
