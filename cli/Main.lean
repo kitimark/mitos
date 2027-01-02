@@ -14,7 +14,7 @@ public section
 
 open Cli Commands
 
-def main (args : List String) : IO UInt32 := do
+def answer (args : List String) : IO UInt32 := do
   try
     match args with
     | ["--help"] | ["-h"] | ["help"] | [] => IO.println usage; return 0
@@ -42,3 +42,9 @@ def main (args : List String) : IO UInt32 := do
         doctor (← root)
       | _ => throw (.userError s!"nothing runs {name}")
   catch e => IO.eprintln s!"mitos: {e}"; return 1
+
+def main (args : List String) : IO UInt32 := do
+  let code ← answer args
+  (← IO.getStdout).flush; (← IO.getStderr).flush
+  -- A walk that nobody waits for any more can still run, and Lean would wait for its thread.
+  IO.Process.exit code.toUInt8

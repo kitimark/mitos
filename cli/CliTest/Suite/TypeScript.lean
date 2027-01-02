@@ -470,6 +470,70 @@ export function given(x: any) { return x.get(\"a\")(); }\n")]
       for n in ["web/top.t", "web/src/low.l"] do
         let r ← back n; r.code? 0 n; r.says ["unless code outside of the project gives a function something else than what is given here, as at web/a.ts:4"]
 
+    -- Each file has a function that nobody here calls. Code that is not here gets to the first ones through an export, and to the last ones in no way.
+    p.case "what code outside gets to through an export" do
+      let forms : List (String × String) := [
+        ("fn", "export function f() { hit() }"),
+        ("arrow", "export const f = () => hit()"),
+        ("obj", "export const o = { m() { hit() } }"),
+        ("obj_nested", "export const o = { a: { b: { m: () => hit() } } }"),
+        ("cls", "export class C { m() { hit() } }"),
+        ("cls_static", "export class C { static m() { hit() } }"),
+        ("cls_field", "export class C { m = () => hit() }"),
+        ("getter", "export class C { get m() { hit(); return 1 } }"),
+        ("ret_inst", "class K { m() { hit() } }\nexport function make() { return new K() }"),
+        ("ret_clos", "export function make() { return () => hit() }"),
+        ("ret_obj", "export function make() { const o = { m() { hit() } }; return o }"),
+        ("const_inst", "class K { m() { hit() } }\nexport const k = new K()"),
+        ("list", "class K { m() { hit() } }\nexport const l = [new K()]"),
+        ("map", "class K { m() { hit() } }\nexport const l = new Map([['a', new K()]])"),
+        ("set_later", "class K { m() { hit() } }\nexport const l: any = {}\nl.x = new K()"),
+        ("push_later", "class K { m() { hit() } }\nexport const l: any[] = []\nl.push(new K())"),
+        ("field_inst", "class K { m() { hit() } }\nclass B { k = new K() }\nexport const b = new B()"),
+        ("helper", "class K { m() { hit() } }\nfunction mk() { return new K() }\nexport const k = mk()"),
+        ("helper2", "class K { m() { hit() } }\nconst id = <T>(x: T) => x\nexport const k = id(id(new K()))"),
+        ("default_expr", "export default () => hit()"),
+        ("default_obj", "export default { m() { hit() } }"),
+        ("default_id", "function f() { hit() }\nexport default f"),
+        ("as", "function f() { hit() }\nexport { f as g }"),
+        ("async_", "class K { m() { hit() } }\nexport async function make() { return new K() }"),
+        ("promise", "class K { m() { hit() } }\nexport const p = Promise.resolve(new K())"),
+        ("ns", "export namespace N { export function f() { hit() } }"),
+        ("assign", "export const o = {}\nObject.assign(o, { m: () => hit() })"),
+        ("proto", "export class C {}\n;(C.prototype as any).m = () => hit()"),
+        ("base", "class B { m() { hit() } }\nexport class C extends B {}"),
+        ("mixin", "const mix = (B: any) => class extends B { m() { hit() } }\nexport const C = mix(Object)"),
+        ("gen", "class K { m() { hit() } }\nexport function* g() { yield new K() }"),
+        ("iter", "class L { *[Symbol.iterator]() { hit(); yield 1 } }\nexport const l = new L()"),
+        ("param", "class K { m() { hit() } }\nexport function f(cb: (k: any) => void) { cb(new K()) }"),
+        ("param_obj", "class K { m() { hit() } }\nexport function f(o: any) { o.k = new K() }"),
+        ("let_later", "export let f: any\nexport function init() { f = () => hit() }"),
+        ("destr", "const o = { m: () => hit() }\nexport const { m } = o"),
+        ("spread", "const a = { m: () => hit() }\nexport const o = { ...a }"),
+        ("cond", "class K { m() { hit() } }\nexport const k = Math.random() > 2 ? null : new K()"),
+        ("ret_cls", "class K { m() { hit() } }\nexport const get = () => K"),
+        ("static_inst", "class K { m() { hit() } }\nexport class C { static k = new K() }"),
+        ("thrown", "class K { m() { hit() } }\nexport function f() { throw new K() }"),
+        ("closure_state", "class K { m() { hit() } }\nconst all: K[] = [new K()]\nexport const first = () => all[0]"),
+        ("new_fn_field", "function F(this: any) { this.m = () => hit() }\nexport const o = new (F as any)()"),
+        ("tagged", "export const t = (s: any) => hit()"),
+        ("enum_like", "export const E = Object.freeze({ a: () => hit() })"),
+        ("get_obj", "export const o = { get m() { hit(); return 1 } }"),
+        ("private_pub", "export class C { #p() { hit() }\n m() { this.#p() } }")]
+      let apart : List (String × String) := [
+        ("dead_fn", "function f() { hit() }\nexport const x = 1"),
+        ("dead_cls", "class K { m() { hit() } }\nexport const x = 1"),
+        ("dead_inst", "class K { m() { hit() } }\nconst k = new K()\nexport const x = 1"),
+        ("dead_method", "class T { then() { hit() } }\nfunction g() { return new T() }\ng()\nexport {}")]
+      let make (name : String) (all : List (String × String)) := c.project name ([("mitos.toml", "use = [\"grpc\"]\n"), ("tsconfig.json", "{ \"compilerOptions\": { \"strict\": true, \"skipLibCheck\": true, \"types\": [], \"target\": \"esnext\", \"lib\": [\"esnext\"], \"module\": \"esnext\", \"moduleResolution\": \"bundler\" } }\n")] ++
+        all.map fun (n, text) => (n ++ ".ts", "function hit() {}\n" ++ text ++ "\n"))
+      let q ← make "exports" forms
+      for (n, _) in forms do
+        let r ← q.run ["ask", s!"{n}.hit", "--back"]; expect s!"{n}: it says that code outside can call it" (CliTest.has r.out "unless" || CliTest.has r.out "missing: can be") r.out
+      -- In the same project with others a line for another file could stand there too.
+      let q ← make "exports-none" apart
+      for (n, _) in apart do (← q.run ["ask", s!"{n}.hit", "--back"]).says ["missing: none\n"]
+
     -- Files that nothing connects are solved apart, and only large ones, so each of these has enough steps.
     p.case "two programs in one repository" do
       let much := String.join ((List.range 1200).map fun i => s!"export const k{i} = same({i}, [{i}]);\n")

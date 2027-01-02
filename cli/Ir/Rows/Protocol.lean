@@ -149,6 +149,17 @@ def objs (V : Vals) (p : Name) : List Name := (V p).filterMap fun | .obj o _ => 
 
 /-- More places than this are as good as not known: the values do not say which request came by which way. -/
 def placesAtMost : Nat := 6
+/-- On both sides of a pattern in such a place. What comes by this way is taken by the pattern, which begins where it stands. -/
+def within : String := "\u0005"
+/-- The place without these patterns, and each of them with its path from the root. -/
+def limits (place : String) : String × List String := Id.run do
+  let mut (out, found, inside) := ("", [], false)
+  for x in place.splitOn within do
+    if inside then found := (out ++ "\u0004" ++ (apart "go" x).2) :: found else out := out ++ x
+    inside := !inside
+  return (if found.isEmpty then out else (out.dropEndWhile (· == '\u0004')).copy, found)
+#guard limits "/a\u0004\u0005GET /in/\u0005" == ("/a", ["/a\u0004\u0004/in/"]) && limits "/a" == ("/a", [])
+
 /-- Where a router stands: its path, and whether something that is not known is in front. `none`: the path is not known. ` up` is what it was put into, and ` via` a request
 that somebody handed to it. Routers can stand in a ring, and then the way round says nothing new. A router of chi sees only what is behind the place where it is mounted
 (` relative`), and any other handler there sees the whole path. `short`: this is about a request for such a one. -/
@@ -167,8 +178,10 @@ def places (V : Vals) : Nat → List Name → Bool → Name → List (Bool × Op
     let from' (us : List Name) := few ((us.filter (!on.contains ·)).flatMap (places V n (r :: on) (short && r.text.endsWith " request")))
     let behind (ps : List (Bool × Option String)) (qs : List (Option String)) : List (Bool × Option String) := ps.flatMap fun (open', p) =>
       (if qs.isEmpty then [some ""] else qs).map fun q => (open', do if (← q) == "" then return (← p) else return (← p) ++ "\u0004" ++ (← q))
+    -- A router of Go sees the whole path, but only what the pattern takes that it was put at. Two patterns say nothing here, since each way has its own.
+    let limit := match ((texts (V (r.sub " within"))).map fun k => k.bind whole).eraseDups with | [some p] => within ++ p ++ within | _ => ""
     -- What it was put into says its place, also if requests come by too many other ways.
-    let all := (few (behind (roots.map (·, some "")) at' ++ behind (from' (ups " up")) at') ++ from' (ups " via")).eraseDups
+    let all := (few (behind (roots.map (·, some "")) at' ++ behind (from' (ups " up")) ((if at'.isEmpty then [some ""] else at').map (·.map (limit ++ ·)))) ++ from' (ups " via")).eraseDups
     if all.isEmpty && (ups " up" ++ ups " via").isEmpty then behind [((V (r.sub " alone")).isEmpty, some "")] at' else all
 
 def prefixed (o : Op) (front : Bool) : Option Op := if front && o.path.texts.isEmpty then none else some { o with prefixed := front }
@@ -185,15 +198,29 @@ def serves (V : Vals) (c : Call) : List (Option Op) :=
     let at' := match objs V router with | [] => [(true, some "")] | rs => match (rs.flatMap (places V 12 [] false)).eraseDups with | [] => [(true, some "")] | ps => ps
     return (ms.flatMap fun m => ps.flatMap fun p => at'.flatMap fun (front, pre) => match m, p, pre with
       | some m, some p, some pre =>
+        let (pre, limited) := limits pre
+        let taken := limited.map fun l => paths "go" ((parts (String.ofList ((glued (known [l])).filterMap id))).drop 1)
         let (own, p) := apart d p
         -- Hono takes the place itself for `/` below it.
         let p := if d == "hono" && p == "/" && pre.any (· != '/') then "" else p
         let whole := String.ofList ((glued (known [if p == "" && pre != "" then pre else pre ++ "\u0004" ++ p])).filterMap id)
         -- chi puts a router at `/users` and at `/users/`.
         let bare := if d == "brace" && p == "/" && pre != "" then paths d ((parts (whole.dropEnd 1).copy).drop 1) else []
-        (paths d ((parts whole).drop 1) ++ bare).filter (fun q => !(d == "hono" && (whole == "/*" || whole == "*") && q == .done)) |>.map fun q => prefixed { method := m <|> own, path := q } front
+        (paths d ((parts whole).drop 1) ++ bare).filter (fun q => !(d == "hono" && (whole == "/*" || whole == "*") && q == .done) && taken.all (·.any (·.meets q))) |>.map fun q => prefixed { method := m <|> own, path := q } front
       | _, _, _ => [none]).eraseDups
   | _ => [none]
+
+/-- The last parts that the path of this route can have, if each one is known, as in `"/" + name + "/late"`. Nothing: not known. What stands in front of the router changes only what is before it. -/
+def lasts (V : Vals) (c : Call) : List String :=
+  match c.args with
+  | dialect :: _ :: path :: _ =>
+    let ks := texts (V path)
+    let plain (x : Char) := x.isAlphanum || x == '-' || x == '_'
+    let ends := ks.map fun (k : Option Known) => k.bind fun k =>
+      let (last, rest) := k.reverse.span (· != some '/')
+      if rest.isEmpty || last.isEmpty || !last.all (·.any plain) then none else some (String.ofList (last.reverse.filterMap id))
+    if (V dialect).contains (.text "below") || ends.isEmpty || ends.any (·.isNone) then [] else (ends.filterMap id).eraseDups
+  | _ => []
 
 /-- The name of a part that an object surely has. A reader writes it for each part of an object that is written out. -/
 def has : String := " has"
@@ -229,6 +256,7 @@ private def server (d : String) (m p : List Val) (more : List (String × List Va
 private def asks (m u b o : List Val) (more : List (String × List Val) := []) : List String :=
   (sends (V ([("m", m), ("u", u), ("b", b), ("o", o)] ++ more)) (call ["m", "u", "b", "o"])).map fun o => (o.map name).getD "?"
 
+#guard (lasts (V [("p", [.mix ["/", "/late"]])]) (call ["d", "m", "p"])) == ["late"] && (lasts (V [("p", [.mix ["/", "/late"], .mix ["/a", ""]])]) (call ["d", "m", "p"])).isEmpty && (lasts (V [("p", [.text "/a/{id}"])]) (call ["d", "m", "p"])).isEmpty
 #guard server "go" [] [.text "GET /rules/{id}"] == ["GET /rules/{}"] && server "go" [] [.text "/static/"] == ["* /static/{**}"] && server "go" [] [.text "POST example.com/a/{$}"] == ["POST /a/"]
 #guard server "go" [] [.mix ["GET ", "/rules"]] == ["?"] && server "go" [] [.text "/"] == ["* /{**}"] && server "go" [] [.text "GET /a"] [] == ["GET /{prefix}/a"]
 #guard server "brace" [.text "GET"] [.text "/u/{id:[0-9]+}/x"] == ["GET /u/{}/x"] && server "brace" [.text "GET"] [.text "/f/*"] == ["GET /f/{**}"]

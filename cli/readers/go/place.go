@@ -208,6 +208,7 @@ func (w *writer) read(d Name, addr ssa.Value) {
 		w.copy(d, c.at)
 		if !sealed(t) { // where its fields are: the types of these say less
 			w.is(d, Val{IsVal: ValObj, Obj: Obj{c.at, 0}})
+			w.laid(c.at, t, true)
 		}
 	}
 	if structOf(t) != nil || !matters(t) {
@@ -245,6 +246,26 @@ func (w *writer) each(d, p Name, t types.Type) {
 
 // foreign is a struct of a library. It is a value too, so a row can say what the one is that a function gets.
 func foreign(t types.Type) bool { return structOf(t) != nil && !ownStruct(t) && matters(t) }
+
+// laid: a library can read each field of its own struct that others can write, as a server does with its `Handler`. Who wrote it can have had the address without
+// its name, so what is in the fields of this object is also what is written there.
+func (w *writer) laid(at Name, t types.Type, known bool) {
+	if !foreign(t) || w.out[at] {
+		return
+	}
+	w.out[at] = true
+	of := typeName(t)
+	for f := range structOf(t).Fields() {
+		if !f.Exported() || !matters(f.Type()) || structOf(f.Type()) != nil {
+			continue
+		}
+		if c := (cell{known: true, at: at.sub("." + of + "." + f.Name()), field: f, of: of}); known {
+			w.meet(c)
+		} else {
+			w.copy(c.at, w.field(f, of, "any"))
+		}
+	}
+}
 
 // sealed is one without a field that others can name. Only the library knows what is in it.
 func sealed(t types.Type) bool {

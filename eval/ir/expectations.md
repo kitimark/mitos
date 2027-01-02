@@ -89,6 +89,7 @@ What each caller leads to was compared with what Go runs.
 | Before | Now | Why |
 |---|---|---|
 | `uses operation:X` lists the generated client next to its callers | The callers. The generated client has a line of its own | Nobody edits generated code. Who calls it is what a person wants to know |
+| `uses f` lists who calls `f` out of a list of functions | It says in which result or variable `f` is a value, and that `--signature` has who calls it there. The question to etcd about `passIRRLeaseCheckpoint` ("What has to change with this function?") asks with `--signature` now. What it must find is the same | The line of the call has no name of `f`. To find it takes as long as a walk |
 
 ## TypeScript
 

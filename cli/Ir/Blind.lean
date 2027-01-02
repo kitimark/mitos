@@ -38,14 +38,16 @@ structure Reach where
   net : Bool
   text : String
 
-/-- `text` is the text of a package that nobody could read, if it is known, with the modules of the project that its go.mod leads to, and the packages that it imports and that are there. `handed` says that other code calls this one. -/
-def reach (text : String → Option (String × List String × List String)) (units : HashMap String Unit) (handed : String → Bool) (u : Unit) : Option Reach := do
+/-- `text` is the text of a package that nobody could read, if it is known, with the modules of the project that its go.mod leads to, and the packages that it imports and that are there. `handed`: whether other
+code gives this one something that nobody knows, and the packages of the functions and types that it gives. -/
+def reach (text : String → Option (String × List String × List String)) (units : HashMap String Unit) (handed : String → Bool × List String) (u : Unit) : Option Reach := do
   let (own, _, _) ← text u.name
   let places : List String := u.decls.map (·.file) ++ u.gaps.filterMap fun (g : Gap) => match g.at'.splitOn ":" with | f :: _ :: _ => some f | _ => none
   guard (places.all fun f => f == "" || f.endsWith ".go" || f.endsWith "go.mod")
   return Id.run do
     let mut seen : HashSet String := ∅
-    let mut wide := handed u.name
+    let (known, given) := handed u.name
+    let mut wide := known
     let mut net := false
     let mut gone := false
     let mut todo := [u.name]
@@ -70,7 +72,7 @@ def reach (text : String → Option (String × List String × List String)) (uni
             net := true
             todo := (units.toList.filterMap fun (q, _) => if modules.any (of q) then some q else none) ++ todo
       else todo := v.imports ++ todo
-    return { unit := u.name, packages := seen, wide, gone, net, text := own }
+    return { unit := u.name, packages := seen.insertMany given, wide, gone, net, text := own }
 
 /-- Whether this code can come to a function in one step. `valued`: it is somewhere as a value. What it writes as a method can be one of a type that it does not know, behind an
 interface. -/
