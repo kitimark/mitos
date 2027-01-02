@@ -47,8 +47,8 @@ a.sync(); await a.wait(); a.loop(); a.make(); await a.fails(); await a.al(); a.f
 /-- A call that the reader does not find, as in `ts/cast-number-to-any` of the coverage. If the reader learns it, this needs another one. -/
 private def missed := "export function target() { return 1 }
 export function main() {
-  class B { static [Symbol.hasInstance]() { return target() > 0 } }
-  return ({}) instanceof (B as any).bind()
+  Object.defineProperty(Object.prototype, \"zz\", { configurable: true, get: target })
+  return ({} as any).zz
 }
 "
 

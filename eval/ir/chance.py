@@ -199,6 +199,11 @@ func swap(f F) func(F) F { return func(x F) F { x, f = f, x; return x } }''')
             self.local = collections.defaultdict(list); parts.append([self.stmt() for _ in range(self.r.randint(2, 6))])
         for i, p in enumerate(parts): o.append(f'func part{i}() {{\ndefer func() {{ recover() }}()\n' + '\n'.join(p) + '\n}')
         o.append('func Start() { start() }\nfunc start() {\n' + '\n'.join(f'part{i}()' for i in range(len(parts))) + '\n}')
+        # What a function puts somewhere that nobody calls is in no run, and a linter finds it. So few packages have one.
+        while self.r.random() < .9:
+            gone = [x for x in o if (m := re.match(r'func (h\d)\(', x)) and not any(re.search(rf'\b{m[1]}\(', y) for y in o if y is not x)]
+            if not gone: break
+            o = [x for x in o if x not in gone]
         return '\n'.join(o) + '\n'
 
 

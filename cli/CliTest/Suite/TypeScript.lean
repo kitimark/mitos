@@ -74,7 +74,7 @@ export function open<T>(b: Box<T>) { return (b.get as NonNullable<T>); }\nexport
       -- The value is `title`, and only code outside gives that. The object itself is found by what it is.
       reaches (← p.answer 0 heading) "code:web/src/page.OrderPage.open"
       -- It can only be something with this name.
-      expectEq "another name is not touched" ((← texts (← p.answer 0 ["ask", "clientFor", "--back"]) "open_because")) []
+      expectEq "another name is not touched" (← items (← key (← p.answer 0 ["ask", "clientFor", "--back"]) "missing") "opens").length 0
     p.case "an operation that a client calls by another spelling" do
       -- No `.proto` file is read here, so only the row knows the operation. `@grpc/proto-loader` names it with lodash's camelCase.
       p.append "mitos.toml" "[[link]]\nrel = \"serves\"\nfrom = \"server/store.Find\"\nto = \"k.Keys/ListAPIKeys\"\n
@@ -108,7 +108,7 @@ export function handed(run: (f: unknown) => void) { run(client.listApiKeys); }\n
       openFor (← p.answer 3 heading) "web/src/page.ts:3 imports ./gone, which is not found"
     p.case "a client that is not read" do
       p.edit page "\nexport class" "import { createChannel } from \"nice-grpc\";\n\nexport class"
-      openFor (← p.answer 3 opens) "web/src/page.ts:3 uses nice-grpc, and this client of gRPC is not read"
+      openFor (← p.answer 3 opens) "web/src/page.ts:3 imports nice-grpc, which is not found"
     p.case "a page with a script" do
       p.write "web/old.vue" "<script>
 import { createClient } from \"@connectrpc/connect\";
@@ -129,7 +129,19 @@ function get() { return {}; }\n"
       step (← p.answer 0 ["ask", "Orders/Get"]) "web/old.get" "web/old.js:4"
       -- Without the type, only the name of the member tells.
       p.edit "web/old.js" "/** @type {import('@connectrpc/connect').ConnectRouter} */ " ""
-      openFor (← p.answer 3 ["ask", "Orders/Get"]) "web/old.js:4 calls service of a value whose type is any, and that can register a service"
+      openFor (← p.answer 3 ["ask", "Orders/Get"]) "web/old.js:4 calls service of a value that nobody knows, and that can register a service"
+    p.case "a value without a type can be a router" do
+      p.write "web/any.js" "exports.a = r => r.get('/a', list);
+exports.b = r => r.use(check);
+exports.c = r => r.route({ url: '/c', handler: third });
+exports.d = s => s.on('request', all);
+exports.e = m => m.get('/e');
+function list() {}
+function check() {}
+function third() {}
+function all() {}\n"
+      for (n, line, word, what) in [("list", 1, "get", "a route"), ("check", 2, "use", "a route"), ("third", 3, "route", "a route"), ("all", 4, "on", "a server")] do
+        openFor (← p.answer 3 ["ask", s!"web/any.{n}", "--back"]) s!"web/any.js:{line} calls {word} of a value that nobody knows, and that can register {what}"
     p.case "without the packages" do
       IO.FS.removeDirAll (p.dir / "web/node_modules")
       let j ← p.answer 3 opens
@@ -162,8 +174,9 @@ export const table = [loose];\n"
       -- What stands in a list has the type of the list.
       reaches (← p.answer 0 ["ask", "value.loop"]) "code:web/src/value.listed"
       reaches (← p.answer 0 ["ask", "value.listed", "--back"]) "code:web/src/value.loop"
-      -- Nothing here calls it, so who does can give it each function.
-      let j ← p.answer 0 ["ask", "value.loose"]; for f in ["sync", "listed"] do reaches j s!"code:web/src/value.{f}"
+      -- Nothing here calls it, so who does can give it any function. That is a sentence of the answer, and not a list of each function here.
+      let j ← p.answer 0 ["ask", "value.loose"]
+      expect "who calls it can give it something" ((← items (← key j "missing") "unless").length > 0) j.compress
       discard <| p.answer 0 ["ask", "OrderPage.heading", "--back"]
     p.case "the calls that an extension asks for" do
       p.write "web/src/track.ts" "export function send(topic: string, by: unknown, more?: unknown) {}\n"
@@ -204,7 +217,8 @@ export function run() { return show(() => Story({ tshd: { getApp: () => 3 } })) 
       expectEq "who uses a function that is put next to one without a name" (← users "ui.Button") ["ui.Other", "ui.Page", "ui.show"]
       expectEq "and what needs its signature" (← users "ui.Button" ["--signature"]) ["story.run", "ui.Other", "ui.Page", "ui.show"]
       let r ← q.run ["uses", "Client.getApp", "--signature"]
-      r.says ["missing: none", "  story.Story.func@3:67  story.ts:3\n", "client.Client.getApp, what must I edit with a new signature: 3 users"]; r.silent "ui."
+      -- The line of `story.Story` has the function without a name that it puts there.
+      r.says ["missing: none", "    story.Story  story.ts:3 ", "client.Client.getApp (client.ts:2), what must I edit with a new signature: 3 users"]; r.silent "ui."
     -- Here the whole test file is around the function. The code that it tests does not lead to what the file uses.
     p.case "a function without a name at the top of a file" do
       let q ← c.project "top" [("mitos.toml", "use = [\"grpc\"]\n"),
@@ -283,8 +297,9 @@ export function e() {}\nexport function goesOn(...l: [() => void]) { runAll(...l
 export function giveSet() { runAll(...new Set([d])) }\n")]
       let r ← q.run ["ask", "a.join", "--direct", "--in", "a.ts"]; r.says ["what does it use in a.ts: nothing\n"]; r.silent "caller"
       (← q.run ["ask", "a.join", "--to", "a.caller"]).silent "? yes"
-      let j ← IO.ofExcept (Lean.Json.parse (← q.run ["uses", "b.e", "--json"]).out)
-      expect "the function that calls it in the end counts too" ((← (← items j "same_signature").mapM (text · "name")).contains "b.runAll") j.compress
+      -- `goesOn` hands it on in a list, and `runAll` calls what is in there.
+      let j ← IO.ofExcept (Lean.Json.parse (← q.run ["uses", "b.e", "--signature", "--json"]).out)
+      expect "the function that calls it in the end has to change too" ((← (← items j "uses").mapM (text · "name")).contains "b.runAll") j.compress
       -- Functions that are handed over like this are still found.
       for (f, n) in [("runAll", "a"), ("runTwo", "b"), ("runAny", "c"), ("runAll", "d")] do
         reaches (← IO.ofExcept (Lean.Json.parse (← q.run ["ask", s!"b.{f}", "--json"]).out)) s!"code:b.{n}"
@@ -375,7 +390,7 @@ export function given(x: any) { return x.get(\"a\")(); }\n")]
     q.case "who calls an operation through a client of protobuf-ts" do
       for (op, client, users) in [
         -- By the class, and by a type that is made from its interface.
-        ("k.v1.Keys/GetAPIKey", "keys/keys.client.KeysClient.getAPIKey", ["app.Page.open", "app.byClass", "app.setsDouble"]),
+        ("k.v1.Keys/GetAPIKey", "keys/keys.client.KeysClient.getAPIKey", ["app.Page.open", "app.byClass"]),
         -- Server streaming, client streaming and both.
         ("k.v1.Keys/list_all_keys", "keys/keys.client.KeysClient.listAllKeys", ["app.byInterface"]),
         ("k.v1.Keys/Upload2_part", "keys/keys.client.KeysClient.upload2Part", ["app.upload"]),
@@ -387,15 +402,15 @@ export function given(x: any) { return x.get(\"a\")(); }\n")]
         ("k.v0.Keys/delete", "first/keys.KeysClient.delete", ["app.byVersionOne"]),
         -- Only declared, so the class has no code that sends. Who calls it does, by the comment of the member.
         ("k.v2.Keys/GetAPIKey", "", ["app.byDeclaration"])] do
-        expectEq op (← whoSends op) ((if client == "" then [] else [s!"gen/{client}"]) ++ users.map ("src/" ++ ·))
+        expectEq op (← whoSends op) ((if client == "" then [] else [s!"gen/{client.replace ".KeysClient." ".IKeysClient."}", s!"gen/{client}"]) ++ users.map ("src/" ++ ·))
       step (← q.answer 0 ["ask", "server.load", "--back"]) "src/app.Page.open" "src/app.ts:23"
       reaches (← q.answer 0 ["ask", "app.Page.open"]) "operation:k.v1.Keys/GetAPIKey"
       -- The class is asked for as before. The double implements a type that is made from the interface.
       let j ← q.answer 3 ["uses", "gen/keys/keys.client.KeysClient.getAPIKey"]
       expectEq "who uses the method" (← (← items j "uses").mapM (text · "name")).eraseDups.mergeSort ["src/app.Page.open", "src/app.byClass", "src/app.setsDouble"]
       let j ← q.answer 3 ["uses", "gen/keys/keys.client.KeysClient.getAPIKey", "--signature"]
-      -- The three generated classes have methods of one shape, so each fits the interfaces of the others.
-      expectEq "with its signature" (← (← items j "uses").mapM (text · "name")).eraseDups.mergeSort ["src/app.Page.open", "src/app.byClass", "src/app.byDeclaration", "src/app.setsDouble"]
+      -- `byDeclaration` takes the client of another version. Its method has the same shape, and no code gives this one there.
+      expectEq "with its signature" (← (← items j "uses").mapM (text · "name")).eraseDups.mergeSort ["src/app.Page.open", "src/app.byClass", "src/app.setsDouble"]
       expect "the double has the same signature" ((← (← items j "same_signature").mapM (text · "name")).contains "src/app.Double.getAPIKey") j.compress
     q.case "what a client of protobuf-ts can send without showing it" do
       let ask := sends "k.v1.Keys/Sync"
@@ -422,7 +437,7 @@ export function given(x: any) { return x.get(\"a\")(); }\n")]
       (← q.run ["ask", "gen/keys/keys.client.KeysClient.upload2Part", "--to", "operation:k.v1.Keys/Upload2_part"]).says ["? yes"]
     q.case "without the packages of protobuf-ts" do
       IO.FS.removeDirAll (q.dir / "node_modules")
-      let j ← q.answer 3 (sends "k.v1.Keys/Sync"); openFor j "calls sync of a value that nobody knows"
+      let j ← q.answer 3 (sends "k.v1.Keys/Sync"); openFor j "imports @protobuf-ts/runtime, which is not found. There is no node_modules, so install the packages first"
       expect "who calls it, by the comments" ((← (← items j "uses").mapM (text · "name")).contains "src/app.Page.sync") j.compress
 
     -- `sends` and `serves` of code that nobody knows count only where a client can be.
@@ -432,7 +447,8 @@ export function given(x: any) { return x.get(\"a\")(); }\n")]
         ("src/a.ts", "import { m } from \"./gone\";\nexport const kinds = [\"GRPCRoute\"];\nexport function f(): void { m(); }\n"),
         ("docs/report.html", "<p>google.golang.org/grpc: a <script> tag was not escaped</p>\n")]
       let sends := ["ask", "p.S/M", "--back"]
-      let r ← q.run sends; r.whole; r.says ["a.f"]
+      -- The page opens nothing. The file that is not there does, since it can have any code.
+      let r ← q.run sends; r.opens "a file that is not there"; r.says ["a.f", "src/a.ts:1 imports ./gone, which is not found"]; r.silent "report.html"
       q.write "docs/report.html" "<p>google.golang.org/grpc</p><script>send()</script>\n"
       let r ← q.run sends; r.opens "a page with a script"; r.says ["gone"]
       q.write "docs/report.html" "<p>nothing</p>\n"; q.write "package.json" "{ \"dependencies\": { \"nice-grpc\": \"2\" } }\n"

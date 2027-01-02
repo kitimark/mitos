@@ -69,7 +69,7 @@ def gather (reasons : List String) : List String :=
   let one (is : String → Bool) (name : String → String) (say : Nat → String → String) (rs : List String) : List String :=
     let (mine, _) := rs.partition is
     if mine.length ≤ 3 then rs else
-      let text := say mine.length (", ".intercalate ((mine.take 2).map name))
+      let text := say mine.length (", ".intercalate ((mine.map name).mergeSort.take 2))
       (rs.foldl (init := (false, #[])) fun (done, out) r => if !is r then (done, out.push r) else if done then (done, out) else (true, out.push text)).2.toList
   let first (r : String) := (r.splitOn " ").headD ""
   one (fun r => (staleFile r).any (·.endsWith ".lean")) first (fun n some_ => s!"{n} files of Lean are not built as the source is now: {some_}, … (--all)") <|
@@ -80,7 +80,9 @@ private def five (e : String) := (List.range 5).map fun i => s!"a{i}{e}"
 #guard (gather ("b" :: five " can have an instance that Lean unfolds, and then nothing says so")).length == 2 && gather ((five ".lean is not built").take 3) == (five ".lean is not built").take 3
 
 /-- The same answer for people, with these reasons gathered. -/
-def gathered (r : Report) : Report := { r with lacks := r.lacks.map fun l => { l with opens := l.opens.map fun d => { d with reasons := gather d.reasons } } }
+def gathered (r : Report) : Report :=
+  let less (l : Book.Lacks) : Book.Lacks := { l with opens := l.opens.map fun d => { d with reasons := gather d.reasons } }
+  { r with lacks := r.lacks.map less, alone := r.alone.map fun a => ⟨less a.lacks, gather a.opens, gather a.rest⟩ }
 
 /-! ### The answer for programs -/
 

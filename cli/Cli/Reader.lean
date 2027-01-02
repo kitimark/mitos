@@ -7,6 +7,7 @@ public import Cli.Passed
 public import Cli.Store
 public import Cli.Found.Kept
 public import Cli.Units
+public import Ir.Carry
 -- The reader for Lean has the text of these, so a change of one has to build this file again.
 import Cli.Registered.Needs
 import Cli.Registered.Runs
@@ -45,7 +46,8 @@ structure Reader where
   fits : Bool := false
 
 /-- Between a declaration of Lean and a function of C. No reader has one by itself, and nobody has to miss it. -/
-def crossing : List String := ["calls", "calls Lean", "runs Lean"]
+def crossing : List String := ["calls", "calls Lean", "runs Lean", "calls out", "takes across", "can be across"]
+example : Ir.Carry.takesAcross ∈ crossing ∧ Ir.Carry.fitsAcross ∈ crossing := by simp [Ir.Carry.takesAcross, Ir.Carry.fitsAcross, crossing]
 
 def readers : List Reader := [
   { name := "go", file := "go.mod", rels := ["uses", "can-be", "takes", "sends", "serves", "forwards"] ++ crossing
@@ -249,14 +251,6 @@ private def unitsOfAll (rs : List Reader) (root : String) (onDisk : List String)
 /-- Languages that can have one program together, since they name each other's functions by a symbol. TypeScript meets them only over an operation. -/
 def islands (rs : List Reader) : List (List Reader) := let (ts, rest) := rs.partition (·.name == "ts"); [rest, ts].filter (!·.isEmpty)
 
-/-- In Lean a declaration is a thing of its own kind, with relations of its own. What its compiled code runs is one of these, and a function of C is code. -/
-def kinds (lean other : String → Bool) : Fact → List Fact
-  | .link u l => if l.rel == "runs it" && lean l.dst then [.link u { l with rel := runsLean }] else if l.rel != "uses" then [.link u l] else
-      [.link u { l with rel := if lean l.src then (if other l.dst then "calls" else "runs") else if lean l.dst then "calls Lean" else l.rel }]
-  | .hole u h => if h.rel == "runs it" then [.hole u h, .hole u { h with rel := runsLean }] else [.hole u { h with rel := if h.rel == "uses" && h.src.name?.any lean then "runs" else h.rel }]
-  | .name u rel n f note g s => [.name u (if lean n then "computes" else rel) n f note g s]
-  | f => [f]
-
 /-- Of each unit that could not be read: its text with the modules of the project that it requires, if all of that is known, and the modules whose go.mod could not be read. -/
 private def unreadable (root : String) (onDisk : List String) (us : List Ir.Unit) : IO (List (String × Option (String × List String × List String) × List String)) := do
   if us.isEmpty then return []
@@ -306,6 +300,27 @@ private def unreadable (root : String) (onDisk : List String) (us : List Ir.Unit
     if cut || first.startsWith "/" && !modules.isEmpty then return lost
     let there := (texts.flatMap Ir.Blind.importsOf).filter fun p => !(byPath p).isEmpty
     return (u.name, some ("\n".intercalate texts, unique (mine ++ needs.filter own.contains ++ near), there), paths)
+
+/-- A symbol that no unit gives can be C in the comment of a Go file. Without a file of C nothing reads that, since each project with cgo would need Clang then. So the reason says it. -/
+private def cInGo (root : String) (onDisk : List String) (fs : List Fact) : IO (List Fact) := do
+  let lost (w : String) : Option String := match w.splitOn "the symbol " with
+    | ["", r] => if r.endsWith Ir.noSymbol then (r.splitOn " ").head? else none
+    | _ => none
+  let asked := unique (fs.filterMap fun | .hole _ h => lost h.why | _ => none)
+  if asked.isEmpty || onDisk.any fun f => readers.any fun r => r.name == "c" && named r f then return fs
+  let texts ← (onDisk.filter (·.endsWith ".go")).filterMapM fun f => do
+    let text ← try IO.FS.readFile s!"{root}/{f}" catch _ => return none
+    match text.splitOn "\nimport \"C\"" with
+    | before :: _ :: _ => return some (f, before)
+    | _ => return none
+  let home := Std.HashMap.ofList (asked.filterMap fun s => (texts.find? fun (_, t) => ((t.splitOn s!"{s}(").drop 1).any fun r =>
+      -- Its code begins after the parameters, and a line that only declares it ends there.
+      (((r.splitOn ")").drop 1).headD "").trimAsciiStart.startsWith "{").map fun (f, _) => (s, f))
+  return fs.map fun
+    | .hole u h => match (lost h.why).bind (home[·]?) with
+      | some f => .hole u { h with why := (h.why.dropEnd Ir.noSymbol.length).copy ++ s!"{f} has C in it (import \"C\"), and it is not read since the project has no file of C" }
+      | none => .hole u h
+    | f => f
 
 /-- The facts of parts of a project that were solved apart. A group of names with one name in two of them has the names of both, so what leads to it leads to more and never to less. -/
 def solvedTogether (parts : List (List Fact)) : Except String (List Fact) := do
@@ -358,7 +373,7 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
       let shown (t : String) : String := (typed[t]?).getD <| match t.splitOn "(of " with
         | g :: r@(_ :: _) => s!"{typed.getD g g}(of {"(of ".intercalate r}"
         -- `Run(f)` is the parameter of `Run`.
-        | _ => match t.splitOn "(" with | g :: r@(_ :: _) => (if t.endsWith ")" then typed[g]? else none).elim t (s!"{·}({"(".intercalate r}") | _ => t
+        | _ => match t.splitOn "(" with | g :: r@(_ :: _) => (if t.endsWith ")" then typed[g]? else none).elim t (s!"{·}({"(".intercalate r}") | _ => let made := Ir.Rows.madeFrom t; (made.findSome? (typed[·]?)).getD (if Ir.Rows.isPartial t then made.headD t else t)
       if names then
         -- What JavaScript gets to by a name that only a run knows, no checker says.
         -- A method that an interface only asks for is named if somebody has or calls it.
@@ -386,8 +401,9 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
         -- A name of another language can begin in the same way.
         let programs := if rs.length == 1 then Ir.programs shown (["uses", "can-be", "takes"] ++ Ir.Program.libraryRels) us else []
         let of (f : String → Bool) := Std.HashSet.ofList (us.flatMap fun u => u.decls.filterMap fun d => if f d.file then some (shown d.name.text) else none)
-        let (lean, other) := if rs.any (·.name == "lean") then (of (·.endsWith ".lean"), of fun f => f != "" && !f.endsWith ".lean") else (∅, ∅)
-        let found := if lean.isEmpty then s.facts else s.facts.flatMap (kinds lean.contains other.contains)
+        let lean := if rs.any (·.name == "lean") then of (·.endsWith ".lean") else ∅
+        let facts ← cInGo root onDisk s.facts
+        let found := if lean.isEmpty then facts else Ir.Carry.kinds lean.contains facts
         return found ++ programs ++ Ir.callsFor calls shown s.vals s.lent s.fits us ++ found.filterMap fun
           | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
           | .hole u h => if h.rel == "takes" then (h.src.name?.bind genericOf).map fun g => .hole u { h with src := .name g } else none
@@ -400,7 +416,7 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
     let holes : List Fact := if moved.isEmpty then [] else
       let why := s!"{", ".intercalate (moved.take 3)}{if moved.length > 3 then s!" and {moved.length - 3} more" else ""} changed each time while it was read, so this can be of two states. Ask again"
       rels.map fun rel => .hole name ⟨rel, .any, .any, why⟩
-    return (rels, ← IO.ofExcept (Found.ofFacts (grounded facts ++ holes)))
+    return (rels, ← IO.ofExcept (Found.ofFacts (grounded (Ir.Carry.own name facts) ++ holes)))
   catch e => return (rels, .fail "reader" name rels (((toString e).take 600).copy))
 
 /-- What all of these found. In a question about names nothing runs, so each language stands for itself. `others`: more languages are here, and the question does not come to them. -/

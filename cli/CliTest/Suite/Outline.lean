@@ -98,7 +98,8 @@ def outline_ : Suite where
       p.write "package.json" "{\"name\": \"shop\", \"type\": \"module\"}\n"; p.write "node_modules/elysia/package.json" "{\"name\": \"elysia\", \"version\": \"4.0.0\", \"types\": \"index.d.ts\"}\n"
       p.write "node_modules/elysia/index.d.ts" "export declare class Elysia { get(path: string, f: (c: unknown) => unknown): this }\n"; p.write ".gitignore" "node_modules/\n"
       p.write "web/serve.ts" "import { Elysia } from \"elysia\";\nconst show = (c: unknown) => c;\nconst app = new Elysia();\napp.get(\"/stream\", show);\nexport default app;\n"
-      let r ← p.run ["ask", "GET /stream"]; r.code? 1; r.says ["it is not known if anything is named GET /stream", "web/serve.ts:3 has elysia, and what it serves is not read"]
+      for asked in ["GET /stream", "operation:GET /stream"] do
+        let r ← p.run ["ask", asked]; r.code? 0; r.says ["missing: can be, for this reason", "DEAD END, no code that was read serves it", "web/serve.ts:3 has elysia, and what it serves is not read"]
     p.case "JSON has the place of each name, and the large parts only on request" do
       let r ← p.run ["ask", "app.Server.Get", "--json"]; r.says ["\"at\": \"app/app.go:21\"", "\"left_out\"", "hops: "]; r.silent "\"hops\":"
       let r ← p.run ["ask", "app.Server.Get", "--json", "--all"]; r.says ["\"hops\":"]; r.silent "left_out"
@@ -114,6 +115,10 @@ def outline_ : Suite where
       q.write "own.go" "package main\n\n/*\n#cgo CFLAGS: -DN=1\nextern void Save(void);\nvoid keep(void) { Save(); }\nstatic int half(int x) {\n  return x / 2;\n}\n*/\nimport \"C\"\n\nfunc own() int { C.keep(); return int(C.half(2)) }\n"
       let r ← q.run ["ask", "app.own", "--to", "app.Save", "--use", "grpc"]; r.code? 0 "through a comment"; r.says ["yes, in", "own.go:6"]
       let r ← q.run ["uses", "half", "--lang", "c"]; r.code? 0 "a static one"; r.says ["own.go:13"]
+    let g ← c.project "onlyGo" [("go.mod", "module x.test/app\n\ngo 1.25\n"), ("a.go", "package main\n\n/*\nvoid run(void);\n*/\nimport \"C\"\n\n//export Save\nfunc Save() {}\n\nfunc start() { C.run() }\n\nfunc main() { start() }\n"),
+      ("c.go", "package main\n\n/*\nextern void Save(void);\nvoid run(void) { Save(); }\n*/\nimport \"C\"\n")]
+    g.case "C in a Go file, and no file of C" do
+      let r ← g.run ["ask", "app.start", "--to", "app.Save"]; r.says ["not known", "c.go has C in it (import \"C\"), and it is not read since the project has no file of C"]
     -- As in a fresh clone: the build makes a header, and nobody has run it. Two such files in one folder are a case of its own.
     let b ← c.project "unbuilt" [("lib.c", "#include \"made.h\"\nstatic int secret(int x) { return x; }\nint step(int x) { return secret(x); }\n"), ("other.c", "#include \"made.h\"\nint two(void) { return 2; }\n"),
       ("main.c", "#include <unistd.h>\n#include <sys/syscall.h>\nint step(int);\nstruct h { void (*cb)(void); };\nstatic void timer(void) {}\nstatic struct h t = { timer };\nvoid info(void) { syscall(SYS_sysinfo, &t); }\n" ++
@@ -126,6 +131,11 @@ def outline_ : Suite where
       let r ← b.run ["ask", "shut", "--to", "timer"]; r.says ["no, unless"]
       -- The address of `t` goes to the system, and `t` has the function. Nobody can read whether it runs that.
       let r ← b.run ["ask", "info", "--to", "timer"]; r.says ["yes, only if a library runs what it was given, in 1 step"]
+      -- Only this file can set `mine`, and it does not. What a library gets the address of is open. `realloc` behind a pointer keeps nothing.
+      b.write "null.c" "#include <stdlib.h>\nextern void fill(void *);\nstatic void (*mine)(void);\nstatic void (*theirs)(void);\nstatic void *(*more)(void *, size_t) = realloc;\nvoid used(void) {}\nvoid give(void *p) { fill((void *)used); fill(&theirs); more(&theirs, 8); }\nvoid one(void) { if (mine) mine(); }\nvoid two(void) { if (theirs) theirs(); }\nvoid three(void *p) { more(p, 8); }\n"
+      let r ← b.run ["ask", "one", "--to", "used", "--json"]; r.says ["\"leads\": \"no\""]
+      let r ← b.run ["ask", "two", "--to", "used", "--json"]; r.silent "\"leads\": \"no\""
+      let r ← b.run ["ask", "three", "--to", "used", "--json"]; r.says ["\"leads\": \"no\""]
     let lean := [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"), ("lakefile.toml", "name = \"toy\"\ndefaultTargets = [\"T\"]\n[[lean_lib]]\nname = \"T\"\n"),
       ("T.lean", "import T.A\nimport T.B\nimport T.C\nimport T.D\n"), ("T/A.lean", "def two : Nat := 2\n"), ("T/B.lean", "import T.A\ntheorem is : two = 2 := rfl\n"), ("T/C.lean", "def A.said := 1\nnamespace A\ndef near := said\nend A\ndef far (said : Nat) :=\n  said +\n  A.said + said\n"), ("T/D.lean", "def third := 1\n")]
     let l ← c.project "stale" lean

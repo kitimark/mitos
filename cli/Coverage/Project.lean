@@ -1,5 +1,6 @@
 module
 
+public import Cli.RuleBook
 public import Cli.Toml
 public import Coverage.Run
 public import Coverage.Gaps
@@ -21,6 +22,7 @@ public section
     truth = "compiler"           who says what is true: `compiler`, `run` for a run of the program, or `hand` for a person who read the code
     has = ["…"]                  names that are really there
     lacks = ["…"]                names that are really not there. It can be left out
+    most = 150                   more names than this are too many for a person, without those that only a library can run. It can be left out
 
 A name is right, too many or missed as the target of a case is.
 -/
@@ -35,6 +37,7 @@ structure Question where
   ask : String
   has : List String
   lacks : List String
+  most : Option Nat := none
 
 structure Project where
   name : String
@@ -57,7 +60,7 @@ private def need (t : Lake.Toml.Table) (k : Lean.Name) : Except String String :=
 private def questionOf (t : Lake.Toml.Table) : Except String Question := do
   let ask ← need t `ask
   let q : Except String Question := do
-    only t [`ask, `why, `truth, `has, `lacks]
+    only t [`ask, `why, `truth, `has, `lacks, `most]
     discard <| need t `why
     let truth ← need t `truth
     unless truths.contains truth do throw s!"`truth` is {truth}, and not one of {", ".intercalate truths}"
@@ -66,7 +69,11 @@ private def questionOf (t : Lake.Toml.Table) : Except String Question := do
     if has.isEmpty then throw "nothing in `has`"
     if !(has ++ lacks).Nodup then throw "a name is there twice in `has` and `lacks`"
     if ask.any (· == '\t') || (has ++ lacks).any (·.contains '\t') then throw "a tab is in it"
-    return { ask, has, lacks }
+    let most ← match t.find? `most with
+      | none => pure none
+      | some (.integer _ n) => if n > 0 then pure (some n.toNat) else throw "`most` is not more than 0"
+      | some _ => throw "`most` is no number"
+    return { ask, has, lacks, most }
   q.mapError fun e => s!"{ask}: {e}"
 
 def projectOf (name : String) (t : Lake.Toml.Table) : Except String Project := do
@@ -83,13 +90,16 @@ def projectOf (name : String) (t : Lake.Toml.Table) : Except String Project := d
 /-- The name of the line that says if the answer as a whole was `COMPLETE`. -/
 def whole := "COMPLETE"
 
+/-- The name of the line that says if the answer had no more names than `most`. -/
+def width := "AT MOST"
+
 /-- What has a result: each name of each question, and each answer as a whole. -/
 def Project.asked (p : Project) : List String :=
-  p.questions.flatMap fun q => (whole :: q.has ++ q.lacks).map fun n => s!"{q.ask}\t{n}"
+  p.questions.flatMap fun q => (whole :: q.has ++ q.lacks ++ if q.most.isSome then [width] else []).map fun n => s!"{q.ask}\t{n}"
 
 /-- The answer to one question, for each of its names. An answer that cannot be used is an error for each. -/
 def judgeAnswer (q : Question) (code : Option UInt32) (out : String) : List (String × Result) :=
-  let answer : Except String (List String × Said) := do
+  let answer : Except String (List String × Said × Nat) := do
     unless code == some 0 || code == some 3 do throw ""
     let j ← Json.parse out
     -- With `--direct` these are the uses, and what needs the same signature.
@@ -99,12 +109,15 @@ def judgeAnswer (q : Question) (code : Option UInt32) (out : String) : List (Str
     let without := if ← j.getObjValAs? Bool "complete" then .no else match saidWithout [] j with
       | .resolved _ => .resolved (((j.getObjVal? "missing").bind (·.getObjValAs? (Array Json) "unless")).toOption.any (!·.isEmpty))
       | s => s
-    return ((← list.mapM (·.getObjValAs? String "name")).toList, without)
+    let mine := list.filter fun x => (x.getObjValAs? String "grade").toOption != some Cli.Book.Grade.given.word
+    return ((← list.mapM (·.getObjValAs? String "name")).toList, without, mine.size)
   let said (name : String) : Said := match answer with
     | .error _ => .error
-    | .ok (names, without) => if names.contains name then .yes else without
-  let all : Said := match answer with | .error _ => .error | .ok (_, without) => if without == .no then .yes else .unknown
-  ((whole, judge true all) :: q.has.map (fun n => (n, judge true (said n))) ++ q.lacks.map fun n => (n, judge false (said n))).map
+    | .ok (names, without, _) => if names.contains name then .yes else without
+  let all : Said := match answer with | .error _ => .error | .ok (_, without, _) => if without == .no then .yes else .unknown
+  -- Each name more than `most` is one too many.
+  let fits : List (String × Result) := q.most.toList.map fun m => (width, match answer with | .error _ => .error | .ok (_, _, n) => if n ≤ m then .apart else .tooWide)
+  ((whole, judge true all) :: q.has.map (fun n => (n, judge true (said n))) ++ q.lacks.map (fun n => (n, judge false (said n))) ++ fits).map
     fun (n, r) => (s!"{q.ask}\t{n}", r)
 
 /-! ### Files and programs -/

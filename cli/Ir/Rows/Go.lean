@@ -114,8 +114,20 @@ def context : List Row :=
   C ["WithoutCancel"] under ++ [row "time.AfterFunc" [run (a 1), .make out "timer"]] ++
   ["Stop", "Reset"].map (fun m => row s!"(*time.Timer).{m}" []) ++ rows "time" ["Sleep"] []
 
+/-- And what is in these values: the elements, and what reflection finds in a field. -/
+def deep (x : Own) : List Do := [at' x (.own x) " found"]
 /-- What `fmt` runs to write these values. -/
 def written (x : At) : List Do := ["Error", "String", "GoString"].map (fun m => .method x m [x] []) ++ [.foreign (l "state"), .method x "Format" [x, v "state", v "state"] []]
+
+/-- `fmt` writes these values, and what reflection finds in them. It asks for no other method, so a `Close` of a value that is printed does not run. `Errorf` has no row: its
+error keeps what it got. Whether a method runs is up to `fmt` and the format, so the steps are in a function
+with the name of a box (`Program.isLib`): an answer says "only if a library runs what it was given", and what is not known behind it is no doubt about the code. -/
+def printed : List Row :=
+  let P (n : String) (i : Nat) (results : Nat) (to' : List Do := []) : Row :=
+    { row ("fmt." ++ n) (each "value" (a i) :: deep (l "value") ++ [.give (l "writes") "writes box", run (v "writes") [] []])
+        [{ name := "writes box", params := 0, outs := 0, body := to' ++ written (v "value") }] with results }
+  let out' : List Do := [.foreign (l "text"), .method (a 0) "Write" [a 0, v "text"] []]
+  [P "Print" 0 2, P "Println" 0 2, P "Printf" 1 2, P "Sprint" 0 1, P "Sprintln" 0 1, P "Sprintf" 1 1, P "Fprint" 1 2 out', P "Fprintln" 1 2 out', P "Fprintf" 2 2 out']
 
 /-- hclog: a logger writes its values to what its options say. A logger of the project gets the call itself (`more`). -/
 def hclog : List Row :=
@@ -123,7 +135,7 @@ def hclog : List Row :=
   let L (n : String) (body : List Do) (made : List Made := []) : Row := { row s!"({P}Logger).{n}" body made with more := true }
   let own := ["output", "exclude", "time", "sub"]
   let fields := [("output", "Output"), ("exclude", "Exclude"), ("time", "TimeFn"), ("sub", "SubloggerHook")]
-  let log (first : Nat) : List Do := [each "e" (a first), at' (l "value") (a 0) " value"] ++ written (v "e") ++ written (v "value") ++
+  let log (first : Nat) : List Do := [each "e" (a first), at' (l "value") (a 0) " value"] ++ deep (l "e") ++ deep (l "value") ++ written (v "e") ++ written (v "value") ++
     [.foreign (l "lib"), at' (l "output") (a 0) " output", .method (v "output") "Write" [v "output", v "lib"] [], at' (l "exclude") (a 0) " exclude", run (v "exclude") [v "lib", v "lib", a first], at' (l "time") (a 0) " time", run (v "time")]
   let below (more : List Do) : List Do := [.make out "logger"] ++ own.flatMap (fun f => [at' (l f) (a 0) s!" {f}", to out s!" {f}" (v f)]) ++ [at' (l "value") (a 0) " value", to out " value" (v "value")] ++ more ++ [run (v "sub") [out] [out]]
   ["New", "NewInterceptLogger"].map (fun n => row (P ++ n) (.make out "logger" :: fields.flatMap fun (f, g) => [at' (l f) (a 0) s!".{P}LoggerOptions.{g}", to out s!" {f}" (v f)])) ++
@@ -131,7 +143,7 @@ def hclog : List Row :=
   ["Trace", "Debug", "Info", "Warn", "Error"].map (fun n => L n (log 2)) ++ [L "Log" (log 3), L "With" (below [each "e" (a 1), to out " value" (v "e")])] ++ ["Named", "ResetNamed"].map (fun n => L n (below [])) ++
   ["IsTrace", "IsDebug", "IsInfo", "IsWarn", "IsError", "Name", "SetLevel", "GetLevel"].map fun n => L n []
 
-def all : List Row := atomic ++ sync ++ lists ++ context ++ hclog ++
+def all : List Row := atomic ++ sync ++ lists ++ context ++ printed ++ hclog ++
   -- They hold nothing that runs.
   rows "context" ["Background", "TODO"] [.make out "context"] ++ [row "errors.New" [.make out "error"]]
 
