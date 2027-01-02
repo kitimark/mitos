@@ -109,6 +109,7 @@ def protobufTs : List Row :=
   let R (n : String) := "@protobuf-ts/runtime-rpc." ++ n
   let op (m : At) : List Do := [at' (l "service") m ".service", at' (l "type") (v "service") ".typeName", at' (l "name") m ".name", .text (l "slash") "/", .join (l "front") (v "type") (v "slash"), .join (l "op") (v "front") (v "name")]
   [row "doc @generated from protobuf rpc:" [.text (l "mark") dotted, .join (l "op") (v "mark") (a 1), .tell "sends gRPC" [a 0, v "op"]], row "doc given @generated from protobuf rpc:" [],
+   row "doc own @generated from protobuf rpc:" [.text (l "mark") dotted, .join (l "op") (v "mark") (a 1), .tell "is for gRPC" [a 0, v "op"]],
    row (R "ServiceType") (born "service" ++ [to self ".typeName" (a 1), to self ".methods" (a 2), at' (l "method") (a 2) "[*]", to (v "method") ".service" self]),
    row (R "stackIntercept") (op (a 3) ++ [.tell "sends gRPC" [a 2, v "op"], at' (l "ones") (a 4) ".interceptors", at' (l "one") (v "ones") "[*]", .foreign (l "next")] ++
      ["interceptUnary", "interceptServerStreaming", "interceptClientStreaming", "interceptDuplex"].flatMap fun n => [at' (l "f") (v "one") s!".{n}", .call (v "f") [v "one", v "next", a 3, a 5, a 4] []])] ++
@@ -120,7 +121,7 @@ what a comment says with `@generated from rpc`: at a call of such a member, and 
 def connectEs : List Row :=
   let op : List Do := [.text (l "mark") dotted, .join (l "op") (v "mark") (a 1)]
   let serve (h : At) : Made := { name := "serve", params := 0, outs := 0, body := [.foreign (l "w"), .call h [no, v "w", v "w"] []] }
-  [row "doc @generated from rpc" (op ++ [.tell "sends gRPC" [a 0, v "op"]]),
+  [row "doc @generated from rpc" (op ++ [.tell "sends gRPC" [a 0, v "op"]]), row "doc own @generated from rpc" (op ++ [.tell "is for gRPC" [a 0, v "op"]]),
    row "doc given @generated from rpc" (op ++ [.give (l "serve") "serve", .tell "serves one gRPC" [v "op", v "serve"], .call (v "serve") [] []]) [serve (a 2)]] ++
   ["createClient", "createPromiseClient", "createCallbackClient", "makeAnyClient"].map (fun n =>
     -- Each member of a client sends. A call of one without a comment, as through `any`, is an operation that nobody knows.

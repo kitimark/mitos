@@ -24,6 +24,7 @@ def never (bad : State → Bool) : Verdict :=
 def must (good : State → Bool) : Verdict :=
   if a.states.any good then .holds else if a.complete then .broken else .unknown
 
+/-- **If "never" holds, no way through the code comes to a bad state.** -/
 theorem never_holds {bad} (hv : a.never bad = .holds) (ha : Accounted G.ledger a.rels W) :
     ∀ s, Reach q W starts s → bad s = false := by
   intro s r
@@ -37,6 +38,7 @@ theorem never_holds {bad} (hv : a.never bad = .holds) (ha : Accounted G.ledger a
       refine hn s (Classical.byContradiction fun h => a.not_reached hc ha h r)
     · cases hv
 
+/-- **If "must" is broken, no way through the code comes to a good state.** -/
 theorem must_broken {good} (hv : a.must good = .broken) (ha : Accounted G.ledger a.rels W) :
     ∀ s, Reach q W starts s → good s = false := by
   intro s r

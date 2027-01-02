@@ -99,13 +99,6 @@ theorem Wired.mem_withParts {w : Wired} {ss : List State} {x : State} :
   simp only [HashSet.contains_ofList, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not]
   grind
 
-theorem Wired.mem_from {w : Wired} {back : Bool} {start x : State} (h : x ∈ w.from_ back [start]) : x = start ∨ back = true ∧ isPart start x = true := by
-  cases back
-  · simpa [from_] using h
-  · rcases mem_withParts.1 h with h | ⟨-, s, hs, hp⟩
-    · exact .inl (List.mem_singleton.1 h)
-    · exact .inr ⟨rfl, List.mem_singleton.1 hs ▸ hp⟩
-
 /-- At the end that is led to, a question has all parts of what was asked for, but for those that the other end has. -/
 theorem Wired.mem_ends (w : Wired) (A B : List State) (x : State) :
     (x ∈ (w.ends A B false).2 ↔ x ∈ w.withParts B ∧ x ∉ (w.ends A B false).1) ∧ (x ∈ (w.ends A B true).1 ↔ x ∈ w.withParts A ∧ x ∉ (w.ends A B true).2) := by

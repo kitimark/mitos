@@ -1,35 +1,5 @@
 // The name of each function and variable, and which one a piece of code belongs to.
-import fs from "node:fs";
-import path from "node:path";
 import ts from "typescript";
-
-export const posix = (p: string): string => p.split(path.sep).join("/");
-
-export const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null;
-
-/** What a file of JSON says, or nothing if it is none. */
-export function readJson(file: string): unknown {
-  try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {
-    return undefined;
-  }
-}
-
-/** The texts that `{ name: "Get", localName: "get" }` has under these keys, or nothing if one of them is no plain text. */
-export function textsIn(e: ts.Expression, keys: readonly string[]): Record<string, string> | undefined {
-  if (!ts.isObjectLiteralExpression(e)) return undefined;
-  const all: Record<string, string> = {};
-  for (const m of e.properties) {
-    const key = memberName(m.name);
-    if (key === undefined) return undefined;
-    if (!keys.includes(key)) continue;
-    const value = ts.isPropertyAssignment(m) ? bare(m.initializer) : undefined;
-    if (!value || !ts.isStringLiteralLike(value)) return undefined;
-    all[key] = value.text;
-  }
-  return all;
-}
 
 type Wrapper = ts.ParenthesizedExpression | ts.AsExpression | ts.SatisfiesExpression | ts.NonNullExpression | ts.TypeAssertion;
 
@@ -52,11 +22,6 @@ export type FunctionValue = ts.ArrowFunction | ts.FunctionExpression;
 export const isFunctionValue = (n: ts.Node): n is FunctionValue => ts.isArrowFunction(n) || ts.isFunctionExpression(n);
 export const holdsFunction = (e: ts.Expression | undefined): boolean => e !== undefined && isFunctionValue(bare(e));
 
-/** A function or a class with its code. */
-export type Body = FunctionValue | ts.FunctionDeclaration | ts.MethodDeclaration | ts.AccessorDeclaration | ts.ClassLikeDeclaration;
-export const isBody = (n: ts.Node): n is Body =>
-  isFunctionValue(n) || ts.isClassLike(n) || ((ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n) || ts.isAccessor(n)) && n.body !== undefined);
-
 const atTop = (n: ts.Node): boolean => ts.isSourceFile(n.parent) || ts.isModuleBlock(n.parent);
 
 /** `submit`, `#x`, `@@iterator`, or nothing for a name that is computed or that would look like two. */
@@ -73,10 +38,6 @@ export function memberName(n: ts.Node | undefined): string | undefined {
 
 export type Assignment = ts.BinaryExpression;
 export const isAssignment = (n: ts.Node): n is Assignment => ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken;
-/** Also `x ??= f`, `x ||= f` and `x &&= f`. */
-export const isStore = (n: ts.Node): n is Assignment => isAssignment(n) || (ts.isBinaryExpression(n) &&
-  [ts.SyntaxKind.QuestionQuestionEqualsToken, ts.SyntaxKind.BarBarEqualsToken, ts.SyntaxKind.AmpersandAmpersandEqualsToken].includes(n.operatorToken.kind));
-
 /** `["app", "use"]` for `app.use`, and nothing if a part has no plain name. */
 function pathOf(e: ts.Expression): string[] | undefined {
   if (ts.isIdentifier(e)) return [e.text];
@@ -101,10 +62,6 @@ function assignedPath(n: Assignment): string[] | undefined {
   return own?.filter((x) => x !== "prototype");
 }
 
-/** `run` for `x.run = f`, whatever `x` is. */
-export const storedName = (n: Assignment): string | undefined =>
-  ts.isPropertyAccessExpression(n.left) ? memberName(n.left.name) : ts.isElementAccessExpression(n.left) ? memberName(n.left.argumentExpression) : undefined;
-
 /** The names that `const { a, b: [c] } = x` makes. */
 const bound = (name: ts.BindingName): string[] =>
   ts.isIdentifier(name) ? [name.text] : name.elements.flatMap((e) => (ts.isOmittedExpression(e) ? [] : bound(e.name)));
@@ -113,8 +70,6 @@ export class Names {
   private readonly root: string;
   private readonly modules = new Map<string, string>();
   private readonly owners = new Map<ts.Node, readonly string[]>();
-  private readonly versions = new Map<string, string | undefined>();
-  private readonly numbers = new Map<ts.SourceFile, Map<ts.Node, string>>();
   /** Whether a function can be in this field or property. Only the type checker knows. */
   holds: (member: ts.Node) => boolean = () => false;
 
@@ -127,8 +82,6 @@ export class Names {
   inside(file: string): string | undefined {
     return file.startsWith(this.root) && !file.includes("/node_modules/") ? file.slice(this.root.length) : undefined;
   }
-
-  isInside(n: ts.Node): boolean { return this.inside(n.getSourceFile().fileName) !== undefined; }
 
   static stem(file: string): string { return file.replace(/\.d\.[cm]?ts$|\.[cm]?[jt]sx?$/, ""); }
 
@@ -154,9 +107,6 @@ export class Names {
     if (!o) this.owners.set(node, (o = this.find(node)));
     return o;
   }
-
-  /** The first of them, for code that has only one. */
-  one(node: ts.Node): string { return this.of(node)[0] ?? this.module(node.getSourceFile()); }
 
   /** Whether this has a name of its own. If not, it shares that of the code around it. */
   hasOwn(node: ts.Node): boolean { return ts.isSourceFile(node) || this.of(node) !== this.of(node.parent); }
@@ -214,36 +164,6 @@ export class Names {
     return this.hasOwn(p) && (ts.isVariableDeclaration(p) || ts.isPropertyDeclaration(p) || ts.isPropertyAssignment(p) || ts.isExportAssignment(p) || isAssignment(p));
   }
 
-  /** Whether this function or class has a name of its own. */
-  isNamed(b: Body): boolean { return isFunctionValue(b) || ts.isClassExpression(b) ? this.isHeld(b) : this.hasOwn(b); }
-
-  /** The name of a value that has none, for where it is put: `Story.func1` for the first such function in `Story`, and
-   * `Story.func@7:12` for what an expression at line 7 gives. */
-  value(n: ts.Node): string {
-    const sf = n.getSourceFile();
-    if (!isBody(n)) return `${this.one(n)}.func@${this.place(n)}`;
-    let names = this.numbers.get(sf);
-    if (!names) this.numbers.set(sf, (names = this.number(sf)));
-    return names.get(n) ?? this.one(n);
-  }
-
-  private number(sf: ts.SourceFile): Map<ts.Node, string> {
-    const names = new Map<ts.Node, string>();
-    const last = new Map<string, number>();
-    const visit = (n: ts.Node): void => {
-      if (isBody(n) && !this.isNamed(n)) {
-        const around = this.one(n);
-        let k = (last.get(around) ?? 0) + 1;
-        while (sf.text.includes("func" + k)) k++; // the source can have this name itself
-        last.set(around, k);
-        names.set(n, `${around}.func${k}`);
-      }
-      ts.forEachChild(n, visit);
-    };
-    visit(sf);
-    return names;
-  }
-
   /** Where a node is: `7:12`. */
   place(n: ts.Node): string {
     const sf = n.getSourceFile();
@@ -264,22 +184,5 @@ export class Names {
     if (!((ts.isVariableDeclaration(v) || ts.isExportAssignment(v) || isAssignment(v)) && this.hasOwn(v))) return false;
     // The type is asked for last, since that takes the longest.
     return ts.isMethodDeclaration(n) || ts.isAccessor(n) || (ts.isPropertyAssignment(n) && holdsFunction(n.initializer)) || ((ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) && this.holds(n));
-  }
-
-  /** The version of the package that a file outside of the repository is from. */
-  version(file: string): string {
-    for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
-      const v = this.versionIn(dir);
-      if (v !== undefined) return v;
-      if (dir === path.dirname(dir)) return "";
-    }
-  }
-
-  private versionIn(dir: string): string | undefined {
-    if (!this.versions.has(dir)) {
-      const j = readJson(dir + "/package.json");
-      this.versions.set(dir, isRecord(j) && typeof j["version"] === "string" ? j["version"] : undefined);
-    }
-    return this.versions.get(dir);
   }
 }

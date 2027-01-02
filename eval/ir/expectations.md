@@ -104,3 +104,15 @@ What each caller leads to was compared with what Go runs.
 | `nice-grpc` that is not installed: "this client of gRPC is not read" | "imports nice-grpc, which is not found" | It says what to do. The same without the packages of protobuf-ts |
 | `import { m } from "./gone"` and a call of `m` is complete, since no gRPC is near | It is open | The file can have any code |
 | A route that no code names ends with "it is not known if anything is named so" | It has an answer: no code that was read serves it, and why something can be missing | The reason is the same, and an agent sees what to look at |
+
+## Stored results of etcd that are worse than before
+
+`eval/coverage/projects/etcd.tsv` has the results of the new core. They are stored so that the next change is compared with them. They are not all as good as the old ones, and nobody should read
+them as the goal.
+
+- **Found now, and missed before (5 names):** `Quota.Cost` and `passthroughQuota.Cost` for `BackendQuota.Cost`, `passIRRPut` and `passIRRTxn` for `passIRRLeaseCheckpoint`, and `BytesToBucketKey` from
+  `etcdutl.main`. Nothing is missed. The two of `passIRRLeaseCheckpoint` are found with `--signature`, which the question has now.
+- **Complete before, and open now (7 answers):** `ensureLeadership --back`, `Lease/LeaseKeepAlive`, `Maintenance/Defragment`, `mkGteRange --back`, `NewTimeoutTransport --back`, `storeTxnWrite.put`,
+  `etcdutl.main`. In the first two, a library got functions of etcd with the same number of arguments as a call of something from outside has, so it could be one of them. The others were not read.
+- **Right before, and too wide now (2 names):** `KV/Range` for `ensureLeadership --back`, and `storeTxnWrite.End` from `storeTxnWrite.put`. Both stand
+  only in the list of what runs "only if a library runs what it was given": a handler that Prometheus could call, and a function that zap could. The result counts that list as the answer.
