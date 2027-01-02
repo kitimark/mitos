@@ -112,6 +112,8 @@ private structure Asking where
   tests : Bool
   /-- Whether the name is surely one of the languages that were read, so that code of another one says nothing of it. -/
   apart : Bool := false
+  /-- Languages that are here and were not read, since this walk comes to nothing that they have in common with the ones that were. -/
+  elsewhere : List String := []
   /-- The same code for a question about who names what. Only an operation needs it. -/
   byName : IO Wired := pure w
   /-- And for one about what runs. Only a new signature needs it beside the names. -/
@@ -240,12 +242,14 @@ private def Asking.lacking (a : Asking) (names : List (String × String)) (r : R
   let notes := notes ++ (a.o.names ++ a.o.to.toList).filterMap fun n => a.w.wider n (names.map (·.2))
   for n in notes do IO.eprintln s!"mitos: {n}"
   let rows (k : String) (xs : List (String × String)) : Lean.Json := .arr (xs.map fun (x, why) => .mkObj [(k, .str x), ("why", .str why)]).toArray
-  let r := { r with more := r.more ++ failed ++ notes }
+  let stays := if a.elsewhere.isEmpty then [] else [s!"no code of {", ".intercalate a.elsewhere}, since this comes to no operation"]
+  let r := { r with more := r.more ++ failed ++ notes, basis := r.basis ++ stays }
   if !a.o.json then return (r, j)
   -- Here nobody has to add a wiring: the language was left out on purpose.
   let dark := a.w.darkHere.map fun (l, why) => (l, if a.apart && why.startsWith "--use" then s!"{if a.o.direct then "it does not declare the name" else "nothing here comes to it"} (--lang {langOf l})" else why)
   let who := reasonsBy a.w (((j.getObjVal? "open_because").toOption.bind (·.getArr?.toOption)).getD #[] |>.toList.filterMap (·.getStr?.toOption))
   let j := j.setObjVal! "open_by" (.arr (who.map fun (why, by_, rule) => .mkObj [("reason", why), ("by", by_), ("rule", rule)]).toArray)
+  let j := if stays.isEmpty then j else j.setObjVal! "basis" (.arr (((j.getObjVal? "basis").toOption.bind (·.getArr?.toOption)).getD #[] ++ (stays.map Lean.Json.str).toArray))
   return (r, (j.setObjVal! "not_read" (rows "language" (if a.w.config.extensions.isEmpty then dark else a.w.lost.map (·.2)))).setObjVal! "files_not_read" (rows "file" missed))
 
 /-- What a name means, and `true` for a request or a route that no code names. One whose address nobody knows can be that one. -/
@@ -534,14 +538,15 @@ partial def askNamed (command : String) (args : List String) : IO UInt32 := do
       let (ts, rest) := all.partition (· == "ts")
       let side := if langs.all ts.contains then ts else if langs.all rest.contains then rest else []
       if side.isEmpty || side.length == all.length then pure none else do
+        let away := (spoken.filter fun (r, _, _) => all.contains r && !side.contains r).map (·.2.1)
         let w ← wired root use (only := side) (others := true)
         let found := names.map w.look
         let from_ := if o.to.isSome then found.take 1 else found
-        if !w.failed.isEmpty || found.any (·.isEmpty) || (← from_.flatten.anyM (crosses w · o.back)) then pure none else pure (some (side, w))
-  let first ← match side with | some (_, w) => pure w | none => wide ((guessed.map (·.1)).getD asked)
+        if !w.failed.isEmpty || found.any (·.isEmpty) || (← from_.flatten.anyM (crosses w · o.back)) then pure none else pure (some (side, w, away))
+  let first ← match side with | some (_, w, _) => pure w | none => wide ((guessed.map (·.1)).getD asked)
   -- An operation has users in each language, and a name that is not found can be one of a language that was not read.
   let sure := guessed.any fun _ => names.all fun n => let all := first.look n; !all.isEmpty && all.all fun s => ["code", "declaration"].contains s.point
-  let only := if let some (side, _) := side then side else if sure then (guessed.map (·.1)).getD [] else asked
+  let only := if let some (side, _, _) := side then side else if sure then (guessed.map (·.1)).getD [] else asked
   let w ← if guessed.isNone || sure then pure first else wide asked
   let others := (guessed.map (·.2)).getD []
   let took := if only.isEmpty then took else none
@@ -594,7 +599,8 @@ partial def askNamed (command : String) (args : List String) : IO UInt32 := do
   let folders := folders.map fun f => { at_ := f, isFile := w.files.contains f : Area }
   for f in folders do unless w.files.any f.hasFile do throw (.userError s!"no file of this repository is in {f.at_}")
   let scope := Scope.of folders
-  let asking : Asking := { o, w, root, scope, homes := w.homes root, unsaid := took.isSome, reading := w.reading, found, tests := o.direct && o.back || inTests, apart := !only.isEmpty, byName := wired root use (direct := true) (names := true) (only := only), byValue := wired root use (direct := true) (names := false) (only := only) }
+  let away := (side.map (·.2.2)).getD []
+  let asking : Asking := { o, w, root, scope, homes := w.homes root, unsaid := took.isSome, reading := w.reading, found, tests := o.direct && o.back || inTests, elsewhere := away, apart := !only.isEmpty, byName := wired root use (direct := true) (names := true) (only := only), byValue := wired root use (direct := true) (names := false) (only := only) }
   -- A variable or a type is no step of a run, so a walk does not have it. Who uses it is what was asked for.
   if !uses && o.back && !o.direct && o.to.isNone && !took.any (!·.rest.isEmpty) then if let [n] := o.names then
     if (w.hidden n).isEmpty && (← asking.named n).1.isEmpty && (inside (w.part (withDots (tidy n))).2 w.spots).isEmpty then

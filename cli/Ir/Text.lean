@@ -14,8 +14,6 @@ namespace Ir
 
 @[expose] def Val.words : Val → Bool | .text _ | .mix _ => true | _ => false
 
-/-- Leaves out what is only a text, for a question that is not about texts. -/
-@[expose] def Step.isText : Step → Bool | .is _ v => v.words | .join .. => true | _ => false
 /-- A reader marks a place that can hold only lists of texts by its type, with `'` before its name. They are in everything, and a text that comes out of one is not
 known then. A place for one text has no mark, since the names of operations are followed on the same ways. -/
 @[expose] def Name.isText (n : Name) : Bool := n.text.startsWith "'"
@@ -119,7 +117,6 @@ theorem Val.lang_join {v w : Val} {s} : Lang (v.join w).pieces s ↔ ∃ a b, La
     · obtain ⟨p, ps, e⟩ := List.exists_cons_of_ne_nil h
       rw [e]; rfl
   rw [this]; exact lang_glue v.pieces_ne w.pieces_ne
-theorem Val.words_join (v w : Val) : (v.join w).words = true := by unfold Val.join; split <;> rfl
 theorem Val.lang_any (s : String) : Lang Val.any.pieces s := by
   have : Lang ["", ""] ("" ++ (s ++ "")) := .more .one
   simpa [Val.pieces] using this

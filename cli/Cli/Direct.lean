@@ -261,15 +261,16 @@ def Wired.direct (w : Wired) (root : String) (start : State) (back signature : B
   -- What only code outside can do is no matter here: no edit of this repository follows from it.
   let parts : List Direct := parts.map fun e => { e with holes := e.holes.filter fun h => (e.ruleOf h.why).effect != Book.Effect.unless }
   let key (h : Hop) := (h.after.name, h.link.place)
+  -- What needs the same signature stands in a list of its own.
+  let alike := Std.HashSet.ofList (d.start.name :: d.same.map (·.1.name))
   let have_ := Std.HashSet.ofList (d.hops.map key)
-  let more := (parts.flatMap (·.hops)).filter fun h => h.after.point != library && !have_.contains (key h)
+  let more := (parts.flatMap (·.hops)).filter fun h => h.after.point != library && !alike.contains h.after.name && !have_.contains (key h)
   let more := (more.foldl (init := ((∅ : Std.HashSet (Name × Place)), (#[] : Array Hop))) fun (seen, out) h => if seen.contains (key h) then (seen, out) else (seen.insert (key h), out.push h)).2.toList
   { d with
     hops := d.hops ++ more, holes := d.holes ++ parts.flatMap (·.holes), blind := unique (d.blind ++ parts.flatMap (·.blind)), given := unique (d.given ++ parts.flatMap (·.given))
     note := if parts.all (·.holes.isEmpty) then d.note else none
     ruleOf := let theirs := Std.HashMap.ofList (parts.flatMap fun e => e.holes.map fun h => (h.why, e.ruleOf h.why)); fun why => (theirs[why]?).getD (d.ruleOf why)
-    grades := fun writes => more.foldl (fun m h => m.insertIfNew h.link .fits) (d.grades writes)
-    member := let mine := Std.HashSet.ofList (parts.map (·.start)); fun s => if mine.contains s then .written else d.member s }
+    grades := fun writes => more.foldl (fun m h => m.insertIfNew h.link .fits) (d.grades writes) }
 
 /-- **The users of an operation are those of the generated code that stands for it.** `d` is the answer about the operation, and each of `parts` is one about a thing that stands for it. A use
 that is lacking lies behind a hole of one of them, since each has its own holes. -/

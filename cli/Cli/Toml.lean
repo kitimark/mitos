@@ -17,9 +17,6 @@ open Lake.Toml (Table Value)
 
 section Read
 variable (t : Table)
-def tables (k : Lean.Name) : List Table := match t.find? k with
-  | some (.array _ xs) => xs.toList.filterMap fun | .table _ s => some s | _ => none
-  | _ => []
 
 variable (k : Lean.Name)
 

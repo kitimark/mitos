@@ -68,6 +68,7 @@ What each caller leads to was compared with what Go runs.
 |---|---|---|
 | A question with a name that two or three things have ends with "Which one?" | It answers for each | Nobody has to ask again. With `--to` it still asks back |
 | `uses` starts each reader | It starts the reader of the language that declares the name, and says where else the word is | No code of one language names a thing of another one. A walk still needs all |
+| A walk in TypeScript says that it "took Go, TypeScript or JavaScript", and why Lean is not read | The basis says "no code of Go, since this comes to no operation" | TypeScript meets the other languages only at an operation, a topic or a [[link]]. A walk that comes to none does not read them |
 | With `--in` a folder of another language, `uses` says "can be" | "none" | The same |
 
 ## Acme, Holes, GoBroken

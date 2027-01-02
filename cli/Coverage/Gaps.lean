@@ -23,8 +23,6 @@ variable {α κ : Type} [DecidableEq κ]
 def groupBy (key : α → κ) (xs : List α) : List (κ × List α) :=
   (xs.map key).eraseDups.map fun k => (k, xs.filter (key · = k))
 
-private theorem mem_eraseDups {k : κ} {l : List κ} : k ∈ l.eraseDups ↔ k ∈ l := by simp
-
 private theorem nodup_eraseDups (l : List κ) : l.eraseDups.Nodup := by
   induction h : l.length using Nat.strongRecOn generalizing l with
   | _ n ih =>

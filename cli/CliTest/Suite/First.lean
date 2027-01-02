@@ -160,7 +160,7 @@ private def unsaid (c : Context) : CheckM Unit := do
     ("mixed/m.go", "package mixed\n\nfunc M() {}\n"), ("mixed/m.py", "save()\n"), ("lib/Z.lean", "def z : Nat := 1\n"), ("doc/save.md", "save\n")])
   p.case "TypeScript without a tsconfig.json is read" do
     let r ← p.run ["uses", "w.v"]; r.code? 0; r.says ["missing: none", "web/w.w  web/w.ts:1"]; r.silent "mitos:"
-    let r ← p.run ["ask", "w.v", "--back"]; r.code? 0; r.says ["web/w.w", "so this took Go, TypeScript or JavaScript (`use = [\"grpc\"]`). Not read: Lean (no lean-toolchain).", "TypeScript's type checker"]; r.silent "Python"
+    let r ← p.run ["ask", "w.v", "--back"]; r.code? 0; r.says ["web/w.w", "TypeScript's type checker", "no code of Go, since this comes to no operation"]; r.silent "Python"
     let r ← p.run ["uses", "save", "--in", "web"]; r.code? 0; r.says ["nobody", "missing: none"]
   p.case "code that no reader reads is no plain none" do
     let why (f : String) := s!"{f}, and no reader says anything of it: Python (mitos has no reader for it)"
