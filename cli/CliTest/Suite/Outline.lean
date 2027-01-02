@@ -136,7 +136,9 @@ def outline_ : Suite where
       let r ← n.run ["ask", "lib.target", "--back"]; r.code? 0
       r.says ["next: shorter: one step: `mitos ask lib.target --back --direct`; one name: `mitos ask lib.", " --to lib.target`; one folder: `mitos ask lib.target --back --in lib`"]
       let r ← n.run ["ask", "lib.Keep"]; r.code? 0; r.silent "shorter:"
-    let k ← c.project "cxx" [("k/a.cpp", "#include <vector>\nstatic int near_(int x) { return x; }\nint start(std::vector<int> &v) { v.push_back(near_(1)); return (int)v.size(); }\n")]
+    -- A library of C++ in a folder of its own, since not each machine has the one of its Clang.
+    let lib ← c.project "cxx-lib" [("vector.h", "namespace std { template <class T> struct vector { void push_back(T x) { last = x; } unsigned long size() { return 1; } T last; }; }\n")]
+    let k ← c.project "cxx" [("k/a.cpp", s!"#include \"{lib.dir}/vector.h\"\nstatic int near_(int x) \{ return x; }\nint start(std::vector<int> &v) \{ v.push_back(near_(1)); return (int)v.size(); }\n")]
     k.case "what has no file is a number, and stands in no folder" do
       let r ← k.run ["ask", "start", "--in", "k"]; r.code? 0; r.says ["what does it reach in k: 1 name\n", "k.near_", "names more have no file in this repository, such as std."]; r.silent "  std."
       let r ← k.run ["ask", "start"]; r.code? 0; r.says ["  std.vector.push_back"]; r.silent "no file in this repository"
