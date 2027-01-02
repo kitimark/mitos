@@ -329,6 +329,7 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
     let done (r : Report) (j : Lean.Json) := a.lacking ([starts, goals].filterMap fun | [s] => some (s.point, s.name) | _ => none) r j
     let ask (w : Wired) : IO (Led × Report) := do
       let l ← known (← (← w.lead name goal starts goals o.back).sure w root starts goals)
+      let l ← l.withAlone w name goal starts goals
       return (l, l.report w.config (← l.code w root))
     if w.still.isNone || (starts ++ goals).any (overHttp ·.name) then let (l, r) ← ask w; return ← done r (l.json r)
     -- A "no" without HTTP stays one, also if nobody knows what goes over HTTP.
@@ -339,6 +340,10 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
     | true, .unknown a b =>
       let r := { r with head := r.head.replace "? no" "? no without HTTP", more := s!"over HTTP: not known, for {many (unique ((a ++ b).map (·.why))).length "reason"}" :: r.more }
       return ← done r ((l.json full).setObjVal! "leads_but_http" (if near.lacks.word == .resolved then "unknown" else "no"))
+    | _, .unknown a b =>
+      if !near.aloneNo || l.aloneNo then return ← done full (l.json full)
+      let r := { r with head := r.head.replace "itself" "itself without HTTP", more := r.more ++ [s!"over HTTP: not known, for {many (unique ((a ++ b).map (·.why))).length "reason"}"] }
+      return ← done r (l.json full)
     | _, _ => return ← done full (l.json full)
   let (isOpen, _, found) ← a.orOpen name
   let (_, [s]) ← if isOpen && !o.direct then pure (name, found) else a.find name false | throw (.userError s!"{name} is not one thing")
@@ -379,7 +384,9 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
     let code ← w.code root walked
     return (walked.judged w code.writes, code)
   let (walked, code) ← ask w
-  let same := if overHttp s.name then w.chains walked walked else []
+  -- A call that only a library leads to belongs to the second part, so it is there with --all.
+  let first (x : Walked) := if o.all || o.json then x else x.alone
+  let same := if overHttp s.name then w.chains (first walked) walked else []
   let r := walked.report w.config code o.all (chainLines same o.all o.back)
   let apart ← if o.back && s.point == "declaration" then apartOf w s (.ofList (walked.answer.nearest.map (·.1.name))) else pure []
   let r := { r with more := apart.map (fun (x, ns, whole) =>
@@ -387,16 +394,16 @@ private def Asking.answer (a : Asking) (name : String) : IO (Report × Lean.Json
   let withApart (j : Lean.Json) := if apart.isEmpty then j else j.setObjVal! "parts" (.arr (apart.map fun (x, ns, whole) => .mkObj [("name", .str x), ("reached", .arr (ns.map Lean.Json.str).toArray), ("complete", .bool whole)]).toArray)
   if full.still.isNone || overHttp s.name || !full.meetsHttp o.back (.ofList (s.name :: walked.answer.nearest.map (·.1.name))) then return ← a.lacking [(s.point, s.name)] r (withApart (walked.json r (same := .arr (same.map (·.json)).toArray)))
   let (http, code) ← ask full (if o.all || o.json then none else some code)
-  let same := full.chains http walked
+  let same := full.chains (first http) walked
   -- A file that was not read counts as one that writes the name. So those of the callers that are shown are read, and then they have the grade that `--json` has.
   let same ← if same.isEmpty || o.all || o.json then pure same else do
-    let links := http.callLinks same
+    let links := (first http).callLinks same
     let more ← codeOf root full.spans (links.flatMap fun l => (Place.all l.at_).map (·.path))
     let grades := full.grades http.start links more.writes
-    pure (full.chains { http with grade := fun l => grades.getD l (http.grade l) } walked)
+    pure (full.chains { first http with grade := fun l => grades.getD l (http.grade l) } walked)
   let over := http.overHttp walked code o.all (same.flatMap fun c => [c.client, c.route])
   -- What is followed does not end there. Each client that a reader knows is a link or a doubt over HTTP.
-  let r := { r with same := chainLines same o.all o.back (!o.back || same.any (·.handlers.contains s.name)), more := r.more ++ over, late := (http.doubtsOver walked).map ("  ? " ++ ·), over := http.openOver walked, ends := if over.isEmpty then r.ends else [], head := if walked.reached.isEmpty && !http.reached.isEmpty then r.head ++ " without HTTP" else r.head }
+  let r := { r with same := chainLines same o.all o.back (!o.back || same.any (·.handlers.contains s.name)), more := r.more ++ over, late := (http.doubtsOver walked).map ("  ? " ++ ·), over := (first http).openOver walked, ends := if over.isEmpty then r.ends else [], head := if walked.reached.isEmpty && !http.reached.isEmpty then r.head ++ " without HTTP" else r.head }
   a.lacking [(s.point, s.name)] r (withApart (walked.json r http (.arr (same.map (·.json)).toArray)))
 
 /-- The languages that declare these names, by their text alone. Then no other reader has to start: no code of one language names a thing of another one. It is `none`

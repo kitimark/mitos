@@ -28,10 +28,11 @@ def Wired.part (w : Wired) (asked : String) : Option String × String :=
     | k :: rest => if rest != [] && kinds.contains k then (some k, ":".intercalate rest) else (none, asked)
     | [] => (none, asked)
 
-/-- Whether a question can mean this. What a library got has no name that a person knows. -/
+/-- Whether a question can mean this. What a library got has no name that a person knows, and if it got a function of the project, the question is about that function. -/
 def Wired.fits (w : Wired) (asked : String) (s : State) : Bool :=
   let (kind, name) := w.part asked
-  (s.point != library || !s.name.startsWith libraryHead) && kind.all (· == s.point) && names name s.name
+  kind.all (· == s.point) && names name s.name &&
+    (s.point != library || !s.name.startsWith libraryHead && !w.spots.any fun (p, n) => n == s.name && p != library)
 
 /-- What is listed and fits. An exact name wins over the ends of longer ones. -/
 def Wired.find (w : Wired) (asked : String) : List State :=

@@ -81,6 +81,7 @@ What each caller leads to was compared with what Go runs.
 | `healthClient.Check`, code of a library, is in the answer | `north.healthy`, which calls it, is | An answer lists no code of a library. A question can be about one: `ask fmt.Println --back` |
 | "is complete" and "leads to" ask for the exit code 0 | They read the answer | An open answer ends with 0 too, so the checks had looked at nothing. 98 of 608 were red by it |
 | An import that is not found opens each answer of its module | It opens what the package with that import can come to | Nobody else imports it. `Programs` asks for it |
+| `p.main` to a function of `far`, which does not compile and which `p` does not import, is open | "no". A program that imports `far` is open | Go runs no package that the program does not import |
 | With a `go.work` that cannot be read, who calls `alone.help` is open | It is closed | Each module is read by itself then, and Go lets only the same package name `help` |
 
 ## Operations
@@ -97,3 +98,4 @@ What each caller leads to was compared with what Go runs.
 | `uses b.e` has `runAll` under "the same signature" | `uses b.e --signature` has it as a user | It calls `e` out of a list. That is a call that has to change, and no function of the same kind |
 | The function without a name in `ctx.tshd.getApp = () => 2` is a thing with the same signature | `story.Story` is a user, with this line | It is the same line |
 | What only code outside can do counts as a reason that opens an answer | It stands after "unless" | No edit of this repository follows from it |
+| A route that no code names ends with "it is not known if anything is named so" | It has an answer: no code that was read serves it, and why something can be missing | The reason is the same, and an agent sees what to look at |
