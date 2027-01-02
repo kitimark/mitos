@@ -178,6 +178,7 @@ func (r *reader) index() ([]string, error) {
 			defer func() { <-slots }()
 			m, err := r.compile(c, name)
 			if err == nil {
+				m.own = func(id string) bool { f := r.path(m, id); return f == "" || f == "." || own(f) }
 				m.looks = r.looks(c, flagsOf(c), m.deps)
 			}
 			mu.Lock()
