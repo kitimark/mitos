@@ -25,6 +25,8 @@ structure Served where
   fn : String
   scope : List Frame
   makers : List String := []
+  /-- A router that stands there, and no function. -/
+  router : Option Name := none
 
 structure Inside where
   ways : Ways
@@ -76,6 +78,10 @@ def Inside.at' (I : Inside) (base : List Name) : Nat → List Frame → List Str
     if base.contains p then return [{ fn := "", scope := [], makers }]
     if (← get) == 0 then failure
     modify (· - 1)
+    -- A library's own handler, such as the page of a router for what is not there. Nothing of the project is in it.
+    if (let vs := I.ways.words.others p; !vs.isEmpty && vs.all (· == .obj Only.own 0)) then return [{ fn := "", scope := [], makers }]
+    -- Nobody puts anything there, such as a prefix of a router that has no handler.
+    if (I.ways.words.ans.place.contains p) && (I.ways.words.others p).isEmpty && (I.ways.words.texts p).isEmpty then return []
     match I.ways.params[p]? with
     | some (f, i) =>
       let some (args, outer) := Frame.find f scope | failure
@@ -83,7 +89,9 @@ def Inside.at' (I : Inside) (base : List Name) : Nat → List Frame → List Str
       I.at' base n outer makers a
     | none =>
       let idle := I.ways.idle p
-      let ds := (I.ways.defs.getD p []).filter fun | .copy a => !idle.contains a | _ => true
+      -- A part of an object that a row made for this call, such as the handler of a route.
+      let parts' (b : Name) (f : String) : List Name := (I.ways.words.others b).flatMap fun | .obj o _ => if (eachCall o || laterMade o) && I.ways.words.ans.place.contains (o.sub f) then [o.sub f] else [] | _ => []
+      let ds := (I.ways.defs.getD p [] ++ (I.ways.later.getD p []).map Def.copy).filter fun | .copy a => !idle.contains a | _ => true
       -- All that leads here has to be one of these.
       let sources := idle ++ ds.flatMap fun
         | .copy a => [a]
@@ -91,18 +99,24 @@ def Inside.at' (I : Inside) (base : List Name) : Nat → List Frame → List Str
         | .out c => match c.outs.idxOf? p with
           | some i => (match c.callee with | .known f => [f.text] | .value q => (I.ways.words.others q).filterMap (fun (v : Val) => match v with | .func f => some f.text | _ => none) | .method q m => (I.ways.words.others q).flatMap fun (v : Val) => match v with | .inst t => I.ways.methods t m.word | _ => []).filterMap fun (f : String) => (I.outs.getD f [])[i]?
           | none => []
+        | .load b f => parts' b f
         | _ => []
       if ds.isEmpty || !I.ways.whole p sources then failure
       return (← ds.mapM fun
         | .copy a => I.at' base n (if I.near p a then scope else []) makers a
         | .val (.func f) => pure [{ fn := f.text, scope, makers }]
-        | .val (.inst t) => pure ((I.serve t).map fun f => { fn := f, scope := [], makers })
+        | .val (.inst t) => match I.serve t with
+          -- Another value there says what it is. Alone it is a type whose way to serve is not in its own code, such as one with a router in it.
+          | [] => if ds.length > 1 then pure [] else failure
+          | fs => pure (fs.map fun f => { fn := f, scope := [], makers })
         -- As an object, this is the value that is there by its type, too.
         | .val (.obj ⟨_, " view", _⟩ _) => if ds.any fun | .val (.inst _) => true | _ => false then pure [] else failure
         -- A list of arguments.
-        | .val (.obj o k) => if k == 0 || o == Only.outside || Only.Name.isBox o || o.word == Only.viewWord then failure else
+        | .val (.obj o k) => if o.text.endsWith "› router" then pure [{ fn := "", scope := [], makers, router := some o }] else if k == 0 || o == Only.outside || Only.Name.isBox o || o.word == Only.viewWord then failure else
           return (← (List.range k).mapM fun i => I.at' base n (if I.near p o then scope else []) makers (o.sub s!"[{i}]")).flatten
         | .val (.text _) | .val (.mix _) => pure []
+        | .load b f => if (I.ways.words.others b).isEmpty || (I.ways.words.others b).any fun | .obj o _ => !(eachCall o || laterMade o) | _ => true then failure else
+          return (← (parts' b f).mapM fun a => I.at' base n scope makers a).flatten
         | .out c => do
           let some i := c.outs.idxOf? p | failure
           let into (f : String) (scope' : List Frame) : StateT Nat Option (List Served) := do
@@ -110,7 +124,14 @@ def Inside.at' (I : Inside) (base : List Name) : Nat → List Frame → List Str
             I.at' base n (.call f c.args scope :: scope') (f :: makers) o
           match c.callee with
           | .known f => into f.text []
-          | .value q => return (← (← I.at' base n scope [] q).mapM fun (m : Served) => into m.fn m.scope).flatten
+          | .value q =>
+            if (I.ways.defs.getD q []).any (fun | .load .. => true | _ => false) then
+              -- What a router keeps, such as its middleware. Each function that can be there is looked at, without what it has from a call around it.
+              let vs := I.ways.words.others q
+              if vs.isEmpty || vs.any (fun | .func _ => false | _ => true) then failure
+              return (← vs.mapM fun | .func f => into f.text [] | _ => pure []).flatten
+            else
+              return (← (← I.at' base n scope [] q).mapM fun (m : Served) => into m.fn m.scope).flatten
           -- Each type that can be there has its own method, and all of them are looked at.
           | .method q m =>
             let vs := (I.ways.words.others q).filter fun | .obj o _ => o.word != Only.viewWord | _ => true
@@ -172,12 +193,74 @@ def Inside.around (I : Inside) (route : String) : StateT Nat Option (List Served
 /-- The handlers of a route that gets these, by the calls around it, and the middleware before them, if it is known where each of it hands the request on. -/
 def Inside.handlers (I : Inside) (scope : List Frame) (places : List Name) (routes : List String) : Option (List Served) × List String :=
   let found : StateT Nat Option (List Served × List String) := do
-    I.behind [] 8 (← places.mapM fun g => I.at' [] 40 scope [] g).flatten
+    let (hs, through) ← I.behind [] 8 (← places.mapM fun g => I.at' [] 40 scope [] g).flatten
+    -- A router has its own routes.
+    if hs.any (·.router.isSome) then failure else return (hs.filter (·.fn != ""), through)
   match (found.run' stepsAtMost).filter (!·.1.isEmpty) with
   | none => (none, [])
   | some (hs, through) => match (routes.mapM I.around).run' stepsAtMost with
     | none => (some hs, [])
     | some more => (some (hs ++ more.flatMap (·.1)), (through ++ more.flatMap (·.2)).eraseDups)
+
+/-! ### Which request a router gets
+
+`log(r)` and `log(sub)` are one function around two routers, so each of them would get the requests of both. Here each request is followed from where somebody hands it to a handler. -/
+
+/-- Calls that hand a request to a handler, other than in the middle of such a way: what gets it, the request, and the function with the call. -/
+def Inside.entries (I : Inside) : List (Name × Name × String) :=
+  (I.calls.toList.flatMap fun (f, cs) =>
+    let on := (I.next f).map (·.1)
+    cs.filterMap fun c =>
+      let request := c.args.getLast?.filter fun r => (I.ways.words.others r).any fun | .obj o _ => o.text.endsWith "› request" | _ => false
+      match c.callee, request with
+      | .value q, some r => if on.contains q then none else some (q, r, f)
+      | .method q m, some r => if on.contains q || !(m.word == "ServeHTTP" || m.word == ofProject "ServeHTTP") then none else some (q, r, f)
+      | _, _ => none).eraseDups
+
+/-- Does this function hand on the very request that it got? -/
+def Inside.same (I : Inside) (f : String) : Bool :=
+  let ps := I.params.getD f []
+  let mine (a : Name) : Bool := ps.contains a || (let ds := I.ways.defs.getD a []; !ds.isEmpty && ds.all fun | .copy b => ps.contains b | _ => false)
+  let on := (I.next f).map (·.1)
+  (I.calls.getD f []).all fun c => match c.callee with
+    | .value q | .method q _ => !on.contains q || c.args.getLast?.any mine
+    | _ => true
+
+/-- The routers that get the request of this entry, and the middleware before them. -/
+def Inside.led (I : Inside) (q : Name) (f : String) : Option (List Name × List String) :=
+  -- A row puts its middleware around a handler in a loop, `h = around(h)`. Then this begins at the handler itself, and the middleware is followed by itself.
+  let loop := (I.ways.defs.getD q []).any fun | .out c => c.args.contains q | _ => false
+  let from' := if loop then (I.ways.defs.getD q []).filterMap fun | .copy a => some a | _ => none else [q]
+  let go : StateT Nat Option (List Name × List String) := do
+    let (hs, through) ← I.behind [] 8 (← from'.mapM fun p => I.at' [] 40 [] [] p).flatten
+    let (others, more) ← if loop then I.around f else pure ([], [])
+    return ((hs ++ others).filterMap (·.router), (through ++ more).eraseDups)
+  (go.run' stepsAtMost).filter fun (_, through) => through.all I.same
+
+/-- What is known of the requests: each router with the ones that it gets, and the middleware for which this is all. -/
+structure Led where
+  pairs : HashMap String (List Name) := ∅
+  through : HashSet String := ∅
+
+def Inside.requests (I : Inside) : Led := Id.run do
+  let mut pairs : HashMap String (List Name) := ∅
+  let mut through : HashSet String := ∅
+  let mut open' : List String := []
+  for (q, r, f) in I.entries do
+    match I.led q f with
+    | some (routers, fs) =>
+      through := through.insertMany fs
+      for o in routers do pairs := pairs.alter o.text fun x => some (r :: x.getD [])
+    | none => open' := ((I.ways.words.others q).filterMap fun | .func g => some g.text | .inst t => (I.serve t).head? | _ => none) ++ open'
+  -- What a request that is not followed can come to has the requests of all.
+  let mut seen : HashSet String := ∅
+  repeat
+    let g :: more := open' | break
+    open' := more
+    unless seen.contains g do
+      seen := seen.insert g
+      for (q, _) in I.next g do open' := ((I.ways.words.others q).flatMap fun | .func g => [g.text] | .inst t => I.serve t | _ => []) ++ open'
+  return { pairs, through := through.filter (!seen.contains ·) }
 
 /-- Does this function call nobody but the one that it got in this very call? Then each caller says by itself where it goes on. A handler that it keeps in a variable can be the one
 of another call. -/

@@ -104,7 +104,7 @@ func (r *reader) texts() {
 				}
 				in(m.info[n.base].list, "", 0)
 				r.spans[f] = append(r.spans[f], span{first: n.line, last: last, name: t, kind: "type", word: lastPart(s)})
-			case n.kind == "variable" && n.def && m.vars[id] != "":
+			case n.kind == "variable" && n.def && n.name != "" && m.vars[id] != "": // a text in the code has a note and no name
 				v := x.symbol(m.vars[id])[0]
 				know(v, f, n.line, "var", m.shown(id))
 				if d := m.info[n.decl]; d.line > 0 {

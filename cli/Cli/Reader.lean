@@ -1,5 +1,6 @@
 module
 
+public import Cli.GoMod
 public import Cli.Found
 public import Cli.Passed
 public import Cli.Store
@@ -43,7 +44,7 @@ structure Reader where
   fits : Bool := false
 
 /-- Between a declaration of Lean and a function of C. No reader has one by itself, and nobody has to miss it. -/
-def crossing : List String := ["calls", "calls Lean"]
+def crossing : List String := ["calls", "calls Lean", "runs Lean"]
 
 def readers : List Reader := [
   { name := "go", file := "go.mod", rels := ["uses", "can-be", "takes", "sends", "serves", "forwards"] ++ crossing
@@ -117,6 +118,7 @@ def readers : List Reader := [
     web := some ("\\bfetch\\b|\\bfetchEventSource\\b|\\bEventSource\\b|XMLHttpRequest|WebSocket|sendBeacon|new Request\\b|superagent|axios|[\"'](ky|got|undici|node-fetch|cross-fetch|isomorphic-fetch|" ++
       "ofetch|openapi-fetch|wretch|needle|request|phin|bent|tus-js-client|express|fastify|koa|koa-router|@koa/router|hono(/[^\"']*)?|@hono/[^\"']*|@?hapi(/hapi)?|restify|polka|h3|itty-router|elysia|next|@nestjs/(common|core)|@trpc/server(/[^\"']*)?)[\"']|[\"'](node:)?https?2?[\"']|(\\$|jQuery)\\.(ajax|get|post|getJSON)\\b")
     source := [("alone.ts", include_str ".." / "readers" / "ts" / "alone.ts"),
+      ("behind.ts", include_str ".." / "readers" / "ts" / "behind.ts"),
       ("facts.ts", include_str ".." / "readers" / "ts" / "facts.ts"),
       ("files.ts", include_str ".." / "readers" / "ts" / "files.ts"),
       ("less.ts", include_str ".." / "readers" / "ts" / "less.ts"),
@@ -127,6 +129,7 @@ def readers : List Reader := [
       ("pen.ts", include_str ".." / "readers" / "ts" / "pen.ts"),
       ("project.ts", include_str ".." / "readers" / "ts" / "project.ts"),
       ("refs.ts", include_str ".." / "readers" / "ts" / "refs.ts"),
+      ("shape.ts", include_str ".." / "readers" / "ts" / "shape.ts"),
       ("start.sh", include_str ".." / "readers" / "ts" / "start.sh"),
       ("start.ts", include_str ".." / "readers" / "ts" / "start.ts"),
       ("steps.ts", include_str ".." / "readers" / "ts" / "steps.ts"),
@@ -244,12 +247,62 @@ private def unitsOfAll (rs : List Reader) (root : String) (onDisk : List String)
 def islands (rs : List Reader) : List (List Reader) := let (ts, rest) := rs.partition (·.name == "ts"); [rest, ts].filter (!·.isEmpty)
 
 /-- In Lean a declaration is a thing of its own kind, with relations of its own. What its compiled code runs is one of these, and a function of C is code. -/
-def kinds (lean other : String → Bool) : Fact → Fact
-  | .link u l => if l.rel != "uses" then .link u l else
-      .link u { l with rel := if lean l.src then (if other l.dst then "calls" else "runs") else if lean l.dst then "calls Lean" else l.rel }
-  | .hole u h => .hole u { h with rel := if h.rel == "uses" && h.src.name?.any lean then "runs" else h.rel }
-  | .name u rel n f note g s => .name u (if lean n then "computes" else rel) n f note g s
-  | f => f
+def kinds (lean other : String → Bool) : Fact → List Fact
+  | .link u l => if l.rel == "runs it" && lean l.dst then [.link u { l with rel := runsLean }] else if l.rel != "uses" then [.link u l] else
+      [.link u { l with rel := if lean l.src then (if other l.dst then "calls" else "runs") else if lean l.dst then "calls Lean" else l.rel }]
+  | .hole u h => if h.rel == "runs it" then [.hole u h, .hole u { h with rel := runsLean }] else [.hole u { h with rel := if h.rel == "uses" && h.src.name?.any lean then "runs" else h.rel }]
+  | .name u rel n f note g s => [.name u (if lean n then "computes" else rel) n f note g s]
+  | f => [f]
+
+/-- Of each unit that could not be read: its text with the modules of the project that it requires, if all of that is known, and the modules whose go.mod could not be read. -/
+private def unreadable (root : String) (onDisk : List String) (us : List Ir.Unit) : IO (List (String × Option (String × List String × List String) × List String)) := do
+  if us.isEmpty then return []
+  let folder (f : String) : String := "/".intercalate (f.splitOn "/").dropLast
+  let at_ (f : String) : System.FilePath := if f.startsWith "/" then f else s!"{root}/{f}"
+  let text (f : String) : IO (Option String) := do try return some (← IO.FS.readFile (at_ f)) catch _ => return none
+  let under (d f : String) : Bool := d == "" || f.startsWith (d ++ "/")
+  let goMods ← (onDisk.filter fun f => (f.splitOn "/").getLast! == "go.mod").filterMapM fun f => do return (← text f).map (folder f, ·)
+  let named := goMods.filterMap fun (d, t) => (modulePath t).map (d, ·)
+  let own := Std.HashSet.ofList (named.map (·.2))
+  -- In a go.work each module can come to each other one.
+  let together ← (onDisk.filter fun f => (f.splitOn "/").getLast! == "go.work").filterMapM fun f => do
+    let some t ← text f | return none
+    let ds := (t.replace "(" " ").replace ")" " " |>.splitOn "\n" |>.flatMap fun l => ((l.splitOn "//").headD "").splitOn " " |>.map (·.trimAscii.copy) |>.filter (·.startsWith ".")
+    return some (ds.filterMap fun d => named.lookup (let d := (d.dropPrefix? "./").elim "" (·.copy); if folder f == "" then d else if d == "" then folder f else s!"{folder f}/{d}"))
+  -- The compiler does not always name a file, and the path of a package says its folder.
+  let byPath (u : String) : List String :=
+    let fits := (named.filter fun (_, m) => u == m || u.startsWith (m ++ "/")).mergeSort fun a b => b.2.length ≤ a.2.length
+    match fits.head? with
+    | none => []
+    | some (d, m) =>
+      let rest := (u.drop (m.length + 1)).copy
+      let dir := if rest == "" then d else if d == "" then rest else s!"{d}/{rest}"
+      onDisk.filter fun f => f.endsWith ".go" && folder f == dir
+  us.mapM fun u => do
+    let files ← (unique (u.decls.map (·.file) ++ u.gaps.filterMap fun g => match g.at'.splitOn ":" with | f :: _ :: _ => some f | _ => none)).filterM fun f => (at_ f).pathExists
+    let files := if files.isEmpty then byPath u.name else files
+    let modules := files.filter fun f => f.endsWith "go.mod" || f.endsWith "go.work"
+    let paths ← modules.filterMapM fun f => do return (← text f).bind modulePath
+    let lost := (u.name, none, paths)
+    let some first := files.head? | return lost
+    if files.any (·.endsWith "go.work") then return lost
+    -- The module around it, and its go.mod.
+    let mut d := folder first
+    for _ in [0:40] do
+      if d == "" || (← (at_ s!"{d}/go.mod").pathExists) then break
+      d := folder d
+    let some goMod ← text (if d == "" then "go.mod" else s!"{d}/go.mod") | return lost
+    let some needs := requiresOf goMod | return lost
+    let inner := goMods.map (·.1) |>.filter fun e => e != d && under d e
+    let all := if modules.isEmpty then let ds := unique (files.map folder); onDisk.filter fun f => ds.contains (folder f) else onDisk.filter fun f => f.endsWith ".go" && under d f && !inner.any (under · f)
+    let texts ← (unique (files ++ all)).filterMapM text
+    -- Where the text of an import does not end, nobody knows what comes in.
+    let cut := texts.any fun t => (((t.splitOn "\nfunc ").headD "").splitOn "\"").length % 2 == 0
+    let mine := (modulePath goMod).toList
+    let near := (together.filter fun ms => mine.any ms.contains).flatten
+    if cut || first.startsWith "/" && !modules.isEmpty then return lost
+    let there := (texts.flatMap Ir.Blind.importsOf).filter fun p => !(byPath p).isEmpty
+    return (u.name, some ("\n".intercalate texts, unique (mine ++ needs.filter own.contains ++ near), there), paths)
 
 /-- What these found, solved as one program. A value can go from one language to another one. `direct`: with the tests. `names`: about who names what. `alone`: nobody else
 is read, so what is not known can be anything. -/
@@ -271,9 +324,9 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
       let asked := us.foldl (init := (∅ : Std.HashSet String)) fun m u => u.asked.foldl (fun m q => match q with | .file p => m.insert p | _ => m) m
       let others ← (onDisk.filter fun f => f.endsWith ".go" && !f.endsWith "_test.go" && !has.contains f).foldlM (init := (∅ : Std.HashSet String)) fun m f => do
         let text ← try IO.FS.readFile s!"{root}/{f}" catch _ => pure ""
-        -- A file that only imports has no declaration. One that the build leaves out says so, or its name has a system.
+        -- A file that only imports has no declaration. One that the build leaves out says so, or its name has a system, or it has C and nothing here compiles that.
         let parts := ((f.dropEnd 3).copy.splitOn "_").drop 1
-        if asked.contains f && !text.contains "//go:build" && !parts.any (["aix", "android", "darwin", "dragonfly", "freebsd", "illumos", "ios", "js", "linux", "netbsd", "openbsd", "plan9", "solaris",
+        if asked.contains f && !text.contains "//go:build" && !text.contains "import \"C\"" && !parts.any (["aix", "android", "darwin", "dragonfly", "freebsd", "illumos", "ios", "js", "linux", "netbsd", "openbsd", "plan9", "solaris",
           "wasip1", "windows", "386", "amd64", "arm", "arm64", "loong64", "mips", "mips64", "mips64le", "mipsle", "ppc64", "ppc64le", "riscv64", "s390x", "wasm"].contains ·) then return m
         -- The imports stand before the first declaration, each in quotes.
         return ((text.splitOn "\nfunc ").headD "").splitOn "\"" |>.foldl (·.insert ·) m
@@ -283,7 +336,8 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
       -- `It.At(of int)` is `It.At` for one argument of the type.
       let shown (t : String) : String := (typed[t]?).getD <| match t.splitOn "(of " with
         | g :: r@(_ :: _) => s!"{typed.getD g g}(of {"(of ".intercalate r}"
-        | _ => t
+        -- `Run(f)` is the parameter of `Run`.
+        | _ => match t.splitOn "(" with | g :: r@(_ :: _) => (if t.endsWith ")" then typed[g]? else none).elim t (s!"{·}({"(".intercalate r}") | _ => t
       if names then
         -- What JavaScript gets to by a name that only a run knows, no checker says.
         -- A method that an interface only asks for is named if somebody has or calls it.
@@ -292,28 +346,17 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
         let by_ := if rs.any (·.name == "ts") then some "TypeScript" else none
         return Ir.forTests shown others read ++ Ir.placed us (Ir.named shown rels who directRefs by_ us) ++ Ir.callsFor calls shown (fun _ => []) (fun _ => []) (fun _ => []) us
       let disk := Std.HashSet.ofList onDisk
-      -- The text of what could not be read, by the folders of its files.
-      let folder (f : String) : String := "/".intercalate (f.splitOn "/").dropLast
-      let blind ← (us.filter fun u => u.gaps.any (·.src.text == "")).mapM fun u => do
-        let files := unique (u.decls.map (·.file) ++ u.gaps.map fun g => ((g.at'.splitOn ":").headD "")) |>.filter disk.contains
-        let folders := unique (files.map folder)
-        let texts ← (onDisk.filter fun f => folders.contains (folder f)).mapM fun f => try IO.FS.readFile s!"{root}/{f}" catch _ => pure ""
-        -- Of a module whose go.mod cannot be read nobody knows the folders, and where the text of an import does not end nobody knows what comes in.
-        let modules := files.filter fun f => f.endsWith "go.mod" || f.endsWith "go.work"
-        let paths := (← modules.mapM fun f => try IO.FS.readFile s!"{root}/{f}" catch _ => pure "").flatMap fun t => (t.splitOn "\n").filterMap fun l => (l.dropPrefix? "module ").map fun r => r.trimAscii.copy
-        let cut := texts.any fun t => (((t.splitOn "\nfunc ").headD "").splitOn "\"").length % 2 == 0
-        return (u.name, (if files.isEmpty || !modules.isEmpty || cut then none else some ("\n".intercalate texts)), paths)
+      let blind ← unreadable root onDisk (us.filter fun u => u.gaps.any (·.src.text == ""))
       let paths := blind.flatMap (·.2.2)
       let blind := Std.HashMap.ofList (blind.map fun (u, t, _) => (u, t))
-      let spells (u w : String) : Bool := match blind[u]? with | some (some text) => text.contains w | _ => true
-      let s ← Ir.solved alone disk.contains spells (fun u => paths.any fun p => u == p || u.startsWith (p ++ "/")) shown (rels ++ Ir.Program.libraryRels) who walkRefs us
+      let s ← Ir.solved alone disk.contains (fun u => (blind[u]?).join) (fun u => paths.any fun p => u == p || u.startsWith (p ++ "/")) shown (rels ++ Ir.Program.libraryRels) who walkRefs us
       unless s.ok do throw (.userError "the check refuses the answer")
       -- What `It.At(of int)` can be, `It.At` can be too.
       -- A name of another language can begin in the same way.
       let programs := if rs.length == 1 then Ir.programs shown (["uses", "can-be", "takes"] ++ Ir.Program.libraryRels) us else []
       let of (f : String → Bool) := Std.HashSet.ofList (us.flatMap fun u => u.decls.filterMap fun d => if f d.file then some (shown d.name.text) else none)
       let (lean, other) := if rs.any (·.name == "lean") then (of (·.endsWith ".lean"), of fun f => f != "" && !f.endsWith ".lean") else (∅, ∅)
-      let found := if lean.isEmpty then s.facts else s.facts.map (kinds lean.contains other.contains)
+      let found := if lean.isEmpty then s.facts else s.facts.flatMap (kinds lean.contains other.contains)
       let alone := (us.filter (·.alone)).map (·.name)
       return (if alone.length < 2 then [] else [.alone ["uses", "can-be", "takes"] alone]) ++ found ++ Ir.forTests shown others read ++ programs ++ Ir.callsFor calls shown s.vals s.lent s.fits us ++ found.filterMap fun
         | .link u l => if l.rel == "takes" then (genericOf l.src).map fun g => .link u { l with src := g } else none
@@ -327,11 +370,11 @@ private def readOne (told : List (Reader × String × KeptUnits)) (alone : Bool)
     return (rels, ← IO.ofExcept (Found.ofFacts (grounded facts ++ holes)))
   catch e => return (rels, .fail "reader" name rels (((toString e).take 600).copy))
 
-/-- What all of these found. In a question about names nothing runs, so each language stands for itself. -/
-def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (direct names : Bool) : IO (List (List String × Found)) := do
+/-- What all of these found. In a question about names nothing runs, so each language stands for itself. `others`: more languages are here, and the question does not come to them. -/
+def readCore (rs : List Reader) (root : String) (onDisk calls : List String) (direct names : Bool) (others : Bool := false) : IO (List (List String × Found)) := do
   let (told, failed) ← unitsOfAll rs root onDisk direct
   let parts := if names then told.map ([·]) else (islands (told.map (·.1))).map fun rs => told.filter fun t => rs.any (·.name == t.1.name)
-  let running ← parts.mapM fun p => IO.asTask (prio := .dedicated) (readOne p (rs.length == 1) root onDisk calls direct names)
+  let running ← parts.mapM fun p => IO.asTask (prio := .dedicated) (readOne p (rs.length == 1 && !others) root onDisk calls direct names)
   return (← running.mapM fun t => do IO.ofExcept (← IO.wait t)) ++ failed
 
 /-- What one reader finds for a walk, by itself. -/

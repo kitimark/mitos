@@ -67,7 +67,15 @@ def calm : List String :=
     "logf", "sinf", "cosf", "tanf", "floorf", "ceilf", "roundf", "truncf", "fmodf", "fabsf", "setbuf", "setvbuf", "clearerr", "fputs_unlocked", "getc_unlocked",
     "putc_unlocked", "ungetc", "__errno_location", "__ctype_b_loc", "__ctype_tolower_loc", "__ctype_toupper_loc", "__isoc23_strtol", "__isoc23_strtoul",
     "__isoc23_strtoll", "__isoc23_strtoull", "__isoc23_sscanf", "__isoc23_fscanf", "__printf_chk", "__fprintf_chk", "__sprintf_chk", "__snprintf_chk", "__vfprintf_chk",
-    "__vsnprintf_chk", "__stack_chk_fail"]
+    "__vsnprintf_chk", "__stack_chk_fail",
+    -- jemalloc too, whose names begin with `je_`
+    "open64", "openat", "creat", "closedir", "rewinddir", "dirfd", "ftello64", "fseeko64", "truncate64", "sync_file_range", "posix_fadvise", "posix_fadvise64",
+    "posix_fallocate", "fallocate", "mkostemp", "mkostemp64", "inet_ntop", "inet_pton", "inet_addr", "inet_ntoa", "inet_aton", "getaddrinfo", "freeaddrinfo",
+    "gai_strerror", "getnameinfo", "atoll", "ffs", "llrint", "llroundl", "regfree", "regerror", "globfree", "globfree64", "backtrace", "backtrace_symbols_fd",
+    "execve", "execv", "execvp", "poll", "ppoll", "select", "pselect", "ctime_r", "asctime_r", "tzset", "setitimer", "timer_gettime", "timer_settime", "openlog",
+    "closelog", "syslog", "clearenv", "pthread_setcancelstate", "pthread_setcanceltype", "pthread_attr_getstacksize", "sched_setaffinity",
+    "__libc_current_sigrtmin", "__libc_current_sigrtmax", "malloc_usable_size", "je_malloc_usable_size", "je_free", "je_sdallocx", "je_dallocx", "je_nallocx",
+    "je_sallocx", "je_free_with_usize", "regcomp", "regexec"]
 
 /-- They call nothing that they get, and hand it to nobody. `write` and `read` are not here: what one of them gives away can come back by the other one. -/
 def quiet : List Row :=

@@ -122,6 +122,9 @@ structure Found where
   /-- Why it read nothing at all. -/
   failed : Option String := none
 
+/-- A library runs a function of Lean. With Go or C beside it, a name is of one of them, and the relation says of which. -/
+def runsLean := "runs Lean"
+
 /-- How the name of something begins that code outside of the project got. -/
 def libraryHead := "what a library got: "
 /-- Whether this is code of a library of which nobody knows what it runs. What a row says of one is known, and its name has this sign after the head. -/

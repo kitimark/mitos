@@ -108,9 +108,6 @@ theorem covered_fst (needs : List Need) : (covered needs).map (·.1) = needs := 
   rw [covered_eq, List.map_map]
   exact (List.zipIdx_map_fst ..)
 
-private theorem parted {α : Type} (p : α → Bool) (l : List α) : ((l.partition p).1 ++ (l.partition p).2).Perm l := by
-  rw [List.partition_eq_filter_filter]; exact List.filter_append_perm p l
-
 /-- What is run is what has no stand-in. -/
 theorem Reply.plan_all (r : Reply) :
     r.plan.all.Perm (((covered r.needs).filter (!·.2.isSome)).map (·.1)) := by

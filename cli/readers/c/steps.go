@@ -1832,9 +1832,13 @@ func (w *writer) calls(x *instr, to Name, has bool) {
 		}
 		return
 	}
+	named := ""
 	if lib && has && (x.fn.name == "dlsym" || x.fn.name == "dlvsym") && len(x.args) > 1 {
+		if s := w.text(x.args[1]); s != "" && !slices.ContainsFunc(w.r.failed, func(o *module) bool { return o.words[s] }) {
+			named = fmt.Sprintf("%s(%q)", x.fn.name, s) // no other name, so it is a function of its own, and the row of dlsym is not for it
+		}
 		if s := w.text(x.args[1]); s != "" && w.isOwn(s) {
-			for _, n := range w.symbol(s) { // it can be one of another library too, and the row says that
+			for _, n := range w.symbol(s) { // it can be one of another library too, and the call says that
 				w.is(to, Val{IsVal: ValFunc, Func: n})
 			}
 		}
@@ -1850,6 +1854,9 @@ func (w *writer) calls(x *instr, to Name, has bool) {
 		c := c
 		if lib && f.Text == "syscall" && len(x.args) > 0 && x.args[0].kind == 'c' { // each number is a function of its own
 			f.Text = fmt.Sprintf("syscall(%d)", x.args[0].num)
+		}
+		if named != "" {
+			f.Text = named
 		}
 		c.Callee, c.Outs = Callee{Known: f}, outs
 		if f.Unit == "" { // a library can write what it gets the address of
