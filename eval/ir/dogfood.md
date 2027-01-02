@@ -106,11 +106,32 @@ Beside the table: `ask is_def_eq_core --to instantiate_rev` in Lean gave a way o
 - A walk in a compiler leads to a third of it or more, and that is mostly true. The short ways to ask are `--direct`, `--to` and `--in`.
 - `uses` of a field does not mark who writes it.
 - A walk over Go's compiler takes 7 GB and more, so two at once do not fit into 16 GB.
-- Of the 48 stored questions about Go, each `--direct` one that was printed (28) named all that it should. 16 of them are open now and were complete before, for the same few files that the reader
-  cannot read. GOCHANGE The first two walks gave nothing in 10 minutes and took up to 11.4 GB.
-- argo-cd answers since the core stops after 20 million facts, but the first question takes 21 minutes, and it needs 65 million. So 7 of its 12 stored questions lack names that they had, and say
-  that this part is too large. Three about operations gave nothing in 4 to 10 minutes.
+- Of the 48 stored questions about Go, the 34 `--direct` ones were asked again. 104 of 189 names are there and right, none is said to be missing, and no answer is complete. Before, 16 were complete, and 26
+  names were known to be no users. The reason is C: about 70 of Go's own test files of C need a header of Windows, macOS or `cgo`, and a file of C that does not compile can name anything, so it opens
+  each question about Go too. But C can only name a function of Go that has `//export`. Who assembles the answers could use that. The walks were not asked again: one took up to 11.4 GB.
+- argo-cd needs 20 minutes for one question, also for a later one. 18 of them are `operations`: who sends and serves what.
 - When `mitos` is stopped, a reader in Node that is busy goes on. Three of them ran for an hour here.
+
+**Do large programs end now that the core stops after 20 million facts?** One run each, 2 January 2027, 4 processors and 16 GB. Tests ran beside most of them, so the seconds are too high. Memory is the
+highest sum of mitos and its readers, without Clang and without `go build`.
+
+| Question | Seconds | Memory | The answer |
+|---|---|---|---|
+| redis, built: `ask aeProcessEvents`, the first question | 412 | 4.3 GB | 7 names that the code writes, 4,863 less sure. True for the event loop, which runs any handler, but too long to read. Cut, and it says so |
+| `ask dictAdd --back` | 814, and 337 after the repair below | 4.3 GB | 400 names that the code writes, 4,506 less sure. Cut, and too long |
+| `ask aeProcessEvents --direct` | 134, and 15 after it | 2.0 GB | **right and useful**: 25 names with their lines, and it says that five calls of a value are not looked at |
+| sqlite: `ask sqlite3_step`, the first question | 73 | 2.0 GB | 4,443 names. Not cut (7.6 million facts) |
+| `ask sqlite3_step --to sqlite3VdbeExec` | 71 | 2.1 GB | **right and useful**: 2 steps, each with its line |
+| argo-cd: `ask NewApplicationDiffCommand`, the first question | 1,350 | 7.6 GB | 3 names that the code writes, 9,274 less sure. Cut |
+| `ask ApplicationService/List --back` | 1,220 | 4.1 GB | 7 names, and the commands that call it through a client are not there. Cut, and it says so |
+| TypeScript: `uses checkGrammarModifiers`, the first question | 64 | 2.9 GB | **right**: 16 of 16 places |
+| `ask scanner.createScanner --back` | 1,158 | 4.7 GB | 3,253 names that the code writes, 8,202 less sure. Cut, but late: after 80 million facts, and it was solved twice, 9 minutes each |
+
+So each one ends, and where it is cut it says that more can be missing. What helps an agent in such a program is `uses`, `--direct` and `--to`. A walk without an end is true and too long.
+
+**Why redis did not end before.** To ask make what it would do (`make -n`) makes `src/Makefile.dep` again, so each reading found a changed file and read all again, and after three times the answer was
+lost. The reader puts the file back now, and files that do change each time are an open place and no failure. `lake` puts Lean's own `clang` first, which has no C++ library, so the reader takes the next
+one that is whole.
 
 **Repaired on the way:** a method of C++ with an overload was not found by its name ("nothing is named T.check. Named alike: T.check"). A direct call of one was graded as if it went through an
 interface. And the value of a field in its class was put at that line of the wrong file.
