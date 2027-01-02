@@ -139,5 +139,16 @@ def leanRuns : Suite where
     h.case "what the compiler makes of a function is that function" do
       let all := (← reached (← h.answer 0 ["ask", "declaration:target", "--back"])).filter (·.any fun c => c == '#')
       expectEq "no other name" all []
+    -- C finds a function of Lean by a name that only the run makes. The hole starts at code, and it can end at a declaration.
+    let n ← c.project "by-name" [("lean-toolchain", ← IO.FS.readFile (c.cli / "lean-toolchain")), (".gitignore", ".lake/\nlake-manifest.json\n"), ("mitos.toml", "use = [\"lean\", \"grpc\"]\n"),
+      ("lakefile.toml", "name = \"h\"\ndefaultTargets = [\"H\"]\n[[lean_lib]]\nname = \"H\"\n"),
+      ("H.lean", "@[export l_target] def target (n : UInt32) : UInt32 := n + 41\n@[extern \"c_run\"] opaque run (n : UInt32) : UInt32\ndef main : IO Unit := IO.println (run 1)\n"),
+      ("h.c", "#define _GNU_SOURCE\n#include <dlfcn.h>\ntypedef unsigned (*fn)(unsigned);\nunsigned c_run(unsigned n) { char s[9] = \"l_targe\"; s[7] = 't'; fn f = (fn)dlsym(RTLD_DEFAULT, s); return f ? f(n) : 7; }\n"),
+      ("compile_commands.json", "[{\"directory\": \".\", \"file\": \"h.c\", \"command\": \"clang -c h.c\"}]\n")]
+    discard <| must n.dir "lake" #["build"]
+    n.case "what is not known in C can be a declaration of Lean" do
+      let why := "h.c:4 calls something that is not known: a function by its name"
+      openFor (← n.answer 3 ["ask", "declaration:target", "--back"]) why
+      openFor (← n.answer 3 ["ask", "declaration:main", "--to", "declaration:target"]) why
 
 end CliTest.Suite
