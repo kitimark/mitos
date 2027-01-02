@@ -718,7 +718,8 @@ def solved (most : Nat) (last : Bool) (alone : Bool) (mine : String → Bool) (t
   -- **A library that calls something has it from the project, or from outside.** The first is a place that nobody knows. The second can only be if somebody is there, so it is a hole of its own.
   let theirs := S.goes.fold (init := (∅ : HashMap String (String × Bool))) fun m (a, b, w) =>
     if b == Program.dark && w.endsWith libraryGives then m.insert (P.says a w) ((w.dropEnd libraryGives.length).copy ++ " calls a function that code outside of the project gives", here.contains w) else m
-  let byLibrary := HashMap.ofList (P.counts.map fun n => (Program.away n, ((Program.away n).replace "code outside of the project can have" "a library has from the project", lent.filter (Program.fitting P.sizes n))))
+  let fitters := Program.Fitters.of P.sizes lent
+  let byLibrary := HashMap.ofList (P.counts.map fun n => (Program.away n, ((Program.away n).replace "code outside of the project can have" "a library has from the project", fitters.get n)))
   let facts := if out.isEmpty || given.isNone then facts else fromLibrary theirs byLibrary shown (if rels.contains "can-be" then "can-be" else "uses") facts
   -- A file that the build leaves out by a tag of the project can put only what it names into such a place, or a method. A person can say whether the build uses the tag.
   let tagged := (facts.foldl (init := (∅ : HashMap String String)) fun m f => match f with
@@ -847,7 +848,8 @@ def solved (most : Nat) (last : Bool) (alone : Bool) (mine : String → Bool) (t
         todo := (parts o ++ valsOf S o).eraseDups ++ todo
       | _ => pure ()
     return (wide, Told.once ps)
-  let reaches := HashMap.ofList (blind.filterMap fun u => (Blind.reach textOf units handed u).map (u.name, ·))
+  let imported := HashMap.ofList (blind.filterMap fun u => (textOf u.name).map fun (t, _, _) => (u.name, Blind.importsOf t))
+  let reaches := HashMap.ofList (blind.filterMap fun u => (Blind.reach imported textOf units handed u).map (u.name, ·))
   let homeOf := if blind.isEmpty then ∅ else HashMap.ofList (us.flatMap fun u => u.fns.flatMap fun F => [(F.name.text, F.name.unit), (shown F.name.text, F.name.unit)])
   let canCall (u : String) := s!"what {u} can call"
   let (blank, more') := if blind.isEmpty then ([], []) else
