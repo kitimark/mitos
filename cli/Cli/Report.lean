@@ -70,6 +70,8 @@ structure Report where
   /-- Where a value is called, which the question left out, since it is about names. -/
   values : List String := []
   basis : List String := []
+  /-- Shorter questions, if the answer is very long. -/
+  shorter : List String := []
 
 /-- Each once with how often it is there, the most frequent first. -/
 def counted (xs : List String) : List (String × Nat) :=
@@ -105,7 +107,7 @@ def Report.next (r : Report) : List String :=
   let lacks := (r.alone.map (·.lacks)).or r.lacks
   let rules := (unique ((lacks.map fun l => (l.opens ++ l.cites).map (·.rule.next)).getD [])).filter (· != "")
   let places := ((lacks.map fun l => l.opens.flatMap (·.reasons)).getD []).length
-  rules ++ if [.reaches, .reachedFrom].contains r.asks && places > manyPlaces then [s!"if it is about one other name, `mitos ask {if r.asks == .reaches then "<this> --to <other>" else "<other> --to <this>"}` says yes, no or unknown, and shows the way"] else []
+  rules ++ if !r.shorter.isEmpty then [s!"shorter: {"; ".intercalate r.shorter}"] else if [.reaches, .reachedFrom].contains r.asks && places > manyPlaces then [s!"if it is about one other name, `mitos ask {if r.asks == .reaches then "<this> --to <other>" else "<other> --to <this>"}` says yes, no or unknown, and shows the way"] else []
 
 /-- A line that is not longer than this. -/
 private def cutLine (all : Bool) (l : String) : String :=

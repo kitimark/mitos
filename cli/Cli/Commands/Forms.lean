@@ -31,8 +31,10 @@ structure Row where
   head : Head
   deep : Nat := 0
   members : Nat := 0
+  /-- Functions right inside of it, if it is long. -/
+  inside : Nat := 0
 
-instance : Inhabited Row := ⟨⟨[], { name := "", file := "", first := 0, last := 0 }, ⟨0, "", "", ""⟩, 0, 0⟩⟩
+instance : Inhabited Row := ⟨⟨[], { name := "", file := "", first := 0, last := 0 }, ⟨0, "", "", ""⟩, 0, 0, 0⟩⟩
 
 /-- A name without what the place says already: the folder in Go, and the file in TypeScript. -/
 def shortName (d : Decl) : String :=
@@ -42,6 +44,11 @@ def shortName (d : Decl) : String :=
 
 /-- Whether this is worth a line though it has no name: a test in TypeScript. -/
 private def isTest (d : Decl) : Bool := ["describe", "it", "test"].any fun w => d.name.startsWith (w ++ "(") || d.name.startsWith (w ++ ".")
+
+/-- What is right inside of `d`, and not inside of one that is there itself. -/
+def rightIn (d : Decl) (ds : List Decl) : List Decl :=
+  let here := (ds.filter fun e => e.kind == .inner && d.first ≤ e.first && e.last ≤ d.last && e.place != d.place).mergeSort fun a b => a.first < b.first || a.first == b.first && a.last ≥ b.last
+  (here.foldl (init := ((#[] : Array Decl), 0)) fun (out, to) e => if e.first > to then (out.push e, e.last) else (out, to)).1.toList
 
 /-- One row for each place, in the order of the file. `all` also has members and what has no name. -/
 def rowsOf (ds : List Decl) (text : Array String) (all : Bool) : List Row := Id.run do
@@ -76,9 +83,9 @@ structure Parsed where
   text : Array String := #[]
   decls : List Decl := []
 
-/-- Parse these files. With `langs` only files of these languages. -/
-def parse (root : String) (files : List String) : IO (List Parsed × List String) := do
-  let read ← declsOf root files
+/-- Parse these files. With `inner` there are the functions inside of others too. -/
+def parse (root : String) (files : List String) (inner : Bool := false) : IO (List Parsed × List String) := do
+  let read ← declsOf root files "" inner
   let by_ := read.decls.foldl (init := (∅ : Std.HashMap String (Array Decl))) fun m d => m.insert d.file ((m.getD d.file #[]).push d)
   let out ← files.filterMapM fun f => do
     let .ok text ← (IO.FS.readFile s!"{root}/{f}").toBaseIO | return none
