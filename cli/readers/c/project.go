@@ -156,9 +156,13 @@ func (r *reader) saved() func() {
 		at   time.Time
 		mode fs.FileMode
 	}
-	was := map[string]old{}
+	was, folders := map[string]old{}, map[string]old{}
 	for _, f := range r.recipes {
 		p := filepath.Join(r.root, f)
+		d := filepath.Dir(p)
+		if i, err := os.Stat(d); err == nil {
+			folders[d] = old{[]byte(within(d)), i.ModTime(), i.Mode()}
+		}
 		if i, err := os.Lstat(p); err == nil && i.Mode().IsRegular() {
 			if b, err := os.ReadFile(p); err == nil {
 				was[p] = old{b, i.ModTime(), i.Mode()}
@@ -174,7 +178,23 @@ func (r *reader) saved() func() {
 				os.Chtimes(p, o.at, o.at)
 			}
 		}
+		// A folder with the same names as before is as before.
+		for d, o := range folders {
+			if within(d) == string(o.text) {
+				os.Chtimes(d, o.at, o.at)
+			}
+		}
 	}
+}
+
+// within gives the names in a folder.
+func within(dir string) string {
+	es, _ := os.ReadDir(dir)
+	var ns []string
+	for _, e := range es {
+		ns = append(ns, e.Name())
+	}
+	return strings.Join(ns, "\x00")
 }
 
 var compiler = regexp.MustCompile(`(^|/)([a-z0-9_]+-)*(cc|gcc|g\+\+|c\+\+|clang|clang\+\+)(-[0-9.]+)?$`)
