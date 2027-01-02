@@ -441,6 +441,7 @@ def reader : Suite where
     expectEq "a unit with a file is" (unit (link ++ done ++ asked "a.go")) (some [])
     refused "a question of a new kind" ("{\"asked\":\"moon\"}\n" ++ done) "nobody can ask for a moon"
     refused "a question with a field too many" ("{\"asked\":\"file\",\"path\":\"a\",\"at\":\"b\"}\n" ++ done) "has `at`"
+    expectEq "each word of a line in which Go gives a symbol" (symbolsOfGo "//export Save\n//go:linkname now a/b.time_now\nC.twice\n") ["Save", "now", "a/b.time_now", "time_now", "C.twice", "twice"]
     expectEq "files that change each time are a hole in each relation, and not a failure" (((Found.ofFacts (unsettled "go" ["r", "q"] ["file a"])).toOption.map fun f => f.holes.map (·.rel))) (some ["r", "q"])
     let f := Found.fail "reader" "go" ["r", "q"] "gone"
     expectEq "a reader that failed is a hole in each relation" (f.holes.map (·.rel)) ["r", "q"]

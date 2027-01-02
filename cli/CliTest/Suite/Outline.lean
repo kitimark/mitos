@@ -165,6 +165,19 @@ def outline_ : Suite where
       ("c.go", "package main\n\n/*\nextern void Save(void);\nvoid run(void) { Save(); }\n*/\nimport \"C\"\n")]
     g.case "C in a Go file, and no file of C" do
       let r ← g.run ["ask", "app.start", "--to", "app.Save"]; r.says ["not known", "c.go has C in it (import \"C\"), and it is not read since the project has no file of C"]
+    -- C names a function of Go only by a symbol that Go gives it.
+    let h ← c.project "brokenC" [("go.mod", "module x.test/app\n\ngo 1.25\n"), ("main.go", "package main\n\n// int twice(int);\nimport \"C\"\n\n//export Save\nfunc Save() {}\n\nfunc hidden() {}\n\nfunc other() {}\n\nfunc main() { hidden(); other(); C.twice(1) }\n"),
+      ("c/lost.c", "#include \"made.h\"\nvoid lost(void) { ANY(); }\n"), ("c/twice.c", "int twice(int x) { return 2 * x; }\n")]
+    h.case "C that does not compile opens only what it can name in Go" do
+      for q in [["uses", "app.hidden"], ["ask", "app.hidden", "--back", "--direct"]] do let r ← h.run q; r.code? 0; r.says ["missing: none"]; r.silent "does not compile"
+      for n in ["app.Save", "twice"] do let r ← h.run ["ask", n, "--back", "--direct"]; r.says ["missing: can be", "c/lost.c:1 it does not compile"]
+      -- A name for the linker gets to a symbol that C has no word for.
+      h.write "c/asm.c" "#include \"made.h\"\nextern void f(void) __asm__(\"main.hidden\");\nvoid run(void) { f(); }\n"
+      let r ← h.run ["ask", "app.hidden", "--back", "--direct"]; r.says ["missing: can be", "c/asm.c:1 it has __asm__ and does not compile"]; r.silent "c/lost.c"
+      let r ← h.run ["ask", "app.other", "--back", "--direct"]; r.code? 0; r.says ["missing: none"]
+    h.case "Go that does not compile can name each function of C" do
+      h.write "bad/bad.go" "package bad\n\nfunc broken() { missing() }\n"
+      let r ← h.run ["ask", "twice", "--back", "--direct"]; r.says ["missing: can be", "bad does not compile"]
     let o ← c.project "overloads" [("a.h", "struct T {\n  int check(int a, int b);\n  int check(int a) { return a; }\n  bool eager = false;\n  T();\n};\n"),
       ("a.cpp", "#include \"a.h\"\nint T::check(int a, int b) { return check(a) + b; }\nT::T() {}\nint main() { T t; return t.check(1, 2); }\n")]
     o.case "two methods of C++ with one name" do
