@@ -98,6 +98,9 @@ def netClient : List Row :=
     let body : List Do := (match method with | some t => [.text (l "method") t] | none => []) ++ [.tell "sends HTTP" [if method.isSome then v "method" else a m, a url, no, no]]
     [{ row name body with more := true, results := 2 }]
   [("Get", "GET"), ("Head", "HEAD"), ("Post", "POST"), ("PostForm", "POST")].flatMap (fun (n, t) => send s!"net/http.{n}" (some t) 0 0 ++ send s!"(*net/http.Client).{n}" (some t) 0 1) ++
+  -- A browser goes on to the address, with GET but for a few codes that keep the method. So it is a request like any other, and the address says whether somebody here serves it.
+  [("net/http.Redirect", 2, true), ("net/http.RedirectHandler", 0, false), ("(*github.com/gin-gonic/gin.Context).Redirect", 2, true), ("(github.com/labstack/echo.Context).Redirect", 2, true)].map (fun (n, url, more) =>
+    { row n ((if more then [] else [.make out "handler"]) ++ [.text (l "method") "GET", .tell "sends HTTP" [v "method", a url, no, no]]) with more }) ++
   -- A program can hand such a request to its own router too, and then it comes to the root.
   (send "net/http.NewRequest" none 0 1 ++ send "net/http.NewRequestWithContext" none 1 2).map fun r => { r with body := r.body ++ [.make out "request", .text (l "root") "", to out " root" (v "root")] }
 
