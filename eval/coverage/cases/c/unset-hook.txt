@@ -6,3 +6,4 @@ void start(void) { if (hook) hook(); puts("x"); }
 == case
 form: a hook that is set only elsewhere
 true: no
+note: nobody here calls set, but it is no static function, so code that is not read can. That start runs before it is not followed
