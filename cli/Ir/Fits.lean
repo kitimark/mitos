@@ -116,9 +116,11 @@ def never (us : List Unit) : HashSet (Name × Name) := if !us.all whole then ∅
   asked.fold (init := ∅) fun no m =>
     match asks[((m.text.dropPrefix "(").dropSuffix s!").{m.word}").copy]? with
     -- A row calls a method by its word alone, as the library does through an interface. So it has to be one that a library asks for.
-    | none => if m.unit != "" || m.text != m.word || wanted.isEmpty then no else
-      (byWord.getD m.word []).foldl (init := no) fun no i => match form[i.fn]? with
-        | some h => if (wanted.getD m.word []).any fun (_, a) => same a h then no else no.insert (m, i.fn)
+    -- A word that no library asks for is one of the rows, and says nothing.
+    | none => match if m.unit == "" && m.text == m.word then wanted[m.word]? else none with
+      | none => no
+      | some forms => (byWord.getD m.word []).foldl (init := no) fun no i => match form[i.fn]? with
+        | some h => if forms.any fun (_, a) => same a h then no else no.insert (m, i.fn)
         | none => no
     | some want =>
       let (_, no) := (byWord.getD m.word []).foldl (init := ((∅ : HashMap String Bool), no)) fun (known, no) i =>
