@@ -160,6 +160,10 @@ private def Asking.named (a : Asking) (n : String) : IO (List Mitos.State × Boo
     let mods ← (a.w.files.filter fun f => (f.splitOn "/").getLast! == "go.mod").filterMapM fun (f : String) =>
       return (modulePath (← IO.FS.readFile (a.root / f))).map (·, folderOf f)
     let others := first (a.w.others (← a.homes) mods n)
+    -- Two with one name, as overloads in C++, are told apart by their place: `T.check@a.h:12`. Who asks does not know that.
+    let others := if !others.isEmpty || n.contains '@' then others else first <| (a.w.spots.filter fun (_, x) => match x.splitOn "@" with
+      | [base, place] => place.contains ':' && Cli.names n base
+      | _ => false).map fun (p, x) => ⟨p, x⟩
     -- An instance without a name has lines all the same, and the reader knows how it is called.
     let there : Option Span := match others, hitOf n with
       | [], some (f, l, _) => (a.w.spans.filter fun s => (filesNamed a.w.files f).contains s.file && s.first ≤ l && l ≤ s.last).foldl (init := none) fun (best : Option Span) (s : Span) =>
